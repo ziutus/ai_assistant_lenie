@@ -1,3 +1,4 @@
+import datetime
 import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -154,6 +155,45 @@ def test_extract_assigns_chapter_and_ordering_positions(monkeypatch):
         (2, 0, "średniowiecze"),
     ]
     assert [report["periods"] for report in result["chapters"]] == [2, 1]
+
+
+def test_prompt_uses_publication_date_only_as_reference():
+    prompt = time_periods._time_period_prompt("tekst", datetime.date(2026, 11, 27))
+
+    assert "Data publikacji tekstu: 2026-11-27." in prompt
+    assert "Okres wynika z TREŚCI" in prompt
+    assert "2025-2026" in prompt
+    assert "bieżącego roku" not in prompt
+
+
+def test_prompt_without_publication_date_has_no_reference_rules():
+    prompt = time_periods._time_period_prompt("tekst")
+
+    assert "Data publikacji" not in prompt
+    assert "dla współczesności użyj bieżącego roku" in prompt
+
+
+def test_extract_passes_publication_date_and_skips_non_content_chapters(monkeypatch):
+    doc = SimpleNamespace(
+        id=1, text="\n".join(["## Temat", "", "Treść.", "", "## Sponsor", "", "Kup teraz."]), text_md=None,
+        chapter_types=["TEMAT", "REKLAMA"], published_on=datetime.date(2026, 11, 27), title="t",
+    )
+    calls = []
+
+    def fake_classify(text, model, **kwargs):
+        calls.append(kwargs["reference_date"])
+        return [], {"invalid_json": 0}
+
+    monkeypatch.setattr(time_periods, "classify_chapter", fake_classify)
+
+    result = time_periods.extract_document_periods(None, doc, model="model")
+
+    assert [report["chapter_title"] for report in result["chapters"]] == ["Temat"]
+    assert calls == [datetime.date(2026, 11, 27)]
+
+    requested = time_periods.extract_document_periods(None, doc, model="model", chapter_position=2)
+
+    assert [report["chapter_title"] for report in requested["chapters"]] == ["Sponsor"]
 
 
 def test_refresh_uses_replace_semantics(monkeypatch):

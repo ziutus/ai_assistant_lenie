@@ -10,6 +10,7 @@ import ChapterEventsPanel, { ChapterEventsDetectButton } from "../components/Cha
 import ChapterRegionDictionary from "../components/ChapterRegionDictionary/chapterRegionDictionary";
 import ChapterSourcesPanel from "../components/ChapterSourcesPanel/chapterSourcesPanel";
 import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
+import OfficesPanel, { useOffices, officeTitle, OfficeError } from "../components/OfficesPanel/officesPanel";
 import TonePanel from "../components/TonePanel/tonePanel";
 import ToneSpansPanel, { useToneSpans } from "../components/ToneSpansPanel/toneSpansPanel";
 import { type GlossaryInfo, glossaryHint, glossarySwaps, GLOSSARY_UNDERLINE } from "../utils/channelGlossary";
@@ -48,7 +49,7 @@ interface EntityResponse {
 }
 
 const TYPE_LABELS: Record<ChapterType, string> = { TEMAT: "Treść", REKLAMA: "Reklama", SZUM: "Szum", ZRODLA: "Źródła" };
-const KINDS: HighlightKind[] = ["persName", "place", "orgName", "country", "event", "product", "concept"];
+const KINDS: HighlightKind[] = ["persName", "place", "orgName", "country", "event", "product", "concept", "office"];
 
 const isShown = (item: EntityItem) => !item.is_country && item.place_verification_status !== "rejected";
 const itemName = (item: EntityItem) => item.canonical_name ?? item.text;
@@ -627,16 +628,19 @@ const NerChapters = () => {
 
   // Right click on a selected fragment of the text opens the "add entity" menu; without a selection
   // (or over the chips, buttons and fields) the browser's own menu stays.
-  const [selectionMenu, setSelectionMenu] = React.useState<{ x: number; y: number; text: string } | null>(null);
+  const [selectionMenu, setSelectionMenu] = React.useState<{ x: number; y: number; text: string; chapterPosition: number } | null>(null);
   const [panelKey, setPanelKey] = React.useState(0);
+  const [officeVersion, setOfficeVersion] = React.useState(0);
+  const offices = useOffices(id, officeVersion + panelKey);
+  const officesChanged = () => setOfficeVersion(v => v + 1);
   const [addedMessage, setAddedMessage] = React.useState("");
   const closeSelectionMenu = React.useCallback(() => setSelectionMenu(null), []);
-  const openSelectionMenu = (event: React.MouseEvent) => {
+  const openSelectionMenu = (event: React.MouseEvent, chapterPosition: number) => {
     const text = selectedFragment(window.getSelection());
     if (!text) return;
     event.preventDefault();
     setAddedMessage("");
-    setSelectionMenu({ x: event.clientX, y: event.clientY, text });
+    setSelectionMenu({ x: event.clientX, y: event.clientY, text, chapterPosition });
   };
 
   const toggleKind = (kind: HighlightKind) => setKinds((current) => {
@@ -866,6 +870,7 @@ const NerChapters = () => {
                 ? { id: conceptRegistering.registry_concept.id, surface: conceptRegistering.registry_concept.surface } : null}
               onDone={(message) => { setConceptRegistering(null); setAddedMessage(message); setVersion((current) => current + 1); }} />
           )}
+          <OfficeError error={offices.error} />
           {selectionMenu && (
             <SelectionEntityMenu {...selectionMenu} apiUrl={apiUrl} docId={id} headers={headers} byline={doc?.byline}
               onClose={closeSelectionMenu}
@@ -934,13 +939,16 @@ const NerChapters = () => {
                       <p style={{ color: "#667" }}>Rozdział pominięty w NER (typ: {TYPE_LABELS[type]}).</p>
                     ) : (
                       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap: 14, marginTop: 8 }}>
-                        <div style={{ lineHeight: 1.65, fontSize: "0.9em" }} onContextMenu={openSelectionMenu}>
+                        <div style={{ lineHeight: 1.65, fontSize: "0.9em" }} onContextMenu={e => openSelectionMenu(e, section.position)}>
                           {section.sentences?.map((sentence) => (
                             <React.Fragment key={sentence.index}>
                             {sentence.paragraph_start && <div aria-hidden="true" style={{ height: "0.8em" }} />}
                             <span>
                               {splitByEntities(sentence.text, withFocus(focus,
-                                [...highlightEntries(entities), ...countryHighlights, ...glossaryHighlights.entries],
+                                [...(kinds.has("office") ? offices.items.filter(r => r.chapter_position === section.position && r.status !== "rejected"
+                                  && (r.anchor_quote.includes(sentence.text.trim()) || sentence.text.includes(r.anchor_quote))).map(r => ({
+                                    kind: "office" as const, label: r.person_name || r.phrase, variants: [r.phrase], hint: officeTitle(r),
+                                  })) : []), ...highlightEntries(entities), ...countryHighlights, ...glossaryHighlights.entries],
                               )).map((segment, index) => {
                                 if (!segment.kind) return <React.Fragment key={index}>{segment.text}</React.Fragment>;
                                 // Glossary wording is shown as the glossary name (also inside an entity chip).
@@ -954,9 +962,9 @@ const NerChapters = () => {
                                   {...(focused ? { "data-focus-mark": "" } : {})}
                                   {...(segment.kind === "event"
                                     ? { onContextMenu: describeFromText(entities.eventName?.find((item) => itemName(item) === segment.label)) }
-                                    : { onClick: openMentionMenu(section.position, segment) })}
+                                    : segment.kind === "office" ? {} : { onClick: openMentionMenu(section.position, segment) })}
                                   style={{
-                                    cursor: segment.kind === "event" || segment.kind === "product" || segment.kind === "concept" || segment.kind === "glossary" ? undefined : "pointer",
+                                    cursor: segment.kind === "event" || segment.kind === "product" || segment.kind === "concept" || segment.kind === "glossary" || segment.kind === "office" ? undefined : "pointer",
                                     background: focused ? "#fde047" : KIND_COLORS[segment.kind], padding: "0 2px", borderRadius: 3,
                                     ...(swapped && segment.kind !== "glossary" ? { borderBottom: GLOSSARY_UNDERLINE } : {}),
                                     ...(focused ? { outline: "2px solid #d97706" } : {}),
@@ -988,6 +996,7 @@ const NerChapters = () => {
                           {id && (
                             <div aria-label={`Ton i okres rozdziału ${section.position}`}>
                               <TimePeriodsPanel docId={id} currentChapter={section.position} />
+                              {id && <OfficesPanel docId={id} currentChapter={section.position} items={offices.items} onChanged={officesChanged} />}
                               <TonePanel docId={id} currentChapter={section.position} refreshKey={toneVersion} />
                               <ToneSpansPanel docId={id} currentChapter={section.position} compact={false}
                                 spans={toneSpans} onSpansChange={setToneSpans}

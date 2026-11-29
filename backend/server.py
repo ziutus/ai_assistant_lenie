@@ -65,6 +65,7 @@ from library.tone_span_routes import bp as tone_spans_bp
 from library.feed_review_reason_routes import bp as feed_review_reasons_bp
 from library.ner_gazetteer_routes import bp as ner_gazetteer_bp
 from library.entity_relation_routes import bp as entity_relation_bp
+from library.office_mention_routes import bp as office_mentions_bp
 from library.youtube_processing import process_youtube_url, parse_chapters_from_description
 from library.stalker_youtube_file import StalkerYoutubeFile
 from library.storage import storage_from_config
@@ -137,6 +138,7 @@ app.config["MAX_CONTENT_LENGTH"] = int(cfg.get("UPLOAD_MAX_BYTES") or 250 * 1024
 logging.info("Flask - enabling CORS for all routes")
 CORS(app)  # This will enable CORS for all routes
 
+app.register_blueprint(office_mentions_bp)
 app.register_blueprint(chunk_review_bp)
 app.register_blueprint(llm_cost_bp)
 app.register_blueprint(provider_balance_bp)

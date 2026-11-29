@@ -3,15 +3,15 @@
 // tokens with Unicode boundaries, longest surface form first, and a capitalised surface form
 // only matches a capitalised mention ("Unia" does not match "unia").
 
-export type HighlightKind = "persName" | "place" | "orgName" | "country" | "event" | "product" | "concept" | "glossary";
+export type HighlightKind = "persName" | "place" | "orgName" | "country" | "event" | "product" | "concept" | "glossary" | "office";
 
 export const KIND_LABELS: Record<HighlightKind, string> = {
   persName: "Osoby", place: "Miejsca", orgName: "Organizacje", country: "Państwa", event: "Nazwy wydarzeń",
-  product: "Produkty i systemy", concept: "Pojęcia i ideologie", glossary: "Słownik kanału",
+  product: "Produkty i systemy", concept: "Pojęcia i ideologie", glossary: "Słownik kanału", office: "Stanowiska",
 };
 export const KIND_COLORS: Record<HighlightKind, string> = {
   persName: "#bfdbfe", place: "#bbf7d0", orgName: "#e2e8f0", country: "#fde68a", event: "#fbcfe8",
-  product: "#ddd6fe", concept: "#fed7aa", glossary: "#bae6fd",
+  product: "#ddd6fe", concept: "#fed7aa", glossary: "#bae6fd", office: "#99f6e4",
 };
 
 // The stored description of an entity, whichever registry it comes from (used by mention tooltips).

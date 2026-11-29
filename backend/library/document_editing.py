@@ -14,6 +14,7 @@ from library.db.models import (
     DocumentImage,
     DocumentInformationSource,
     DocumentOrganization,
+    DocumentOfficeMention,
     DocumentPerson,
     DocumentReference,
     DocumentTimePeriod,
@@ -80,6 +81,10 @@ def reopen_document_for_editing(session, document_id: int) -> dict:
         result = session.execute(delete(model).where(model.document_id == document_id))
         removed[model.__tablename__] = result.rowcount
 
+    removed["document_office_mentions"] = session.execute(delete(DocumentOfficeMention).where(
+        DocumentOfficeMention.document_id == document_id,
+        DocumentOfficeMention.status == "proposed",
+    )).rowcount
     enrichment_jobs_removed = session.execute(delete(Job).where(*enrichment_scope)).rowcount
 
     # Place tags (miejsce-*) and the NER check markers are derived from the
