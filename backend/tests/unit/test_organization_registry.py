@@ -5,7 +5,7 @@ docs/adr/adr-038-organization-registry-global-aliases.md reference case: documen
 organization with mention_count 4.
 """
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from types import SimpleNamespace
 
 import pytest
@@ -368,6 +368,57 @@ class TestMerge:
 
         session.delete.assert_any_call(source_link)
         assert result["source_organization_deleted"] is False
+
+
+class TestCommonWordMediaAliases:
+    @pytest.mark.parametrize("form", ["Republika", "republiki", "republice", "republikę", "republiką"])
+    def test_observed_bare_forms_are_never_aliases(self, form):
+        from library.organization_registry import _observe_variant
+
+        session = MagicMock()
+        _observe_variant(session, MagicMock(canonical_name="Telewizja Republika"), form)
+        session.execute.assert_not_called()
+        session.add.assert_not_called()
+
+    def test_resolve_filters_variants_but_keeps_canonical_resolution(self):
+        from library.organization_registry import resolve_or_create
+
+        session = MagicMock()
+        session.execute.return_value = _execute_result(first=None)
+        organization = MagicMock(canonical_name="Telewizja Republika")
+        with patch("library.organization_registry.resolve_alias", return_value=organization) as resolve:
+            result, _ = resolve_or_create(session, "Telewizja Republika", ["Telewizja Republika", "republikę"])
+        assert result is organization
+        assert all(call.args[1] != "republikę" for call in resolve.call_args_list)
+        assert all("republikę" not in call.args[0].compile().params.values()
+                   for call in session.execute.call_args_list)
+        session.add.assert_not_called()
+        with patch("library.organization_registry.resolve_alias", return_value=organization) as resolve:
+            resolve_or_create(session, "republikę")
+        resolve.assert_called_once_with(session, "republikę")
+
+    def test_explicit_manual_alias_is_still_allowed(self):
+        session = MagicMock()
+        session.execute.return_value = _execute_result(first=None)
+        row = add_alias(session, MagicMock(), "republikę")
+        assert row.alias == "republikę"
+        session.add.assert_called_once_with(row)
+
+    def test_manual_add_mention_keeps_surface_without_global_alias(self):
+        from library.db.models import OrganizationAlias
+        from library.entity_overrides import add_manual_entity
+
+        session = MagicMock()
+        session.execute.return_value = _execute_result(first=None)
+        organization = MagicMock(id=7, canonical_name="Telewizja Republika")
+        with patch("library.organization_registry.resolve_alias", return_value=organization):
+            row, result = add_manual_entity(
+                session, 11299, "orgName", "republikę", "Telewizja Republika", entities=[],
+            )
+        assert result is organization
+        assert row.source == "manual"
+        assert row.variants == ["republikę"]
+        assert not any(isinstance(call.args[0], OrganizationAlias) for call in session.add.call_args_list)
 
 
 class TestRename:

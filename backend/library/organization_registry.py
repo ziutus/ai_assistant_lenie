@@ -15,6 +15,7 @@ from difflib import SequenceMatcher
 from sqlalchemy import func, select
 from unidecode import unidecode
 
+from library.common_word_media import is_common_word_media
 from library.org_descriptors import identity_variants, is_descriptor
 
 from library.db.models import (
@@ -254,6 +255,10 @@ def resolve_alias(session, name: str) -> Organization | None:
     return None
 
 
+def _is_document_only_variant(value: str) -> bool:
+    return is_descriptor(value) or is_common_word_media(value)
+
+
 def _observe_variant(session, organization: Organization, alias: str) -> None:
     """Silently record a surface variant seen for an already-resolved organization.
 
@@ -262,7 +267,7 @@ def _observe_variant(session, organization: Organization, alias: str) -> None:
     it is skipped (unlike add_alias(), which is the explicit/manual path and
     does raise on conflict).
     """
-    if is_descriptor(alias):
+    if _is_document_only_variant(alias):
         return
     normalized = normalize_alias(alias)
     if not normalized or normalized == normalize_alias(organization.canonical_name):
@@ -305,7 +310,7 @@ def resolve_or_create(session, canonical_name: str, variants: list[str] | None =
     fresh Organization with no aliases beyond what's passed in — canonical_name
     itself needs no alias row (resolve_alias() checks canonical_name directly).
     """
-    variants = [value for value in (variants or []) if not is_descriptor(value)]
+    variants = [value for value in (variants or []) if not _is_document_only_variant(value)]
     names_to_try = [canonical_name, *variants]
     organization: Organization | None = None
     confidence = CONFIDENCE_CANONICAL_MATCHED

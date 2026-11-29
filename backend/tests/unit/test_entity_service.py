@@ -716,6 +716,60 @@ class TestOrgDescriptors:
         assert [(row.entity_type, row.entity_text, row.mention_count) for row in rows] == [("orgName", "NATO", 2)]
 
 
+class TestCommonWordMedia:
+    @pytest.mark.parametrize("excluded", ["republikę", "Telewizja Republika"])
+    @pytest.mark.parametrize("manual", ["republikę", "Telewizja Republika"])
+    def test_11299_refresh_exclusions_corrections_manual_collision_and_registry(self, excluded, manual):
+        from library.db.models import NerCorrection
+
+        session = _session_with_exclusions([
+            NerExclusion(entity_text=excluded, entity_type="orgName", scope="global"),
+        ])
+        execute_original = session.execute.side_effect
+
+        def execute(statement, *args, **kwargs):
+            result = execute_original(statement, *args, **kwargs)
+            if "FROM ner_corrections" in str(statement):
+                result.scalars.return_value.all.return_value = [NerCorrection(
+                    id=1, match_lemma="republikę", match_entity_type="orgName", scope="global",
+                    corrected_text="Ustrój", corrected_entity_type="geogName",
+                )]
+            return result
+
+        session.execute.side_effect = execute
+        session.query.return_value.filter.return_value.all.return_value = [
+            MagicMock(entity_text=manual, entity_type="orgName", variants=[]),
+        ]
+        raw = [{"text": "TVN", "lemma": "TVN", "label": "orgName"}]
+
+        def verdict(batch, *args):
+            return [{**item, "is_television": True} for item in batch]
+
+        def resolve(_session, name, variants):
+            assert "republikę" not in variants
+            return MagicMock(id=7, canonical_name=name), "canonical_matched"
+
+        with patch("library.entity_service.extract_entities", return_value=raw), \
+             patch("library.common_word_media._classify_batch", side_effect=verdict), \
+             patch("library.entity_service.resolve_or_create", side_effect=resolve), \
+             patch("library.entity_service.ambiguous_alias_candidates_for_forms", return_value=("", [])):
+            rows = refresh_document_entities(session, 11299,
+                "Jeżeli ktoś ma potrzebę oglądania propagandy, to macie państwo republikę TVN do wyboru, do koloru. "
+                "Można sobie przełączyć tam państwo posłuchacie tego, co co chcecie usłyszeć bardzo.")
+        television = [row for row in rows if row.entity_text == "Telewizja Republika"]
+        assert bool(television) == (excluded == manual == "republikę")
+        if television:
+            assert television[0].mention_count == 1
+            assert "republikę" in television[0].variants
+        assert all(row.entity_text != "Ustrój" for row in rows)
+
+    def test_wrapper_handles_system_exit(self):
+        from library.entity_service import _apply_common_word_media
+
+        with patch("library.common_word_media.merge_confirmed_media", side_effect=SystemExit(1)):
+            _apply_common_word_media({}, "TVN republika", "", 11299)
+
+
 class TestPlaceMentionSupplement:
     """Gazetteer-detected places that spaCy never reports (doc #10872)."""
 

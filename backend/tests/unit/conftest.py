@@ -71,3 +71,12 @@ def all_provider_models(monkeypatch):
     )
     monkeypatch.setattr(llm_model_store, "get_models", lambda: models)
     return models
+
+
+@pytest.fixture(autouse=True)
+def no_common_word_media_model(monkeypatch):
+    """Tests opt into media verdicts by replacing this fail-open model stub."""
+    from library import common_word_media
+
+    monkeypatch.setattr(common_word_media, "_classify_batch", lambda *args, **kwargs: [])
+    monkeypatch.setattr(common_word_media, "_model", lambda: "unit-test-model")

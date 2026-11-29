@@ -1,0 +1,95 @@
+{
+  "cases": [
+    {
+      "id": "11299",
+      "origin": "real",
+      "context": "Jeżeli ktoś ma potrzebę oglądania propagandy, to macie państwo republikę TVN do wyboru, do koloru. Można sobie przełączyć tam państwo posłuchacie tego, co co chcecie usłyszeć bardzo.",
+      "expected": "television",
+      "candidate": true
+    },
+    {
+      "id": "11293-antenna",
+      "origin": "real",
+      "context": "Oferuje ona firmom obecność na antenie Republiki: pasma sprzedażowe, kody QR na ekranie i kampanie.",
+      "expected": "television",
+      "candidate": true
+    },
+    {
+      "id": "11293-company",
+      "origin": "real",
+      "context": "obie mają w nazwie Republika Broadcasting.",
+      "expected": "other",
+      "candidate": false
+    },
+    {
+      "id": "11294",
+      "origin": "real",
+      "context": "podważania historycznego konsensusu dotyczącego obalenia Republiki przez Franco",
+      "expected": "state_or_system",
+      "candidate": false
+    },
+    {
+      "id": "9360",
+      "origin": "real",
+      "context": "głównie z Republiki Środkowo-Afrykańskiej, z Nigerii",
+      "expected": "state_or_system",
+      "candidate": false
+    },
+    {
+      "id": "invented-state",
+      "origin": "invented",
+      "context": "Dziennikarze opisują, jak republika ogranicza wolność prasy.",
+      "expected": "state_or_system",
+      "candidate": true
+    },
+    {
+      "id": "invented-propaganda",
+      "origin": "invented",
+      "context": "Propaganda głosi, że republika zapewnia dobrobyt.",
+      "expected": "state_or_system",
+      "candidate": false
+    },
+    {
+      "id": "invented-tv",
+      "origin": "invented",
+      "context": "Widz przełącza kanał na republikę, aby obejrzeć wiadomości.",
+      "expected": "television",
+      "candidate": true
+    },
+    {
+      "id": "invented-ordinal",
+      "origin": "invented",
+      "context": "Telewizja opisuje dzieje drugiej republiki.",
+      "expected": "state_or_system",
+      "candidate": false
+    },
+    {
+      "id": "real-financial",
+      "origin": "real",
+      "context": "Po kosztach finansowych i podatku poprzedni rok Republika zamknęła stratą 549 tys. zł.",
+      "expected": "television",
+      "candidate": false
+    },
+    {
+      "id": "real-destruction",
+      "origin": "real",
+      "context": "pomnikiem zniszczeń spowodowanych przez siły lewicowe lojalne wobec Republiki. Dzisiaj zniszczone ulice",
+      "expected": "state_or_system",
+      "candidate": false
+    },
+    {
+      "id": "invented-presidential-address",
+      "origin": "invented",
+      "context": "Prezydent w orędziu telewizyjnym zapewnił, że republika nie ugnie się przed przemocą.",
+      "expected": "state_or_system",
+      "candidate": true
+    },
+    {
+      "id": "invented-morning-program",
+      "origin": "invented",
+      "context": "Wczoraj poseł był gościem w Republice i w porannym programie mówił o budżecie.",
+      "expected": "television",
+      "candidate": false
+    }
+  ]
+}
