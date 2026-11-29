@@ -561,6 +561,10 @@ def _delete_person_if_orphaned(session, person_id: int) -> bool:
     ).scalar()
     if remaining:
         return False
+    from library.db.models import DocumentOfficeMention
+    if session.scalar(select(func.count()).select_from(DocumentOfficeMention).where(
+            DocumentOfficeMention.person_id == person_id)):
+        return False
     from library.entity_relations_service import has_relations
     if has_relations(session, "person", person_id):
         return False
@@ -623,6 +627,11 @@ def merge_review_link(session, link: DocumentPerson, target: Person) -> dict:
     if not remaining:
         from library.entity_relations_service import absorb_relations
         absorb_relations(session, "person", source_person_id, target.id)
+        from library.db.models import DocumentOfficeMention
+        from sqlalchemy import update
+        session.execute(update(DocumentOfficeMention).where(
+            DocumentOfficeMention.person_id == source_person_id).values(
+                person_id=target.id, person_name=target.canonical_name, wikidata_qid=target.wikidata_qid))
     person_deleted = _delete_person_if_orphaned(session, source_person_id)
     return {"action": "merge", "link_id": link_id, "person_id": target.id,
             "source_person_id": source_person_id, "person_deleted": person_deleted,

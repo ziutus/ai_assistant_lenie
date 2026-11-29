@@ -15,6 +15,7 @@ import { entityDescription, KIND_COLORS, KIND_LABELS, type HighlightKind } from 
 import ChannelBadge from "../components/ChannelBadge";
 import TimelinePanel, { type EventItem } from "../components/TimelinePanel/timelinePanel";
 import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
+import { useOffices, officeTitle, OfficeError, type OfficeMention } from "../components/OfficesPanel/officesPanel";
 import TonePanel from "../components/TonePanel/tonePanel";
 import ToneSpansPanel, { useToneSpans } from "../components/ToneSpansPanel/toneSpansPanel";
 import { splitOutliersAroundKeys, toneSpanStyle, toneSpanToNote, visibleToneSpans } from "../utils/toneSpans";
@@ -530,6 +531,7 @@ export function renderInline(
 // "hover a mention in the text" tooltip — distinct from highlightTerms,
 // which only lights up on an explicit chip click.
 interface EntityDescriptions {
+  offices?: OfficeMention[];
   terms: string[];
   descriptionByTerm: Map<string, string>; // key: term.toLowerCase()
   // Channel glossary: the author's wording shown as the glossary name (key: wording.toLowerCase()).
@@ -558,9 +560,9 @@ function buildEntityColors(
   return { terms, byTerm };
 }
 
-function buildEntityDescriptions(
+export function buildEntityDescriptions(
   persons: EntityItem[], organizations: EntityItem[], facilities: EntityItem[],
-  glossary?: GlossaryInfo | null, documentType?: string | null,
+  glossary?: GlossaryInfo | null, documentType?: string | null, offices: OfficeMention[] = [],
 ): EntityDescriptions {
   const terms: string[] = [];
   const descriptionByTerm = new Map<string, string>();
@@ -582,9 +584,9 @@ function buildEntityDescriptions(
       : undefined,
   ));
   const swaps = glossary ? glossarySwaps(glossary) : [];
-  if (!glossary || !swaps.length) return { terms, descriptionByTerm };
+  if (!glossary || !swaps.length) return { terms, descriptionByTerm, offices };
   return {
-    terms, descriptionByTerm,
+    terms, descriptionByTerm, offices,
     glossary: {
       terms: swaps.map(swap => swap.original),
       byTerm: new Map(swaps.map(swap => [swap.original.toLowerCase(),
@@ -679,13 +681,20 @@ function renderParagraphWithNotes(
         return swap ? [{ ...m, kind: "glossary" as const, description: swap.hint, canonical: swap.canonical }] : [];
       })
     : [];
+  const officeMatches: Match[] = (described?.offices ?? []).filter(row => row.status !== "rejected"
+    && (row.person_name || row.candidates.length) && (normalizeWs(text).includes(normalizeWs(row.anchor_quote))
+      || normalizeWs(row.anchor_quote).includes(normalizeWs(text))))
+    .flatMap(row => findEntityMatches(text, [row.phrase]).map(m => ({ ...m, kind: "described" as const, description: officeTitle(row) })));
+  const outsideOffices = (m: Match) => !officeMatches.some(o => m.idx < o.idx + o.len && o.idx < m.idx + m.len);
   const timelineIndex = timelineAnchor ? text.indexOf(timelineAnchor) : -1;
   const timelineMatches: Match[] = timelineAnchor && timelineIndex >= 0
     ? [{ idx: timelineIndex, len: timelineAnchor.length, kind: "timeline" }]
     : [];
   // A key sentence may sit inside an outlier passage; highlights cannot nest, so the outlier is cut around it.
   const matches = splitOutliersAroundKeys(
-    [...timelineMatches, ...noteMatches, ...glossaryMatches, ...entityMatches, ...coloredMatches, ...describedMatches].sort((a, b) => a.idx - b.idx),
+    [...timelineMatches, ...noteMatches, ...officeMatches, ...glossaryMatches.filter(outsideOffices),
+      ...entityMatches.filter(outsideOffices), ...coloredMatches.filter(outsideOffices), ...describedMatches.filter(outsideOffices)]
+      .sort((a, b) => a.idx - b.idx || b.len - a.len),
   );
   const paragraphTint = notes.find(n =>
     text.indexOf(n.anchor_quote) < 0
@@ -1154,6 +1163,7 @@ const ALL_CHAPTERS_VIEW_MAX = 30;
 
 const Read: React.FC = () => {
   const { id } = useParams();
+  const offices = useOffices(id);
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -1947,7 +1957,8 @@ const Read: React.FC = () => {
   const entityDescriptions = React.useMemo(
     (): EntityDescriptions => {
       const described = buildEntityDescriptions(shownPersons, shownOrganizations, shownFacilities,
-        showOriginalWording ? null : glossary, documentType);
+        showOriginalWording ? null : glossary, documentType,
+        readerCompact ? offices.items : offices.items.filter(r => r.reader_chapter_position === position));
       if (!entityColors) return described;
       return {
         ...described,
@@ -1959,7 +1970,7 @@ const Read: React.FC = () => {
       };
     },
     [shownPersons, shownOrganizations, shownFacilities, allPlaceItems, shownMarked, entityColors,
-      glossary, showOriginalWording, documentType],
+      glossary, showOriginalWording, documentType, offices.items, position, readerCompact],
   );
   const shownPlaceItems = (scoped ? scoped.placeItems : placeItems)
     .filter(item => item.relevance !== "figurative" && item.place_verification_status !== "rejected");
@@ -2298,7 +2309,8 @@ const Read: React.FC = () => {
                       ? [...chNotes, ...visibleToneSpans(toneSpans, ch.position, false).map(span => toneSpanToNote(span, Number(id)))]
                       : chNotes,
                     chRefs, highlightTerms, timelineHighlight?.quote,
-                    chImages, handleAnchorClick, chWikiLinks, entityDescriptions,
+                    chImages, handleAnchorClick, chWikiLinks,
+                    { ...entityDescriptions, offices: offices.items.filter(r => r.reader_chapter_position === ch.position) },
                   )}
                 </article>
                 {chRefs.size > 0 && (
@@ -2487,6 +2499,7 @@ const Read: React.FC = () => {
             </details>
 
             <TimePeriodsPanel docId={id} currentChapter={position} />
+            <OfficeError error={offices.error} />
 
             <TonePanel docId={id} currentChapter={position} refreshKey={toneVersion} />
 

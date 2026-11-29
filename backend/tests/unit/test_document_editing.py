@@ -12,7 +12,7 @@ def test_reopen_invalidates_derived_rows_and_resets_status():
 
     result = reopen_document_for_editing(session, 42)
 
-    assert len(result["removed"]) == 15
+    assert len(result["removed"]) == 16
     assert "document_organizations" in result["removed"]
     assert set(result["removed"].values()) == {2}
     assert result["enrichment_jobs_removed"] == 2

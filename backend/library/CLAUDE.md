@@ -4,6 +4,8 @@ Core library for Project Lenie providing document processing, LLM abstraction, e
 
 ## Key Modules
 
+- **`office_vocabulary.py`, `office_holders.py`, `office_mentions_service.py`, `office_mention_routes.py`** — Polish office mentions, adjacent countries, date/period resolution and cached Wikidata tenures without LLM; `document_office_mentions` preserves review decisions and links registry persons. Chapter positions follow NER (preamble 0); period positions are mapped by text offset. For the publication date the country item's own claims are enough; for a past date (or when they say nothing) `position_holders()` also asks the Wikidata query service for every human who held the office item (the US item lists only the current president), one retry on HTTP 429. Office adjectives have their own table in `office_vocabulary.py` (extending the country gazetteer would change country tagging). Known limit: Wikidata gaps and offices under another item (the German chancellor of 1938) give no or incomplete candidates. Migration `f19b2c8d430a`.
+
 ### Feed review
 
 The UI switches between single-item review (default) and a paginated list,

@@ -84,6 +84,7 @@ function mockApi(overrides: Record<string, unknown> = {}) {
       position === undefined || section.position === position ? section : { ...section, entities: emptyGroups }) } };
     if (url.endsWith("/website_get")) return { data: { title: "Film testowy", document_type: "youtube" } };
     if (url.endsWith("/ner_channel_glossary/applications")) return { data: { author: null, entries: [], applications: [] } };
+    if (url.endsWith("/offices")) return { data: { items: [] } };
     throw new Error("unexpected " + url);
   });
 }

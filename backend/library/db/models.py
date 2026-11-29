@@ -5321,3 +5321,34 @@ class EntityRelationEvidence(Base):
     prompt_version: Mapped[str | None] = mapped_column(String(40))
     content_hash: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class DocumentOfficeMention(Base):
+    """An office surface form resolved for the time of its passage."""
+
+    __tablename__ = "document_office_mentions"
+    __table_args__ = (
+        UniqueConstraint("document_id", "chapter_position", "mention_hash", name="uq_office_mention"),
+        CheckConstraint("status IN ('proposed', 'confirmed', 'rejected')", name="ck_office_status"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    chapter_position: Mapped[int] = mapped_column(Integer, nullable=False)
+    phrase: Mapped[str] = mapped_column(Text, nullable=False)
+    anchor_quote: Mapped[str] = mapped_column(Text, nullable=False)
+    mention_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    office_code: Mapped[str] = mapped_column(String(40), nullable=False)
+    country_slug: Mapped[str | None] = mapped_column(String(80))
+    manual_year: Mapped[int | None] = mapped_column(Integer)
+    reference_year: Mapped[int | None] = mapped_column(Integer)
+    reference_date: Mapped[datetime.date | None] = mapped_column(Date)
+    time_basis: Mapped[str] = mapped_column(String(30), nullable=False, default="unknown")
+    evidence: Mapped[str | None] = mapped_column(Text)
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("persons.id", ondelete="SET NULL"))
+    person_name: Mapped[str | None] = mapped_column(Text)
+    wikidata_qid: Mapped[str | None] = mapped_column(String(20))
+    candidates: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="proposed", server_default="proposed")
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
