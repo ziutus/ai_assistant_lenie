@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import CollapsibleSection from "./CollapsibleSection/collapsibleSection";
 import type { IdentifierInput } from "./OrganizationIdentifiers";
 import SeatNotice, { type Seat } from "./SeatNotice";
+import SudopLink from "./SudopLink";
 
 type Filing = {
   reference: string; is_current: boolean; presented_from: string; presented_to: string;
@@ -48,6 +49,7 @@ export default function CompanyRegistryResult({ result, identifiers = [], onAddI
       {!!result.identifier_sync?.added.length && <p role="status">Dodano z rejestrów:{" "}
         {result.identifier_sync.added.map(row => `${row.identifier_type.toUpperCase()} ${row.value}`).join(", ")}.</p>}
       <SeatNotice seat={result.seat} />
+      <p><SudopLink /></p>
       {([['VAT — biała lista', result.vat, result.vat?.subject], ['CEIDG', result.ceidg, result.ceidg?.company]] as const)
         .map(([title, section, fields]) => section && <section key={title}>
           <h4>{title}</h4><p>{section.message}</p>
