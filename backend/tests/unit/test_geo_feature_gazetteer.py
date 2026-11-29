@@ -21,7 +21,26 @@ class TestCanonicalGeoFeatureName:
 
     @pytest.mark.parametrize(
         "mention",
-        ["Zatoka Perska", "Zatoki Perskiej", "Zatokę Perską", "Zatoce Perskiej"],
+        [
+            "morzu Kaspińskim",
+            "Morzu Kaspińskim",
+            "Morze Kaspińskie",
+            "Morza Kaspińskiego",
+            "Morzem Kaspińskim",
+            "Morzu Kaspijskim",
+        ],
+    )
+    def test_matches_caspian_sea_including_speech_to_text_spelling(self, mention):
+        """Doc #11299: "atak na irańskie statki, czy na irańskie jeden lub dwa
+        statki na morzu Kaspińskim"."""
+        assert geo_feature_gazetteer.canonical_geo_feature_name(mention) == "Morze Kaspijskie"
+
+    def test_bare_caspian_adjective_does_not_match(self):
+        assert geo_feature_gazetteer.canonical_geo_feature_name("Kaspińskim") is None
+
+    @pytest.mark.parametrize(
+        "mention",
+        ["Zatoka Perska","Zatoki Perskiej", "Zatokę Perską", "Zatoce Perskiej"],
     )
     def test_matches_zatoka_including_palatalized_locative(self, mention):
         """"Zatoce Perskiej" (k -> c palatalization) needs the dedicated
