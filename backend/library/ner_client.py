@@ -253,6 +253,19 @@ def _is_initials_only(surface: str) -> bool:
     )
 
 
+def _strip_person_final_period(value: str) -> str:
+    """Remove sentence punctuation, preserving initials and name suffixes."""
+    token = value.split()[-1] if value else ""
+    stem = token[:-1]
+    if (
+        token.endswith(".") and "." not in stem
+        and sum(char.isalpha() for char in stem) >= 3
+        and stem.casefold() not in {"jr", "sr", "jun", "sen"}
+    ):
+        return value[:-1]
+    return value
+
+
 def _preferred_spelling(spellings: Counter[str], order: list[str]) -> str:
     """Pick the most frequent capitalized spelling, with first-seen tie breaks."""
     capitalized = [value for value in order if value and value[0].isupper()]
@@ -376,6 +389,8 @@ def aggregate_entities_detailed(
         if len(surface.split()) != 1 or surface[0].islower():
             continue
         lemma = normalize_ner_text(strip_wrapping_quotes(ent.get("lemma") or surface))
+        surface = _strip_person_final_period(surface)
+        lemma = _strip_person_final_period(lemma)
         standalone_person_keys.add(surface.casefold())
         if lemma:
             standalone_person_keys.add(lemma.casefold())
@@ -393,6 +408,9 @@ def aggregate_entities_detailed(
         if surface[0].islower():
             continue
         lemma = normalize_ner_text(strip_wrapping_quotes(ent.get("lemma") or surface))
+        if label == "persName":
+            surface = _strip_person_final_period(surface)
+            lemma = _strip_person_final_period(lemma)
         if not lemma:
             continue
 
@@ -506,6 +524,8 @@ def aggregate_entities_detailed(
             },
         )
         group["count"] += 1
+        if label == "persName" and "Gender=Fem" in (ent.get("morph") or ""):
+            group["has_feminine_mention"] = True
         is_demonym = False
         if country is not None:
             # Follow the same closed rules and abbreviation precedence as canonicalization.
@@ -551,6 +571,35 @@ def aggregate_entities_detailed(
                 group["nominative_surface_spellings"][surface] += 1
                 if surface not in group["nominative_surface_order"]:
                     group["nominative_surface_order"].append(surface)
+
+    # Doc #11299: spaCy calls "Haftara" nominative; require actual bare and
+    # masculine oblique surfaces in this batch before correcting that lemma.
+    for (label, inflected), source in list(preliminary.items()):
+        if label != "persName" or not inflected.endswith("a") or source.get("has_feminine_mention"):
+            continue
+        stem = inflected[:-1]
+        if len(stem) < 4 or not stem.isalpha() or stem[-1] in "aąeęiouóy":
+            continue
+        target = preliminary.get(("persName", stem))
+        if target is None or any(value.casefold() != inflected for value in source["surface_order"]):
+            continue
+        surfaces = {value.casefold() for value in target["surface_order"]}
+        if (
+            stem not in surfaces or not surfaces.intersection({stem + "owi", stem + "em"})
+            or any(len(value.split()) != 1 for value in surfaces)
+        ):
+            continue
+        target["count"] += source["count"]
+        target["country_mentions"].update(source["country_mentions"])
+        for counter_name, order_name in (
+            ("surface_spellings", "surface_order"),
+            ("raw_lemma_spellings", "raw_lemma_order"),
+        ):
+            target[counter_name].update(source[counter_name])
+            for value in source[order_name]:
+                if value not in target[order_name]:
+                    target[order_name].append(value)
+        del preliminary[(label, inflected)]
 
     normalized_groups: list[dict] = []
     for (label, _base_key), group in preliminary.items():
