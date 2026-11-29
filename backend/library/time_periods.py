@@ -13,6 +13,7 @@ from library.config_loader import load_config
 from library.db.models import DocumentTimePeriod
 from library.llm_usage.report import usage_report
 from library.timeline_events import _chapters_for_document, _complete_array_prefix
+from library.transcript_chapter_boundaries import parse_sections, resolve_chapter_types
 from library.year_normalization import coerce_year
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,23 @@ MAX_YEAR = 2_100
 _CONFIDENCE_LEVELS = {"high", "medium", "low"}
 
 
-def _time_period_prompt(fragment: str) -> str:
+def _reference_date_rules(reference_date: datetime.date) -> str:
+    year = reference_date.year
+    return f"""
+Data publikacji tekstu: {reference_date.isoformat()}.
+Ta data to wyłącznie punkt odniesienia dla słów takich jak „dziś”, „teraz”, „w tym tygodniu”, „w ubiegłym roku”.
+- Okres wynika z TREŚCI. Jeśli tekst opowiada o przeszłości, podaj lata tej przeszłości, nawet bardzo odległe od daty publikacji.
+- Dla bieżących wydarzeń użyj nazwy "współczesność" i wąskiego przedziału lat, w których te wydarzenia się dzieją
+  (zwykle {year}, ewentualnie {year - 1}-{year}), a nie całej epoki: nie zaczynaj od 1989 ani 1990 tylko dlatego,
+  że to czasy współczesne.
+- Krótką wzmiankę o dawnych wydarzeniach (dygresja, porównanie) podaj jako osobny okres z jej własnymi latami.
+- Rok końcowy bieżących wydarzeń to {year}, nie null.
+"""
+
+
+def _time_period_prompt(fragment: str, reference_date: datetime.date | None = None) -> str:
+    rules = _reference_date_rules(reference_date) if reference_date else ""
+    end_hint = "dla bieżących wydarzeń rok publikacji" if reference_date else "dla współczesności użyj bieżącego roku"
     return f"""Przeanalizuj poniższy tekst i określ, jakiego okresu czasowego dotyczy jego treść
 (o jakim czasie opowiada tekst, a nie kiedy został napisany).
 
@@ -34,14 +51,14 @@ Zwróć WYŁĄCZNIE poprawny JSON: listę od 1 do {MAX_PERIODS_PER_CHAPTER} okre
 [
   {{"subject_period_label": "krótka nazwa okresu po polsku, np. 'współczesność', 'zimna wojna', 'starożytny Egipt', 'II wojna światowa', 'średniowiecze'",
     "subject_period_start_year": <rok początkowy jako liczba całkowita; lata p.n.e. zapisuj jako liczby ujemne, np. panowanie Ramzesa II zaczęło się w -1279; null tylko gdy nie da się oszacować>,
-    "subject_period_end_year": <rok końcowy jako liczba całkowita (p.n.e. ujemnie); dla współczesności użyj bieżącego roku; null tylko gdy nie da się oszacować>,
+    "subject_period_end_year": <rok końcowy jako liczba całkowita (p.n.e. ujemnie); {end_hint}; null tylko gdy nie da się oszacować>,
     "confidence": "high|medium|low",
     "evidence": "jedno zdanie: na jakiej podstawie z tekstu to określono"}}
 ]
 
 Podawaj przybliżone lata także dla epok dawnych (np. Nowe Państwo w Egipcie: -1550 do -1070, średniowiecze: 476 do 1492).
 Jeśli tekst nie opowiada o żadnym okresie (np. poradnik techniczny, tekst ponadczasowy), zwróć [].
-
+{rules}
 TEKST:
 {fragment}
 """
@@ -101,10 +118,12 @@ def normalize_period(candidate: dict) -> dict | None:
     }
 
 
-def classify_fragment(fragment: str, model: str, *, document_id: int | None = None) -> tuple[list[dict], dict]:
+def classify_fragment(
+    fragment: str, model: str, *, document_id: int | None = None, reference_date: datetime.date | None = None,
+) -> tuple[list[dict], dict]:
     """Make one LLM call and retain valid, de-duplicated periods (main period first)."""
     response = ai_ask(
-        _time_period_prompt(fragment), model=model, temperature=0.1, max_token_count=800,
+        _time_period_prompt(fragment, reference_date), model=model, temperature=0.1, max_token_count=800,
         operation="time_period_classification",
         document_id=document_id,
     )
@@ -161,13 +180,17 @@ def merge_periods(weighted: list[tuple[list[dict], int]]) -> list[dict]:
     return [entry["period"] for entry in ranked[:MAX_PERIODS_PER_CHAPTER]]
 
 
-def classify_chapter(text: str, model: str, *, document_id: int | None = None) -> tuple[list[dict], dict]:
+def classify_chapter(
+    text: str, model: str, *, document_id: int | None = None, reference_date: datetime.date | None = None,
+) -> tuple[list[dict], dict]:
     """Classify the periods of a WHOLE chapter: one model call per fragment, merged by ``merge_periods``."""
     fragments, skipped = chapter_fragments(text, MAX_FRAGMENT_CHARS)
     weighted: list[tuple[list[dict], int]] = []
     reports: list[dict] = []
     for fragment in fragments:
-        extracted, report = classify_fragment(fragment, model, document_id=document_id)
+        extracted, report = classify_fragment(
+            fragment, model, document_id=document_id, reference_date=reference_date,
+        )
         reports.append(report)
         weighted.append((extracted, len(fragment)))
     merged_report = merge_fragment_reports(
@@ -176,14 +199,35 @@ def classify_chapter(text: str, model: str, *, document_id: int | None = None) -
     return (merge_periods(weighted) if weighted else []), merged_report
 
 
+def _excluded_chapter_titles(doc) -> set[str]:
+    """Titles of chapters typed as advert, noise or sources (same rule as the NER text, ``document_ner_text``)."""
+    if getattr(doc, "text_md", None):
+        return set()
+    base = getattr(doc, "text", None) or ""
+    types = resolve_chapter_types(base, getattr(doc, "chapter_types", None))
+    headings = [section.heading for section in parse_sections(base) if section.heading]
+    return {
+        heading.lstrip("#").strip().rstrip("#").strip()
+        for heading, chapter_type in zip(headings, types)
+        if chapter_type != "TEMAT"
+    }
+
+
 def extract_document_periods(session, doc, model: str | None = None, *, chapter_position: int | None = None) -> dict:
     """Classify periods per reader chapter (whole document when it has no chapters)."""
     del session  # Kept in the public API for symmetry with refresh_document_periods.
     selected_model = model or load_config().get("TIME_PERIOD_MODEL") or DEFAULT_TIME_PERIOD_MODEL
     periods: list[dict] = []
     chapter_reports: list[dict] = []
+    # A chapter the user asks for by number is always classified; a whole-document run skips non-content chapters.
+    excluded = _excluded_chapter_titles(doc) if chapter_position is None else set()
     for chapter in _chapters_for_document(doc, chapter_position):
-        extracted, report = classify_chapter(chapter["text"], selected_model, document_id=getattr(doc, "id", None))
+        if chapter["title"] in excluded:
+            continue
+        extracted, report = classify_chapter(
+            chapter["text"], selected_model, document_id=getattr(doc, "id", None),
+            reference_date=getattr(doc, "published_on", None),
+        )
         for position, period in enumerate(extracted):
             periods.append({
                 "chapter_position": chapter["position"],

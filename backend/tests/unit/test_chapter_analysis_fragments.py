@@ -229,7 +229,7 @@ def test_long_chapter_periods_read_every_fragment(monkeypatch):
     text = _paragraphs(40, 1_000)
     seen: list[str] = []
 
-    def fake_classify(fragment, model, *, document_id=None):
+    def fake_classify(fragment, model, *, document_id=None, reference_date=None):
         seen.append(fragment)
         return [_period("II wojna światowa", 1939, 1945)], {"invalid_json": 0, "rejected_invalid": 0}
 
