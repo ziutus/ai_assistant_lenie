@@ -1109,6 +1109,6 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Zdanie źródłowe:** „…pomiędzy generała Abdullah Hamida DBEba. Dbjbe to jest przez rząd z siedzibą w Trypolisie…”
 - **Objaw:** przekręcona nazwa z kropką, w rejestrze osoba #1656 o tej nazwie (`manual_review`).
 - **Przyczyna źródłowa:** transkrypcja przekręciła nazwisko (Abd al-Hamid ad-Dubajba, premier rządu w Trypolisie); spaCy włączył kropkę do spanu, a agregacja jej nie usuwała; rejestr założył nową osobę.
-- **Poprawka:** oba. Kod — `ner_client._strip_person_final_period()`. Dane — poprawiona osoba #1656 i alias w glosariuszu kanału.
+- **Poprawka:** oba. Kod — `ner_client._strip_person_final_period()`. Dane — osoba #1656 nazwana „Abdulhamid Dubajba” (Wikidata Q105319569, polska forma jako alias) i wpis glosariusza kanału #85. Pierwsza nazwa kanoniczna „Abd al-Hamid ad-Dubajba” nie zadziałała: spaCy ucinał span do „Abd al-Hamid”, a chip bez zgodnej nazwy nie pokazywał linku zapisanego pod starym tekstem.
 - **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestDocument11299PersonRepairs`.
 - **Status:** żywy bug naprawiony w kodzie i danych.
