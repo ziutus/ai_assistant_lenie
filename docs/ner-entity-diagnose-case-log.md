@@ -1055,7 +1055,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_common_word_media.py`, `backend/tests/fixtures/common_word_media_cases.json`.
 - **Status:** żywy bug naprawiony w kodzie; dane naprawione.
 
-### E074 — „Meloni” wchłonięta przez miejsce, „Melonii” jako organizacja (dok. #11299, PR #TBD, 2026-11-29)
+### E074 — „Meloni” wchłonięta przez miejsce, „Melonii” jako organizacja (dok. #11299, PR #1096, 2026-11-29)
 
 - **Typ encji:** persName (błędnie także placeName i orgName)
 - **Kategoria:** T47 — nazwisko wchłonięte przez „miejsce” o tej samej pisowni (oraz błąd pisowni z transkrypcji)
