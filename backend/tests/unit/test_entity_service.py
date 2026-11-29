@@ -1310,3 +1310,50 @@ class TestApplyChannelGlossaryText:
         session = MagicMock()
         session.get.side_effect = RuntimeError("db down")
         assert apply_channel_glossary_text(session, 1, "tekst") == "tekst"
+
+
+class TestBareStany:
+    TEXT = (
+        "Więc nie tylko plecak ewakuacyjny, nie tylko możliwość ucieczki do rodzin w Stanach bądź Wielkiej "
+        "Brytanii, ale też i odrobinę tego instynktu."
+    )
+
+    @pytest.mark.parametrize("bare_type", ["placeName", "geogName"])
+    @pytest.mark.parametrize("country_type", ["placeName", "geogName"])
+    def test_11299_merged_through_refresh(self, bare_type, country_type):
+        session = _session_with_exclusions([])
+        groups = {
+            (country_type, "Stany Zjednoczone"): {
+                "count": 11, "variants": ["Stany Zjednoczone", "Stanach"], "raw_lemmas": ["Stany Zjednoczone"],
+            },
+            (bare_type, "Stany"): {"count": 1, "variants": ["Stanach"], "raw_lemmas": ["stan"]},
+        }
+        with patch("library.entity_service.extract_entities", return_value=RAW), \
+             patch("library.entity_service.aggregate_entities_detailed", return_value=groups):
+            rows = refresh_document_entities(session, 11299, "Stany Zjednoczone. " + self.TEXT)
+        assert [(row.entity_type, row.entity_text, row.mention_count) for row in rows] == [
+            (country_type, "Stany Zjednoczone", 12),
+        ]
+        assert rows[0].variants == ["Stany Zjednoczone", "Stanach", "Stany"]
+        assert groups[(country_type, "Stany Zjednoczone")]["raw_lemmas"] == ["Stany Zjednoczone"]
+
+    @pytest.mark.parametrize("country,bare_type,name,variants", [
+        (False, "placeName", "Stany", ["Stanach"]),
+        (True, "placeName", "Stany", ["Stanach", "stanach"]),
+        (True, "placeName", "stanach", ["Stanach"]),
+        (True, "orgName", "Stany", ["Stanach"]),
+        (True, "persName", "Stany", ["Stanach"]),
+    ])
+    def test_11299_leaves_unmatched_groups_unchanged(self, country, bare_type, name, variants):
+        from copy import deepcopy
+
+        from library.entity_service import _apply_bare_stany
+
+        groups = {(bare_type, name): {"count": 1, "variants": variants, "raw_lemmas": [name]}}
+        if country:
+            groups[("placeName", "Stany Zjednoczone")] = {
+                "count": 11, "variants": ["Stany Zjednoczone"], "raw_lemmas": ["Stany Zjednoczone"],
+            }
+        before = deepcopy(groups)
+        _apply_bare_stany(groups, 11299)
+        assert groups == before
