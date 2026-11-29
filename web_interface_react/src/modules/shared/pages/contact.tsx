@@ -16,6 +16,7 @@ import ContactPhotoHistory from "../components/ContactPhotoHistory";
 import ContactFamilyForm from "../components/ContactFamilyForm";
 import InfoTip from "../components/InfoTip";
 import SkillHint from "../components/SkillHint";
+import SudopLink from "../components/SudopLink";
 import AddressMapMenu from "../components/AddressMapMenu";
 import { parsePartialDateInput, partialDateToDisplay } from "../services/partialDate";
 
@@ -2169,6 +2170,7 @@ const Contact = () => {
                         Sprawdź w KRS ↗
                       </a>
                     )}
+                    {org.nip && <SudopLink style={{ color: "#2b6cb0" }} />}
                     {mode === "edit" && (
                       <select
                         value={org.registry ?? ""}
