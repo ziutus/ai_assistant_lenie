@@ -1,5 +1,6 @@
 """Resolution and review of office mentions. No LLM calls."""
 import hashlib
+import logging
 import re
 from datetime import date
 
@@ -12,6 +13,34 @@ from library.office_vocabulary import VOCABULARY, detect_mentions, sentence_at
 from library.relation_extraction import normalized
 from library.text_functions import detect_chapters
 from library.timeline_events import _editor_chapter
+
+logger = logging.getLogger(__name__)
+
+
+# The only texts the API returns for a refused request or a failed lookup: exception messages never reach a client.
+INPUT_MESSAGES = {
+    "year": "Rok musi mieścić się w zakresie 1800–rok publikacji + 1",
+    "fields": "Nieznane lub nieprawidłowe pola",
+    "mention": "Nieprawidłowe stanowisko lub rozdział",
+    "phrase": "Fraza nie występuje w rozdziale",
+    "country": "Wybierz znany kraj (slug tagu kraj-)",
+    "chancellor": "Kanclerz: wybierz Niemcy lub Austrię",
+    "quote": "Cytat musi zawierać frazę i występować w rozdziale",
+    "json": "Wymagany obiekt JSON",
+    "chapter": "Nieprawidłowy rozdział",
+    "one_person": "Wybierz jedną osobę",
+    "candidate": "Wybierz osobę z listy kandydatów",
+    "person": "Nieprawidłowa osoba",
+    "status": "Nieprawidłowy status",
+    "no_person": "Najpierw wybierz rozpoznaną osobę",
+}
+LOOKUP_WARNING = "Nie udało się pobrać danych Wikidata"
+
+
+class OfficeInputError(ValueError):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
 
 
 def mention_hash(phrase, quote):
@@ -31,7 +60,7 @@ def time_reference(sentence, manual_year, publication, period=None):
     upper = publication.year + 1 if publication else date.today().year + 1
     if manual_year is not None:
         if type(manual_year) is not int or not 1800 <= manual_year <= upper:
-            raise ValueError("Rok musi mieścić się w zakresie 1800–rok publikacji + 1")
+            raise OfficeInputError("year")
         return date(manual_year, 1, 1), date(manual_year, 12, 31), "manual_year", f"rok {manual_year} wskazany ręcznie"
     pattern = r"\b(?:w|od|do|z|przed|po|roku)\s+(\d{4})\b|\b(\d{4})\s*(?:r\.|roku\b)"
     years = {int(a or b) for a, b in re.findall(pattern, sentence, re.I)}
@@ -81,8 +110,9 @@ def resolve(session, doc, row):
     try:
         candidates = holders(row.office_code, slug_to_name(row.country_slug) if row.country_slug else None,
                              start, end, publication=basis == "publication_date")
-    except OfficeLookupError as exc:
-        return str(exc)
+    except OfficeLookupError:
+        logger.warning("office holder lookup failed for document %s", doc.id, exc_info=True)
+        return LOOKUP_WARNING
     for candidate in candidates:
         candidate["person_id"] = match_person(session, candidate)
     row.candidates = candidates
@@ -97,18 +127,18 @@ def choose_candidate(row, candidate):
 
 def create(session, doc, data):
     if set(data) - {"chapter_position", "phrase", "anchor_quote", "office_code", "country_slug"}:
-        raise ValueError("Nieznane pola")
+        raise OfficeInputError("fields")
     pos, phrase, code = data.get("chapter_position"), data.get("phrase"), data.get("office_code")
     if type(pos) is not int or pos < 0 or not isinstance(phrase, str) or not phrase.strip() or code not in VOCABULARY:
-        raise ValueError("Nieprawidłowe stanowisko lub rozdział")
+        raise OfficeInputError("mention")
     text = _editor_chapter(doc, pos)["text"]
     if phrase not in text:
-        raise ValueError("Fraza nie występuje w rozdziale")
+        raise OfficeInputError("phrase")
     country = data.get("country_slug")
     if VOCABULARY[code][1] and (not isinstance(country, str) or not slug_to_name(country)):
-        raise ValueError("Wybierz znany kraj (slug tagu kraj-)")
+        raise OfficeInputError("country")
     if code == "kanclerz" and country not in ("niemcy", "austria"):
-        raise ValueError("Kanclerz: wybierz Niemcy lub Austrię")
+        raise OfficeInputError("chancellor")
     if not VOCABULARY[code][1]:
         country = None
     quote = data.get("anchor_quote")
@@ -116,7 +146,7 @@ def create(session, doc, data):
         offset = text.index(phrase)
         quote = sentence_at(text, offset, offset + len(phrase))
     if not isinstance(quote, str) or quote not in text or phrase not in quote:
-        raise ValueError("Cytat musi zawierać frazę i występować w rozdziale")
+        raise OfficeInputError("quote")
     digest = mention_hash(phrase, quote)
     existing = session.scalar(select(DocumentOfficeMention).where(
         DocumentOfficeMention.document_id == doc.id, DocumentOfficeMention.chapter_position == pos,

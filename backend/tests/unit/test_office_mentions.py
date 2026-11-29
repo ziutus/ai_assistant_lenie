@@ -162,7 +162,8 @@ def test_preserve_decisions_and_lookup_failure(session, monkeypatch):
     def fail(*a, **kw):
         raise wd.OfficeLookupError("Wikidata niedostępna")
     monkeypatch.setattr(svc, "holders", fail)
-    assert svc.detect(session, doc, 0) == ["premier Norwegii: Wikidata niedostępna"]
+    # The exception text stays in the log; the caller gets the fixed warning.
+    assert svc.detect(session, doc, 0) == [f"premier Norwegii: {svc.LOOKUP_WARNING}"]
     row = session.scalar(select(DocumentOfficeMention))
     assert row.person_name is None and row.candidates == []
 

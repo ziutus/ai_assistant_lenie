@@ -20,8 +20,11 @@ def failure(exc):
     get_scoped_session().rollback()
     if isinstance(exc, IntegrityError):
         return jsonify(status="error", message="Stanowisko lub osoba już istnieje"), 409
+    if isinstance(exc, service.OfficeInputError):
+        return jsonify(status="error", message=service.INPUT_MESSAGES.get(exc.code, "Nieprawidłowe żądanie")), 400
     if isinstance(exc, (ValueError, HTTPException)):
-        return jsonify(status="error", message=str(exc) if isinstance(exc, ValueError) else "Nieprawidłowe żądanie"), 400
+        logger.info("office mention request refused", exc_info=True)
+        return jsonify(status="error", message="Nieprawidłowe żądanie lub brak rozdziału"), 400
     if isinstance(exc, LookupError):
         return jsonify(status="error", message="Nie znaleziono rekordu"), 404
     logger.exception("Office mention request failed")
@@ -38,7 +41,7 @@ def require(model, identifier):
 def body():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
-        raise ValueError("Wymagany obiekt JSON")
+        raise service.OfficeInputError("json")
     return data
 
 
@@ -60,7 +63,7 @@ def listing(doc_id):
     require(Document, doc_id)
     chapter = request.args.get("chapter")
     if chapter is not None and (not chapter.isdigit()):
-        raise ValueError("Nieprawidłowy rozdział")
+        raise service.OfficeInputError("chapter")
     return jsonify(status="success", items=items(doc_id, int(chapter) if chapter is not None else None))
 
 
@@ -86,9 +89,9 @@ def create(doc_id):
 def patch(identifier):
     row, data = require(DocumentOfficeMention, identifier), body()
     if not data or set(data) - {"status", "manual_year", "person_id", "candidate_qid"}:
-        raise ValueError("Nieprawidłowe pola")
+        raise service.OfficeInputError("fields")
     if "candidate_qid" in data and "person_id" in data:
-        raise ValueError("Wybierz jedną osobę")
+        raise service.OfficeInputError("one_person")
     session = get_scoped_session()
     warning = None
     if "manual_year" in data:
@@ -97,16 +100,16 @@ def patch(identifier):
     if "candidate_qid" in data:
         candidate = next((c for c in row.candidates if c["qid"] == data["candidate_qid"]), None)
         if candidate is None:
-            raise ValueError("Wybierz osobę z listy kandydatów")
+            raise service.OfficeInputError("candidate")
         service.choose_candidate(row, candidate)
     if "person_id" in data:
         if type(data["person_id"]) is not int:
-            raise ValueError("Nieprawidłowa osoba")
+            raise service.OfficeInputError("person")
         person = require(Person, data["person_id"])
         row.person_id, row.person_name, row.wikidata_qid = person.id, person.canonical_name, person.wikidata_qid
     if "status" in data:
         if data["status"] not in ("proposed", "confirmed", "rejected"):
-            raise ValueError("Nieprawidłowy status")
+            raise service.OfficeInputError("status")
         row.status = data["status"]
     session.commit()
     return jsonify(status="success", item=service.serialize(row), warnings=[warning] if warning else [])
@@ -125,7 +128,7 @@ def add_person(identifier):
     session = get_scoped_session()
     row = require(DocumentOfficeMention, identifier)
     if not row.person_name or not row.wikidata_qid:
-        raise ValueError("Najpierw wybierz rozpoznaną osobę")
+        raise service.OfficeInputError("no_person")
     person = session.scalar(select(Person).where(Person.wikidata_qid == row.wikidata_qid))
     if person is None:
         existing = service.match_person(session, {"qid": row.wikidata_qid, "name": row.person_name})
