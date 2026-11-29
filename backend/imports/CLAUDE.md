@@ -569,6 +569,8 @@ python imports/create_country_organizations.py            # dry-run (default): c
 python imports/create_country_organizations.py --apply
 ```
 
+- `evaluate_common_word_media.py` — read-only common-word media evaluation on labelled real/invented fixture cases; `--model`, `--repeat`; per-case verdicts and accuracy (model calls may record usage).
+
 ### `evaluate_person_context.py`
 
 Runs the real one-word person classifier (`library/person_context_classifier.py`, Bielik via `NER_CONTEXT_MODEL`) on `tests/fixtures/person_context_cases.json` — real contexts of doc #11274, each case labelled `person` / `not_person` — and prints, per run, the real persons it would wrongly drop (`harmful`) and the non-persons it would keep (`missed`). `--shuffle --repeat N` changes the batch composition every run (a verdict depends on the neighbours), `--single-pass` skips the confirming second pass, `--prompt-file F` swaps the system prompt, `--model M` the model, `--verbose` prints the rationale of every wrong verdict. Makes paid LLM calls (usage rows with no document id); no database writes otherwise.

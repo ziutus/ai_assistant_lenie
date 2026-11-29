@@ -550,6 +550,18 @@ def _apply_org_descriptors(
         logger.info("NER folded organization %r into %r in doc %s", short, full, document_id)
 
 
+def _apply_common_word_media(
+    groups: dict[tuple[str, str], dict], text: str, title: str, document_id: int,
+) -> None:
+    """Supplement NER with context-confirmed common-word media mentions."""
+    try:
+        from library.common_word_media import merge_confirmed_media
+
+        merge_confirmed_media(groups, text, title, document_id)
+    except (Exception, SystemExit):
+        logger.warning("Common-word media step failed for document %s", document_id, exc_info=True)
+
+
 def _fold_form(value: str) -> str:
     return unidecode(value or "").strip().casefold()
 
@@ -689,6 +701,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         )
         _apply_org_short_names(groups, text, getattr(doc, "title", None) or "", document_id)
         _apply_org_descriptors(groups, text, getattr(doc, "title", None) or "", document_id)
+        _apply_common_word_media(groups, text, getattr(doc, "title", None) or "", document_id)
         if merged_orgs:
             logger.info("NER compound organization names merged %d groups for doc %s", len(merged_orgs), document_id)
 

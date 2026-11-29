@@ -215,8 +215,9 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T43 | Odmiana skrótu zapisana przez STT jak osobne słowo (`AIU` zamiast `AI-u`) | polski miejscownik/dopełniacz skrótu AI jest zapisany przez transkrypcję jako jeden wyraz wielkimi literami; spaCy typuje go jako `orgName`, a rejestr organizacji tworzy osobną organizację zamiast liczyć wzmiankę jako „AI” | „zrobione w AIU, Photoshopie”, „w AIU, znaczy w Open AI” | E067 |
 | T44 | Nazwa miejsca przekręcona przez STT, nieznana geokoderowi | transkrypcja zapisuje zagraniczną nazwę fonetycznie („Głasaw”, „Gasaw Sinaloa” zamiast Guasave); spaCy i klasyfikator kontekstu słusznie widzą miejsce, ale geokoder go nie zna (`resolved=false`), więc brak punktu na mapie i tagu `miejsce-*` | „operacji w Gasaw Sinaloa” | E068 |
 | T45 | Rzeczownik pospolity z wielkiej litery jako organizacja, bez weryfikacji kontekstu | spaCy bierze wielką literę na początku zdania za nazwę własną i typuje `orgName`; w odróżnieniu od osób i miejsc organizacje nie miały oceny kontekstu, a rejestr tworzy organizację z każdej nowej nazwy | „Aresztowania zapoczątkowały walkę…”, „baobabu”, „demokrata” | E069 |
+| T46 | Nazwa medium będąca pospolitym słowem | stacja nazywana jednym zwykłym słowem („Republika”), w transkrypcji małą literą — spaCy nie widzi encji, a rozstrzygnąć może tylko kontekst; globalny alias byłby błędem | „macie państwo republikę TVN do wyboru” | E073 |
 
-Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T46,
+Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T47,
 ...) zamiast naciągać istniejącą.
 
 ## Szablon wpisu
@@ -1039,4 +1040,16 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** w dok. #11287 klasyfikator organizacji nie wydał werdyktu dla tej nazwy (prawdopodobnie dlatego, że rejestr już ją znał); brakowało mechanizmu przypisującego opisowe określenie do organizacji z tego samego dokumentu.
 - **Poprawka:** oba. Dane — `ner_exclusions` 38 i 39 (`orgName` „sojusz”, „Sojuszu”, globalnie), usunięte wiersze 14298, 21997, 24101, 42373, w SQL powiązanie 739 i źródło 223, organizacja 761 przez `DELETE /organizations/761`. Kod — `library/org_descriptors.py`: zamknięta lista form, model wybiera organizację z dokumentu albo nic, bez globalnych aliasów; potwierdzone określenia nie uruchamiają wykluczeń ani korekt.
 - **Test regresyjny:** `backend/tests/unit/test_org_descriptors.py`, `TestOrgDescriptors` w `backend/tests/unit/test_entity_service.py`.
+- **Status:** żywy bug naprawiony w kodzie; dane naprawione.
+
+### E073 — „republikę” (Telewizja Republika) w ogóle nie jest encją (dok. #11299, PR n/d, 2026-11-29)
+
+- **Typ encji:** orgName
+- **Kategoria:** T46 — nazwa medium będąca pospolitym słowem
+- **Zdanie źródłowe:** „Jeżeli ktoś ma potrzebę oglądania propagandy, to macie państwo republikę TVN do wyboru, do koloru.”
+- **Objaw:** z dwóch stacji encją był tylko „TVN”. W rejestrze osobne wpisy „Republika”, „Telewizja Republika” i „TV Republika” oraz globalne aliasy „Republikę”, „Republiki”, „Republiką”.
+- **Przyczyna źródłowa:** transkrypcja ma małą literę i brak przecinka, spaCy widzi rzeczownik (a `ner_client` odrzuca formy z małej litery). Po zmianie na „Republikę, TVN” model zwraca `orgName`. Aliasy z odmian pospolitego słowa powstały automatycznie (`ner_observed`).
+- **Poprawka:** oba. Dane — wpisy 2009 i 2016 scalone do 2014, usunięte globalne aliasy samego słowa, w #11299 ręczna encja, link do Wikipedii. Kod — `library/common_word_media.py`: zamknięta lista form, filtry bez modelu (dłuższe nazwy państw i firm, sygnał medialny), werdykt Bielika dla każdej wzmianki, bez globalnych aliasów.
+- **Pomiar (Bielik v3.0, 2026-11-29):** pierwszy prompt nie rozpoznał telewizji w żadnym z dwóch prawdziwych zdań. Po poprawkach (krótki prompt z przykładami, bez tytułu dokumentu, schemat ograniczony do identyfikatorów paczki, bo model dopisywał nieistniejącą wzmiankę) werdykty w zestawie: 5 z 5; pełne dokumenty: #11299 1 z 1, #11293 18 z 21 gołych wzmianek, #11294, #9360, #9375 bez kandydatów. Pojedyncze zdanie bez sygnału medialnego („Republika zamknęła stratą”) trafia do modelu tylko, gdy dokument zawiera „TV/Telewizja Republika”.
+- **Test regresyjny:** `backend/tests/unit/test_common_word_media.py`, `backend/tests/fixtures/common_word_media_cases.json`.
 - **Status:** żywy bug naprawiony w kodzie; dane naprawione.
