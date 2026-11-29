@@ -36,7 +36,8 @@ _GEO_FEATURE_DATA: list[tuple[str, tuple[str, ...]]] = [
     ("Morze Śródziemne", ("morz* srodziemn*",)),
     ("Morze Bałtyckie", ("morz* baltyck*",)),
     ("Morze Północne", ("morz* polnocn*",)),
-    ("Morze Kaspijskie", ("morz* kaspijsk*",)),
+    # "kaspinsk*": speech-to-text spelling "Kaspińskim" (doc #11299, also #9380, #11222).
+    ("Morze Kaspijskie", ("morz* kaspijsk*", "morz* kaspinsk*")),
     ("Morze Arabskie", ("morz* arabski*",)),
     ("Morze Żółte", ("morz* zolt*",)),
     ("Morze Południowochińskie", ("morz* poludniowochinsk*",)),

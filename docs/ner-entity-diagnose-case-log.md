@@ -218,8 +218,9 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T46 | Nazwa medium będąca pospolitym słowem | stacja nazywana jednym zwykłym słowem („Republika”), w transkrypcji małą literą — spaCy nie widzi encji, a rozstrzygnąć może tylko kontekst; globalny alias byłby błędem | „macie państwo republikę TVN do wyboru” | E073 |
 | T47 | Nazwisko wchłonięte przez „miejsce” o tej samej pisowni | spaCy raz typuje obce nazwisko jako osobę, raz jako miejsce; reguła łączenia (przy remisie lub przewadze miejsca) kasuje osobę, a klasyfikator kontekstu potem odrzuca miejsce i osoby nic nie przywraca | „szczytu europejskiego Meloni wczoraj ostrzegła” | E074 |
 | T48 | Krótka forma nazwy kraju jako osobne miejsce | tekst raz pisze pełną nazwę, potem skraca ją do jednego słowa („w Stanach”); gazetteer zna tylko pełną nazwę, więc powstają dwa miejsca. Samo słowo jest dwuznaczne (stany jako jednostki, wieś Stany), więc rozstrzyga wielka litera i pełna nazwa w tym samym dokumencie | „ucieczki do rodzin w Stanach bądź Wielkiej Brytanii” | E075 |
+| T49 | Przymiotnik z nazwy morza jako osoba (błąd STT i mała litera) | span spaCy nie obejmuje „morzu” pisanego małą literą, więc zostaje sam przymiotnik: przekręcony („Kaspińskim”) wygląda jak nazwisko, poprawny („Kaspijskim”) odrzuca filtr POS; gazetteer mórz nie dostaje pełnej frazy | „na morzu Kaspińskim” | E076 |
 
-Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T49,
+Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T50,
 ...) zamiast naciągać istniejącą.
 
 ## Szablon wpisu
@@ -1077,3 +1078,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** oba. Kod — `entity_service._apply_bare_stany()`: deterministycznie, tylko formy wielką literą i tylko przy grupie „Stany Zjednoczone” w tym samym dokumencie; bez globalnych aliasów. Dane — dok. #11299 i pozostałe dokumenty poprawią się po wdrożeniu przy najbliższym odświeżeniu NER.
 - **Test regresyjny:** `backend/tests/unit/test_entity_service.py::TestBareStany`.
 - **Status:** żywy bug naprawiony w kodzie; dane czekają na wdrożenie i odświeżenie NER.
+
+### E076 — „na morzu Kaspińskim” jako osoba „Kaspiński” (dok. #11299, PR #n/d, 2026-11-29)
+
+- **Typ encji:** persName (powinno być geogName/placeName)
+- **Kategoria:** T49 — przymiotnik z nazwy morza jako osoba (błąd STT i mała litera)
+- **Zdanie źródłowe:** „Pierwszą taką próbą, przypomnijmy, był atak na irańskie statki, czy na irańskie jeden lub dwa statki na morzu Kaspińskim, gdzie no godziny podobno, jak przynajmniej twierdzą źródła te amerykańskie oraz kraju z gwiazdką, dzieliły od ostrzelania przez Iran Odessy rakietami dalekiego zasięgu”
+- **Objaw:** osoba „Kaspiński”, brak encji „Morze Kaspijskie”. Formy „Morze Kaspińskie” są w 10 dokumentach kanału.
+- **Przyczyna źródłowa:** spaCy zwraca sam „Kaspińskim” jako `persName` (bez „morzu”), a klasyfikator osób potwierdził go z pewnością `high`; `geo_feature_gazetteer` działa tylko na spanach miejsc i znał wyłącznie `morz* kaspijsk*`. Poprawne „na morzu Kaspijskim” też ginie (span `ADJ`).
+- **Poprawka:** oba. Dane — `ner_gazetteer_entries` id 30 (`place_mention`, „Morze Kaspijskie”, oba wzorce) i `ner_exclusions` id 40 (`persName` „Kaspiński”, zakres autora). Kod — wariant `morz* kaspinsk*` w `geo_feature_gazetteer.py`.
+- **Test regresyjny:** `backend/tests/unit/test_geo_feature_gazetteer.py`.
+- **Status:** żywy bug naprawiony w kodzie i danych.
