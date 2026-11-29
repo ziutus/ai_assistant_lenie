@@ -566,7 +566,91 @@ def _fold_form(value: str) -> str:
     return unidecode(value or "").strip().casefold()
 
 
-def _drop_persons_named_like_places(groups: dict) -> list[str]:
+def _registry_surnames(session, spellings: set[str]) -> set[str]:
+    """Match only colliding spellings to verified canonical last tokens, never aliases."""
+    from library.db.models import Person
+
+    if not spellings:
+        return set()
+    # Fold in Python: SQL lower/unaccent does not reproduce unidecode's folding.
+    # A savepoint keeps a failed SELECT from poisoning the refresh transaction.
+    try:
+        with session.begin_nested():
+            names = session.execute(
+                select(Person.canonical_name).where(Person.wikidata_qid.is_not(None))
+            ).scalars().all()
+        return {
+            _fold_form(tokens[-1]) for name in names
+            if len(tokens := name.split()) > 1 and _fold_form(tokens[-1]) in spellings
+        }
+    except Exception:
+        logger.warning("NER registry surname lookup failed; using person/place counts", exc_info=True)
+        return set()
+
+
+def _is_gazetteer_name(form: str) -> bool:
+    from library.city_gazetteer import canonical_city_name
+    from library.geo_feature_gazetteer import canonical_geo_feature_name
+    from library.geopolitical_region_gazetteer import canonical_geopolitical_region_name
+    from library.historical_state_gazetteer import canonical_historical_state_name
+    from library.ner_normalization import canonical_country_for_surface
+    from library.region_gazetteer import canonical_region_name
+
+    # The Polish country gazetteer covers Jordania, but not its English name.
+    # Preserve this geographic homonym even when Michael Jordan is registered.
+    if _fold_form(form) == "jordan":
+        return True
+    return any(lookup(form) is not None for lookup in (
+        canonical_country_for_surface, canonical_city_name, canonical_region_name,
+        canonical_geo_feature_name, canonical_geopolitical_region_name, canonical_historical_state_name,
+    ))
+
+
+def _fold_places_into_registry_surnames(groups: dict, session) -> set[tuple]:
+    collisions = {}
+    places = {}
+    for key, group in groups.items():
+        if key[0] not in PLACE_TYPES:
+            continue
+        forms = [key[1], *group.get("variants", []), *group.get("raw_lemmas", [])]
+        if any(len(form.split()) != 1 or _is_gazetteer_name(form) for form in forms):
+            continue
+        for form in (key[1], *group.get("variants", [])):
+            places.setdefault(_fold_form(form), []).append(key)
+    for key, group in groups.items():
+        if key[0] != "persName":
+            continue
+        forms = [key[1], *group.get("variants", [])]
+        if any(len(form.split()) != 1 for form in forms):
+            continue
+        for form in forms:
+            folded = _fold_form(form)
+            if folded in places and not _is_gazetteer_name(form):
+                collisions.setdefault(key, {})[folded] = places[folded]
+    surnames = _registry_surnames(session, {form for matches in collisions.values() for form in matches})
+    winners = set()
+    for key, matches in collisions.items():
+        for form, place_keys in matches.items():
+            if form not in surnames:
+                continue
+            for place_key in place_keys:
+                place = groups.pop(place_key, None)
+                if place is None:
+                    continue
+                person = groups[key]
+                person["count"] += place["count"]
+                for field in ("variants", "raw_lemmas"):
+                    known = {value.casefold() for value in person.get(field, [])}
+                    for value in place.get(field, []):
+                        if value.casefold() not in known:
+                            person.setdefault(field, []).append(value)
+                            known.add(value.casefold())
+                winners.add(key)
+                logger.info("NER folded %s %r into registry surname persName %r", *place_key, key[1])
+    return winners
+
+
+def _drop_persons_named_like_places(groups: dict, session=None) -> list[str]:
     """Fold a one-word persName into the place group that has the same spelling in the same document.
 
     spaCy tags one word differently from sentence to sentence ("Marib" 3x person, 3x place in doc #11263) and the
@@ -574,7 +658,9 @@ def _drop_persons_named_like_places(groups: dict) -> list[str]:
     mentions than the place group, the document talks about the place: its mentions and spellings move to the place
     group and the person group disappears before anything is resolved or stored. A full name (two or more words)
     is never touched, and a person that is mentioned more often than the place is kept.
+    With a session, verified registry surnames take precedence over non-gazetteer places.
     """
+    winners = _fold_places_into_registry_surnames(groups, session) if session is not None else set()
     place_by_form: dict[str, tuple] = {}
     for key, group in groups.items():
         if key[0] in PLACE_TYPES:
@@ -582,7 +668,7 @@ def _drop_persons_named_like_places(groups: dict) -> list[str]:
                 place_by_form.setdefault(_fold_form(form), key)
     dropped = []
     for key in list(groups):
-        if key[0] != "persName":
+        if key[0] != "persName" or key in winners:
             continue
         group = groups[key]
         forms = [key[1], *group.get("variants", [])]
@@ -693,7 +779,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # A bare "Zatoka" next to the document's only named "Zatoka Perska" is that feature (model-confirmed).
         _apply_generic_geo_heads(groups, text, getattr(doc, "title", None) or "", document_id)
         # "Marib" tagged as a person in some sentences and as a place in others is the place.
-        for dropped in _drop_persons_named_like_places(groups):
+        for dropped in _drop_persons_named_like_places(groups, session=session):
             logger.info("NER dropped persName %r: the same spelling is a place in doc %s", dropped, document_id)
 
         merged_orgs = merge_compound_org_names(

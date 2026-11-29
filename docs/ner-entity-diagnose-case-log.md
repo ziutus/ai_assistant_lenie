@@ -216,8 +216,9 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T44 | Nazwa miejsca przekręcona przez STT, nieznana geokoderowi | transkrypcja zapisuje zagraniczną nazwę fonetycznie („Głasaw”, „Gasaw Sinaloa” zamiast Guasave); spaCy i klasyfikator kontekstu słusznie widzą miejsce, ale geokoder go nie zna (`resolved=false`), więc brak punktu na mapie i tagu `miejsce-*` | „operacji w Gasaw Sinaloa” | E068 |
 | T45 | Rzeczownik pospolity z wielkiej litery jako organizacja, bez weryfikacji kontekstu | spaCy bierze wielką literę na początku zdania za nazwę własną i typuje `orgName`; w odróżnieniu od osób i miejsc organizacje nie miały oceny kontekstu, a rejestr tworzy organizację z każdej nowej nazwy | „Aresztowania zapoczątkowały walkę…”, „baobabu”, „demokrata” | E069 |
 | T46 | Nazwa medium będąca pospolitym słowem | stacja nazywana jednym zwykłym słowem („Republika”), w transkrypcji małą literą — spaCy nie widzi encji, a rozstrzygnąć może tylko kontekst; globalny alias byłby błędem | „macie państwo republikę TVN do wyboru” | E073 |
+| T47 | Nazwisko wchłonięte przez „miejsce” o tej samej pisowni | spaCy raz typuje obce nazwisko jako osobę, raz jako miejsce; reguła łączenia (przy remisie lub przewadze miejsca) kasuje osobę, a klasyfikator kontekstu potem odrzuca miejsce i osoby nic nie przywraca | „szczytu europejskiego Meloni wczoraj ostrzegła” | E074 |
 
-Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T47,
+Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T48,
 ...) zamiast naciągać istniejącą.
 
 ## Szablon wpisu
@@ -1052,4 +1053,15 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** oba. Dane — wpisy 2009 i 2016 scalone do 2014, usunięte globalne aliasy samego słowa, w #11299 ręczna encja, link do Wikipedii. Kod — `library/common_word_media.py`: zamknięta lista form, filtry bez modelu (dłuższe nazwy państw i firm, sygnał medialny), werdykt Bielika dla każdej wzmianki, bez globalnych aliasów.
 - **Pomiar (Bielik v3.0, 2026-11-29):** pierwszy prompt nie rozpoznał telewizji w żadnym z dwóch prawdziwych zdań. Po poprawkach (krótki prompt z przykładami, bez tytułu dokumentu, schemat ograniczony do identyfikatorów paczki, bo model dopisywał nieistniejącą wzmiankę) werdykty w zestawie: 5 z 5; pełne dokumenty: #11299 1 z 1, #11293 18 z 21 gołych wzmianek, #11294, #9360, #9375 bez kandydatów. Pojedyncze zdanie bez sygnału medialnego („Republika zamknęła stratą”) trafia do modelu tylko, gdy dokument zawiera „TV/Telewizja Republika”.
 - **Test regresyjny:** `backend/tests/unit/test_common_word_media.py`, `backend/tests/fixtures/common_word_media_cases.json`.
+- **Status:** żywy bug naprawiony w kodzie; dane naprawione.
+
+### E074 — „Meloni” wchłonięta przez miejsce, „Melonii” jako organizacja (dok. #11299, PR #TBD, 2026-11-29)
+
+- **Typ encji:** persName (błędnie także placeName i orgName)
+- **Kategoria:** T47 — nazwisko wchłonięte przez „miejsce” o tej samej pisowni (oraz błąd pisowni z transkrypcji)
+- **Zdanie źródłowe:** „Premier Włoch Melonii jest z Furią zresztą potępiła Ukrainę za ataki na rosyjskie okręty na Morzu Śródziemnym.” oraz „Występując na marginesie szczytu europejskiego Meloni wczoraj ostrzegła…”
+- **Objaw:** jedna osoba rozbita na `orgName` „melonii” (organizacja 2044), `placeName` „Meloni” (przysiółek w Chorwacji, odrzucony) i `persName` „melonii” bez powiązania z rejestrem.
+- **Przyczyna źródłowa:** STT zapisał „Melonii”, co dało dwie grupy lematów i `orgName` w pierwszym zdaniu. `_drop_persons_named_like_places()` przy remisie 1:1 przeniósł osobę „meloni” do miejsca; klasyfikator kontekstu odrzucił miejsce. Wikidata dla „melonii” zwraca tylko „MELONii”, więc wzmianka została pominięta, choć rejestr zna „Giorgia Meloni”.
+- **Poprawka:** oba. Kod — gdy ta sama pisownia jest osobą i miejscem, a jest ostatnim członem wieloczłonowej nazwy osoby z rejestru z `wikidata_qid`, osoba przejmuje wzmianki miejsca (`entity_service._fold_places_into_registry_surnames()`); wyjątki: nazwy z gazetteerów, formy wielowyrazowe, jednoczłonowe nazwy w rejestrze („Marib”). Dane — korekta pisowni w dokumencie, alias w glosariuszu kanału, odświeżenie NER, usunięcie organizacji 2044.
+- **Test regresyjny:** `backend/tests/unit/test_entity_surname_beats_place.py`.
 - **Status:** żywy bug naprawiony w kodzie; dane naprawione.
