@@ -13,7 +13,7 @@ from library import entity_relations_service as svc
 from library import entity_relation_routes as routes
 from library.db.engine import Base
 from library.db.models import (
-    Document, DocumentEntity, DocumentOrganization, DocumentPerson, EntityRelation, EntityRelationEvidence,
+    Document, DocumentEntity, DocumentOfficeMention, DocumentOrganization, DocumentPerson, EntityRelation, EntityRelationEvidence,
     Organization, OrganizationAlias, OrganizationCountry, Person, PersonAlias, PersonTerritory,
 )
 from tests.unit.geo_sqlite_support import make_engine
@@ -26,7 +26,7 @@ def session():
                              (EntityRelation, EntityRelationEvidence, OrganizationCountry, PersonTerritory)])
     with engine.begin() as conn:
         for model in (Document, DocumentEntity, DocumentOrganization, DocumentPerson, Person, PersonAlias,
-                      Organization, OrganizationAlias):
+                      Organization, OrganizationAlias, DocumentOfficeMention):
             columns = ["id INTEGER PRIMARY KEY"] + [c.name for c in model.__table__.columns if c.name != "id"]
             conn.execute(text(f"CREATE TABLE {model.__tablename__} ({', '.join(columns)})"))
         conn.execute(text("INSERT INTO persons (id, canonical_name, wikidata_qid) VALUES "

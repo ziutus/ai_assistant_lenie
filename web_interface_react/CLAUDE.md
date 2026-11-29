@@ -111,6 +111,14 @@ The noun "zdarzenie" is not used in labels. Promotion paths into the registry: a
 alias — `POST /geo_events` + the same link; an edition-specific title and an optional date go in the form, because
 "Konwencja Demokratów" is several events).
 
+### Offices (`/ner/:id`, `/read/:id`)
+
+`components/OfficesPanel` (per content chapter on `/ner/:id`, next to the period panel) runs "Wykryj stanowiska"
+(`POST /document/:id/chapter/:pos/offices/detect`, no LLM) and reviews the rows: Zatwierdź / Odrzuć / Przywróć, a
+year with "Przelicz", a candidate or another registry person, "Dodaj do rejestru osób", delete. Selected text has
+"To stanowisko…". Non-rejected phrases are highlighted ("Stanowiska") and, in the reader, get the dotted tooltip
+with the person and the reason; "(przypuszczenie)" marks a row nobody confirmed.
+
 ### Per-chapter analyses: model choice
 
 Tone (`TonePanel`), historical period (`TimePeriodsPanel`, both in the `/read/:id` sidebar) and dated events

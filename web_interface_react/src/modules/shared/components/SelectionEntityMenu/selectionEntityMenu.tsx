@@ -1,6 +1,8 @@
 import React from "react";
 import axios from "axios";
 import { copyText } from "../../utils/copyText";
+import { OfficeError, officeError } from "../OfficesPanel/officesPanel";
+import type { RequestErrorInfo } from "../../utils/requestError";
 
 export type AddableEntityType = "persName" | "orgName" | "placeName" | "eventName" | "productName" | "conceptName";
 
@@ -29,6 +31,7 @@ interface Props {
   headers: Record<string, string>;
   // The document's channel (byline); enables the channel-only scope of a transcript fix.
   byline?: string;
+  chapterPosition?: number;
   onClose: () => void;
   onAdded: (message: string) => void;
 }
@@ -37,7 +40,30 @@ interface Props {
 // or place (POST /document/:id/entities/add_mention). The name field is the canonical form; typing an
 // existing entity's name adds the fragment to it as a new surface form ("kaliningradzkiej enklawy"
 // -> "Obwód Kaliningradzki").
-const SelectionEntityMenu = ({ x, y, text, apiUrl, docId, headers, byline, onClose, onAdded }: Props) => {
+const SelectionEntityMenu = ({ x, y, text, apiUrl, docId, headers, byline, chapterPosition, onClose, onAdded }: Props) => {
+  const [officeMode, setOfficeMode] = React.useState(false);
+  const [officeCode, setOfficeCode] = React.useState("premier");
+  const [country, setCountry] = React.useState("");
+  const [officeFailure, setOfficeFailure] = React.useState<RequestErrorInfo | null>(null);
+  const [vocabulary, setVocabulary] = React.useState<{ code: string; label: string; needs_country: boolean }[]>([]);
+  const openOffices = async () => {
+    setOfficeMode(true); setOfficeFailure(null);
+    const startedAt = Date.now();
+    try { setVocabulary((await axios.get(`${apiUrl}/office_vocabulary`, { headers })).data); }
+    catch (e) { setOfficeFailure(await officeError(e, apiUrl, docId, startedAt)); }
+  };
+  const addOffice = async () => {
+    setBusy(true); setOfficeFailure(null);
+    const startedAt = Date.now();
+    try {
+      const response = await axios.post(`${apiUrl}/document/${docId}/offices`, {
+        chapter_position: chapterPosition, phrase: text, office_code: officeCode,
+        country_slug: vocabulary.find(v => v.code === officeCode)?.needs_country ? country.trim().replace(/^kraj-/, "") : null,
+      }, { headers });
+      onAdded(["Dodano stanowisko.", ...(response.data.warnings ?? [])].join(" "));
+    } catch (e) { setOfficeFailure(await officeError(e, apiUrl, docId, startedAt)); }
+    finally { setBusy(false); }
+  };
   const [name, setName] = React.useState(text);
   const [fixing, setFixing] = React.useState(false);
   // "Do słownika kanału": the selected spelling becomes an alias of a name in the channel glossary.
@@ -195,7 +221,17 @@ const SelectionEntityMenu = ({ x, y, text, apiUrl, docId, headers, byline, onClo
         border: "1px solid #94a3b8", borderRadius: 8, boxShadow: "0 4px 16px rgba(0,0,0,0.25)", fontSize: "0.9em",
       }}>
       <div style={{ marginBottom: 6 }}>Zaznaczono: <strong>„{text}”</strong></div>
-      {glossaryMode ? (
+      {chapterPosition != null && !officeMode && <button onClick={openOffices}>To stanowisko…</button>}
+      <OfficeError error={officeFailure} />
+      {officeMode ? <>
+        <label>Stanowisko <select value={officeCode} onChange={e => setOfficeCode(e.target.value)}>
+          {vocabulary.map(v => <option key={v.code} value={v.code}>{v.label}</option>)}
+        </select></label>
+        {vocabulary.find(v => v.code === officeCode)?.needs_country && <label>Kraj (slug, np. norwegia)
+          <input value={country} onChange={e => setCountry(e.target.value)} /></label>}
+        <button disabled={busy || !vocabulary.length} onClick={addOffice}>Dodaj stanowisko</button>
+        <button disabled={busy} onClick={() => setOfficeMode(false)}>Wstecz</button>
+      </> : glossaryMode ? (
         <>
           <label style={{ display: "block", marginBottom: 8 }}>
             Oznacza (nazwa w słowniku)
