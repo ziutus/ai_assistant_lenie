@@ -1042,7 +1042,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_org_descriptors.py`, `TestOrgDescriptors` w `backend/tests/unit/test_entity_service.py`.
 - **Status:** żywy bug naprawiony w kodzie; dane naprawione.
 
-### E073 — „republikę” (Telewizja Republika) w ogóle nie jest encją (dok. #11299, PR n/d, 2026-11-29)
+### E073 — „republikę” (Telewizja Republika) w ogóle nie jest encją (dok. #11299, PR #1093, 2026-11-29)
 
 - **Typ encji:** orgName
 - **Kategoria:** T46 — nazwa medium będąca pospolitym słowem
