@@ -1091,7 +1091,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_geo_feature_gazetteer.py`.
 - **Status:** żywy bug naprawiony w kodzie i danych.
 
-### E077 — „Haftara” jako osobna osoba, nazwisko bez linku (dok. #11299, PR n/d, 2026-11-29)
+### E077 — „Haftara” jako osobna osoba, nazwisko bez linku (dok. #11299, PR #1098, 2026-11-29)
 
 - **Typ encji:** persName
 - **Kategoria:** T50 — dopełniacz obcego nazwiska jako osobna osoba
@@ -1102,7 +1102,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestDocument11299PersonRepairs`.
 - **Status:** żywy bug naprawiony w kodzie; wybór między osobami o tym samym nazwisku pozostaje ręczny.
 
-### E078 — „Abdullah Hamida DBEba.” z kropką i bez osoby (dok. #11299, PR n/d, 2026-11-29)
+### E078 — „Abdullah Hamida DBEba.” z kropką i bez osoby (dok. #11299, PR #1098, 2026-11-29)
 
 - **Typ encji:** persName
 - **Kategoria:** T25 — błąd STT w tekście źródłowym (oraz kropka w spanie)
