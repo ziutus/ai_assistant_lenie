@@ -1079,7 +1079,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_entity_service.py::TestBareStany`.
 - **Status:** żywy bug naprawiony w kodzie; dane czekają na wdrożenie i odświeżenie NER.
 
-### E076 — „na morzu Kaspińskim” jako osoba „Kaspiński” (dok. #11299, PR #n/d, 2026-11-29)
+### E076 — „na morzu Kaspińskim” jako osoba „Kaspiński” (dok. #11299, PR #1097, 2026-11-29)
 
 - **Typ encji:** persName (powinno być geogName/placeName)
 - **Kategoria:** T49 — przymiotnik z nazwy morza jako osoba (błąd STT i mała litera)
