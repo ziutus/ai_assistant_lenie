@@ -520,6 +520,31 @@ def _apply_generic_geo_heads(
         logger.info("NER folded bare %r into %r in doc %s", bare, feature, document_id)
 
 
+def _apply_bare_stany(groups: dict[tuple[str, str], dict], document_id: int) -> None:
+    """Fold capitalized bare forms of Stany into an existing document-local USA place group."""
+    target_key = next(
+        (key for key in groups if key[0] in {"placeName", "geogName"} and key[1] == "Stany Zjednoczone"),
+        None,
+    )
+    if target_key is None:
+        return
+    forms = {"Stany", "Stanów", "Stanom", "Stanami", "Stanach"}
+    target = groups[target_key]
+    for key in list(groups):
+        if key[0] not in {"placeName", "geogName"}:
+            continue
+        spellings = [key[1], *groups[key].get("variants", [])]
+        if not all(form in forms for form in spellings):
+            continue
+        bare = groups.pop(key)
+        target["count"] += bare["count"]
+        for form in spellings:
+            if form not in target.setdefault("variants", []):
+                target["variants"].append(form)
+        # Like generic geo heads, preserve target lemmas: copied lemmas could exclude the whole country.
+        logger.info("NER folded bare %r into %r in doc %s", key[1], target_key[1], document_id)
+
+
 def _apply_org_short_names(
     groups: dict[tuple[str, str], dict], text: str, title: str, document_id: int,
 ) -> None:
@@ -778,6 +803,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         _apply_state_descriptors(groups, text, getattr(doc, "title", None) or "", document_id)
         # A bare "Zatoka" next to the document's only named "Zatoka Perska" is that feature (model-confirmed).
         _apply_generic_geo_heads(groups, text, getattr(doc, "title", None) or "", document_id)
+        _apply_bare_stany(groups, document_id)
         # "Marib" tagged as a person in some sentences and as a place in others is the place.
         for dropped in _drop_persons_named_like_places(groups, session=session):
             logger.info("NER dropped persName %r: the same spelling is a place in doc %s", dropped, document_id)
