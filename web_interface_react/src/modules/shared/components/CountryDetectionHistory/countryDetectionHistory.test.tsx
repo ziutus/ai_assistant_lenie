@@ -79,3 +79,11 @@ it("shows request diagnostics and retries", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Spróbuj ponownie" }));
   expect(await screen.findByText("Brak zapisanej historii wykrywania państw dla tego dokumentu.")).toBeTruthy();
 });
+
+
+it("labels channel captions runs", async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: { detections: [{ ...run, trigger: "channel_captions" }] } });
+  render(<CountryDetectionHistory {...props} />);
+  await open();
+  expect(await screen.findByText(/Automat kanału/)).toBeTruthy();
+});

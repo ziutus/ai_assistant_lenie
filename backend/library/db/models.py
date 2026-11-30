@@ -247,6 +247,7 @@ class FeedSource(Base):
     collection_id: Mapped[int | None] = mapped_column(ForeignKey("collections.id", ondelete="SET NULL"))
     tags: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'::jsonb"))
     default_topic_group_ids: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'::jsonb"))
+    auto_detect_countries: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     auto_import: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     disabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     auto_import_after: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))

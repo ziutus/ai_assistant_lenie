@@ -1,8 +1,10 @@
 """Standalone document country detection and country-tag presentation."""
 
+from sqlalchemy import func, or_, select
+
 from library import article_tagging
 from library.country_gazetteer import slug_to_name
-from library.db.models import Document
+from library.db.models import Document, FeedItem, FeedSource
 from library.llm_usage.context import document_usage_context
 
 
@@ -23,7 +25,7 @@ def country_mode_status(session, doc=None) -> dict:
                 llm_will_be_used=effective_mode == "remote" or (effective_mode == "local" and local_available))
 
 
-def auto_detect_document_countries(session, doc, text: str) -> dict:
+def auto_detect_document_countries(session, doc, text: str, trigger: str = "entity_enrichment") -> dict:
     """Add countries before person resolution; the job owns commit/rollback."""
     if countries_from_tags(doc.tags):
         return {"added": [], "reason": "existing country tags"}
@@ -52,9 +54,34 @@ def auto_detect_document_countries(session, doc, text: str) -> dict:
             existing.append(tag)
             added.append(tag[5:])
     doc.tags = ",".join(existing)
-    record_detection(session, doc.id, audit, trigger="entity_enrichment", text_source="document",
+    record_detection(session, doc.id, audit, trigger=trigger, text_source="document",
                      tags_before=tags_before, tags_added=added)
     return {"added": added, "reason": reason}
+
+
+
+def detect_channel_countries(session, doc) -> None:
+    """Detect for an opted-in channel; caller owns commit/rollback after saving captions."""
+    if countries_from_tags(doc.tags):
+        return
+    feeds = session.scalars(
+        select(FeedSource).join(FeedItem, FeedItem.feed_source_id == FeedSource.id)
+        .where(FeedItem.document_id == doc.id)
+    ).all()
+    if not feeds and doc.byline:
+        feeds = session.scalars(select(FeedSource).where(
+            FeedSource.type == "youtube_channel",
+            or_(func.lower(FeedSource.author_name) == doc.byline.lower(),
+                func.lower(FeedSource.name) == doc.byline.lower()),
+        )).all()
+    if not any(feed.auto_detect_countries for feed in feeds):
+        return
+    from library.entity_text import document_ner_text
+
+    text = document_ner_text(doc)
+    if text.strip():
+        auto_detect_document_countries(session, doc, text, trigger="channel_captions")
+        session.commit()
 
 
 def countries_from_tags(tags: str | None) -> list[dict[str, str]]:
