@@ -710,6 +710,11 @@ class PublisherDomain(Base):
 
 class Document(Base):
     __tablename__ = "documents"
+    __table_args__ = (CheckConstraint(
+        "country_llm_mode IN ('none', 'local', 'remote')", name="ck_documents_country_llm_mode",
+    ),)
+
+    country_llm_mode: Mapped[str | None] = mapped_column(String(6), nullable=True)
 
     # Primary key
     id: Mapped[int] = mapped_column(primary_key=True)

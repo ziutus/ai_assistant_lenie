@@ -101,6 +101,30 @@ def _person(person_id, name):
 
 
 class TestResolveWithTerritory:
+    def test_variant_mangled_name_goes_to_review_without_alias(self):
+        person = _person(1469, NUZAILI["canonical_name"])
+        entity = _entity("Nuzila")
+        entity.variants = ["Nuzili"]
+        session = _session([entity], [person])
+        with patch("library.person_registry._territory_people", return_value=[
+                {**NUZAILI, "aliases": ["Al-Nuzaili"]}]), \
+                patch("library.person_registry._add_alias") as alias, \
+                patch("library.wikidata_client.search_persons", return_value=[]):
+            result = resolve_document_persons(session, _doc(), "tekst")
+        assert result["linked"] == [("Nuzila", person.canonical_name, CONFIDENCE_MANUAL_REVIEW)]
+        alias.assert_not_called()
+
+    def test_exact_variant_adds_only_entity_text_as_alias(self):
+        person = _person(311, HADI["canonical_name"])
+        entity = _entity("Unknown")
+        entity.variants = ["Hadiego"]
+        session = _session([entity], [person])
+        with patch("library.person_registry._territory_people", return_value=[HADI]), \
+                patch("library.person_registry._add_alias") as alias:
+            result = resolve_document_persons(session, _doc(), "tekst")
+        assert result["linked"] == [("Unknown", person.canonical_name, CONFIDENCE_ALIAS)]
+        alias.assert_called_once_with(session, person, "Unknown")
+
     def test_surname_resolves_without_network(self):
         hadi = _person(311, HADI["canonical_name"])
         session = _session([_entity("Hadi")], [hadi])

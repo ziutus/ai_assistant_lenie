@@ -404,9 +404,9 @@ def resolve_document_persons(
             if territory_people is None:
                 territory_people = _territory_people(session, doc)
             if territory_people:
-                from library.person_territory_match import find_territory_person
+                from library.person_territory_match import find_territory_person_forms
 
-                found = find_territory_person(name, territory_people)
+                found = find_territory_person_forms(name, ent.variants, territory_people)
                 person = session.get(Person, found["id"]) if found else None
                 if person is not None:
                     if _link(session, doc.id, person, name, CONFIDENCE_ALIAS):
@@ -472,9 +472,9 @@ def resolve_document_persons(
             # 2b. A mangled name (speech-to-text slip) that sounds like exactly one person of the document's
             # territory: only a proposal, queued for review like a fuzzy match.
             if territory_people:
-                from library.person_territory_match import find_mangled_territory_person
+                from library.person_territory_match import find_territory_person_forms
 
-                found = find_mangled_territory_person(name, territory_people)
+                found = find_territory_person_forms(name, ent.variants, territory_people, mangled=True)
                 person = session.get(Person, found["id"]) if found else None
                 if person is not None:
                     if _link(session, doc.id, person, name, CONFIDENCE_MANUAL_REVIEW):

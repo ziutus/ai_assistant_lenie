@@ -145,7 +145,8 @@ def _classify(candidates: list[dict], title: str, document_id: int | None, model
     return verdicts
 
 
-def classify_country_abbreviations(text: str, title: str = "", document_id: int | None = None) -> list[dict]:
+def classify_country_abbreviations(text: str, title: str = "", document_id: int | None = None, *,
+                                   model: str | None = None) -> list[dict]:
     """Verdicts for the abbreviations found in `text`; `is_country` marks the confirmed ones.
 
     Fails open: no candidates means no LLM call, and any LLM/JSON failure confirms nothing,
@@ -155,16 +156,17 @@ def classify_country_abbreviations(text: str, title: str = "", document_id: int 
     if not candidates:
         return []
     try:
-        return _classify(candidates, title, document_id, _model())
+        return _classify(candidates, title, document_id, model if model is not None else _model())
     except Exception:  # noqa: BLE001 — a classifier failure must never fail the entity refresh
         logger.warning("Country abbreviation check failed for document %s", document_id, exc_info=True)
         return []
 
 
-def confirmed_country_abbreviations(text: str, title: str = "", document_id: int | None = None) -> dict[str, dict]:
+def confirmed_country_abbreviations(text: str, title: str = "", document_id: int | None = None, *,
+                                    model: str | None = None) -> dict[str, dict]:
     """{abbreviation: {"country", "count"}} for the abbreviations the LLM confirmed as the country."""
     return {
         verdict["abbreviation"]: {"country": verdict["country"], "count": verdict["count"]}
-        for verdict in classify_country_abbreviations(text, title, document_id)
+        for verdict in classify_country_abbreviations(text, title, document_id, model=model)
         if verdict["is_country"]
     }

@@ -110,7 +110,8 @@ def execute_entity_enrichment(session: Session, job: Job) -> dict:
     text = document_ner_text(doc)
     if not text.strip():
         return {"document_id": document_id, "skipped": "no NER text"}
-    result: dict = {"document_id": document_id, "place_tags": [], "persons_linked": 0, "pipelines": [], "warnings": []}
+    result: dict = {"document_id": document_id, "country_tags": [], "place_tags": [],
+                    "persons_linked": 0, "pipelines": [], "warnings": []}
     progress_lock = Lock()
     stages: dict[str, dict] = {}
 
@@ -168,6 +169,20 @@ def execute_entity_enrichment(session: Session, job: Job) -> dict:
             return 0, exc
         finally:
             stage_session.close()
+
+    try:
+        from library.document_countries import auto_detect_document_countries
+
+        report(session, "detect_countries", "Państwa", 0, 1)
+        country_result = auto_detect_document_countries(session, doc, text)
+        session.commit()
+        result["country_tags"] = country_result["added"]
+        if country_result.get("reason"):
+            result["country_detection_reason"] = country_result["reason"]
+        report(session, "detect_countries", "Państwa", 1, 1)
+    except Exception as exc:
+        session.rollback()
+        result["warnings"].append(f"country detection: {exc}")
 
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="entity-enrichment") as executor:
         place_future = executor.submit(verify_places)

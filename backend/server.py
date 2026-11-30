@@ -753,6 +753,30 @@ def country_detections_get(doc_id: int):
     return {"detections": list_detections(session, doc_id, limit=limit)}, 200
 
 
+@app.route('/countries/llm_mode', methods=['GET', 'PUT'])
+@app.route('/document/<int:doc_id>/countries/llm_mode', methods=['GET', 'PUT'])
+def country_detection_llm_mode(doc_id=None):
+    from library.app_settings import COUNTRY_LLM_MODES, COUNTRY_LLM_MODE_KEY, set_setting
+    from library.document_countries import country_mode_status
+
+    session = get_scoped_session()
+    doc = Document.get_by_id(session, doc_id) if doc_id is not None else None
+    if doc_id is not None and doc is None:
+        return {"message": "Document not found"}, 404
+    if request.method == 'PUT':
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or "mode" not in body or (
+            body["mode"] is not None and body["mode"] not in COUNTRY_LLM_MODES
+        ):
+            return {"message": "mode must be none, local, remote or null"}, 400
+        if doc is None:
+            set_setting(session, COUNTRY_LLM_MODE_KEY, body["mode"])
+        else:
+            doc.country_llm_mode = body["mode"]
+            session.commit()
+    return country_mode_status(session, doc), 200
+
+
 @app.route('/document/<int:doc_id>/countries/detect', methods=['POST'])
 def detect_countries_for_document(doc_id: int):
     """Detect country tags independently of chunk analysis."""

@@ -6,6 +6,57 @@ from library.db.models import Document
 from library.llm_usage.context import document_usage_context
 
 
+def local_country_model() -> str | None:
+    """Local LLM providers are planned, but none is available yet."""
+    return None
+
+
+def country_mode_status(session, doc=None) -> dict:
+    from library.app_settings import country_llm_mode
+
+    global_mode = country_llm_mode(session)
+    document_mode = getattr(doc, "country_llm_mode", None)
+    effective_mode = document_mode if document_mode is not None else global_mode
+    local_available = local_country_model() is not None
+    return dict(global_mode=global_mode, document_mode=document_mode, effective_mode=effective_mode,
+                local_available=local_available,
+                llm_will_be_used=effective_mode == "remote" or (effective_mode == "local" and local_available))
+
+
+def auto_detect_document_countries(session, doc, text: str) -> dict:
+    """Add countries before person resolution; the job owns commit/rollback."""
+    if countries_from_tags(doc.tags):
+        return {"added": [], "reason": "existing country tags"}
+    from library.country_detection_audit import record_detection
+    from library.entity_service import apply_channel_glossary_text
+
+    status = country_mode_status(session, doc)
+    mode = status["effective_mode"]
+    model = local_country_model() if mode == "local" else None
+    if mode == "remote":
+        model = article_tagging._tagging_model()
+    reason = "Local country LLM unavailable; using no LLM" if mode == "local" and model is None else None
+    text = apply_channel_glossary_text(session, doc.id, text)
+    audit = {}
+    tags_before = doc.tags
+    with document_usage_context(doc.id):
+        detected = article_tagging.extract_countries_hybrid(
+            text, doc.title or "", audit=audit, use_llm=model is not None, model=model,
+        )
+    if reason:
+        audit["llm"]["error"] = reason
+    existing = list(dict.fromkeys(t.strip() for t in (doc.tags or "").split(",") if t.strip()))
+    added = []
+    for tag in detected:
+        if tag.startswith("kraj-") and tag[5:] and tag not in existing:
+            existing.append(tag)
+            added.append(tag[5:])
+    doc.tags = ",".join(existing)
+    record_detection(session, doc.id, audit, trigger="entity_enrichment", text_source="document",
+                     tags_before=tags_before, tags_added=added)
+    return {"added": added, "reason": reason}
+
+
 def countries_from_tags(tags: str | None) -> list[dict[str, str]]:
     """Present country tags using the same bare slugs as the reader endpoints."""
     slugs = dict.fromkeys(

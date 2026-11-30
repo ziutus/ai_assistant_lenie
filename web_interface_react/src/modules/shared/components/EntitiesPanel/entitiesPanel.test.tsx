@@ -25,6 +25,46 @@ describe("placeMentionMenu", () => {
 });
 
 const place = { id: 7, text: "Jemenu Północnego", count: 2 };
+
+it("keeps entities usable when country settings fail to load", async () => {
+  vi.mocked(axios.get).mockImplementation(async url => {
+    if (url.endsWith("/llm_mode")) throw { response: { status: 500 }, config: { url, method: "get" } };
+    return { data: url.endsWith("enrichment_job") ? { job: null }
+      : { entities: { persName: [], orgName: [], geogName: [place], placeName: [] } } };
+  });
+  render(<MemoryRouter><EntitiesPanel docId={42} /></MemoryRouter>);
+  expect(await screen.findByRole("button", { name: place.text })).toBeTruthy();
+  expect((await screen.findByRole("alert")).textContent).toContain("Nie udało się pobrać ustawień automatu państw");
+  expect(screen.getByText(/\/document\/42\/countries\/llm_mode/)).toBeTruthy();
+});
+
+it("loads and saves document and global country modes, including inheritance", async () => {
+  let globalMode = "none";
+  let documentMode: string | null = null;
+  vi.mocked(axios.get).mockImplementation(async url => ({ data: url.endsWith("/llm_mode")
+    ? { global_mode: globalMode, document_mode: documentMode, local_available: false }
+    : url.endsWith("enrichment_job") ? { job: null }
+    : { entities: { persName: [], orgName: [], geogName: [], placeName: [] } } }));
+  vi.mocked(axios.put).mockImplementation(async (url, body) => {
+    const { mode } = body as { mode: string | null };
+    if (url.includes("/document/")) documentMode = mode;
+    else globalMode = mode ?? "none";
+    return { data: {} };
+  });
+  render(<MemoryRouter><EntitiesPanel docId={42} /></MemoryRouter>);
+  const documentSelect = await screen.findByLabelText("Automat państw – ten dokument") as HTMLSelectElement;
+  const globalSelect = screen.getByLabelText("domyślnie dla wszystkich") as HTMLSelectElement;
+  expect(documentSelect.value).toBe("");
+  expect(within(documentSelect).getByText(/jeszcze niedostępny/)).toBeTruthy();
+  fireEvent.change(globalSelect, { target: { value: "remote" } });
+  await waitFor(() => expect(globalSelect.value).toBe("remote"));
+  expect(within(documentSelect).getByText("jak globalnie (zdalny LLM)")).toBeTruthy();
+  fireEvent.change(documentSelect, { target: { value: "none" } });
+  await waitFor(() => expect(documentSelect.value).toBe("none"));
+  fireEvent.change(documentSelect, { target: { value: "" } });
+  await waitFor(() => expect(documentSelect.value).toBe(""));
+  expect(axios.put).toHaveBeenLastCalledWith(expect.stringContaining("/document/42/countries/llm_mode"), { mode: null }, expect.anything());
+});
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(axios.get).mockImplementation(async (url) => ({ data: url.endsWith("enrichment_job")
@@ -70,7 +110,7 @@ it("shows the full proposal and confirms it without edit mode", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Zatwierdź tę lokalizację" }));
   await waitFor(() => expect(axios.post).toHaveBeenCalledWith("/website_entities/7/confirm_place",
     { selected_geocode_id: 17 }, { headers: expect.any(Object) }));
-  await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(vi.mocked(axios.get).mock.calls.filter(([url]) => !url.endsWith("/llm_mode"))).toHaveLength(3));
 });
 
 it("rejects a location proposal without editing the name", async () => {
@@ -108,7 +148,7 @@ it("renames a place without edit mode and refetches entities", async () => {
   await waitFor(() => expect(axios.patch).toHaveBeenCalledWith("/website_entities/7",
     { text: "Jemen Północny" }, { headers: expect.objectContaining({ "Content-Type": "application/json" }) }));
   expect(await screen.findByText("Nazwa miejsca została poprawiona — geokoder nie potwierdził.")).toBeTruthy();
-  expect(axios.get).toHaveBeenCalledTimes(3);
+  expect(vi.mocked(axios.get).mock.calls.filter(([url]) => !url.endsWith("/llm_mode"))).toHaveLength(3);
 });
 
 it("draws chapter-scoped groups through the panel's own menus in chapter mode", async () => {
@@ -146,7 +186,7 @@ it.each([false, true])("offers merge after rename (conflict: %s)", async (confli
   await waitFor(() => expect(axios.post).toHaveBeenCalledWith("/document/10753/places/merge",
     { source_entity_id: 7, target_entity_id: 8 }, { headers: expect.any(Object) }));
   expect(await screen.findByText("Miejsca zostały połączone.")).toBeTruthy();
-  expect(axios.get).toHaveBeenCalledTimes(conflict ? 3 : 4);
+  expect(vi.mocked(axios.get).mock.calls.filter(([url]) => !url.endsWith("/llm_mode"))).toHaveLength(conflict ? 3 : 4);
   expect(screen.queryByRole("button", { name: "Połącz" })).toBeNull();
 });
 
@@ -186,7 +226,7 @@ it("reloads the list and closes the form when the renamed entity no longer exist
   fireEvent.click(screen.getByRole("button", { name: "Zatwierdź" }));
   expect(await screen.findByText(/Ta encja już nie istnieje/)).toBeTruthy();
   expect(screen.queryByRole("textbox", { name: "Popraw nazwę miejsca" })).toBeNull();
-  expect(axios.get).toHaveBeenCalledTimes(3);
+  expect(vi.mocked(axios.get).mock.calls.filter(([url]) => !url.endsWith("/llm_mode"))).toHaveLength(3);
 });
 
 it.each(["× Usuń encję", "🚫 Usuń i nie wykrywaj więcej", "Połącz z innym miejscem"])(
@@ -237,7 +277,7 @@ it("does not announce completion for a stale finished job it never saw running",
     ? { job: { id: "old", status: "done", progress: null } }
     : { entities: emptyEntities } }));
   render(<MemoryRouter><EntitiesPanel docId={10753} /></MemoryRouter>);
-  await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(vi.mocked(axios.get).mock.calls.filter(([url]) => !url.endsWith("/llm_mode"))).toHaveLength(2));
   await act(async () => {});
   expect(screen.queryByText(/Pełna weryfikacja encji zakończona/)).toBeNull();
 });
@@ -341,7 +381,7 @@ it("renames an organization globally and reports the merged source", async () =>
   expect(await screen.findByText(/Nazwa organizacji poprawiona: „telegrapha” → „The Telegraph”\. Źródło scalono/))
     .toBeTruthy();
   expect(axios.patch).not.toHaveBeenCalledWith(expect.stringContaining("/website_entities/"), expect.anything(), expect.anything());
-  expect(axios.get).toHaveBeenCalledTimes(3);
+  expect(vi.mocked(axios.get).mock.calls.filter(([url]) => !url.endsWith("/llm_mode"))).toHaveLength(3);
 });
 
 it("shows the backend conflict when the corrected organization name is taken", async () => {

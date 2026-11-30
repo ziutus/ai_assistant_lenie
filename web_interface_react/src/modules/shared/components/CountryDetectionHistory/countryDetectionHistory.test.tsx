@@ -22,6 +22,14 @@ async function open() {
   fireEvent.click(screen.getByText("Dlaczego te państwa? (historia wykrywania)"));
   await waitFor(() => expect(axios.get).toHaveBeenCalled());
 }
+it("labels automatic runs and skipped LLM candidates", async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: { detections: [{ ...run, trigger: "entity_enrichment", llm_called: false,
+    decisions: [{ ...run.decisions[0], decision: "llm_skipped" }] }] } });
+  render(<CountryDetectionHistory {...props} />);
+  await open();
+  expect(await screen.findByText(/Automat po NER/)).toBeTruthy();
+  expect(screen.getByText("pominięto (bez LLM)")).toBeTruthy();
+});
 it("loads lazily, sorts decisions, renders audit labels and copies the exact payload", async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
