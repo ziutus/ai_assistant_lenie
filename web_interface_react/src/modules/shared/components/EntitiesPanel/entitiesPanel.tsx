@@ -660,6 +660,8 @@ const EntitiesPanel = ({
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [isDetectingCountries, setIsDetectingCountries] = React.useState(false);
   const [detectionId, setDetectionId] = React.useState<number>();
+  // The automatic-detection settings stay hidden until "Wykryj państwa" is pressed for this document.
+  const [countrySettingsDocId, setCountrySettingsDocId] = React.useState<number | string>();
   const [isProposingGeopolitics, setIsProposingGeopolitics] = React.useState(false);
   const [fetchedCountries, setFetchedCountries] = React.useState<CountryTag[]>([]);
   const countries = providedCountries ?? fetchedCountries;
@@ -899,6 +901,7 @@ const EntitiesPanel = ({
 
   const handleDetectCountries = async () => {
     if (!docId) return;
+    setCountrySettingsDocId(docId);
     setIsDetectingCountries(true);
     onBusyChange?.(true);
     setMessage("");
@@ -2261,7 +2264,7 @@ const EntitiesPanel = ({
           <RequestErrorDetails details={messageDetails} />
         </div>
       )}
-      {docId && <CountryModeControls key={`${apiUrl}:${apiKey}:${docId}`} docId={docId} />}
+      {docId && countrySettingsDocId === docId && <CountryModeControls key={`${apiUrl}:${apiKey}:${docId}`} docId={docId} />}
       {docId && <CountryDetectionHistory docId={docId} apiUrl={apiUrl} apiKey={apiKey} detectionId={detectionId} />}
       {nerUnavailableAt && (
         <div style={{

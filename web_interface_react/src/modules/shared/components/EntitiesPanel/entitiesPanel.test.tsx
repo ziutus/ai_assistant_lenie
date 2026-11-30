@@ -32,8 +32,11 @@ it("keeps entities usable when country settings fail to load", async () => {
     return { data: url.endsWith("enrichment_job") ? { job: null }
       : { entities: { persName: [], orgName: [], geogName: [place], placeName: [] } } };
   });
+  vi.mocked(axios.post).mockResolvedValue({ data: { countries: [], added: [], detection_id: 1 } });
   render(<MemoryRouter><EntitiesPanel docId={42} /></MemoryRouter>);
   expect(await screen.findByRole("button", { name: place.text })).toBeTruthy();
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Wykryj państwa" }));
   expect((await screen.findByRole("alert")).textContent).toContain("Nie udało się pobrać ustawień automatu państw");
   expect(screen.getByText(/\/document\/42\/countries\/llm_mode/)).toBeTruthy();
 });
@@ -51,7 +54,13 @@ it("loads and saves document and global country modes, including inheritance", a
     else globalMode = mode ?? "none";
     return { data: {} };
   });
+  vi.mocked(axios.post).mockResolvedValue({ data: { countries: [], added: [], detection_id: 1 } });
   render(<MemoryRouter><EntitiesPanel docId={42} /></MemoryRouter>);
+  const detect = await screen.findByRole("button", { name: "Wykryj państwa" });
+  await act(async () => {});
+  expect(screen.queryByLabelText("Automat państw – ten dokument")).toBeNull();
+  expect(vi.mocked(axios.get).mock.calls.some(([url]) => url.endsWith("/llm_mode"))).toBe(false);
+  fireEvent.click(detect);
   const documentSelect = await screen.findByLabelText("Automat państw – ten dokument") as HTMLSelectElement;
   const globalSelect = screen.getByLabelText("domyślnie dla wszystkich") as HTMLSelectElement;
   expect(documentSelect.value).toBe("");
