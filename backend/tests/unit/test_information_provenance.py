@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from library.db.models import DocumentInformationSource, DocumentRelationshipRemoval
+from library.db.models import DocumentInformationSource, DocumentRelationshipRemoval, InformationSource
 from library.information_provenance import (
     _json_array,
     extract_information_sources,
@@ -12,8 +12,117 @@ from library.information_provenance import (
     extract_ner_cited_sources,
     publisher_domain,
     refresh_document_information_sources,
+    refresh_ner_cited_sources,
     refresh_rule_based_sources,
 )
+
+
+def test_document_11299_reporting_verb_closes_prefix_attribution():
+    text = (
+        "No i w dwa dni temu dziennik Alayam powołując się na portal LM News poinformował "
+        "o dalszej koncentracji sił Huti na pograniczu właśnie Albajdy i Abianu."
+    )
+    assert [item["canonical_name"] for item in extract_ner_cited_sources(
+        text, ["LM News", "Huti"],
+    )] == ["LM News"]
+    later = " No więc można tylko mówić huti podają, rząd podaje"
+    result = extract_ner_cited_sources(text + later, ["Huti"])
+    assert result[0]["evidence_excerpt"] == later.strip()
+
+
+@pytest.mark.parametrize("verb", [
+    stem + ending
+    for stem in ["poinformowa", "poda", "ujawni", "ustali", "opisa", "napisa"]
+    for ending in ["ł", "ła", "ło", "li", "ły"]
+] + ["donosi", "donoszą", "informuje", "informują", "twierdzi", "twierdzą"])
+def test_ner_prefix_stops_at_reporting_verb(verb):
+    result = extract_ner_cited_sources(f"Według portalu X {verb} o Huti.", ["Huti"])
+    if verb in {"donoszą", "informują"}:
+        # These verbs are themselves new prefix cues; their own text is excluded.
+        assert [item["canonical_name"] for item in result] == ["Huti"]
+    else:
+        assert result == []
+
+
+@pytest.mark.parametrize("text,name", [
+    ("No więc można tylko mówić huti podają, rząd podaje", "Huti"),
+    ("według lokalnych info przywoływanych dzisiaj przez Bloomberga", "Bloomberga"),
+    ("Według oficjalnego komunikatu Ministerstwo Energii i Królestwa poinformowało, "
+     "że obiekt został trafiony", "Ministerstwo Energii i Królestwa"),
+    ("Według X poinformowano o awarii — podają AFP", "AFP"),
+    ("Według X poinformował o awarii — według AFP", "AFP"),
+])
+def test_ner_prefix_checks_every_cue_and_preserves_suffix(text, name):
+    assert extract_ner_cited_sources(text, [name])
+
+
+@pytest.fixture
+def source_refresh_session():
+    # Evaluate the actual WHERE predicates against mapped rows, without a database.
+    from sqlalchemy.orm.evaluator import _EvaluatorCompiler
+
+    rows = []
+    session = MagicMock()
+
+    def execute(statement):
+        selected = []
+        if statement.column_descriptions[0]["entity"] is DocumentInformationSource:
+            predicate = _EvaluatorCompiler().process(statement.whereclause)
+            selected = [row for row in rows if predicate(row)]
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = selected
+        return result
+
+    session.execute.side_effect = execute
+    session.scalar.side_effect = lambda stmt: next(iter(execute(stmt).scalars().all()), None)
+    session.delete.side_effect = rows.remove
+    session.add.side_effect = lambda row: rows.append(row) if isinstance(row, DocumentInformationSource) else None
+    return session, rows
+
+
+@pytest.mark.parametrize("refresh", ["document", "ner", "rule"])
+@pytest.mark.parametrize("status", ["approved", "rejected"])
+def test_refresh_preserves_review_decisions_without_duplicate_links(source_refresh_session, refresh, status):
+    session, rows = source_refresh_session
+    method = {"document": "llm", "ner": "ner_context_rule", "rule": "rule"}[refresh]
+    source = InformationSource(id=2, canonical_name="AFP")
+    row = DocumentInformationSource(
+        id=41, document_id=11299, source_id=source.id, role="cited",
+        review_status=status, extraction_method=method, source=source,
+    )
+    rows.append(row)
+    doc = SimpleNamespace(id=11299, url="", title="")
+    item = dict(canonical_name="AFP", raw_mention="AFP", role="cited", confidence=90,
+                evidence_excerpt="Według AFP", extraction_method=method)
+    with patch("library.information_provenance._get_or_create_source", return_value=source), \
+            patch("library.information_provenance.extract_information_sources", return_value=[item]):
+        if refresh == "document":
+            result = refresh_document_information_sources(session, doc, "Według AFP", "model")
+        elif refresh == "ner":
+            result = refresh_ner_cited_sources(session, doc, "Według AFP", ["AFP"])
+        else:
+            result = refresh_rule_based_sources(session, doc, [item, item])
+    assert rows == [row]
+    assert row.review_status == status
+    assert result == {"sources": []}
+    session.delete.assert_not_called()
+
+
+@pytest.mark.parametrize("status", ["approved", "rejected"])
+def test_refresh_preserves_reviewed_publisher(source_refresh_session, status):
+    session, rows = source_refresh_session
+    publisher = InformationSource(id=1, canonical_name="example.org")
+    row = DocumentInformationSource(
+        id=42, document_id=11299, source_id=1, role="publisher",
+        review_status=status, extraction_method="url", source=publisher,
+    )
+    rows.append(row)
+    doc = SimpleNamespace(id=11299, url="https://example.org/article", title="")
+    with patch("library.information_provenance._get_or_create_source", return_value=publisher), \
+            patch("library.information_provenance.extract_information_sources", return_value=[]):
+        result = refresh_document_information_sources(session, doc, "", "model")
+    assert rows == [row]
+    assert result == {"sources": []}
 
 
 def test_ner_organizations_become_sources_only_with_attribution_context():
@@ -278,7 +387,6 @@ def test_refresh_rule_based_sources_persists_republication_link():
     with patch("library.information_provenance._get_or_create_source", return_value=economist):
         result = refresh_rule_based_sources(session, doc, [item])
 
-    session.execute.assert_called_once()
     links = [call.args[0] for call in session.add.call_args_list
              if isinstance(call.args[0], DocumentInformationSource)]
     assert [(link.source_id, link.role, link.extraction_method) for link in links] == [
