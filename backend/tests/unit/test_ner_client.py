@@ -29,6 +29,80 @@ def _response(entities):
     return resp
 
 
+class TestDocument11299PersonRepairs:
+    """Regressions from document #11299, Polish speech-to-text:
+
+    "pomiędzy generała Abdullah Hamida DBEba. Dbjbe to jest przez rząd z siedzibą w Trypolisie"
+    "już nie wiem jak on się teraz nazywa, Haftara i jego syna"
+    "Krótko mówiąc, Haftar ma bliskie stosunki z Putinem."
+    "Turcja walczyła przeciwko Haftarowi w tej wojnie domowej."
+    """
+
+    def test_removes_person_sentence_period_from_surface_and_lemma(self):
+        result = aggregate_entities_detailed([
+            {"label": "persName", "text": "Abdullah Hamida DBEba.",
+             "lemma": "Abdullah Hamida DBEba.", "pos": "PROPN"},
+        ])
+        assert result == {("persName", "Abdullah Hamida DBEba"): {
+            "count": 1, "variants": ["Abdullah Hamida DBEba"], "raw_lemmas": ["Abdullah Hamida DBEba"],
+        }}
+
+    @pytest.mark.parametrize("name", ["Jan K.", "John Smith Jr.", "John Smith Sr.",
+                                      "John Smith Jun.", "John Smith Sen.", "Jan A.B.C.", "Jan Smith.."])
+    def test_preserves_initials_and_abbreviations(self, name):
+        result = aggregate_entities_detailed([{"label": "persName", "text": name, "lemma": name}])
+        assert result == {("persName", name): {"count": 1, "variants": [name], "raw_lemmas": [name]}}
+
+    def test_initials_only_still_filtered(self):
+        assert aggregate_entities_detailed([{"label": "persName", "text": "J. K.", "lemma": "J. K."}]) == {}
+
+    @pytest.mark.parametrize("label", ["orgName", "placeName", "geogName"])
+    def test_other_types_keep_period(self, label):
+        name = "Abdullah Hamida DBEba."
+        assert aggregate_entities_detailed([{"label": label, "text": name, "lemma": name}]) == {
+            (label, name): {"count": 1, "variants": [name], "raw_lemmas": [name]},
+        }
+
+    @pytest.mark.parametrize("ending", ["owi", "em"])
+    @pytest.mark.parametrize("reverse", [False, True])
+    def test_folds_genitive_with_bare_and_masculine_evidence(self, ending, reverse):
+        entities = [
+            {"label": "persName", "text": "Haftara", "lemma": "Haftara", "pos": "PROPN",
+             "morph": "Animacy=Hum|Case=Nom|Gender=Masc|Number=Sing"},
+            {"label": "persName", "text": "HAFTARA", "lemma": "HAFTARA", "pos": "PROPN"},
+            {"label": "persName", "text": "Haftar", "lemma": "Haftar", "pos": "PROPN"},
+            {"label": "persName", "text": "Haftar" + ending, "lemma": "Haftar", "pos": "PROPN"},
+        ]
+        result = aggregate_entities_detailed(entities[::-1] if reverse else entities)
+        assert set(result) == {("persName", "Haftar")}
+        group = result[("persName", "Haftar")]
+        assert set(group) == {"count", "variants", "raw_lemmas"}
+        assert group["count"] == 4
+        assert {value.casefold() for value in group["variants"]} == {"haftar", "haftara", "haftar" + ending}
+        assert {value.casefold() for value in group["raw_lemmas"]} == {"haftar", "haftara"}
+
+    @pytest.mark.parametrize("case", [
+        "no_bare", "no_oblique", "feminine", "orgName", "placeName", "geogName",
+        "multiword", "other_surface", "other_ending", "short_stem", "vowel_stem",
+    ])
+    def test_does_not_fold_without_all_evidence(self, case):
+        stem = {"multiword": "Halify Haftar", "short_stem": "Lis", "vowel_stem": "Mario"}.get(case, "Haftar")
+        label = case if case in {"orgName", "placeName", "geogName"} else "persName"
+        folded = stem + ("u" if case == "other_ending" else "a")
+        entities = [{"label": label, "text": folded, "lemma": folded}]
+        if case != "no_bare":
+            entities.append({"label": label, "text": stem, "lemma": stem})
+        if case != "no_oblique":
+            entities.append({"label": label, "text": stem + "owi", "lemma": stem})
+        if case == "feminine":
+            entities.append({"label": label, "text": folded, "lemma": folded, "morph": "Case=Nom|Gender=Fem"})
+        if case == "other_surface":
+            entities.append({"label": label, "text": stem + "y", "lemma": folded})
+        result = aggregate_entities_detailed(entities)
+        assert len(result) == 2
+        assert result[(label, folded)]["count"] == (2 if case in {"feminine", "other_surface"} else 1)
+
+
 class TestPersonWithLeadingCountry:
     """Doc #11237: "No więc pierwszej reakcji prezydent Salvadoru Bukele wysłał,
     chciał wysłać misję ratunkową."
