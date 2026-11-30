@@ -52,8 +52,13 @@ REPORTING_VERBS = re.compile(
 SOURCE_PREFIX = re.compile(
     r"(?:\bwedług|\bzdaniem|\bza\b(?!\s+czas(?:ów|u|y)\b)|\bjak\s+(?:podaje|informuje|donosi)|"
     r"\bpodają|\binformują|\bdonoszą|"
-    r"\bpowołując\s+się\s+na|\bna\s+podstawie|\bdane\s+(?:od|z))\b.{0,100}$",
+    r"\bpowołując\s+się\s+na|\bna\s+podstawie|\bdane\s+(?:od|z))\b(?=.{0,100}$)",
     re.IGNORECASE | re.DOTALL,
+)
+SOURCE_ATTRIBUTION_END = re.compile(
+    r"\b(?:(?:poinformowa|poda|ujawni|ustali|opisa|napisa)(?:ł[ao]?|li|ły)|"
+    r"donosi|donoszą|informuje|informują|twierdzi|twierdzą)\b",
+    re.IGNORECASE,
 )
 SOURCE_SUFFIX = re.compile(
     r"^\s*(?:,?\s*)?(?:podaje|podają|informuje|informują|donosi|donoszą|"
@@ -132,7 +137,11 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
             later_reporting_attribution = re.search(
                 r"(?:[-–—]\s*)?podaj(?:e|ą)\s+", suffix, re.IGNORECASE,
             )
-            if not (SOURCE_PREFIX.search(prefix_clause)
+            prefix_attribution = any(
+                not SOURCE_ATTRIBUTION_END.search(prefix_clause[cue.end():])
+                for cue in SOURCE_PREFIX.finditer(prefix_clause)
+            )
+            if not (prefix_attribution
                     or re.search(
                         r"^\s*,\s*(?:[^,.;:!?\n]{1,40},\s*){0,2}powołując\s+się\s+na\b",
                         suffix, re.IGNORECASE,
@@ -418,13 +427,13 @@ def _get_or_create_source(session, item: dict) -> InformationSource:
 
 
 def refresh_document_information_sources(session, doc, text: str, model: str) -> dict:
-    """Refresh automatic provenance links without deleting human approvals."""
+    """Refresh automatic provenance links without deleting human review decisions."""
     from library.relationship_audit import audit_removals
 
     # Publications the timeline extractor found are not derived by this refresh, so it must not wipe them.
     removable = session.execute(select(DocumentInformationSource).where(
         DocumentInformationSource.document_id == doc.id,
-        DocumentInformationSource.review_status != "approved",
+        DocumentInformationSource.review_status.notin_(("approved", "rejected")),
         DocumentInformationSource.extraction_method != "timeline_publication",
     )).scalars().all()
     audit_removals(session, doc.id, "information_source", "llm_refresh", removable, lambda row: {
@@ -434,6 +443,10 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
     for row in removable:
         session.delete(row)
 
+    surviving_links = session.execute(select(DocumentInformationSource).where(
+        DocumentInformationSource.document_id == doc.id,
+    )).scalars().all()
+    seen = {(link.source_id, link.role) for link in surviving_links}
     created = []
     domain = publisher_domain(doc.url)
     if domain:
@@ -444,18 +457,20 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
             "domain": domain,
         }
         publisher = _get_or_create_source(session, publisher_item)
-        session.add(DocumentInformationSource(
-            document_id=doc.id,
-            source_id=publisher.id,
-            role="publisher",
-            raw_mention=domain,
-            source_url=doc.url,
-            evidence_excerpt=None,
-            confidence=100,
-            extraction_method="url",
-            review_status="auto_accepted",
-        ))
-        created.append((publisher.canonical_name, "publisher"))
+        if (publisher.id, "publisher") not in seen:
+            session.add(DocumentInformationSource(
+                document_id=doc.id,
+                source_id=publisher.id,
+                role="publisher",
+                raw_mention=domain,
+                source_url=doc.url,
+                evidence_excerpt=None,
+                confidence=100,
+                extraction_method="url",
+                review_status="auto_accepted",
+            ))
+            seen.add((publisher.id, "publisher"))
+            created.append((publisher.canonical_name, "publisher"))
 
     organization_rows = session.execute(select(DocumentEntity).where(
         DocumentEntity.document_id == doc.id,
@@ -483,15 +498,9 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
         llm_candidates = []
     candidates.extend(_normalize_known_source(item) for item in llm_candidates)
 
-    approved_links = session.execute(select(DocumentInformationSource).where(
-        DocumentInformationSource.document_id == doc.id,
-        DocumentInformationSource.review_status == "approved",
-    )).scalars().all()
-    seen = {(name.lower(), role) for name, role in created}
-    seen.update((link.source.canonical_name.lower(), link.role) for link in approved_links)
     for item in candidates:
         source = _get_or_create_source(session, item)
-        key = (source.canonical_name.lower(), item["role"])
+        key = (source.id, item["role"])
         if key in seen:
             continue
         seen.add(key)
@@ -522,7 +531,7 @@ def refresh_rule_based_sources(session, doc, items: list[dict]) -> dict:
     removable = session.execute(select(DocumentInformationSource).where(
         DocumentInformationSource.document_id == doc.id,
         DocumentInformationSource.extraction_method == "rule",
-        DocumentInformationSource.review_status != "approved",
+        DocumentInformationSource.review_status.notin_(("approved", "rejected")),
     )).scalars().all()
     audit_removals(session, doc.id, "information_source", "rule_refresh", removable, lambda row: {
         "source_id": row.source_id, "role": row.role, "raw_mention": row.raw_mention,
@@ -530,9 +539,17 @@ def refresh_rule_based_sources(session, doc, items: list[dict]) -> dict:
     })
     for row in removable:
         session.delete(row)
+    surviving_links = session.execute(select(DocumentInformationSource).where(
+        DocumentInformationSource.document_id == doc.id,
+    )).scalars().all()
+    seen = {(link.source_id, link.role) for link in surviving_links}
     created = []
     for item in items:
         source = _get_or_create_source(session, item)
+        key = (source.id, item["role"])
+        if key in seen:
+            continue
+        seen.add(key)
         session.add(DocumentInformationSource(
             document_id=doc.id,
             source_id=source.id,
@@ -554,7 +571,7 @@ def refresh_ner_cited_sources(session, doc, text: str, organizations: list[dict]
     removable = session.execute(select(DocumentInformationSource).where(
         DocumentInformationSource.document_id == doc.id,
         DocumentInformationSource.extraction_method == "ner_context_rule",
-        DocumentInformationSource.review_status != "approved",
+        DocumentInformationSource.review_status.notin_(("approved", "rejected")),
     )).scalars().all()
     audit_removals(session, doc.id, "information_source", "ner_refresh", removable, lambda row: {
         "source_id": row.source_id, "role": row.role, "raw_mention": row.raw_mention,
