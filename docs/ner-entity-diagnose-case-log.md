@@ -1122,4 +1122,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** `aggregate_entities_detailed()` odrzuca POS=X korzenia „The”; `extract_ner_cited_sources()` nie rozpoznaje „powołując się na” po wtrąceniach; `SOURCE_PREFIX` dopasowuje czasowe „za czasów”.
 - **Poprawka:** kod — wąski wyjątek POS=X dla `orgName` „The” + słowa z wielkich liter, atrybucja wymagająca przecinka po nazwie i maksymalnie dwóch wtrąceń po 40 znaków bez interpunkcji zdaniowej, wykluczenie „za czasów/czasu/czasy”. Wyjątek krajów bez zmian; danych nie zmieniano.
 - **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestDocument11299ForeignMedia` oraz przypadki dok. #11299 i granic reguł w `backend/tests/unit/test_information_provenance.py`; Huti nie jest źródłem, „za agencją X” / „za X” nadal działa.
-- **Status:** naprawione w kodzie, wdrożenie oczekuje (fixed in code, deploy pending).
+- **Status:** wdrożone na NAS 2026-11-30 i zweryfikowane po ponownym NER dok. 11299, PR #1099
+
+### E080 — Huti po zamkniętej atrybucji i utrata odrzucenia źródła (dok. #11299, 2026-11-30)
+
+- **Typ encji:** orgName / źródło informacji.
+- **Zdanie źródłowe:** „No i w dwa dni temu dziennik Alayam powołując się na portal LM News poinformował o dalszej koncentracji sił Huti na pograniczu właśnie Albajdy i Abianu.”
+- **Objaw:** LM News i Huti trafiały do źródeł; odrzucony link wracał po ponownym wykryciu.
+- **Przyczyna źródłowa:** prefiks nie kończył atrybucji na czasowniku; trzy funkcje odświeżające usuwały wszystkie niezatwierdzone linki.
+- **Poprawka:** każdy sygnał prefiksu sprawdzany osobno, bez czasownika raportowania między jego końcem a wzmianką; zachowane sufiksy i możliwość atrybucji w późniejszym zdaniu. Wszystkie odświeżenia chronią `approved` i `rejected`, nie odtwarzają istniejącej pary źródło–rola (również wydawcy) i nie zwracają pominiętych linków w `sources`.
+- **Test regresyjny:** `backend/tests/unit/test_information_provenance.py` — prawdziwe zdania, odmiany czasowników, kolejne sygnały oraz zachowanie decyzji recenzenta w trzech odświeżeniach i dla wydawcy; sesje imitowane, bez bazy.
+- **Status:** poprawione lokalnie; bez commita, wdrożenia i zmian danych.
