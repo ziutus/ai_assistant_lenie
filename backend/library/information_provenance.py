@@ -50,7 +50,7 @@ REPORTING_VERBS = re.compile(
 )
 
 SOURCE_PREFIX = re.compile(
-    r"(?:\bwedług|\bzdaniem|\bza\b|\bjak\s+(?:podaje|informuje|donosi)|"
+    r"(?:\bwedług|\bzdaniem|\bza\b(?!\s+czas(?:ów|u|y)\b)|\bjak\s+(?:podaje|informuje|donosi)|"
     r"\bpodają|\binformują|\bdonoszą|"
     r"\bpowołując\s+się\s+na|\bna\s+podstawie|\bdane\s+(?:od|z))\b.{0,100}$",
     re.IGNORECASE | re.DOTALL,
@@ -133,6 +133,10 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
                 r"(?:[-–—]\s*)?podaj(?:e|ą)\s+", suffix, re.IGNORECASE,
             )
             if not (SOURCE_PREFIX.search(prefix_clause)
+                    or re.search(
+                        r"^\s*,\s*(?:[^,.;:!?\n]{1,40},\s*){0,2}powołując\s+się\s+na\b",
+                        suffix, re.IGNORECASE,
+                    )
                     or (SOURCE_SUFFIX.search(suffix) and not later_reporting_attribution)):
                 continue
             known = KNOWN_ORGANIZATION_SOURCES.get(canonical_name.casefold(), {})
