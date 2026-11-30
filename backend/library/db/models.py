@@ -247,6 +247,7 @@ class FeedSource(Base):
     collection_id: Mapped[int | None] = mapped_column(ForeignKey("collections.id", ondelete="SET NULL"))
     tags: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'::jsonb"))
     default_topic_group_ids: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'::jsonb"))
+    auto_detect_countries: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     auto_import: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     disabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     auto_import_after: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))
@@ -710,6 +711,11 @@ class PublisherDomain(Base):
 
 class Document(Base):
     __tablename__ = "documents"
+    __table_args__ = (CheckConstraint(
+        "country_llm_mode IN ('none', 'local', 'remote')", name="ck_documents_country_llm_mode",
+    ),)
+
+    country_llm_mode: Mapped[str | None] = mapped_column(String(6), nullable=True)
 
     # Primary key
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -208,6 +208,7 @@ def process_youtube_url(
     if web_document.processing_status == StalkerDocumentStatus.NEED_TRANSCRIPTION.name:
         t0 = time.time()
         logger.info("Trying to use captions from YouTube")
+        captions_saved = False
         fetch_started, via_proxy, fetch_recorded = time.monotonic(), False, False
         try:
             yt_language = web_document.language
@@ -241,7 +242,8 @@ def process_youtube_url(
             srt = ytt_api.fetch(youtube_file.video_id, languages=[yt_language])
             _record_captions_event(via_proxy=via_proxy, started=fetch_started, success=True)
             fetch_recorded = True
-            transcript_text = json.dumps(srt.to_raw_data())
+            transcript_data = srt.to_raw_data()
+            transcript_text = json.dumps(transcript_data)
             logger.info(f"Successfully retrieved transcript in language: {yt_language}")
 
             # Captions fetch succeeded — clear any stale error from a previous failed
@@ -286,6 +288,7 @@ def process_youtube_url(
                 # for tools that need per-segment timestamps (e.g. youtube_batch_analyze.py).
                 web_document.text_raw = transcript_text
                 session.commit()
+                captions_saved = bool(transcript_data) and bool(string_to_check.strip())
 
         except (TranscriptsDisabled, NoTranscriptFound) as e:
             # Permanent: no captions, or none in the document language or English (e.g. only
@@ -310,6 +313,16 @@ def process_youtube_url(
             web_document.processing_error_code = StalkerDocumentStatusError.CAPTIONS_FETCH_ERROR.name
             session.commit()
             return web_document
+
+        # Captions are committed before this independent, fail-soft transaction.
+        if captions_saved and web_document.processing_status == StalkerDocumentStatus.NEED_MANUAL_REVIEW.name:
+            try:
+                from library.document_countries import detect_channel_countries
+
+                detect_channel_countries(session, web_document)
+            except Exception:
+                session.rollback()
+                logger.exception("Channel country detection failed; saved captions are preserved")
 
         logger.info(f"YouTube captions step: {time.time() - t0:.2f}s")
 

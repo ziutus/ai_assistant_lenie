@@ -193,7 +193,8 @@ COUNTRIES_REQUIRING_CONFIRMATION = frozenset({"Kuba"})
 _COUNTRY_EXCERPT_CHARS = 3000
 
 
-def extract_countries_hybrid(text: str, title: str, audit: dict | None = None) -> list[str]:
+def extract_countries_hybrid(text: str, title: str, audit: dict | None = None, *,
+                             use_llm: bool = True, model: str | None = None) -> list[str]:
     """Kraje z gazetteera potwierdzone przez LLM plus kraje ukryte za dwuznacznymi skrótami.
 
     Skrót wspólny z czymś innym ("DRK": Kongo albo niemiecki Czerwony Krzyż) daje tag kraju tylko
@@ -206,8 +207,25 @@ def extract_countries_hybrid(text: str, title: str, audit: dict | None = None) -
         audit.update(text_chars=len(text), threshold=COUNTRY_AUTO_CONFIRM_MENTIONS,
                      llm=dict(model=None, prompt=None, response=None, usage_log_id=None, error=None, called=False),
                      decisions=[])
-    tags = _extract_countries_from_gazetteer(text, title, audit)
-    for abbreviation, info in confirmed_country_abbreviations(text, title).items():
+    tags = (_extract_countries_from_gazetteer(text, title, audit) if use_llm and model is None else
+            _extract_countries_from_gazetteer(text, title, audit, use_llm=use_llm, model=model))
+    if not use_llm:
+        if audit is not None:
+            from library.country_abbreviations import find_abbreviation_candidates
+
+            # Ambiguous abbreviations remain candidates, never threshold-confirmed.
+            for candidate in find_abbreviation_candidates(text):
+                tag = country_tag_for(candidate["country"])
+                if tag and not any(d["slug"] == tag[5:] for d in audit["decisions"]):
+                    audit["decisions"].append(dict(
+                        slug=tag[5:], name_pl=canonical_country_name(candidate["country"]),
+                        mention_count=candidate["count"], decision="llm_skipped",
+                        snippets=candidate["context"].split("\n[...]\n"),
+                    ))
+        return tags
+    abbreviations = (confirmed_country_abbreviations(text, title, model=model) if model is not None
+                     else confirmed_country_abbreviations(text, title))
+    for abbreviation, info in abbreviations.items():
         tag = country_tag_for(info["country"]) if canonical_country_name(info["country"]) else None
         if tag and tag not in tags:
             tags.append(tag)
@@ -226,7 +244,8 @@ def extract_countries_hybrid(text: str, title: str, audit: dict | None = None) -
     return tags
 
 
-def _extract_countries_from_gazetteer(text: str, title: str, audit: dict | None = None) -> list[str]:
+def _extract_countries_from_gazetteer(text: str, title: str, audit: dict | None = None, *,
+                                     use_llm: bool = True, model: str | None = None) -> list[str]:
     """Wykryj kraje: najpierw gazetteer (bez LLM), potem LLM potwierdza kandydatów.
 
     Tańsze i bardziej precyzyjne niż extract_countries_with_llm(): gazetteer
@@ -250,10 +269,11 @@ def _extract_countries_from_gazetteer(text: str, title: str, audit: dict | None 
         snippets = mention_snippets(f"{title}\n{text}", [c for c, _ in counted])
         audit["decisions"] = [dict(
             slug=c.slug, name_pl=c.name_pl, mention_count=count,
-            decision="auto_threshold" if is_auto_confirmed(c, count) else "llm_rejected",
+            decision="auto_threshold" if is_auto_confirmed(c, count) else (
+                "llm_rejected" if use_llm else "llm_skipped"),
             snippets=snippets.get(c.name_pl, []),
         ) for c, count in counted]
-    if not candidates:
+    if not candidates or not use_llm:
         return result
 
     candidate_names = ", ".join(c.name_pl for c in candidates)
@@ -272,7 +292,7 @@ def _extract_countries_from_gazetteer(text: str, title: str, audit: dict | None 
         f"TYTUŁ: {title}\n\nTREŚĆ:\n{text[:_COUNTRY_EXCERPT_CHARS]}{later_section}"
     )
     try:
-        model = _tagging_model()
+        model = model if model is not None else _tagging_model()
         if audit is not None:
             audit["llm"].update(model=model, prompt=prompt, called=True)
         response = ai_ask(prompt, model=model, temperature=0.0, max_token_count=150,

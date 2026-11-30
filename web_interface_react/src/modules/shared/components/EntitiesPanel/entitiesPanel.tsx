@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { AuthorizationContext } from "../../context/authorizationContext";
 import { copyText } from "../../utils/copyText";
 import { describeRequestError } from "../../utils/requestError";
+import { probeBackend } from "../../utils/backendProbe";
 import { isModelUnavailable, modelOptionText, type ModelOption } from "../../utils/modelDetails";
 import type { CountryTag } from "../CountryMap/countryMap";
 import InfoTip from "../InfoTip";
@@ -13,6 +14,65 @@ import SkillHint from "../SkillHint";
 import RejectedPlaces from "./rejectedPlaces";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import OrganizationMergePreview, { type MergePreviewData } from "./organizationMergePreview";
+
+type CountryMode = "none" | "local" | "remote";
+type CountryModeStatus = { global_mode: CountryMode; document_mode: CountryMode | null; local_available: boolean };
+
+async function countryModeError(err: unknown, operation: string, apiUrl: string, docId: number | string, startedAt: number) {
+  const info = describeRequestError(err, operation, { startedAt, context: { Dokument: docId } });
+  if (axios.isAxiosError(err) && !err.response) {
+    info.details += `\n${(await probeBackend(apiUrl)).join("\n")}`;
+  }
+  return info;
+}
+
+function CountryModeControls({ docId }: { docId: number | string }) {
+  const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
+  const [status, setStatus] = React.useState<CountryModeStatus | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<ReturnType<typeof describeRequestError> | null>(null);
+  const url = `${apiUrl}/document/${docId}/countries/llm_mode`;
+  React.useEffect(() => {
+    let active = true;
+    const load = async () => {
+      const startedAt = Date.now();
+      try {
+        const { data } = await axios.get(url, { headers: { "x-api-key": apiKey ?? "" } });
+        if (active && data?.global_mode) setStatus(data);
+      } catch (err) {
+        console.error("Country mode settings", err);
+        const info = await countryModeError(err, "Nie udało się pobrać ustawień automatu państw", apiUrl, docId, startedAt);
+        if (active) setError(info);
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [url, apiUrl, apiKey, docId]);
+  const save = async (global: boolean, value: string) => {
+    setSaving(true); setError(null);
+    const startedAt = Date.now();
+    try {
+      await axios.put(global ? `${apiUrl}/countries/llm_mode` : url, { mode: value || null }, { headers: { "x-api-key": apiKey ?? "" } });
+      const { data } = await axios.get(url, { headers: { "x-api-key": apiKey ?? "" } });
+      setStatus(data);
+    } catch (err) {
+      console.error("Country mode settings", err);
+      setError(await countryModeError(err, "Nie udało się zapisać ustawień automatu państw", apiUrl, docId, startedAt));
+    } finally { setSaving(false); }
+  };
+  const labels = { none: "bez LLM", local: `lokalny LLM${status?.local_available ? "" : " (jeszcze niedostępny – działa jak bez LLM)"}`, remote: "zdalny LLM" };
+  const options = () => (Object.keys(labels) as CountryMode[]).map(mode => <option key={mode} value={mode}>{labels[mode]}</option>);
+  return <div style={{ fontSize: "0.85em", marginTop: 8 }}>
+    {status && <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+      <label>Automat państw – ten dokument <select disabled={saving} value={status.document_mode ?? ""} onChange={e => void save(false, e.target.value)}>
+        <option value="">jak globalnie ({labels[status.global_mode]})</option>{options()}
+      </select></label>
+      <label>domyślnie dla wszystkich <select disabled={saving} value={status.global_mode} onChange={e => void save(true, e.target.value)}>{options()}</select></label>
+    </div>}
+    {status && <p>Działa po wykryciu osób i miejsc, gdy dokument nie ma jeszcze państw. Bez LLM: tylko państwa z co najmniej 5 wzmiankami. Przycisk Wykryj państwa zawsze używa zdalnego modelu.</p>}
+    {error && <div role="alert">{error.summary}<RequestErrorDetails details={error.details} /></div>}
+  </div>;
+}
 
 // NER entities detected in the document (backend: GET/POST /website_entities,
 // table document_entities — see docs/ner-integration-plan.md).
@@ -600,6 +660,8 @@ const EntitiesPanel = ({
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [isDetectingCountries, setIsDetectingCountries] = React.useState(false);
   const [detectionId, setDetectionId] = React.useState<number>();
+  // The automatic-detection settings stay hidden until "Wykryj państwa" is pressed for this document.
+  const [countrySettingsDocId, setCountrySettingsDocId] = React.useState<number | string>();
   const [isProposingGeopolitics, setIsProposingGeopolitics] = React.useState(false);
   const [fetchedCountries, setFetchedCountries] = React.useState<CountryTag[]>([]);
   const countries = providedCountries ?? fetchedCountries;
@@ -786,6 +848,7 @@ const EntitiesPanel = ({
         // "done" record (e.g. from before the document was reopened for
         // editing) next to an empty list read as a contradiction.
         if (job?.status === "done" && sawActiveJobRef.current) {
+          fetchEntities();
           setMessage("Pełna weryfikacja encji zakończona.");
         }
       })
@@ -838,6 +901,7 @@ const EntitiesPanel = ({
 
   const handleDetectCountries = async () => {
     if (!docId) return;
+    setCountrySettingsDocId(docId);
     setIsDetectingCountries(true);
     onBusyChange?.(true);
     setMessage("");
@@ -2200,6 +2264,7 @@ const EntitiesPanel = ({
           <RequestErrorDetails details={messageDetails} />
         </div>
       )}
+      {docId && countrySettingsDocId === docId && <CountryModeControls key={`${apiUrl}:${apiKey}:${docId}`} docId={docId} />}
       {docId && <CountryDetectionHistory docId={docId} apiUrl={apiUrl} apiKey={apiKey} detectionId={detectionId} />}
       {nerUnavailableAt && (
         <div style={{

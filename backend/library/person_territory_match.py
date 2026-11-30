@@ -24,6 +24,19 @@ MIN_MANGLED_LENGTH = 5
 MAX_ENDING = 3
 
 
+def find_territory_person_forms(name: str, variants, territory_people: list[dict], *, mangled=False) -> dict | None:
+    """Accept matching surface forms only when they agree on a single person."""
+    matcher = find_mangled_territory_person if mangled else find_territory_person
+    hits = {}
+    for form in dict.fromkeys([name, *(variants or [])]):
+        if not isinstance(form, str) or not form.strip():
+            continue
+        person = matcher(form, territory_people)
+        if person is not None:
+            hits[person["id"]] = person
+    return next(iter(hits.values())) if len(hits) == 1 else None
+
+
 def _forms(person: dict) -> list[str]:
     return [person["canonical_name"], *person.get("aliases", [])]
 

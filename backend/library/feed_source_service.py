@@ -11,6 +11,8 @@ ALLOWED_STATES = {"URL_ADDED", "READY_FOR_EMBEDDING"}
 
 def validate_feed_values(values: dict) -> dict:
     result = dict(values)
+    if "auto_detect_countries" in result and not isinstance(result["auto_detect_countries"], bool):
+        raise ValueError("auto_detect_countries must be a boolean")
     if result.get("type") not in ALLOWED_TYPES:
         raise ValueError("type must be rss, wordpress, youtube_channel or json_api")
     if result["type"] == "youtube_channel":
@@ -67,6 +69,7 @@ def feed_to_dict(feed: FeedSource) -> dict:
         "tags": feed.tags or [],
         "default_topic_group_ids": feed.default_topic_group_ids or [],
         "auto_import": feed.auto_import,
+        "auto_detect_countries": feed.auto_detect_countries,
         "disabled": feed.disabled,
         "auto_import_after": feed.auto_import_after.isoformat() if feed.auto_import_after else None,
         "discovery_source_id": feed.discovery_source_id,

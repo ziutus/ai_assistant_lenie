@@ -514,3 +514,54 @@ def test_transcript_corrected_at_ingestion(monkeypatch, tmp_path, mock_session, 
     assert pattern in result.text_raw or "Achillesa" in result.text_raw
     # One correction pass per canonical field, never a second analysis-time pass.
     assert rules._bump_hit_counts.call_count == 2
+
+
+@pytest.mark.parametrize("outcome", ["success", "failure", "empty", "network", "mismatch", "disabled"])
+def test_channel_detection_cannot_undo_saved_captions(mock_session, mock_web_document, tmp_path, outcome):
+    from library import youtube_processing as processing
+    from youtube_transcript_api import TranscriptsDisabled
+
+    doc = mock_web_document
+    doc.tags = ""
+    doc.text_md = None
+    doc.byline = "Channel"
+    doc.transcript_needed = False
+    doc.chapter_list = None
+    doc.processing_status = "NEED_TRANSCRIPTION"
+    saved = {}
+    def commit():
+        saved.update(text=doc.text, text_raw=doc.text_raw, status=doc.processing_status)
+    def rollback():
+        doc.text, doc.text_raw, doc.processing_status = saved["text"], saved["text_raw"], saved["status"]
+    mock_session.commit.side_effect = commit
+    mock_session.rollback.side_effect = rollback
+    def detect(session, current):
+        assert saved["status"] == "NEED_MANUAL_REVIEW"
+        assert saved["text"] == "captions"
+        assert '"start": 0' in saved["text_raw"]
+        if outcome == "failure":
+            raise RuntimeError("country service unavailable")
+    with patch.object(processing.Document, "get_by_url", return_value=doc), \
+         patch.object(processing, "StalkerYoutubeFile") as video, \
+         patch.object(processing, "YouTubeTranscriptApi") as api, \
+         patch.object(processing, "text_language_detect", return_value="en"), \
+         patch.object(processing, "compare_language", return_value=outcome != "mismatch"), \
+         patch.object(processing, "youtube_titles_to_text", return_value="captions"), \
+         patch("library.transcript_corrections.apply_transcript_corrections", side_effect=lambda t, **kw: (t, [])), \
+         patch("library.document_countries.detect_channel_countries", side_effect=detect) as detection:
+        video.return_value.valid = True
+        api.return_value.list.return_value = [type("Language", (), {"language_code": "en"})()]
+        api.return_value.fetch.return_value.to_raw_data.return_value = (
+            [] if outcome == "empty" else [{"text": "captions", "start": 0, "duration": 1}])
+        if outcome == "network":
+            api.return_value.fetch.side_effect = RuntimeError("network")
+        if outcome == "disabled":
+            api.return_value.fetch.side_effect = TranscriptsDisabled("video")
+        result = processing.process_youtube_url(mock_session, doc.url, cache_dir=str(tmp_path))
+    if outcome in {"success", "failure"}:
+        detection.assert_called_once_with(mock_session, doc)
+        assert result.processing_status == "NEED_MANUAL_REVIEW"
+        assert result.text == "captions"
+        assert mock_session.rollback.call_count == int(outcome == "failure")
+    else:
+        detection.assert_not_called()

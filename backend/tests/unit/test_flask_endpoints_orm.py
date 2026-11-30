@@ -523,7 +523,7 @@ def _feed_row(name, **extra):
     values = {
         "type": "rss", "url": "https://example.com/feed", "language": "pl", "tags": [],
         "default_topic_group_ids": [], "field_mapping": {}, "skip_url_patterns": [], "skip_title_patterns": [],
-        "default_state": "URL_ADDED", "auto_import": False, "disabled": False,
+        "default_state": "URL_ADDED", "auto_import": False, "auto_detect_countries": False, "disabled": False,
     }
     values.update(extra)
     return FeedSource(name=name, **values)
@@ -1192,3 +1192,25 @@ def test_feed_fetch_title_reports_feed_problems(authenticated_security_client):
     ):
         assert client.post("/feed_sources/fetch_title", json={"url": "https://example.com/x"},
                            headers={"x-api-key": "user"}).status_code == 502
+
+
+@pytest.mark.parametrize("method", ["post", "patch"])
+@pytest.mark.parametrize("value", [True, False, None, 0, 1, "true", [], {}])
+def test_feed_country_switch_api(authenticated_security_client, method, value):
+    client, session = authenticated_security_client
+    session.get.return_value = _feed_row("News")
+    body = {"auto_detect_countries": value}
+    if method == "post":
+        body.update(name="News", type="youtube_channel", channel_id="UC123")
+    with patch("library.feed_routes.get_scoped_session", return_value=session), patch(
+        "library.feed_source_service.validate_public_url"
+    ):
+        response = getattr(client, method)("/feed_sources" + ("/1" if method == "patch" else ""),
+                                           json=body, headers={"x-api-key": "user"})
+    if isinstance(value, bool):
+        assert response.status_code == (201 if method == "post" else 200)
+        assert response.json["auto_detect_countries"] is value
+        session.commit.assert_called_once()
+    else:
+        assert response.status_code == 400
+        session.commit.assert_not_called()
