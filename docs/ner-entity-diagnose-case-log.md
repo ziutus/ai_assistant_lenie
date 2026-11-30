@@ -1100,7 +1100,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** `pl_core_news_lg` daje lemat „Haftara” z `Case=Nom`; w rejestrze nazwisko pasuje do ojca, syna i błędnego wpisu #1619 (utworzonego przy dok. #11287), więc dopasowanie w dokumencie celowo nie wybiera. Dokument nie ma tagu `kraj-*`.
 - **Poprawka:** oba. Kod — łączenie „X+a” z „X” w `ner_client.aggregate_entities_detailed()` przy dowodzie męskiej odmiany. Dane — scalenie wierszy dokumentu w „Halifa Haftar”, wpisy #1619 i #1583 przepięte na #1658.
 - **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestDocument11299PersonRepairs`.
-- **Status:** żywy bug naprawiony w kodzie; wybór między osobami o tym samym nazwisku pozostaje ręczny.
+- **Status:** żywy bug naprawiony w kodzie; wybór między osobami o tym samym nazwisku pozostaje ręczny (plan: [ADR-040](adr/adr-040-bare-surname-disambiguation-among-document-persons.md)).
 
 ### E078 — „Abdullah Hamida DBEba.” z kropką i bez osoby (dok. #11299, PR #1098, 2026-11-29)
 
