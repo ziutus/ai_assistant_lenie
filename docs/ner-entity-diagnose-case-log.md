@@ -1112,3 +1112,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** oba. Kod — `ner_client._strip_person_final_period()`. Dane — osoba #1656 nazwana „Abdulhamid Dubajba” (Wikidata Q105319569, polska forma jako alias) i wpis glosariusza kanału #85. Pierwsza nazwa kanoniczna „Abd al-Hamid ad-Dubajba” nie zadziałała: spaCy ucinał span do „Abd al-Hamid”, a chip bez zgodnej nazwy nie pokazywał linku zapisanego pod starym tekstem.
 - **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestDocument11299PersonRepairs`.
 - **Status:** żywy bug naprawiony w kodzie i danych.
+
+### E079 — „The New Arab” znika, a „Unia Europejska” jest fałszywym źródłem (dok. #11299, PR n/d, 2026-11-30)
+
+- **Typ encji:** orgName
+- **Kategoria:** filtr POS zagranicznej nazwy medium i reguły atrybucji źródeł.
+- **Zdanie źródłowe:** „22 listopada The New Arab, kto jest saudyjski, prawda, powołując się na lokalne źródła wojskowe, potwierdził koncentrację się Huti, a także intensywne bombardowania tej koncentracji przez lotnictwo koalicji saudyjskiej.” (rozdział 4). Drugi przypadek: „Jeśli chodzi o Chiny, to jest ciekawostka, za czasów Sancheza Hiszpania była jednym z największych orędowników Unii Europejskiej za zacieśnieniem więzi z Pekinem.”
+- **Objaw:** brak organizacji i źródła „The New Arab”; „Unii Europejskiej” błędnie uznane za źródło.
+- **Przyczyna źródłowa:** `aggregate_entities_detailed()` odrzuca POS=X korzenia „The”; `extract_ner_cited_sources()` nie rozpoznaje „powołując się na” po wtrąceniach; `SOURCE_PREFIX` dopasowuje czasowe „za czasów”.
+- **Poprawka:** kod — wąski wyjątek POS=X dla `orgName` „The” + słowa z wielkich liter, atrybucja wymagająca przecinka po nazwie i maksymalnie dwóch wtrąceń po 40 znaków bez interpunkcji zdaniowej, wykluczenie „za czasów/czasu/czasy”. Wyjątek krajów bez zmian; danych nie zmieniano.
+- **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestDocument11299ForeignMedia` oraz przypadki dok. #11299 i granic reguł w `backend/tests/unit/test_information_provenance.py`; Huti nie jest źródłem, „za agencją X” / „za X” nadal działa.
+- **Status:** naprawione w kodzie, wdrożenie oczekuje (fixed in code, deploy pending).

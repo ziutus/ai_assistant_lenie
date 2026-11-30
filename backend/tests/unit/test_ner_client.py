@@ -29,6 +29,35 @@ def _response(entities):
     return resp
 
 
+class TestDocument11299ForeignMedia:
+    """Chapter 4: preserve the foreign media organization through aggregation."""
+
+    def test_the_new_arab_survives_root_x(self):
+        sentence = (
+            "22 listopada The New Arab, kto jest saudyjski, prawda, powołując się na lokalne "
+            "źródła wojskowe, potwierdził koncentrację się Huti, a także intensywne "
+            "bombardowania tej koncentracji przez lotnictwo koalicji saudyjskiej."
+        )
+        surface = "The New Arab"
+        assert surface in sentence
+        result = aggregate_entities_detailed([
+            {"text": surface, "lemma": surface, "label": "orgName", "pos": "X", "morph": "Foreign=Yes"},
+        ])
+        assert list(result) == [("orgName", surface)]
+        assert result[("orgName", surface)]["variants"] == [surface]
+        assert result[("orgName", surface)]["count"] == 1
+
+    @pytest.mark.parametrize("surface,label", [
+        ("The new Arab", "orgName"), ("The New arab", "orgName"),
+        ("The New Arab", "placeName"), ("The New Arab", "geogName"),
+        ("The", "orgName"), ("THE New Arab", "orgName"),
+    ])
+    def test_other_root_x_spans_still_dropped(self, surface, label):
+        assert aggregate_entities_detailed([
+            {"text": surface, "lemma": surface, "label": label, "pos": "X", "morph": "Foreign=Yes"},
+        ]) == {}
+
+
 class TestDocument11299PersonRepairs:
     """Regressions from document #11299, Polish speech-to-text:
 

@@ -36,6 +36,56 @@ def test_ner_organizations_become_sources_only_with_attribution_context():
     assert all(item["extraction_method"] == "ner_context_rule" for item in result)
 
 
+def test_document_11299_the_new_arab_is_source_but_huti_is_not():
+    text = (
+        "22 listopada The New Arab, kto jest saudyjski, prawda, powołując się na lokalne "
+        "źródła wojskowe, potwierdził koncentrację się Huti, a także intensywne "
+        "bombardowania tej koncentracji przez lotnictwo koalicji saudyjskiej."
+    )
+    result = extract_ner_cited_sources(text, ["The New Arab", "Huti"])
+    assert [(item["canonical_name"], item["role"]) for item in result] == [("The New Arab", "cited")]
+    assert result[0]["evidence_excerpt"] == text
+
+
+@pytest.mark.parametrize("suffix", [
+    ", powołując się na źródła", ", jak zaznaczono, powołując się na źródła",
+    ", " + "a" * 40 + ", prawda, powołując się na źródła",
+])
+def test_ner_citing_source_suffix_accepts_up_to_two_short_clauses(suffix):
+    assert extract_ner_cited_sources("The New Arab" + suffix, ["The New Arab"])
+
+
+@pytest.mark.parametrize("text,name", [
+    ("Koncentracja sił Huti na pograniczu, powołując się na źródła", "Huti"),
+    ("X wspierający Y, powołując się na źródła", "X"),
+    ("X powołując się na źródła", "X"),
+    ("X, raz, dwa, trzy, powołując się na źródła", "X"),
+    ("X, " + "a" * 41 + ", powołując się na źródła", "X"),
+    ("X, uwaga; prawda, powołując się na źródła", "X"),
+    ("X, uwaga. Powołując się na źródła", "X"),
+])
+def test_ner_citing_source_suffix_requires_comma_and_bounded_clauses(text, name):
+    assert extract_ner_cited_sources(text, [name]) == []
+
+
+def test_document_11299_temporal_za_does_not_make_eu_a_source():
+    text = (
+        "Jeśli chodzi o Chiny, to jest ciekawostka, za czasów Sancheza Hiszpania była "
+        "jednym z największych orędowników Unii Europejskiej za zacieśnieniem więzi z Pekinem."
+    )
+    assert extract_ner_cited_sources(text, ["Unii Europejskiej"]) == []
+
+
+@pytest.mark.parametrize("phrase", ["za czasów", "za czasu", "za czasy"])
+def test_ner_temporal_za_forms_are_not_attribution(phrase):
+    assert extract_ner_cited_sources(f"{phrase} X było inaczej.", ["X"]) == []
+
+
+@pytest.mark.parametrize("phrase", ["za agencją X", "za X"])
+def test_ner_non_temporal_za_still_attributes_source(phrase):
+    assert extract_ner_cited_sources(f"Podano {phrase} najnowsze dane.", ["X"])
+
+
 def test_ner_bare_organization_mention_is_not_a_source():
     assert extract_ner_cited_sources("Bloomberg otworzył nowe biuro.", ["Bloomberg"]) == []
 
