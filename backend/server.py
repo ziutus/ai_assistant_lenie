@@ -769,12 +769,14 @@ def country_detection_llm_mode(doc_id=None):
             body["mode"] is not None and body["mode"] not in COUNTRY_LLM_MODES
         ):
             return {"message": "mode must be none, local, remote or null"}, 400
+        # Take the value from the allowlist, not from the request body.
+        mode = next((allowed for allowed in COUNTRY_LLM_MODES if allowed == body["mode"]), None)
         if doc is None:
-            set_setting(session, COUNTRY_LLM_MODE_KEY, body["mode"])
+            set_setting(session, COUNTRY_LLM_MODE_KEY, mode)
         else:
-            doc.country_llm_mode = body["mode"]
+            doc.country_llm_mode = mode
             session.commit()
-    return country_mode_status(session, doc), 200
+    return jsonify(country_mode_status(session, doc)), 200
 
 
 @app.route('/document/<int:doc_id>/countries/detect', methods=['POST'])
