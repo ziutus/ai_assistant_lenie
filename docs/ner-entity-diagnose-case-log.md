@@ -220,8 +220,9 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T48 | Krótka forma nazwy kraju jako osobne miejsce | tekst raz pisze pełną nazwę, potem skraca ją do jednego słowa („w Stanach”); gazetteer zna tylko pełną nazwę, więc powstają dwa miejsca. Samo słowo jest dwuznaczne (stany jako jednostki, wieś Stany), więc rozstrzyga wielka litera i pełna nazwa w tym samym dokumencie | „ucieczki do rodzin w Stanach bądź Wielkiej Brytanii” | E075 |
 | T49 | Przymiotnik z nazwy morza jako osoba (błąd STT i mała litera) | span spaCy nie obejmuje „morzu” pisanego małą literą, więc zostaje sam przymiotnik: przekręcony („Kaspińskim”) wygląda jak nazwisko, poprawny („Kaspijskim”) odrzuca filtr POS; gazetteer mórz nie dostaje pełnej frazy | „na morzu Kaspińskim” | E076 |
 | T50 | Dopełniacz obcego nazwiska jako osobna osoba | spaCy oznacza formę „X+a” jako mianownik i zostawia ją jako lemat, więc powstaje druga osoba; przy dwóch osobach o tym nazwisku i błędnych wpisach rejestru żaden wiersz nie dostaje linku | „Haftara” obok „Haftar” | E077 |
+| T51 | Skrót nazwy organizacji do pospolitego rzeczownika | po pełnej nazwie tekst mówi samo „koalicja”; NER gubi pełną nazwę, a rejestr zakłada z rzeczownika organizację, do której globalnie pasuje każde użycie słowa | „Koalicja początkowo ogłosiła…” | E081 |
 
-Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T51,
+Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T52,
 ...) zamiast naciągać istniejącą.
 
 ## Szablon wpisu
@@ -1133,3 +1134,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** każdy sygnał prefiksu sprawdzany osobno, bez czasownika raportowania między jego końcem a wzmianką; zachowane sufiksy i możliwość atrybucji w późniejszym zdaniu. Wszystkie odświeżenia chronią `approved` i `rejected`, nie odtwarzają istniejącej pary źródło–rola (również wydawcy) i nie zwracają pominiętych linków w `sources`.
 - **Test regresyjny:** `backend/tests/unit/test_information_provenance.py` — prawdziwe zdania, odmiany czasowników, kolejne sygnały oraz zachowanie decyzji recenzenta w trzech odświeżeniach i dla wydawcy; sesje imitowane, bez bazy.
 - **Status:** poprawione lokalnie; bez commita, wdrożenia i zmian danych.
+
+### E081 — Gołe „koalicja” jako organizacja w rejestrze, pełna nazwa nierozpoznana (dok. #11299, PR #1103, 2026-12-01)
+
+- **Typ encji:** orgName
+- **Kategoria:** T51 — skrót nazwy organizacji do pospolitego rzeczownika.
+- **Zdanie źródłowe:** „odpowiedzi na to koalicja na rzecz przywrócenia praworządności w Jemenie poinformowała o zniszczeniu Platformy Wyrzutni rakiet balistycznych w Alhudajdzie.” oraz „Koalicja początkowo ogłosiła, że atak miał miejsce po południu” (rozdział „Huti szykują ofensywę”).
+- **Objaw:** brak organizacji z pełną nazwą; zamiast niej organizacja „koalicja” w globalnym rejestrze.
+- **Przyczyna źródłowa:** NER nie zgłosił wielowyrazowej nazwy, zostawił sam rzeczownik, a rejestr założył z niego organizację. `org_short_names` obsługuje tylko skróty wielowyrazowe. To samo słowo oznacza w innych rozdziałach koalicje partyjne.
+- **Poprawka:** dane (REST) — usunięta encja i organizacja „koalicja” (#2085), globalne wykluczenie `orgName` „koalicja”, organizacja „Koalicja na rzecz Przywrócenia Prawowitej Władzy w Jemenie” (#2093) z aliasami (forma z nagrania, „koalicja saudyjska”, nazwy angielskie) i opisem. Gołe „koalicja” nadal nie jest wariantem ani globalnym aliasem. Mechanizm `org_bare_heads.py` zapisuje teraz potwierdzone przez model odwołania w `scoped_mentions`, tylko w rozdziale z wielowyrazową nazwą jednej kwalifikującej się koalicji. Liczniki odczytu uwzględniają te wzmianki, a filtr rozdziału wymaga cytatu — koalicje partyjne z Hiszpanii nie zwiększają licznika organizacji jemeńskiej. Błąd weryfikacji zachowuje poprzednią wartość; wiersze manualne zachowują `mention_count` i `variants`.
+- **Test regresyjny:** `backend/tests/unit/test_ner_exclusion_generic_org_head.py`, `test_org_bare_heads.py`, `test_org_descriptors.py`, `test_entity_service.py`, `test_entity_filtering.py`.
+- **Status:** dane poprawione; mechanizm rozdziałowy wdrożony na NAS 2026-12-01 i zweryfikowany po ponownym NER (rozdział o Huti: 5 wzmianek, rozdział o Hiszpanii: 0). W tym samym dokumencie osobno usunięto fałszywą organizację „platforma” (wyrzutnia rakiet) — dane, wykluczenia per dokument.
