@@ -317,8 +317,8 @@ class TestRefreshDocumentEntities:
 
         # advisory lock + SELECT exclusions + replace temporal candidates +
         # SELECT ner_corrections + replace entities + replace
-        # document_organizations + facility refresh + final rows for scoped mentions
-        assert session.execute.call_count == 8
+        # document_organizations + facility refresh + final rows for both scoped mention steps
+        assert session.execute.call_count == 9
         lock_query = session.execute.call_args_list[0].args[0]
         assert "pg_advisory_xact_lock" in str(lock_query.compile(dialect=postgresql.dialect()))
         assert session.add_all.call_args_list[0].args[0] == rows

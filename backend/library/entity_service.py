@@ -768,6 +768,9 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             doc.entities_checked_at = datetime.datetime.now()
 
         groups = aggregate_entities_detailed(raw)
+        from library.org_ambiguous_words import drop_bare_groups
+
+        drop_bare_groups(groups)
         _record_glossary_replacements(session, document_id, groups, glossary_replacements)
         restore_original_variants(groups, ai_replacements)
 
@@ -981,6 +984,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # registry (docs/adr/adr-038-organization-registry-global-aliases.md). entity_text for orgName
         # becomes the registry's canonical_name so /webpage, /read and chapter
         # filtering never show the same organization twice.
+        drop_bare_groups(groups)
         org_keys = [key for key in groups if key[0] == "orgName"]
         organization_confidence: dict[str, tuple[int, str]] = {}
         if org_keys:
@@ -1084,6 +1088,15 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             DocumentEntity.source != "manual",
         )).scalars().all()
         previous_scoped = {(row.entity_type, row.entity_text): row.scoped_mentions for row in removable_entities}
+        # A scoped-only target may have no fresh NER group. Keep its row and link
+        # until the sense step finishes, including when both providers fail.
+        from library.org_ambiguous_words import target_rows
+
+        retained_targets = [row for row in target_rows(session, document_id, removable_entities)
+                            if row.source == "ner" and (row.scoped_mentions or row.mention_count == 0)
+                            and (row.entity_type, row.entity_text) not in groups]
+        retained_ids = {row.id for row in retained_targets}
+        removable_entities = [row for row in removable_entities if row not in retained_targets]
         audit_removals(session, document_id, "entity", "ner_refresh", removable_entities, lambda row: {
             "entity_type": row.entity_type, "entity_text": row.entity_text,
             "variants": row.variants or [], "source": row.source,
@@ -1093,7 +1106,8 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         for link in session.execute(select(DocumentOrganization).where(
             DocumentOrganization.document_id == document_id,
         )).scalars().all():
-            if link.review_status == "approved" or link.document_entity_id in manual_entity_ids:
+            if (link.review_status == "approved" or link.document_entity_id in manual_entity_ids
+                    or link.document_entity_id in retained_ids):
                 continue
             removable_org_links.append(link)
         audit_removals(session, document_id, "organization", "ner_refresh", removable_org_links, lambda row: {
@@ -1189,6 +1203,44 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             refresh_scoped_mentions(final_rows, scoped_text, title=doc.title if doc else "", document_id=document_id)
         except (Exception, SystemExit):  # Scoped evidence must never prevent an entity refresh.
             logger.warning("Bare-head refresh failed for document %s", document_id, exc_info=True)
+        try:
+            from library.org_ambiguous_words import refresh_mentions
+
+            session.flush()
+            final_rows = session.execute(select(DocumentEntity).where(
+                DocumentEntity.document_id == document_id,
+            )).scalars().all()
+            sense_succeeded = refresh_mentions(session, document_id, final_rows, scoped_text, doc, exclusions)
+            for row in retained_targets:
+                if row in final_rows and sense_succeeded:
+                    row.mention_count = 0
+            empty_targets = [row for row in retained_targets if sense_succeeded and row in final_rows
+                             and row.source == "ner" and not row.scoped_mentions]
+            if empty_targets:
+                links = session.scalars(select(DocumentOrganization).where(
+                    DocumentOrganization.document_id == document_id,
+                    DocumentOrganization.document_entity_id.in_([row.id for row in empty_targets]),
+                )).all()
+                approved_ids = {link.document_entity_id for link in links if link.review_status == "approved"}
+                empty_targets = [row for row in empty_targets if row.id not in approved_ids]
+                empty_ids = {row.id for row in empty_targets}
+                removed_links = [link for link in links if link.document_entity_id in empty_ids]
+                audit_removals(session, document_id, "organization", "ner_refresh", removed_links, lambda link: {
+                    "organization_id": link.organization_id, "document_entity_id": link.document_entity_id,
+                    "confidence": link.confidence, "review_status": link.review_status,
+                })
+                audit_removals(session, document_id, "entity", "ner_refresh", empty_targets, lambda row: {
+                    "entity_type": row.entity_type, "entity_text": row.entity_text,
+                    "variants": row.variants or [], "source": row.source,
+                })
+                for link in removed_links:
+                    session.delete(link)
+                for row in empty_targets:
+                    session.delete(row)
+                    final_rows.remove(row)
+            rows.extend(row for row in final_rows if row not in rows and row.source == "ner")
+        except (Exception, SystemExit):
+            logger.warning("Ambiguous-word refresh failed for document %s", document_id, exc_info=True)
         return rows
 
 
