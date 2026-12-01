@@ -162,6 +162,11 @@ Pipeline: `library/organization_registry.py` — celowo prostszy niż osoby:
 tylko dopasowanie dokładne (alias/kanoniczna nazwa), bez Wikidata/LLM, bez
 fuzzy auto-merge (`docs/adr/adr-038-organization-registry-global-aliases.md`).
 
+Gdy encja jest rozpoznana poprawnie, a brakuje tylko danych w rejestrze
+(duplikat pod innym przekładem, opis, aliasy, typ, kraje, linki), przejdź do
+[`/lenie-organization-enrich`](../../.agents/skills/lenie-organization-enrich/SKILL.md).
+Po naprawie rozpoznawania organizacji zaproponuj jego uruchomienie.
+
 ```sql
 SELECT do_.id, do_.confidence, o.canonical_name
 FROM document_organizations do_ JOIN organizations o ON o.id = do_.organization_id
