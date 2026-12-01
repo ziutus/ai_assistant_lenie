@@ -746,6 +746,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
 
         # Channel glossary: repair known speech-to-text slips in a COPY of the text (the stored
         # transcript is untouched); every later step works on the repaired copy so offsets agree.
+        scoped_text = text  # Quotes must match the reader's original transcript.
         text, glossary_replacements = _apply_channel_glossary(session, document_id, text)
         text, ai_replacements = normalize_ai_forms(text)
 
@@ -1048,8 +1049,8 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # (entity_type, casefold(entity_text)/variants) is dropped instead of
         # inserted — otherwise it would either duplicate the merged name or
         # violate the (document_id, entity_type, entity_text) unique constraint.
-        # The manual row itself is left completely untouched (no mention_count
-        # update) — the user already merged it and knows what they did.
+        # Manual counts and variants remain untouched; only chapter-scoped
+        # mention evidence is recomputed after all decision replays below.
         manual_rows = (
             session.query(DocumentEntity)
             .filter(DocumentEntity.document_id == document_id, DocumentEntity.source == "manual")
@@ -1082,6 +1083,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             DocumentEntity.document_id == document_id,
             DocumentEntity.source != "manual",
         )).scalars().all()
+        previous_scoped = {(row.entity_type, row.entity_text): row.scoped_mentions for row in removable_entities}
         audit_removals(session, document_id, "entity", "ner_refresh", removable_entities, lambda row: {
             "entity_type": row.entity_type, "entity_text": row.entity_text,
             "variants": row.variants or [], "source": row.source,
@@ -1112,6 +1114,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                 entity_type=entity_type,
                 entity_text=entity_text,
                 mention_count=group["count"],
+                scoped_mentions=previous_scoped.get((entity_type, entity_text)),
                 variants=group["variants"],
             )
             for (entity_type, entity_text), group in sorted(
@@ -1176,6 +1179,16 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         from library.facility_service import refresh_document_facilities
 
         refresh_document_facilities(session, document_id, text)
+        try:
+            from library.org_bare_heads import refresh_scoped_mentions
+
+            session.flush()
+            final_rows = session.execute(select(DocumentEntity).where(
+                DocumentEntity.document_id == document_id,
+            )).scalars().all()
+            refresh_scoped_mentions(final_rows, scoped_text, title=doc.title if doc else "", document_id=document_id)
+        except (Exception, SystemExit):  # Scoped evidence must never prevent an entity refresh.
+            logger.warning("Bare-head refresh failed for document %s", document_id, exc_info=True)
         return rows
 
 
@@ -1293,6 +1306,9 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
     for row in rows:
         item: dict = {"id": row.id, "text": row.entity_text, "count": row.mention_count,
                       "variants": row.variants or [], "relevance": row.relevance or "central"}
+        if row.entity_type == "orgName" and row.scoped_mentions:
+            item["scoped_mentions"] = row.scoped_mentions
+            item["count"] += len(row.scoped_mentions)
         if row.entity_type in {*place_types, "orgName"}:
             item["is_country"] = canonical_country_name(row.entity_text) is not None
         status = row.place_verification_status
@@ -1497,6 +1513,7 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
             pattern = re.compile(rf"(?<!\w)(?:{alternatives}){right_boundary}", re.IGNORECASE)
 
             matched_variant_indexes: set[int] = set()
+            matched_spans = []
             local_count = 0
             for match in pattern.finditer(text):
                 variant_index = int(match.lastgroup[1:])
@@ -1507,12 +1524,20 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
                 if _is_acronym(needle) and matched_text != needle:
                     continue
                 matched_variant_indexes.add(variant_index)
+                matched_spans.append(match.span())
                 local_count += 1
 
+            scoped_forms = []
+            if entity_type == "orgName" and item.get("scoped_mentions"):
+                from library.org_bare_heads import matched_scoped_forms
+
+                scoped_forms = matched_scoped_forms(item["scoped_mentions"], text, matched_spans)
+                local_count += len(scoped_forms)
             if local_count:
                 chapter_variants = [
                     needle for i, needle in enumerate(needles) if i in matched_variant_indexes
                 ]
+                chapter_variants = list(dict.fromkeys([*chapter_variants, *scoped_forms]))
                 kept.append({**item, "count": local_count, "chapter_variants": chapter_variants})
         kept.sort(key=lambda i: i["text"])
         filtered[entity_type] = kept
@@ -1640,6 +1665,7 @@ def merge_document_entities(
         if value.casefold() != target.entity_text.casefold():
             combined_variants.setdefault(value)
     target.variants = list(combined_variants)
+    target.scoped_mentions = None  # Recompute chapter evidence after identity changes.
     if add_count:  # False when replaying onto a manual row that already carries this count
         target.mention_count += source.mention_count
     if target.geocode_id is None and source.geocode_id is not None:

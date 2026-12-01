@@ -317,8 +317,8 @@ class TestRefreshDocumentEntities:
 
         # advisory lock + SELECT exclusions + replace temporal candidates +
         # SELECT ner_corrections + replace entities + replace
-        # document_organizations + facility refresh
-        assert session.execute.call_count == 7
+        # document_organizations + facility refresh + final rows for scoped mentions
+        assert session.execute.call_count == 8
         lock_query = session.execute.call_args_list[0].args[0]
         assert "pg_advisory_xact_lock" in str(lock_query.compile(dialect=postgresql.dialect()))
         assert session.add_all.call_args_list[0].args[0] == rows
@@ -1157,7 +1157,7 @@ class TestGetDocumentEntities:
     def test_groups_organization_without_geocoding_fields(self):
         row = MagicMock(
             id=4, entity_type="orgName", entity_text="Bloomberg",
-            mention_count=1, geocode=None,
+            mention_count=1, geocode=None, scoped_mentions=None,
             relevance="central", place_verification_status=None, place_review_reason=None, variants=["Bloomberg"],
         )
         session = MagicMock()

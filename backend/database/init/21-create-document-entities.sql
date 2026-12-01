@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS public.document_entities (
     entity_text   TEXT NOT NULL,
     mention_count INTEGER NOT NULL DEFAULT 1,
     variants      TEXT[] NOT NULL DEFAULT '{}',
+    scoped_mentions JSONB,
     created_at    TIMESTAMP NOT NULL DEFAULT NOW(),
     UNIQUE (document_id, entity_type, entity_text)
 );
