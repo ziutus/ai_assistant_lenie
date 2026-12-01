@@ -1160,7 +1160,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_org_ambiguous_words.py`; pakiet kontrolny: `test_org_bare_heads.py`, `test_org_descriptors.py`, `test_entity_service.py`, `test_entity_filtering.py`. Modele mockowane; sprawdzane też liczniki i kandydaci opisów przy bazowym `mention_count=0`.
 - **Status:** wdrożone na NAS 2026-12-01 (PR #1104). Weryfikacja na dok. #7774: „rząd Platformy” przypisane do „Platforma Obywatelska” (1 wzmianka, jedno wywołanie Jev), bez organizacji „platforma” i bez aliasów.
 
-### E083 — „Tarcza Narodu” jako druga organizacja obok „Tarcza Ojczyzny” (dok. #11299, PR n/d, 2026-12-01)
+### E083 — „Tarcza Narodu” jako druga organizacja obok „Tarcza Ojczyzny” (dok. #11299, PR #1106, 2026-12-01)
 
 - **Typ encji:** orgName
 - **Kategoria:** T53 — dwa przekłady jednej obcej nazwy jako osobne organizacje.
