@@ -53,6 +53,7 @@ Lenie-specific skills are prefixed `lenie-` so they're easy to recognize alongsi
 | `/lenie-review-removed-lines` | `.claude/commands/lenie-review-removed-lines.md` | Reviews pending `document_removed_lines` candidates and proposes improvements to per-site article cleanup rules. |
 | `/lenie-youtube-outline` | `.claude/commands/lenie-youtube-outline.md` (Claude Code), `.agents/skills/lenie-youtube-outline/` (Codex) | Generates a Polish topical outline (`outline_md`, separate from timestamped `chapter_list`) for a YouTube document, saves it via `POST /website_save` only after approval; `--missing` lists YouTube documents without one. |
 | `/lenie-tool-draft` | `.claude/commands/lenie-tool-draft.md` (Claude Code), `.agents/skills/lenie-tool-draft/` (Codex) | Generates a full tool description draft for an accepted tool candidate, following the existing Obsidian `appliaction description` template and filling in missing fields (homepage, license, pricing) via WebFetch/WebSearch. Presents the draft in-session only — never writes a file or saves anything, since `POST /tools` doesn't exist yet. |
+| `/lenie-organization-enrich` | `.claude/commands/lenie-organization-enrich.md` (Claude Code), `.agents/skills/lenie-organization-enrich/` (Codex) | Completes one registry organization (duplicates, name, aliases, sourced description, type, countries, links, identifiers) and writes it via the REST API only after approval; `--missing` lists organizations with gaps. |
 
 ## Roadmap
 
