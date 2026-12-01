@@ -132,7 +132,9 @@ def refresh_scoped_mentions(rows, text, title="", document_id=None):
             accepted[batch["row"]].extend(result)
     for index, mentions in accepted.items():
         if index not in failed:
-            rows[index].scoped_mentions = mentions or None
+            other = [m for m in (rows[index].scoped_mentions or [])
+                     if not any(_pattern(forms).fullmatch(m["form"]) for forms in HEAD_FORMS.values())]
+            rows[index].scoped_mentions = other + mentions or None
 
 
 def _normalized(text):
