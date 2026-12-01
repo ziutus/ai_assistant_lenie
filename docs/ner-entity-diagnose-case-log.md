@@ -1135,7 +1135,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_information_provenance.py` — prawdziwe zdania, odmiany czasowników, kolejne sygnały oraz zachowanie decyzji recenzenta w trzech odświeżeniach i dla wydawcy; sesje imitowane, bez bazy.
 - **Status:** poprawione lokalnie; bez commita, wdrożenia i zmian danych.
 
-### E081 — Gołe „koalicja” jako organizacja w rejestrze, pełna nazwa nierozpoznana (dok. #11299, PR n/d, 2026-12-01)
+### E081 — Gołe „koalicja” jako organizacja w rejestrze, pełna nazwa nierozpoznana (dok. #11299, PR #1103, 2026-12-01)
 
 - **Typ encji:** orgName
 - **Kategoria:** T51 — skrót nazwy organizacji do pospolitego rzeczownika.
