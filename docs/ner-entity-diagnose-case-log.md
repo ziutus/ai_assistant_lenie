@@ -222,6 +222,7 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T50 | Dopełniacz obcego nazwiska jako osobna osoba | spaCy oznacza formę „X+a” jako mianownik i zostawia ją jako lemat, więc powstaje druga osoba; przy dwóch osobach o tym nazwisku i błędnych wpisach rejestru żaden wiersz nie dostaje linku | „Haftara” obok „Haftar” | E077 |
 | T51 | Skrót nazwy organizacji do pospolitego rzeczownika | po pełnej nazwie tekst mówi samo „koalicja”; NER gubi pełną nazwę, a rejestr zakłada z rzeczownika organizację, do której globalnie pasuje każde użycie słowa | „Koalicja początkowo ogłosiła…” | E081 |
 | T52 | Dwuznaczne słowo: skrót nazwy partii i rzeczownik pospolity | ta sama forma „Platforma” oznacza partię, serwis lub konstrukcję; globalny alias nie rozróżnia wzmianek | „rząd Platformy”, „domen Platformy”, „Platformy Wyrzutni” | E082 |
+| T53 | Dwa przekłady jednej obcej nazwy jako osobne organizacje | obca nazwa ma więcej niż jeden poprawny polski przekład („watan” = ojczyzna / naród), a rejestr dopasowuje tylko dokładną nazwę lub alias, więc drugi przekład tworzy nowy rekord bez opisu | „Tarcza Narodu” obok „Tarcza Ojczyzny” | E083 |
 
 Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T53,
 ...) zamiast naciągać istniejącą.
@@ -1158,3 +1159,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Pomiar (2026-12-01, 25 rzeczywistych gołych wzmianek):** `typesafe/jev-1.13` 24/25; próg 0,6 bez fałszywego przypisania partii (jedyny błąd 0,34, prawdziwe partie ≥0,92). CloudFerro Bielik z pełnym promptem 22/25 (2 fałszywe partie), z krótkimi etykietami 11/25. Pomiar wejściowy zadania. Dodatkowy pomiar przez kod produkcyjny, przekazany w przeglądzie: JEV 8/8 partii, 0 fałszywych przypisań; Bielik 8/8 partii, 3 fałszywe przypisania spośród 13 wzmianek zwykłego rzeczownika. Na tej podstawie użytkownik zdecydował wyłączyć łączenie w dokumentach prywatnych. W tej poprawce pomiarów na żywych modelach nie ponawiano.
 - **Test regresyjny:** `backend/tests/unit/test_org_ambiguous_words.py`; pakiet kontrolny: `test_org_bare_heads.py`, `test_org_descriptors.py`, `test_entity_service.py`, `test_entity_filtering.py`. Modele mockowane; sprawdzane też liczniki i kandydaci opisów przy bazowym `mention_count=0`.
 - **Status:** wdrożone na NAS 2026-12-01 (PR #1104). Weryfikacja na dok. #7774: „rząd Platformy” przypisane do „Platforma Obywatelska” (1 wzmianka, jedno wywołanie Jev), bez organizacji „platforma” i bez aliasów.
+
+### E083 — „Tarcza Narodu” jako druga organizacja obok „Tarcza Ojczyzny” (dok. #11299, PR n/d, 2026-12-01)
+
+- **Typ encji:** orgName
+- **Kategoria:** T53 — dwa przekłady jednej obcej nazwy jako osobne organizacje.
+- **Zdanie źródłowe:** „Oczywiście jeżeli chodzi o wojska rządowe, no to piszą, że skierowano jednostki brygad gigantów oraz formacji Tarcza Narodu.”
+- **Objaw:** chip „Tarcza Narodu” prowadził do rekordu bez opisu (#2091), choć rejestr miał już tę formację z opisem jako „Tarcza Ojczyzny” (#849, bez aliasów i powiązanych dokumentów).
+- **Przyczyna źródłowa:** to nie błąd kodu — rejestr celowo dopasowuje tylko dokładną nazwę lub alias (ADR-038), a rekord #849 nie miał aliasu z drugim przekładem arabskiej nazwy قوات درع الوطن (Dir'a al-Watan).
+- **Poprawka:** dane (REST) — scalenie #2091 do #849 (nazwa główna „Tarcza Ojczyzny”), aliasy z oboma przekładami i ich odmianami, transliteracją i nazwami angielskimi, uzupełniony opis zweryfikowany w źródłach zewnętrznych.
+- **Test regresyjny:** n/d — zmiana wyłącznie w danych rejestru.
+- **Status:** dane poprawione na NAS 2026-12-01 i zweryfikowane w bazie (encja 45687: „Tarcza Ojczyzny”, wariant „Tarcza Narodu”).
