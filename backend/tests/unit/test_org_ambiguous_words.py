@@ -42,8 +42,8 @@ def session():
 
 
 def refresh(db, rows, text=PARTY, exclusions=(), kind="youtube"):
-    words.refresh_mentions(db, 7774, rows, text, SimpleNamespace(title="Tytuł", document_type=kind, byline="Autor"),
-                           exclusions)
+    return words.refresh_mentions(db, 7774, rows, text,
+                                  SimpleNamespace(title="Tytuł", document_type=kind, byline="Autor"), exclusions)
 
 
 def test_real_candidates_and_bound():
@@ -73,26 +73,34 @@ def test_threshold(providers, answer, raw, accepted):
 
 
 @pytest.mark.parametrize("kind", ["obsidian_note", "email", "text_message", "text", "social_media_post", None,
-                                 StalkerDocumentType.email])
-def test_private_never_uses_decision(providers, kind):
+                                 "future_private_type", *[kind for kind in StalkerDocumentType
+                                                          if kind.name not in words.PUBLIC_DOCUMENT_TYPES]])
+def test_private_never_calls_models_or_creates_row(providers, kind):
     decision, ask = providers
-    refresh(session(), [row()], kind=kind)
+    db, rows = session(), []
+    with patch.object(words, "load_config") as config:
+        assert refresh(db, rows, kind=kind) is True
+        config.assert_not_called()
+    assert rows == []
+    db.add.assert_not_called()
     decision.assert_not_called()
-    assert ask.call_args.kwargs["operation"] == "ner_org_ambiguous_word_verification"
-    assert ask.call_args.kwargs["system_prompt"] == words._SYSTEM
-    assert ask.call_args.kwargs["response_format"]["json_schema"]["strict"] is True
+    ask.assert_not_called()
 
 
 @pytest.mark.parametrize("disabled", [True, False])
-def test_fallback(providers, disabled):
+@pytest.mark.parametrize("kind", ["youtube", "webpage", "link", "movie", StalkerDocumentType.youtube])
+def test_fallback(providers, disabled, kind):
     decision, ask = providers
     decision.side_effect = RuntimeError("down")
     with patch.object(words, "load_config", return_value={**CONFIG, "OPENROUTER_ENABLED": not disabled}):
         target = row()
-        refresh(session(), [target])
+        refresh(session(), [target], kind=kind)
     assert target.scoped_mentions
     ask.assert_called_once()
     assert decision.call_count == (0 if disabled else 1)
+    assert ask.call_args.kwargs["operation"] == "ner_org_ambiguous_word_verification"
+    assert ask.call_args.kwargs["system_prompt"] == words._SYSTEM
+    assert ask.call_args.kwargs["response_format"]["json_schema"]["strict"] is True
 
 
 def test_create_without_bare_alias_and_reuse(providers):
@@ -234,7 +242,7 @@ def test_refresh_failure_preserves_previous_even_when_rebuilt(providers, rebuild
     assert (previous in [call.args[0] for call in db.delete.call_args_list]) == rebuild
 
 
-@pytest.mark.parametrize("outcome", ["rejected", "no_candidates", "failure", "excluded", "deleted"])
+@pytest.mark.parametrize("outcome", ["rejected", "no_candidates", "failure", "excluded", "deleted", "private"])
 @pytest.mark.parametrize("protection", [None, "approved", "manual", "other_evidence"])
 def test_refresh_cleans_empty_retained_target_with_audit(providers, outcome, protection):
     from library.db.models import DocumentOrganization, DocumentRelationshipRemoval
@@ -243,7 +251,7 @@ def test_refresh_cleans_empty_retained_target_with_audit(providers, outcome, pro
 
     exclusion = NerExclusion(entity_type="orgName", entity_text="platforma", scope="document", document_id=7774)
     db = _session_with_exclusions([exclusion] if outcome == "excluded" else [])
-    db.get.return_value.document_type = "youtube"
+    db.get.return_value.document_type = "email" if outcome == "private" else "youtube"
     target = row()
     if protection == "manual":
         target.source = "manual"
@@ -326,6 +334,6 @@ def test_refresh_cleans_empty_retained_target_with_audit(providers, outcome, pro
         assert target.scoped_mentions == [other]
     else:
         assert target.scoped_mentions is None
-    if outcome in ("no_candidates", "excluded", "deleted"):
+    if outcome in ("no_candidates", "excluded", "deleted", "private"):
         decision.assert_not_called()
         ask.assert_not_called()
