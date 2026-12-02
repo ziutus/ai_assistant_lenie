@@ -299,6 +299,8 @@ Interactive graphs use **vis-network** (`vis-network/standalone`, `^10.1.2`): th
 (Mermaid → themeable SVG, MIT) was evaluated and deferred for static diagrams — see
 [ADR-035](../docs/adr/adr-035-graph-rendering-vis-network.md) for when to revisit it.
 
+`/organizations/:id` shows `components/OrganizationGraph` under the relation list: the organization's neighbours up to 1–3 steps (select, default 2; `GET /organizations/:id/graph?depth=`) drawn with the same `RelationshipGraph`, with a note when the backend truncated the graph.
+
 ### Provider Hierarchy
 
 ```
