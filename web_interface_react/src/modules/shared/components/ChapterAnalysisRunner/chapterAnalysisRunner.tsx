@@ -24,6 +24,8 @@ interface Props<Item> {
   apiKey: string | undefined;
   docId: string | number;
   position: number;
+  /** "editor" = `position` is numbered like `/ner/:id` (preamble 0); default = the reader's numbering. */
+  numbering?: "editor";
   endpoint: "detect_tone" | "detect_time_period";
   /** Name of the list in the answer: `tones` or `time_periods`. */
   resultKey: "tones" | "time_periods";
@@ -53,7 +55,7 @@ export const describeRun = (result: ChapterRunResponse<unknown>, what: string): 
  * model call is read in fragments (the backend merges them), it is not cut.
  */
 function ChapterAnalysisRunner<Item>({
-  apiUrl, apiKey, docId, position, endpoint, resultKey, summary, buttonLabel, title, onResult,
+  apiUrl, apiKey, docId, position, numbering, endpoint, resultKey, summary, buttonLabel, title, onResult,
 }: Props<Item>) {
   const modelState = useChapterModel(apiUrl, apiKey);
   const [busy, setBusy] = React.useState(false);
@@ -69,7 +71,7 @@ function ChapterAnalysisRunner<Item>({
     try {
       const { data } = await axios.post(
         `${apiUrl}/document/${docId}/chapter/${position}/${endpoint}`,
-        modelState.model ? { model: modelState.model } : {},
+        { ...(modelState.model ? { model: modelState.model } : {}), ...(numbering ? { numbering } : {}) },
         { headers: { "x-api-key": apiKey ?? "" }, timeout: 300000 },
       );
       const result: ChapterRunResponse<Item> = {

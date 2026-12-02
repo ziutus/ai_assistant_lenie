@@ -995,9 +995,9 @@ const NerChapters = () => {
                             refreshKey={sourcesVersion} />}
                           {id && (
                             <div aria-label={`Ton i okres rozdziału ${section.position}`}>
-                              <TimePeriodsPanel docId={id} currentChapter={section.position} />
+                              <TimePeriodsPanel docId={id} currentChapter={section.position} numbering="editor" />
                               {id && <OfficesPanel docId={id} currentChapter={section.position} items={offices.items} onChanged={officesChanged} />}
-                              <TonePanel docId={id} currentChapter={section.position} refreshKey={toneVersion} />
+                              <TonePanel docId={id} currentChapter={section.position} numbering="editor" refreshKey={toneVersion} />
                               <ToneSpansPanel docId={id} currentChapter={section.position} compact={false}
                                 spans={toneSpans} onSpansChange={setToneSpans}
                                 onToneChanged={() => setToneVersion((current) => current + 1)} />

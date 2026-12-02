@@ -207,13 +207,18 @@ def classify_chapter(text: str, model: str, *, document_id: int | None = None) -
     return merge_tones(weighted), merged_report
 
 
-def extract_document_tones(session, doc, model: str | None = None, *, chapter_position: int | None = None) -> dict:
-    """Classify tone per reader chapter (whole document when it has no chapters)."""
+def extract_document_tones(
+    session, doc, model: str | None = None, *, chapter_position: int | None = None, editor_numbering: bool = False,
+) -> dict:
+    """Classify tone per reader chapter (whole document when it has no chapters).
+
+    With ``editor_numbering`` ``chapter_position`` is numbered like ``/ner/:id`` (preamble = 0).
+    """
     del session  # Kept in the public API for symmetry with refresh_document_tones.
     selected_model = model or load_config().get("TONE_MODEL") or DEFAULT_TONE_MODEL
     tones: list[dict] = []
     chapter_reports: list[dict] = []
-    for chapter in _chapters_for_document(doc, chapter_position):
+    for chapter in _chapters_for_document(doc, chapter_position, editor_numbering=editor_numbering):
         tone, report = classify_chapter(chapter["text"], selected_model, document_id=getattr(doc, "id", None))
         if tone is not None:
             tones.append({"chapter_position": chapter["position"], **tone})
@@ -228,6 +233,7 @@ def extract_document_tones(session, doc, model: str | None = None, *, chapter_po
 
 def refresh_document_tones(
     session, doc, model: str | None = None, *, chapter_position: int | None = None, keep_previous_on_failure: bool = False,
+    editor_numbering: bool = False,
 ) -> dict:
     """Replace stored tones for a document, or one explicitly selected chapter.
 
@@ -235,7 +241,9 @@ def refresh_document_tones(
     outside the closed lists). With ``keep_previous_on_failure`` a single-chapter refresh then leaves the stored tone
     alone instead of deleting it (``kept_previous`` in the result).
     """
-    result = extract_document_tones(session, doc, model, chapter_position=chapter_position)
+    result = extract_document_tones(
+        session, doc, model, chapter_position=chapter_position, editor_numbering=editor_numbering,
+    )
     if keep_previous_on_failure and not result["tones"]:
         result["rows"] = []
         result["kept_previous"] = True

@@ -17,6 +17,8 @@ export interface ToneItem {
 interface TonePanelProps {
   docId?: string;
   currentChapter: number;
+  /** "editor" on `/ner/:id`, where chapters are numbered from the preamble (0). */
+  numbering?: "editor";
   /** Bump to reload the stored tones (e.g. after the tone without outliers was stored elsewhere on the page). */
   refreshKey?: number;
 }
@@ -34,7 +36,7 @@ const INTENSITY_DOTS: Record<ToneItem["intensity"], string> = {
   wysoka: "●●●",
 };
 
-const TonePanel: React.FC<TonePanelProps> = ({ docId, currentChapter, refreshKey = 0 }) => {
+const TonePanel: React.FC<TonePanelProps> = ({ docId, currentChapter, numbering, refreshKey = 0 }) => {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const [tones, setTones] = React.useState<ToneItem[]>([]);
   // null until refresh_document_tones has run at least once for this document
@@ -83,6 +85,7 @@ const TonePanel: React.FC<TonePanelProps> = ({ docId, currentChapter, refreshKey
         apiKey={apiKey}
         docId={docId}
         position={currentChapter}
+        numbering={numbering}
         endpoint="detect_tone"
         resultKey="tones"
         summary="Ocena tonu"

@@ -15,6 +15,8 @@ export interface TimePeriodItem {
 interface TimePeriodsPanelProps {
   docId?: string;
   currentChapter: number;
+  /** "editor" on `/ner/:id`, where chapters are numbered from the preamble (0). */
+  numbering?: "editor";
 }
 
 const CONFIDENCE_LABELS: Record<TimePeriodItem["confidence"], string> = {
@@ -36,7 +38,7 @@ export function formatPeriodYears(period: TimePeriodItem): string | null {
   return start != null ? `od ${formatPeriodYear(start)}` : `do ${formatPeriodYear(end!)}`;
 }
 
-const TimePeriodsPanel: React.FC<TimePeriodsPanelProps> = ({ docId, currentChapter }) => {
+const TimePeriodsPanel: React.FC<TimePeriodsPanelProps> = ({ docId, currentChapter, numbering }) => {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const [periods, setPeriods] = React.useState<TimePeriodItem[]>([]);
   const [scopeChapter, setScopeChapter] = React.useState(true);
@@ -112,6 +114,7 @@ const TimePeriodsPanel: React.FC<TimePeriodsPanelProps> = ({ docId, currentChapt
         apiKey={apiKey}
         docId={docId}
         position={currentChapter}
+        numbering={numbering}
         endpoint="detect_time_period"
         resultKey="time_periods"
         summary="Ocena okresu"

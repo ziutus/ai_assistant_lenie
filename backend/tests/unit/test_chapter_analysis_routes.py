@@ -100,12 +100,15 @@ def test_put_model_stores_it_and_rejects_an_unknown_one(client, session, monkeyp
 
 # --- one chapter -------------------------------------------------------------------------------------------------
 
+TEXT_MD_WITH_HEADING = "Wstęp.\n\n## Rozdział\n\nTreść."
+
 
 def test_detect_tone_runs_one_chapter_with_the_chosen_model(client, session, monkeypatch):
     _allow(monkeypatch, "picked", cam.DEFAULT_MODEL)
     seen = {}
 
-    def fake_refresh(sess, doc, model=None, *, chapter_position=None, keep_previous_on_failure=False):
+    def fake_refresh(sess, doc, model=None, *, chapter_position=None, keep_previous_on_failure=False,
+                     editor_numbering=False):
         seen.update(model=model, chapter_position=chapter_position, keep=keep_previous_on_failure)
         return {
             "model": model, "rows": [object()],
@@ -151,6 +154,74 @@ def test_an_article_without_headings_is_analysed_as_one_whole_document_row(
 
     assert r.status_code == 200
     assert seen["chapter_position"] is None
+
+
+@pytest.mark.parametrize(("path", "module", "func"), [
+    ("detect_tone", tones, "refresh_document_tones"),
+    ("detect_time_period", time_periods, "refresh_document_periods"),
+])
+def test_numbering_editor_keeps_the_position_and_asks_for_editor_numbering(client, monkeypatch, path, module, func):
+    """`/ner/:id` numbers the preamble 0; the body says so and the position must reach the extractor untouched."""
+    sess = MagicMock()
+    # Headings only in text_md: reader numbering would start at 1 and refuse chapter 0.
+    sess.get.side_effect = lambda model, pk: Document(id=5, text="Cały tekst.", text_md=TEXT_MD_WITH_HEADING)
+    monkeypatch.setattr(crr, "get_scoped_session", lambda: sess)
+    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+    seen = {}
+    monkeypatch.setattr(
+        module, func,
+        lambda session, doc, model=None, **kw: seen.update(**kw) or {"model": model, "tones": [], "periods": [], "chapters": []},
+    )
+
+    r = client.post(f"/document/5/chapter/0/{path}", json={"numbering": "editor"})
+
+    assert r.status_code == 200
+    assert seen["chapter_position"] == 0
+    assert seen["editor_numbering"] is True
+
+
+@pytest.mark.parametrize(("path", "module", "func"), [
+    ("detect_tone", tones, "refresh_document_tones"),
+    ("detect_time_period", time_periods, "refresh_document_periods"),
+])
+def test_reader_numbering_stays_the_default(client, monkeypatch, path, module, func):
+    sess = MagicMock()
+    sess.get.side_effect = lambda model, pk: Document(id=5, text_md=TEXT_MD_WITH_HEADING)
+    monkeypatch.setattr(crr, "get_scoped_session", lambda: sess)
+    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+    seen = {}
+    monkeypatch.setattr(
+        module, func,
+        lambda session, doc, model=None, **kw: seen.update(**kw) or {"model": model, "tones": [], "periods": [], "chapters": []},
+    )
+
+    assert client.post(f"/document/5/chapter/2/{path}", json={}).status_code == 200
+    assert seen["chapter_position"] == 2
+    assert seen["editor_numbering"] is False
+
+
+@pytest.mark.parametrize(("extract", "module"), [
+    ("extract_document_tones", tones),
+    ("extract_document_periods", time_periods),
+])
+def test_editor_chapter_zero_is_the_whole_text_when_only_text_md_has_headings(monkeypatch, extract, module):
+    """Doc 11311: `text` has no headings (the /ner page shows one chapter 0), `text_md` has two."""
+    doc = Document(id=5, text="Cały tekst bez nagłówków.", text_md=TEXT_MD_WITH_HEADING)
+    texts = []
+    empty = [] if module is time_periods else None  # periods: a list, tone: one result or None
+
+    def classify(text, *args, **kwargs):
+        texts.append(text)
+        return empty, {}
+
+    monkeypatch.setattr(module, "classify_chapter", classify)
+
+    result = getattr(module, extract)(None, doc, "m", chapter_position=0, editor_numbering=True)
+
+    assert texts == ["Cały tekst bez nagłówków."]
+    assert result["chapters"][0]["chapter_position"] == 0
+    with pytest.raises(ValueError):
+        getattr(module, extract)(None, doc, "m", chapter_position=0)
 
 
 def test_detect_tone_without_a_model_uses_the_household_default(client, session, monkeypatch):
