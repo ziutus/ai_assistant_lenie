@@ -187,6 +187,20 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
             datetime.date(year, month, calendar.monthrange(year, month)[1]),
         )
 
+    # "22 listopada" with no year: the year comes from the reference date (publication/ingestion date). A day that
+    # would fall after the reference date belongs to the previous year (an article from January about "22 listopada").
+    day_month_match = re.fullmatch(rf"\s*(?:w\s+dniu\s+)?([0-3]?\d)\s+({_MONTH_PATTERN})(?:\s+r\.?)?\s*", plain)
+    if day_month_match and reference_date is not None:
+        day, month = int(day_month_match.group(1)), _MONTHS[day_month_match.group(2)]
+        year = reference_date.year
+        try:
+            parsed = datetime.date(year, month, day)
+            if parsed > reference_date:
+                parsed = datetime.date(year - 1, month, day)
+        except ValueError:
+            return None
+        return _date_result("day", parsed.year, parsed, parsed)
+
     year_range_match = re.fullmatch(rf"\s*{_YEAR_RANGE_RE.pattern}\s*", plain)
     if year_range_match:
         first_year, last_year = int(year_range_match.group(1)), int(year_range_match.group(2))
@@ -377,7 +391,8 @@ skrót typu "38"), a wiesz, o które wydarzenie historyczne chodzi, wpisz jego r
 Gdy rok da się odczytać z tekstu, "year" ma być null. Nie zgaduj: jeśli nie masz pewności, które to wydarzenie i kiedy się
 odbyło, pomiń je. Pola "description" i "quote" opisują to, co mówi tekst; wiedza służy tylko do ustalenia roku."""
 
-KNOWLEDGE_YEAR_NOTE = " (rok ustalony przez model z jego wiedzy, nie odczytany z tekstu)"
+YEAR_FROM_REFERENCE_NOTE = " (rok ustalony z daty publikacji dokumentu, nie podany w tekście)"
+KNOWLEDGE_YEAR_NOTE =" (rok ustalony przez model z jego wiedzy, nie odczytany z tekstu)"
 _KNOWLEDGE_MIN_YEAR = 500
 _KNOWLEDGE_MAX_YEAR = 2100
 
@@ -497,6 +512,8 @@ def extract_fragment_events(
         if normalized_date is None:
             rejected_date += 1
             continue
+        if normalized_date["date_precision"] == "day" and not re.search(r"\d{4}", date_text):
+            description += YEAR_FROM_REFERENCE_NOTE
         events.append({
             "chapter_position": chapter_position,
             "date_text": date_text,
