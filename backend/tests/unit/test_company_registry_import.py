@@ -82,7 +82,7 @@ def test_create_and_attach_are_minimal_and_idempotent(client, session):
     assert response.status_code == 201
     org_id = response.json["organization"]["id"]
     org = session.get(Organization, org_id)
-    assert org.canonical_name == "Nowa marka" and org.organization_type == "firma"
+    assert org.canonical_name == "Nowa marka" and org.organization_type == "company"
     assert org.description is None and org.headquarters_address is None
     assert {a.alias for a in org.aliases} == {"Nowa marka", LEGAL}
     assert {n["note"] for n in response.json["identifiers"]} == {"Dodane z rejestru"}

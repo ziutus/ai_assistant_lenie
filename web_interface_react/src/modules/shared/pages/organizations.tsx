@@ -3,6 +3,7 @@ import React from "react";
 import axios from "axios";
 import OrganizationIdentifiers from "../components/OrganizationIdentifiers";
 import RelatedCompanies from "../components/RelatedCompanies";
+import OrganizationTypesManager, { type OrganizationTypeItem } from "../components/OrganizationTypesManager/organizationTypesManager";
 import { NavLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination } from "../components/Pagination/pagination";
@@ -154,15 +155,20 @@ const CONFIDENCE_LABELS: Record<string, string> = {
   needs_review: "? do weryfikacji",
 };
 
+// `typeLabels` maps a dictionary code (organization_types) to its Polish label; without it the code is shown.
 export const OrganizationHeader = ({
   organization,
+  typeLabels,
 }: {
   organization: Pick<OrganizationItem, "canonical_name" | "description" | "organization_type"> & { aliases?: string[] };
+  typeLabels?: Record<string, string>;
 }) => (
   <div style={{ display: "inline-block", verticalAlign: "top" }}>
     <strong>{organization.canonical_name}</strong>
     {organization.organization_type && (
-      <span style={{ marginLeft: 8, fontSize: "0.85em", color: "#0369a1" }}>[{organization.organization_type}]</span>
+      <span style={{ marginLeft: 8, fontSize: "0.85em", color: "#0369a1" }}>
+        [{typeLabels?.[organization.organization_type] ?? organization.organization_type}]
+      </span>
     )}
     {organization.description && <span style={{ marginLeft: 8, color: "#667" }}>{organization.description}</span>}
     {!!organization.aliases?.length && (
@@ -180,6 +186,10 @@ const Organizations = () => {
   // ?q= pre-fills the search — unresolved orgName chips in the reader link here
   const initialQuery = searchParams.get("q") ?? "";
   const [query, setQuery] = React.useState(initialQuery);
+  // ?type=<code> (or "none") narrows the list to one dictionary type — the clean-up view of untyped organizations
+  const [typeFilter, setTypeFilter] = React.useState(searchParams.get("type") ?? "");
+  const [organizationTypes, setOrganizationTypes] = React.useState<OrganizationTypeItem[]>([]);
+  const [untypedCount, setUntypedCount] = React.useState(0);
   const [organizations, setOrganizations] = React.useState<OrganizationItem[]>([]);
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(Number(searchParams.get("page")) || 1);
@@ -226,18 +236,34 @@ const Organizations = () => {
   };
   const jsonHeaders = { "Content-Type": "application/json", "x-api-key": `${apiKey}` };
 
-  const search = async (q: string, nextPage = 1) => {
+  const loadOrganizationTypes = async () => {
+    try {
+      const response = await axios.get(`${apiUrl}/organization_types`, { headers });
+      setOrganizationTypes(response.data?.types ?? []);
+      setUntypedCount(response.data?.untyped_count ?? 0);
+    } catch (error) {
+      // the dictionary is a convenience: without it the page still lists and edits organizations
+      console.error("Error loading organization types", error);
+    }
+  };
+
+  const typeLabels = React.useMemo(
+    () => Object.fromEntries(organizationTypes.map((t) => [t.code, t.label])),
+    [organizationTypes],
+  );
+
+  const search = async (q: string, nextPage = 1, type = typeFilter) => {
     setIsLoading(true);
     setMessage("");
     setIsError(false);
     try {
-      const response = await axios.get(`${apiUrl}/organizations`, { params: { ...(q ? { q } : {}), limit: pageSize, offset: (nextPage - 1) * pageSize }, headers });
+      const response = await axios.get(`${apiUrl}/organizations`, { params: { ...(q ? { q } : {}), ...(type ? { type } : {}), limit: pageSize, offset: (nextPage - 1) * pageSize }, headers });
       setOrganizations(response.data.entries ?? []);
       setTotal(response.data.total ?? response.data.entries?.length ?? 0);
       setPage(nextPage);
-      setSearchParams({ ...(q ? { q } : {}), ...(nextPage > 1 ? { page: String(nextPage) } : {}) }, { replace: true });
+      setSearchParams({ ...(q ? { q } : {}), ...(type ? { type } : {}), ...(nextPage > 1 ? { page: String(nextPage) } : {}) }, { replace: true });
       if (!(response.data.entries ?? []).length) {
-        setMessage(q ? "Brak organizacji pasujących do zapytania." : "Rejestr organizacji jest pusty.");
+        setMessage(q || type ? "Brak organizacji pasujących do zapytania." : "Rejestr organizacji jest pusty.");
       }
     } catch (error: any) {
       console.error("Error searching organizations", error);
@@ -249,8 +275,14 @@ const Organizations = () => {
 
   React.useEffect(() => {
     search(initialQuery, page);
+    void loadOrganizationTypes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const changeTypeFilter = (type: string) => {
+    setTypeFilter(type);
+    void search(query.trim(), 1, type);
+  };
 
   const sortedOrganizations = React.useMemo(() => {
     const list = [...organizations];
@@ -612,7 +644,33 @@ const Organizations = () => {
         <button type="submit" className={"button"} disabled={isLoading}>
           Szukaj
         </button>
+        {!id && (
+          <select
+            value={typeFilter}
+            aria-label="Filtr typu organizacji"
+            onChange={(e) => changeTypeFilter(e.target.value)}
+            disabled={isLoading}
+            style={{ padding: "6px 10px" }}
+          >
+            <option value="">Wszystkie typy</option>
+            <option value="none">Bez typu ({untypedCount})</option>
+            {organizationTypes.map((t) => (
+              <option key={t.code} value={t.code}>{t.label} ({t.organization_count})</option>
+            ))}
+          </select>
+        )}
       </form>
+
+      {!id && (
+        <OrganizationTypesManager
+          apiUrl={apiUrl}
+          apiKey={`${apiKey}`}
+          types={organizationTypes}
+          untypedCount={untypedCount}
+          onChanged={() => { void loadOrganizationTypes(); void search(query.trim(), page); }}
+          onShowType={changeTypeFilter}
+        />
+      )}
 
       {isLoading && <div className={"loader"}></div>}
       {message && (
@@ -625,7 +683,7 @@ const Organizations = () => {
         <div style={{ marginBottom: 20, padding: 10, border: "1px solid #ddd", borderRadius: 6 }}>
           {!isEditing ? (
             <div>
-              <OrganizationHeader organization={{ ...organization, aliases: aliases.map((a) => a.alias) }} />
+              <OrganizationHeader organization={{ ...organization, aliases: aliases.map((a) => a.alias) }} typeLabels={typeLabels} />
               <button
                 type="button"
                 onClick={() => setIsEditing(true)}
@@ -645,13 +703,21 @@ const Organizations = () => {
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 480 }}>
               <strong>{organization.canonical_name}</strong>
-              <input
-                type="text"
+              <select
                 value={editType}
-                placeholder="Typ organizacji (np. firma, agencja rządowa...)"
+                aria-label="Typ organizacji"
                 onChange={(e) => setEditType(e.target.value)}
                 style={{ padding: "6px 10px" }}
-              />
+              >
+                <option value="">— bez typu —</option>
+                {editType && !organizationTypes.some((t) => t.code === editType) && (
+                  // an old free-text value the dictionary does not know: kept visible so it is not lost silently
+                  <option value={editType}>{editType} (spoza słownika)</option>
+                )}
+                {organizationTypes.map((t) => (
+                  <option key={t.code} value={t.code} title={t.description ?? undefined}>{t.label}</option>
+                ))}
+              </select>
               <textarea
                 value={editDescription}
                 placeholder="Krótki opis (pokazywany jako tooltip na chipie w czytniku)"
@@ -983,7 +1049,7 @@ const Organizations = () => {
                       <button className={"button"} type="button" disabled={isMerging} onClick={() => mergeInto(o.id)}>
                         Scal z tą organizacją
                       </button>
-                      <OrganizationHeader organization={o} />
+                      <OrganizationHeader organization={o} typeLabels={typeLabels} />
                     </li>
                   ))}
                 </ul>
@@ -1121,7 +1187,7 @@ const Organizations = () => {
                 style={{ padding: "8px 6px", borderBottom: "1px solid #eee", cursor: "pointer", display: "flex", justifyContent: "space-between" }}
                 onClick={() => navigate(`/organizations/${o.id}`)}
               >
-                <OrganizationHeader organization={o} />
+                <OrganizationHeader organization={o} typeLabels={typeLabels} />
                 {typeof o.document_count === "number" && (
                   <span style={{ color: "#667", fontSize: "0.85em", whiteSpace: "nowrap" }}>{o.document_count} dok.</span>
                 )}

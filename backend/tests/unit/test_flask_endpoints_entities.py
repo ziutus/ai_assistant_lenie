@@ -1519,6 +1519,46 @@ class TestOrganizationRenameSyncsSource:
         assert resp.get_json()["existing_organization_id"] == 281
 
 
+class TestOrganizationType:
+    """PATCH /organizations/<id> `organization_type` must be a code of the `organization_types` dictionary."""
+
+    @staticmethod
+    def _patch(client, body, current=None):
+        from library.db.models import Organization
+
+        organization = Organization(id=2109, canonical_name="SSO", organization_type=current)
+        session = MagicMock()  # an unreadable dictionary falls back to the code seed
+        session.get.return_value = organization
+        session.scalar.return_value = None
+        with patch("server.get_scoped_session", return_value=session):
+            resp = client.patch("/organizations/2109", json=body, headers=API_HEADERS)
+        return resp, organization, session
+
+    def test_a_dictionary_code_is_saved(self, client):
+        resp, organization, session = self._patch(client, {"organization_type": "special_unit"})
+
+        assert resp.status_code == 200
+        assert organization.organization_type == "special_unit"
+        assert resp.get_json()["organization_type"] == "special_unit"
+        session.commit.assert_called_once()
+
+    def test_a_free_text_spelling_is_refused_before_anything_changes(self, client):
+        resp, organization, session = self._patch(
+            client, {"organization_type": "siły zbrojne", "description": "Nowy opis"}, current="military_unit",
+        )
+
+        assert resp.status_code == 400
+        assert "Nieznany typ" in resp.get_json()["message"]
+        assert organization.organization_type == "military_unit" and organization.description is None
+        session.commit.assert_not_called()
+
+    def test_blank_clears_the_type(self, client):
+        resp, organization, _ = self._patch(client, {"organization_type": "  "}, current="special_unit")
+
+        assert resp.status_code == 200
+        assert organization.organization_type is None
+
+
 class TestOrganizationLinks:
     """PATCH /organizations/<id> `links` — the same [{url, label}] list persons have (Wikipedia etc.)."""
 
