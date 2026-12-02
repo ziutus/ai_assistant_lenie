@@ -109,3 +109,15 @@ it("shows the server's reason when saving fails", async () => {
 
   expect(await screen.findByRole("alert")).toBeTruthy();
 });
+
+it("collapses and expands the list from the header", async () => {
+  render_([towers]);
+  expect(await screen.findByText("Towers i in. (2015)")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: /Źródła informacji \(1\)/ }));
+  expect(screen.queryByText("Towers i in. (2015)")).toBeNull();
+  expect(screen.getByText(/Źródła informacji \(1\):/)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: /Źródła informacji \(1\)/ }));
+  expect(screen.getByText("Towers i in. (2015)")).toBeTruthy();
+});

@@ -96,6 +96,7 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
   const [editing, setEditing] = React.useState<number | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState("");
+  const [collapsed, setCollapsed] = React.useState(false);
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);
 
   const load = React.useCallback(async () => {
@@ -132,8 +133,12 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
 
   return (
     <div aria-label="Źródła informacji rozdziału" style={{ marginTop: 6 }}>
-      <strong>Źródła informacji{shown.length > 0 ? ` (${shown.length})` : ""}:</strong>
-      <div style={{ marginTop: 6, paddingLeft: 8, borderLeft: "3px solid #bfdbfe" }}>
+      <button type="button" aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)}
+        title={collapsed ? "Rozwiń źródła informacji" : "Zwiń źródła informacji"}
+        style={{ background: "none", border: "none", padding: 0, cursor: "pointer", font: "inherit" }}>
+        {collapsed ? "▸" : "▾"} <strong>Źródła informacji{shown.length > 0 ? ` (${shown.length})` : ""}:</strong>
+      </button>
+      {!collapsed && <div style={{ marginTop: 6, paddingLeft: 8, borderLeft: "3px solid #bfdbfe" }}>
         {note && <p role="status" style={{ color: "#166534", margin: "4px 0" }}>{note}</p>}
         {error && (
           <div role="alert" style={{ color: "#a33" }}>
@@ -182,7 +187,7 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
             </li>
           ))}
         </ul>
-      </div>
+      </div>}
     </div>
   );
 };
