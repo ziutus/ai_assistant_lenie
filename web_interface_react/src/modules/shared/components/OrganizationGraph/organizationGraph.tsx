@@ -12,6 +12,7 @@ interface Props {
 }
 
 const DEPTHS = [1, 2, 3];
+const GRAPH_HEIGHT = 600;
 
 /** Graph of the organization's relations (units, parent formations, countries, people) up to N steps away. */
 export default function OrganizationGraph({ apiUrl, apiKey, organizationId, refreshKey = 0 }: Props) {
@@ -43,7 +44,7 @@ export default function OrganizationGraph({ apiUrl, apiKey, organizationId, refr
       </label>
       {error && <p role="alert">{error}</p>}
       {data && data.nodes.length < 2 && <p style={{ color: "#64748b", fontSize: "0.85em" }}>Brak powiązań do narysowania.</p>}
-      {data && <RelationshipGraph data={data} />}
+      {data && <RelationshipGraph data={data} height={GRAPH_HEIGHT} controls />}
       {truncated && <p role="status" style={{ color: "#b45309", fontSize: "0.8em" }}>
         Graf jest obcięty (zbyt wiele węzłów) — zmniejsz zasięg, aby zobaczyć całość najbliższego otoczenia.
       </p>}
