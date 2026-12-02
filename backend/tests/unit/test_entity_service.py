@@ -801,8 +801,13 @@ class TestCountryWaters:
         _add_country_waters(groups, "Mieszkam w Warszawie.", [])
         assert groups == {("placeName", "Libia"): {"count": 3, "variants": ["Libii"]}}
 
-    def test_refresh_includes_country_waters(self):
+    @pytest.mark.parametrize("with_lowercase_adjective", [False, True])
+    def test_refresh_includes_country_waters(self, with_lowercase_adjective):
         raw = [{"text": "Libii", "label": "placeName", "lemma": "Libia"}] * 3
+        if with_lowercase_adjective:
+            start = self.TEXT.find("libijskich")
+            raw.append({"text": "libijskich", "label": "placeName", "lemma": "libijski", "pos": "ADJ",
+                        "start": start, "end": start + len("libijskich")})
         session = _session_with_exclusions([])
         with patch("library.entity_service.extract_entities", return_value=raw):
             rows = refresh_document_entities(session, 11311, self.TEXT)

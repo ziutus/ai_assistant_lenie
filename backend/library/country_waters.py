@@ -11,12 +11,14 @@ _WATERS = re.compile(r"\b(wody|wod|wodach|wodami|wodom)\s+(\w+)\b")
 
 
 def detect_country_waters(text: str, raw_entities: list[dict] | None = None) -> dict[str, Counter]:
-    """Count adjacent water/country words unless an existing entity overlaps them."""
+    """Count water/country words unless an uppercase-start raw entity overlaps them."""
+    # Lowercase raw mentions (including lone ADJ country words) are dropped by aggregation.
     spans = [
         (entity["start"], entity["end"])
         for entity in (raw_entities or [])
         if isinstance(entity.get("start"), int) and isinstance(entity.get("end"), int)
         and 0 <= entity["start"] < entity["end"] <= len(text)
+        and text[entity["start"]].isupper()
     ]
     found: dict[str, Counter] = {}
     for match in _WATERS.finditer(_fold(text)):
