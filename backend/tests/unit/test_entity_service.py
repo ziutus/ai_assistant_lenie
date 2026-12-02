@@ -10,6 +10,7 @@ pytest.importorskip("requests")
 
 from library.db.models import DocumentEntity, NerExclusion  # noqa: E402
 from library.entity_service import (  # noqa: E402
+    _add_country_waters,
     _add_place_mentions,
     _temporal_candidate_rows,
     filter_entities_to_text,
@@ -768,6 +769,51 @@ class TestCommonWordMedia:
 
         with patch("library.common_word_media.merge_confirmed_media", side_effect=SystemExit(1)):
             _apply_common_word_media({}, "TVN republika", "", 11299)
+
+
+class TestCountryWaters:
+    """Country waters supplement the existing country count (document 11311)."""
+
+    TEXT = "Świadczą o tym ich niedawne działania na wodach libijskich i na Morzu Bałtyckim."
+
+    @pytest.mark.parametrize("kind", ["placeName", "geogName"])
+    def test_existing_country_gets_another_mention(self, kind):
+        groups = {(kind, "Libia"): {"count": 3, "variants": ["Libii"], "raw_lemmas": ["Libia"]}}
+        _add_country_waters(groups, self.TEXT, [])
+        assert groups == {(kind, "Libia"): {
+            "count": 4, "variants": ["Libii", "wodach libijskich"], "raw_lemmas": ["Libia"],
+        }}
+
+    def test_creates_country_group(self):
+        groups = {}
+        _add_country_waters(groups, self.TEXT, [])
+        assert groups == {("placeName", "Libia"): {
+            "count": 1, "variants": ["wodach libijskich"], "raw_lemmas": ["Libia"],
+        }}
+
+    def test_existing_variant_is_not_duplicated(self):
+        groups = {("placeName", "Libia"): {"count": 3, "variants": ["wodach libijskich"]}}
+        _add_country_waters(groups, self.TEXT, [])
+        assert groups == {("placeName", "Libia"): {"count": 4, "variants": ["wodach libijskich"]}}
+
+    def test_unrelated_text_changes_nothing(self):
+        groups = {("placeName", "Libia"): {"count": 3, "variants": ["Libii"]}}
+        _add_country_waters(groups, "Mieszkam w Warszawie.", [])
+        assert groups == {("placeName", "Libia"): {"count": 3, "variants": ["Libii"]}}
+
+    @pytest.mark.parametrize("with_lowercase_adjective", [False, True])
+    def test_refresh_includes_country_waters(self, with_lowercase_adjective):
+        raw = [{"text": "Libii", "label": "placeName", "lemma": "Libia"}] * 3
+        if with_lowercase_adjective:
+            start = self.TEXT.find("libijskich")
+            raw.append({"text": "libijskich", "label": "placeName", "lemma": "libijski", "pos": "ADJ",
+                        "start": start, "end": start + len("libijskich")})
+        session = _session_with_exclusions([])
+        with patch("library.entity_service.extract_entities", return_value=raw):
+            rows = refresh_document_entities(session, 11311, self.TEXT)
+        libya = next(row for row in rows if row.entity_text == "Libia")
+        assert libya.mention_count == 4
+        assert libya.variants == ["Libii", "wodach libijskich"]
 
 
 class TestPlaceMentionSupplement:

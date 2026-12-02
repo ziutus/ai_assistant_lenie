@@ -226,7 +226,19 @@ def _add_place_mentions(groups: dict[tuple[str, str], dict], text: str, raw: lis
     """Fold gazetteer-detected place mentions (place_mention_gazetteer) into `groups` in place."""
     from library.place_mention_gazetteer import detect_place_mentions
 
-    for name, surfaces in detect_place_mentions(text, raw).items():
+    _merge_place_mentions(groups, detect_place_mentions(text, raw))
+
+
+def _add_country_waters(groups: dict[tuple[str, str], dict], text: str, raw: list[dict]) -> None:
+    """Fold lowercase water/country phrases into the document's place groups."""
+    from library.country_waters import detect_country_waters
+
+    _merge_place_mentions(groups, detect_country_waters(text, raw))
+
+
+def _merge_place_mentions(groups: dict[tuple[str, str], dict], mentions: dict) -> None:
+    """Merge supplemental counts and surface variants into existing or new places."""
+    for name, surfaces in mentions.items():
         count = sum(surfaces.values())
         existing_key = next(
             (key for key in groups if key[0] in {"placeName", "geogName"} and key[1].casefold() == name.casefold()),
@@ -791,6 +803,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # Places spaCy never reports (lowercase "królewca", the adjective-only
         # "obwód kaliningradzki", "przesmyk suwalski"): a closed, text-grounded list.
         _add_place_mentions(groups, text, raw)
+        _add_country_waters(groups, text, raw)
         _extend_places_to_registry_names(session, groups, text, raw)
         _add_named_events(session, groups, text)
         _add_named_vessels(groups, text)
