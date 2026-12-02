@@ -3,16 +3,46 @@
 // tokens with Unicode boundaries, longest surface form first, and a capitalised surface form
 // only matches a capitalised mention ("Unia" does not match "unia").
 
-export type HighlightKind = "persName" | "place" | "orgName" | "country" | "event" | "product" | "concept" | "glossary" | "office";
+export type HighlightKind = "persName" | "place" | "orgName" | "country" | "event" | "product" | "concept" | "glossary" | "office"
+  | "dated_event";
 
 export const KIND_LABELS: Record<HighlightKind, string> = {
   persName: "Osoby", place: "Miejsca", orgName: "Organizacje", country: "Państwa", event: "Nazwy wydarzeń",
   product: "Produkty i systemy", concept: "Pojęcia i ideologie", glossary: "Słownik kanału", office: "Stanowiska",
+  dated_event: "Wydarzenia z datą",
 };
 export const KIND_COLORS: Record<HighlightKind, string> = {
   persName: "#bfdbfe", place: "#bbf7d0", orgName: "#e2e8f0", country: "#fde68a", event: "#fbcfe8",
-  product: "#ddd6fe", concept: "#fed7aa", glossary: "#bae6fd", office: "#99f6e4",
+  product: "#ddd6fe", concept: "#fed7aa", glossary: "#bae6fd", office: "#99f6e4", dated_event: "#dbeafe",
 };
+
+/** Whitespace-collapsed, trimmed, lower-cased: quotes and sentences are compared in this form. */
+const squash = (value: string) => value.replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * The sentences (array indexes) a quoted passage touches. A dated-event proposal carries a verbatim `anchor_quote`;
+ * it may sit inside one sentence or run across several, so the sentences are joined and the quote is looked up in the
+ * joined text — every sentence overlapping the match counts. An empty list means the quote was not found.
+ */
+export function sentenceIndexesForQuote(sentences: string[], quote: string): number[] {
+  const needle = squash(quote);
+  if (!needle) return [];
+  const parts = sentences.map(squash);
+  const starts: number[] = [];
+  let joined = "";
+  for (const part of parts) {
+    starts.push(joined.length);
+    joined += part + " ";
+  }
+  const at = joined.indexOf(needle);
+  if (at < 0) return [];
+  const end = at + needle.length;
+  const found: number[] = [];
+  parts.forEach((part, index) => {
+    if (part && starts[index] < end && starts[index] + part.length > at) found.push(index);
+  });
+  return found;
+}
 
 // The stored description of an entity, whichever registry it comes from (used by mention tooltips).
 export function entityDescription(item: {
