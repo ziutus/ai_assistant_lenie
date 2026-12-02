@@ -110,7 +110,9 @@ approves only what it names.
 
 1. Merge: `POST /organizations/<source>/merge` `{"target_organization_id": T, "make_global_alias": true}`.
 2. Fields: `PATCH /organizations/<id>` with only the changed keys among `canonical_name`,
-   `description`, `organization_type`, `website`, `wikipedia_url`, `links`
+   `description`, `organization_type` (a code of the `organization_types` dictionary, read it with
+   `GET /organization_types`; free text is a 400; propose a new type to the user and add it with
+   `POST /organization_types` only after approval), `website`, `wikipedia_url`, `links`
    (`[{url, label}]`, replaces the whole list: keep the existing entries),
    `headquarters_address`, `obsidian_note_path`.
 3. Aliases: `POST /organizations/<id>/aliases` `{"alias": "...", "alias_kind": "inflection"|"abbreviation"|"former_name"|"manual"}`.

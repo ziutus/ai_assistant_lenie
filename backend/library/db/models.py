@@ -2667,6 +2667,17 @@ class DocumentInformationSource(Base):
     source: Mapped["InformationSource"] = relationship(foreign_keys=[source_id])
 
 
+class OrganizationType(Base):
+    """Dictionary of organization types (country, company, special_unit, ...); see organization_type_store.py."""
+
+    __tablename__ = "organization_types"
+
+    code: Mapped[str] = mapped_column(String(30), primary_key=True)
+    label: Mapped[str] = mapped_column(String(80), nullable=False)
+    description: Mapped[str | None] = mapped_column(String(300))
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default="100", default=100)
+
+
 class Organization(Base):
     """Canonical organization entity — one row per real organization (orgName NER).
 
@@ -2683,7 +2694,10 @@ class Organization(Base):
         String(100), nullable=False, unique=True, server_default=func.gen_random_uuid(),
     )
     canonical_name: Mapped[str] = mapped_column(Text, nullable=False)
-    organization_type: Mapped[str | None] = mapped_column(String(30))
+    # Code of a row of ``organization_types`` (nullable FK, RESTRICT: a used type cannot be deleted).
+    organization_type: Mapped[str | None] = mapped_column(
+        String(30), ForeignKey("organization_types.code", ondelete="RESTRICT"), index=True,
+    )
     description: Mapped[str | None] = mapped_column(Text)
     # Headquarters: free-text address plus its geocoded point (geocode_cache,
     # see library/organization_location.py). Coordinates may also be set by hand.

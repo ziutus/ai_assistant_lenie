@@ -129,7 +129,7 @@ def store_company(session, result, data):
         owner = name_owner(session, name)
         if owner:
             raise ImportError("name_taken", 409, brief(owner))
-        org = Organization(canonical_name=name, organization_type="firma")
+        org = Organization(canonical_name=name, organization_type="company")
         session.add(org)
         session.flush()
         # Also reserves the name through the alias unique constraint for concurrent imports.

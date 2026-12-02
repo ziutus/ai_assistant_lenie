@@ -24,6 +24,8 @@ from library.api_key_routes import bp as api_key_bp
 from library.company_registry_routes import company_registry_bp
 from library.organization_identifier_routes import organization_identifiers_bp
 from library.organization_relation_routes import organization_relations_bp
+from library.organization_type_routes import organization_types_bp
+from library.organization_type_store import check_organization_type
 from library.auth import is_read_only_request_allowed, resolve_api_key
 from library.chunk_review_routes import bp as chunk_review_bp, start_analysis_worker
 from library.llm_cost_routes import bp as llm_cost_bp
@@ -147,6 +149,7 @@ app.register_blueprint(reader_bp)
 app.register_blueprint(api_key_bp)
 app.register_blueprint(organization_identifiers_bp)
 app.register_blueprint(organization_relations_bp)
+app.register_blueprint(organization_types_bp)
 app.register_blueprint(company_registry_bp)
 app.register_blueprint(search_bp)
 app.register_blueprint(stats_bp)
@@ -3223,7 +3226,8 @@ def website_entities_delete(entity_id: int):
 @app.route('/organizations', methods=['GET', 'POST', 'OPTIONS'])
 def organizations_collection():
     """GET: search the global organization registry by name/alias.
-    POST: manually create an organization. Body: {"canonical_name": "...", "organization_type": "..."}.
+    Optional filters: `type=<code>` (a code of the `organization_types` dictionary) or `type=none` (no type yet).
+    POST: manually create an organization. Body: {"canonical_name": "...", "organization_type": "<dictionary code>"}.
     See docs/adr/adr-038-organization-registry-global-aliases.md."""
     if request.method == 'OPTIONS':
         return {"status": "OK"}, 200
@@ -3238,9 +3242,12 @@ def organizations_collection():
         canonical_name = (data.get('canonical_name') or "").strip()
         if not canonical_name:
             return {"status": "error", "message": "canonical_name is required"}, 400
+        organization_type, problem = check_organization_type(data.get('organization_type'), session)
+        if problem:
+            return {"status": "error", "message": problem}, 400
         organization = Organization(
             canonical_name=canonical_name,
-            organization_type=(data.get('organization_type') or "").strip() or None,
+            organization_type=organization_type,
             description=(data.get('description') or "").strip() or None,
         )
         session.add(organization)
@@ -3254,6 +3261,7 @@ def organizations_collection():
                         "canonical_name": organization.canonical_name}), 201
 
     query = (request.args.get('q') or '').strip()
+    type_filter = (request.args.get('type') or '').strip()
     statement = (
         select(
             Organization,
@@ -3273,6 +3281,10 @@ def organizations_collection():
             Organization.canonical_name.ilike(pattern),
             Organization.id.in_(alias_match),
         ))
+    if type_filter == 'none':
+        statement = statement.where(Organization.organization_type.is_(None))
+    elif type_filter:
+        statement = statement.where(Organization.organization_type == type_filter)
     total = session.scalar(select(func.count()).select_from(statement.subquery()))
     offset = max(request.args.get('offset', 0, type=int), 0)
     limit = min(max(request.args.get('limit', 50, type=int), 1), 100)
@@ -3561,6 +3573,11 @@ def organization_update(organization_id: int):
             wikipedia_url = normalize_wikipedia_url(data['wikipedia_url'])
         except ValueError:
             return {"status": "error", "message": "Adres Wikipedii ma postać https://pl.wikipedia.org/wiki/Tytuł."}, 400
+    organization_type = None
+    if 'organization_type' in data:
+        organization_type, problem = check_organization_type(data.get('organization_type'), session)
+        if problem:
+            return {"status": "error", "message": problem}, 400
     rename_result = None
     if 'canonical_name' in data:
         new_name = (data.get('canonical_name') or "").strip()
@@ -3592,7 +3609,7 @@ def organization_update(organization_id: int):
             InformationSource.organization_id == organization.id))
         set_description(organization, linked_source, (data.get('description') or "").strip() or None)
     if 'organization_type' in data:
-        organization.organization_type = (data.get('organization_type') or "").strip() or None
+        organization.organization_type = organization_type
     for field in ('website', 'obsidian_note_path'):
         if field in data:
             setattr(organization, field, (data.get(field) or "").strip() or None)

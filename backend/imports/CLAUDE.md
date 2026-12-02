@@ -524,6 +524,16 @@ python imports/organization_descriptions_backfill.py --apply --id 534
 - `--id N` — process a single organization by id
 - `--limit N` — max number of organizations to process
 
+### `organization_types_backfill.py`
+
+One-off: assigns a dictionary type (`organization_types`) to organizations that have none. The model gets the name, aliases, short description (and up to two document titles, only for the in-house model) and a closed list of codes plus `none`; only `confidence == "high"` with a real code is written, never `country`, never over an existing type. A CSV report (`--report`) lists every decision, so a run can be undone from it. Measured on a 36-organization sample (2026-12-02): Bielik was wrong on about a quarter of its "high" answers (a city as a formation, a river as an institution), `openrouter/anthropic/claude-sonnet-5.5` made none of those mistakes — use it for this (`--model`); it sends names only, so no private document title leaves the machine. Run on the NAS 2026-12-02: 603 of 1786 typed, the rest are NER leftovers or unknown names and stay for a human.
+
+```bash
+cd backend
+PYTHONPATH=. python -X utf8 imports/organization_types_backfill.py --limit 36 --model openrouter/anthropic/claude-sonnet-5.5   # dry-run
+PYTHONPATH=. python -X utf8 imports/organization_types_backfill.py --apply --model openrouter/anthropic/claude-sonnet-5.5
+```
+
 ### `backfill_obsidian_content_groups.py`
 
 One-off backfill for the content-group (Tematy) auto-classification hook added to `obsidian_reimport_service.py` — that hook only fires for notes created/updated after it shipped, so already-imported `obsidian_note` documents (e.g. #9922 "jq", tagged `linux` but with no "Linux" content group membership) need a retroactive pass. Enqueues a `content_group_suggest` job per document via `content_group_suggestion_service.request_suggestions()` — **does not call the LLM itself**; classification (and, above `CONTENT_GROUP_AUTO_APPLY_MIN_CONFIDENCE`, auto-assignment into `content_groups`) happens asynchronously via the worker already running on the NAS. By default only documents with zero existing group memberships are enqueued (`--force` to include already-classified ones too).

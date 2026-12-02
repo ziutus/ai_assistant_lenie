@@ -66,3 +66,61 @@ it("edits the links and sends only filled rows, trimmed, to PATCH /organizations
   const anchors = Array.from((await screen.findByTestId("organization-links")).querySelectorAll("a"));
   expect(anchors.map((a) => a.textContent)).toEqual(["Strona"]);
 });
+
+const typesResponse = {
+  status: "success", untyped_count: 7,
+  types: [
+    { code: "country", label: "Państwo", description: null, sort_order: 10, organization_count: 3 },
+    { code: "special_unit", label: "Jednostka specjalna", description: "SSO, Prymary", sort_order: 36, organization_count: 1 },
+    { code: "military", label: "military", description: null, sort_order: 500, organization_count: 2 },
+  ],
+};
+
+const withTypes = () => {
+  const base = vi.mocked(axios.get).getMockImplementation()!;
+  vi.mocked(axios.get).mockImplementation(async (url: string, ...rest: any[]) =>
+    url.endsWith("/organization_types") ? { data: typesResponse } : base(url, ...rest));
+};
+
+it("edits the type through the dictionary and sends its code", async () => {
+  withTypes();
+  vi.mocked(axios.patch).mockResolvedValue({ data: { ...detail, organization_type: "special_unit" } });
+  open();
+  await screen.findByTestId("organization-links");
+  fireEvent.click(screen.getByRole("button", { name: /Edytuj/ }));
+
+  const select = await screen.findByLabelText("Typ organizacji") as HTMLSelectElement;
+  const labels = Array.from(select.options).map((o) => o.textContent);
+  // the old free-text value stays visible instead of being dropped silently
+  expect(labels).toContain("organizacja międzynarodowa (spoza słownika)");
+  await waitFor(() => expect(Array.from(select.options).map((o) => o.textContent)).toContain("Jednostka specjalna"));
+  fireEvent.change(select, { target: { value: "special_unit" } });
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+  await waitFor(() => expect(axios.patch).toHaveBeenCalledWith("/organizations/5",
+    expect.objectContaining({ organization_type: "special_unit" }), expect.any(Object)));
+});
+
+it("lists the types with counts and merges one type into another", async () => {
+  withTypes();
+  vi.mocked(axios.post).mockResolvedValue({ data: { status: "success", moved: 2 } });
+  render(
+    <MemoryRouter initialEntries={["/organizations"]}>
+      <Routes><Route path="/organizations" element={<Organizations />} /></Routes>
+    </MemoryRouter>,
+  );
+  const manager = await screen.findByTestId("organization-types");
+  await waitFor(() => expect(manager.textContent).toContain("Jednostka specjalna"));
+  expect(manager.textContent).toContain("Bez typu");
+
+  const row = screen.getByText("military", { selector: "code" }).closest("tr") as HTMLElement;
+  fireEvent.click(Array.from(row.querySelectorAll("button")).find((b) => b.textContent === "Scal z…")!);
+  fireEvent.change(screen.getByLabelText("Scal military z"), { target: { value: "special_unit" } });
+  fireEvent.click(Array.from(row.querySelectorAll("button")).find((b) => b.textContent?.startsWith("Scal ("))!);
+
+  await waitFor(() => expect(axios.post).toHaveBeenCalledWith("/organization_types/military/merge",
+    { target: "special_unit" }, expect.any(Object)));
+  // the country type can be neither merged nor deleted
+  const countryRow = screen.getByText("country", { selector: "code" }).closest("tr") as HTMLElement;
+  expect(Array.from(countryRow.querySelectorAll("button")).map((b) => b.textContent)).not.toContain("Scal z…");
+});
