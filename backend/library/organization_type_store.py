@@ -127,7 +127,7 @@ def check_organization_type(value, session=None):
         return None, None
     if value not in type_codes(session):
         return None, (
-            f"Nieznany typ organizacji „{value}”. Wybierz kod ze słownika (GET /organization_types) "
+            "Nieznany typ organizacji. Wybierz kod ze słownika (GET /organization_types) "
             "albo dodaj nowy typ (POST /organization_types)."
         )
     return value, None
