@@ -1172,7 +1172,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** n/d — zmiana wyłącznie w danych rejestru.
 - **Status:** dane poprawione na NAS 2026-12-01 i zweryfikowane w bazie (encja 45687: „Tarcza Ojczyzny”, wariant „Tarcza Narodu”).
 
-### E084 — „wodach libijskich” bez wzmianki kraju obok „Morzu Bałtyckim” (dok. #11311, PR n/d, 2026-12-02)
+### E084 — „wodach libijskich” bez wzmianki kraju obok „Morzu Bałtyckim” (dok. #11311, PR #1109, 2026-12-02)
 
 - **Typ encji:** placeName (kraj)
 - **Kategoria:** T54 — przymiotnik kraju małą literą po rzeczowniku „wody”.
