@@ -223,6 +223,7 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T51 | Skrót nazwy organizacji do pospolitego rzeczownika | po pełnej nazwie tekst mówi samo „koalicja”; NER gubi pełną nazwę, a rejestr zakłada z rzeczownika organizację, do której globalnie pasuje każde użycie słowa | „Koalicja początkowo ogłosiła…” | E081 |
 | T52 | Dwuznaczne słowo: skrót nazwy partii i rzeczownik pospolity | ta sama forma „Platforma” oznacza partię, serwis lub konstrukcję; globalny alias nie rozróżnia wzmianek | „rząd Platformy”, „domen Platformy”, „Platformy Wyrzutni” | E082 |
 | T53 | Dwa przekłady jednej obcej nazwy jako osobne organizacje | obca nazwa ma więcej niż jeden poprawny polski przekład („watan” = ojczyzna / naród), a rejestr dopasowuje tylko dokładną nazwę lub alias, więc drugi przekład tworzy nowy rekord bez opisu | „Tarcza Narodu” obok „Tarcza Ojczyzny” | E083 |
+| T54 | Przymiotnik kraju małą literą po rzeczowniku „wody” | spaCy nie oznacza frazy, a filtry małej litery i POS=ADJ w `aggregate_entities_detailed` odrzucają przymiotnik odkrajowy, więc wzmianka kraju nie jest liczona | „wodach libijskich” (dok. #11311) | E084 |
 
 Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T53,
 ...) zamiast naciągać istniejącą.
@@ -1170,3 +1171,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** dane (REST) — scalenie #2091 do #849 (nazwa główna „Tarcza Ojczyzny”), aliasy z oboma przekładami i ich odmianami, transliteracją i nazwami angielskimi, uzupełniony opis zweryfikowany w źródłach zewnętrznych.
 - **Test regresyjny:** n/d — zmiana wyłącznie w danych rejestru.
 - **Status:** dane poprawione na NAS 2026-12-01 i zweryfikowane w bazie (encja 45687: „Tarcza Ojczyzny”, wariant „Tarcza Narodu”).
+
+### E084 — „wodach libijskich” bez wzmianki kraju obok „Morzu Bałtyckim” (dok. #11311, PR n/d, 2026-12-02)
+
+- **Typ encji:** placeName (kraj)
+- **Kategoria:** T54 — przymiotnik kraju małą literą po rzeczowniku „wody”.
+- **Zdanie źródłowe:** „Świadczą o tym ich niedawne działania na wodach libijskich i na Morzu Bałtyckim.”
+- **Objaw:** „Morze Bałtyckie” było rozpoznane jako miejsce (`geogName`, `geocode_id` 1255), a „wodach libijskich” nie było żadną encją; Libia miała 3 wzmianki, wyłącznie z formy „Libii”.
+- **Przyczyna źródłowa:** to nie błąd danych ani stary rekord. „libijskich” to przymiotnik pisany małą literą, więc `ner_client.aggregate_entities_detailed()` odrzuca go filtrem `surface[0].islower()` i filtrem POS (ADJ); „Morzu Bałtyckim” jest nazwą własną wielką literą i spaCy oznacza je jako `geogName`. Gazetteer krajów zna `libijsk*`, ale ta fraza nie była liczona jako wzmianka w grupie encji.
+- **Poprawka:** kod — nowy `library/country_waters.py` (`detect_country_waters`) i `entity_service._add_country_waters()` zaraz po `_add_place_mentions()`: zamknięta lista form „wody/wód/wodach/wodami/wodom” plus następujące słowo rozpoznane przez `canonical_country_name()`, obie części małą literą (wyjątek: „Wody Polskie”, „wody Libii”), pominięte spany już znalezione przez spaCy; bez LLM.
+- **Test regresyjny:** `backend/tests/unit/test_country_waters.py`, `TestCountryWaters` w `backend/tests/unit/test_entity_service.py` (zdanie z dok. #11311).
+- **Status:** żywy bug naprawiony w kodzie (stary dokument wymaga odświeżenia NER po wdrożeniu).
