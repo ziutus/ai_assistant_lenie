@@ -1,7 +1,8 @@
 ﻿import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import RelationshipGraph, { relationEdgeData, visibleGraphNodes, type RelationshipGraphData } from "./relationshipGraph";
-vi.mock("vis-network/standalone", () => ({ DataSet: class { constructor(public data: unknown) {} }, Network: class { on() {} destroy() {} } }));
+vi.mock("vis-network/standalone", () => ({ DataSet: class { constructor(public data: unknown) {} }, Network: class { on() {} destroy() {} getScale() { return 2; } moveTo(options: unknown) { calls.moveTo.push(options); } fit(options: unknown) { calls.fit.push(options); } } }));
+const calls = vi.hoisted(() => ({ moveTo: [] as unknown[], fit: [] as unknown[] }));
 afterEach(cleanup);
 const data: RelationshipGraphData = { nodes: [{ id: "1", type: "person", label: "Ada" }, { id: "2", type: "country", label: "Polska" }, { id: "3", type: "organization", label: "Samotna" }], edges: [{ id: "e", source: "1", target: "2", type: "rola", status: "proposed" }] };
 it("filters only isolated nodes and defaults based on relation edges", () => {
@@ -23,4 +24,17 @@ it("styles proposals/outside-period edges and renders evidence as literal text",
   expect(title.textContent).toContain("(propozycja)"); expect(title.textContent).toContain("poza okresem publikacji");
   expect(title.querySelector("img")).toBeNull(); expect(title.textContent).toContain("<img");
   expect(relationEdgeData({ ...data.edges[0], status: "confirmed" }).dashes).toBe(false);
+});
+it("offers zoom and fit buttons only when asked, and uses the given height", () => {
+  const connected: RelationshipGraphData = { nodes: data.nodes.slice(0, 2), edges: data.edges };
+  const { container, rerender } = render(<RelationshipGraph data={connected} />);
+  expect(screen.queryByLabelText("Przybliż graf")).toBeNull();
+  expect((container.querySelector('[aria-label="Graf powiązań dokumentu"]') as HTMLElement).style.height).toBe("365px");
+  rerender(<RelationshipGraph data={connected} controls height={600} />);
+  expect((container.querySelector('[aria-label="Graf powiązań dokumentu"]') as HTMLElement).style.height).toBe("600px");
+  fireEvent.click(screen.getByLabelText("Przybliż graf"));
+  fireEvent.click(screen.getByLabelText("Oddal graf"));
+  fireEvent.click(screen.getByLabelText("Dopasuj graf do okna"));
+  expect(calls.moveTo).toEqual([{ scale: 2 * 1.3, animation: true }, { scale: 2 / 1.3, animation: true }]);
+  expect(calls.fit).toEqual([{ animation: true }]);
 });
