@@ -799,3 +799,5 @@ reaching for `--apply`.
 - `control_questions.py` and `freedom_house_import.py` are standalone tools that never touch the database.
 
 - `relation_extraction_eval.py` — compares relation models/runs using GET-only REST inputs or local JSON and optional gold; writes JSON and Markdown only outside Git repositories. Only `ai_ask` usage logging persists to the DB. See `docs/relation-extraction-model-comparison.md`.
+
+- `evaluate_org_person.py` — real-model, two-pass org-to-person evaluation on `tests/fixtures/org_person_cases.json`; default `NER_ORG_PERSON_MODEL` / `openrouter/google/gemma-4-31b-it`; `--model`, `--repeat`, `--verbose`; any non-person conversion is harmful, unconverted persons are missed. Uses labelled public contexts; production additionally gates document type and OpenRouter availability.

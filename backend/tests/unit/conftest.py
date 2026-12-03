@@ -80,3 +80,13 @@ def no_common_word_media_model(monkeypatch):
 
     monkeypatch.setattr(common_word_media, "_classify_batch", lambda *args, **kwargs: [])
     monkeypatch.setattr(common_word_media, "_model", lambda: "unit-test-model")
+
+
+@pytest.fixture(autouse=True)
+def no_org_person_model_in_service_tests(request, monkeypatch):
+    """Classifier tests opt in; all other unit tests avoid real model calls."""
+    if request.module.__name__.endswith("test_org_person_classifier"):
+        return
+    from library import org_person_classifier
+
+    monkeypatch.setattr(org_person_classifier, "classify_org_person_candidates", lambda *args, **kwargs: [])

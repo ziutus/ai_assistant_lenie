@@ -9,6 +9,7 @@ pytest.importorskip("sqlalchemy")
 pytest.importorskip("requests")
 
 from library.db.models import DocumentEntity, NerExclusion  # noqa: E402
+from library.org_person_classifier import classify_org_person_candidates  # noqa: E402
 from library.entity_service import (  # noqa: E402
     _add_country_waters,
     _add_place_mentions,
@@ -1403,3 +1404,118 @@ class TestBareStany:
         before = deepcopy(groups)
         _apply_bare_stany(groups, 11299)
         assert groups == before
+
+
+@pytest.mark.parametrize("existing_person", [False, True])
+def test_org_person_conversion_before_registry(existing_person):
+    import json
+
+    from library.db.models import NerContextClassification
+
+    text = (
+        "Przypomnijmy, że przywódca bloku opozycyjnego, czyli Gidi Eisencot, były szef sztabu, "
+        "powiedział, że w nadchodzących dniach będzie kontynuował wysiłki na rzecz rozszerzenia koalicji."
+    )
+    name = "Gidi Eisencot"
+    groups = {("orgName", name): {"count": 2, "variants": [name, "Gidiego Eisencota"], "raw_lemmas": [name]}}
+    if existing_person:
+        groups[("persName", name)] = {"count": 3, "variants": [name], "raw_lemmas": [name]}
+    session = _session_with_exclusions([])
+    session.get.return_value.document_type = "youtube"
+    bare = MagicMock(organization_type=None, description=None)
+    answer = MagicMock(response_text=json.dumps({"results": [
+        {"id": 0, "class": "person", "confidence": "high", "rationale": "Były szef sztabu."},
+    ]}))
+    # Undo the global service stub explicitly for this integration test.
+    with patch("library.entity_service.extract_entities", return_value=[{"text": name, "lemma": name, "label": "orgName"}]), patch(
+        "library.entity_service.aggregate_entities_detailed", return_value=groups,
+    ), patch("library.org_person_classifier.classify_org_person_candidates", side_effect=classify_org_person_candidates), patch(
+        "library.organization_registry.resolve_alias", return_value=bare,
+    ), patch("library.org_person_classifier.load_config", return_value={
+        "OPENROUTER_ENABLED": True, "OPENROUTER_API_KEY": "unit-test-key",
+    }), patch(
+        "library.ai.ai_ask", return_value=answer,
+    ), patch("library.entity_service.resolve_or_create") as resolve:
+        rows = refresh_document_entities(session, 11316, text)
+    assert [(r.entity_type, r.entity_text, r.mention_count) for r in rows] == [
+        ("persName", name, 5 if existing_person else 2),
+    ]
+    assert rows[0].variants == [name, "Gidiego Eisencota"]
+    resolve.assert_not_called()
+    saved = [r for call in session.add_all.call_args_list for r in call.args[0]
+             if isinstance(r, NerContextClassification)]
+    assert len(saved) == 1 and saved[0].dropped is True
+    assert saved[0].entity_type == "orgName" and saved[0].predicted_class == "person"
+
+
+@pytest.mark.parametrize("protection", ["manual", "correction"])
+def test_org_person_respects_human_organization(protection):
+    name = "Gidi Eisencot"
+    session = _session_with_exclusions([])
+    if protection == "manual":
+        session.query.return_value.filter.return_value.all.return_value = [
+            DocumentEntity(entity_type="orgName", entity_text=name, variants=[name], source="manual"),
+        ]
+    org = MagicMock(id=123, canonical_name=name, organization_type=None, description=None)
+    original_type = "persName" if protection == "correction" else "orgName"
+    groups = {(original_type, name): {"count": 1, "variants": [name], "raw_lemmas": [name]}}
+
+    def correct(_session, _document_id, current, _author):
+        if protection == "correction":
+            current[("orgName", name)] = current.pop(("persName", name))
+
+    with patch("library.entity_service.extract_entities", return_value=[
+        {"text": name, "lemma": name, "label": original_type},
+    ]), patch("library.entity_service.aggregate_entities_detailed", return_value=groups), patch(
+        "library.ner_corrections.apply_ner_corrections", side_effect=correct,
+    ), patch("library.org_person_classifier.classify_org_person_candidates", side_effect=classify_org_person_candidates), patch(
+        "library.organization_registry.resolve_alias", return_value=org,
+    ), patch("library.entity_service.resolve_or_create", return_value=(org, "exact")), patch(
+        "library.ai.ai_ask", side_effect=AssertionError("protected organizations must not call a model"),
+    ) as ask:
+        rows = refresh_document_entities(session, 11316, name + " powiedzial.")
+    assert all(row.entity_type == "orgName" for row in rows)
+    assert len(rows) == (0 if protection == "manual" else 1)
+    ask.assert_not_called()
+
+
+@pytest.mark.parametrize("scope", ["global", "author", "document"])
+@pytest.mark.parametrize("excluded_name", ["Gidi Eisencot", "Gidiego Eisencota"])
+def test_org_person_conversion_respects_person_exclusions(scope, excluded_name):
+    from copy import deepcopy
+
+    from library.db.models import NerContextClassification
+
+    name = "Gidi Eisencot"
+    text = "Gidi Eisencot, były szef sztabu, powiedział, że będzie kontynuował wysiłki."
+    exclusion = NerExclusion(
+        entity_type="persName", entity_text=excluded_name, scope=scope,
+        author="Autor", document_id=11316,
+    )
+    session = _session_with_exclusions([exclusion])
+    session.get.return_value.byline = "Autor"
+    group = {"count": 2, "variants": [name, "Gidiego Eisencota"], "raw_lemmas": [name]}
+    original = deepcopy(group)
+    groups = {("orgName", name): group}
+    verdict = {
+        "key": ("orgName", name), "entity_text": name, "predicted_class": "person",
+        "confidence": "high", "rationale": "Były szef sztabu.", "context": text,
+        "model": "test-model", "dropped": True,
+    }
+    org = MagicMock(id=123, canonical_name=name, organization_type=None, description=None)
+    with patch("library.entity_service.extract_entities", return_value=[
+        {"text": name, "lemma": name, "label": "orgName"},
+    ]), patch("library.entity_service.aggregate_entities_detailed", return_value=groups), patch(
+        "library.org_person_classifier.classify_org_person_candidates", return_value=[verdict],
+    ), patch("library.entity_service.resolve_or_create", return_value=(org, "exact")):
+        rows = refresh_document_entities(session, 11316, text)
+
+    assert group == original
+    assert [(row.entity_type, row.entity_text, row.mention_count) for row in rows] == [("orgName", name, 2)]
+    # Registry resolution removes the canonical name from the stored variants.
+    assert {rows[0].entity_text, *rows[0].variants} == set(original["variants"])
+    saved = [row for call in session.add_all.call_args_list for row in call.args[0]
+             if isinstance(row, NerContextClassification)]
+    assert len(saved) == 1
+    assert saved[0].predicted_class == "person"
+    assert saved[0].dropped is False
