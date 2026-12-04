@@ -282,6 +282,76 @@ it("does not overwrite a replacement the reviewer typed; the model's new proposa
   expect(screen.queryByText(/Model proponuje po ponownej analizie/)).toBeNull();
 });
 
+it("hides the decided rows so only the doubtful ones stay, keeping edits aimed at the right row", async () => {
+  await open();
+  await propose();
+  expect((button("Ukryj zdecydowane (0)") as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText("Zastosuj poprawkę dla spóromyśliwiec"));
+  fireEvent.click(button("Ukryj zdecydowane (1)"));
+  expect(screen.queryByLabelText("Poprawka dla spóromyśliwiec")).toBeNull();
+  // the second row of the list is now the first one shown: editing it must not touch the hidden row
+  fireEvent.change(screen.getByLabelText("Poprawka dla błont"), { target: { value: "błęd" } });
+  expect((screen.getByLabelText("Poprawka dla błont") as HTMLInputElement).value).toBe("błęd");
+  expect(button("Zastosuj zaznaczone (1)")).toBeTruthy(); // hidden ticked rows still count
+  fireEvent.click(screen.getByLabelText("Zastosuj poprawkę dla błont"));
+  fireEvent.click(screen.getByLabelText("Zastosuj poprawkę dla słofko"));
+  expect(screen.getByText("Wszystkie pozycje są zdecydowane.")).toBeTruthy();
+  fireEvent.click(button("Pokaż zdecydowane (3)"));
+  expect((screen.getByLabelText("Poprawka dla spóromyśliwiec") as HTMLInputElement).value).toBe("spór o myśliwiec");
+  expect((screen.getByLabelText("Poprawka dla błont") as HTMLInputElement).value).toBe("błęd");
+});
+
+const longer = { ...result, proposals: [{ original: "rangon", replacement: "rangom", confidence: "low", count: 1,
+  context: "ięc wysoki rangon dyplomata Unii wyra" }] };
+async function proposeLonger() {
+  await open();
+  vi.mocked(axios.post).mockResolvedValueOnce({ data: longer });
+  fireEvent.click(button("Zaproponuj poprawki"));
+  await screen.findByLabelText("Poprawka dla rangon");
+  fireEvent.click(button("Rozszerz fragment dla rangon"));
+}
+const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
+
+it("extends the fragment by neighbouring words, never by a word cut off at the edge of the context", async () => {
+  await proposeLonger();
+  fireEvent.click(button("Dodaj słowo przed dla rangon"));
+  expect(value("Fragment w tekście dla rangon")).toBe("wysoki rangon");
+  expect(value("Poprawka dla rangon")).toBe("wysoki rangom");
+  expect((button("Dodaj słowo przed dla rangon") as HTMLButtonElement).disabled).toBe(true); // "ięc" is half a word
+  fireEvent.click(button("Dodaj słowo po dla rangon"));
+  expect(value("Fragment w tekście dla rangon")).toBe("wysoki rangon dyplomata");
+  fireEvent.click(button("Dodaj słowo po dla rangon"));
+  expect((button("Dodaj słowo po dla rangon") as HTMLButtonElement).disabled).toBe(true); // "wyra" is half a word
+  fireEvent.click(button("Tylko jedno słowo dla rangon"));
+  expect(value("Poprawka dla rangon")).toBe("rangom");
+  expect(screen.queryByLabelText("Fragment w tekście dla rangon")).toBeNull();
+});
+
+it("replaces the longer fragment and does not store it in the channel memory", async () => {
+  await proposeLonger();
+  fireEvent.click(button("Dodaj słowo przed dla rangon"));
+  fireEvent.change(screen.getByLabelText("Poprawka dla rangon"), { target: { value: "wysokiej rangi" } });
+  fireEvent.click(screen.getByLabelText("Zastosuj poprawkę dla rangon"));
+  vi.mocked(axios.post).mockResolvedValueOnce({ data: { fields: { text: { changed: true } } } });
+  confirm();
+  await screen.findByText(/Zastosowano 1 poprawek/);
+  expect(vi.mocked(axios.post).mock.calls.slice(1)).toEqual([["/transcript_corrections/apply",
+    { document_id: 42, dry_run: false, pattern: "wysoki rangon", replacement: "wysokiej rangi" }, config]]);
+});
+
+it("keeps a fragment that is not in the text open and says so", async () => {
+  await proposeLonger();
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Fragment w tekście dla rangon"), { target: { value: "wysoki ragnon" } });
+  expect(screen.getByRole("alert").textContent).toContain("nie ma w zdaniu");
+  fireEvent.click(screen.getByLabelText("Zastosuj poprawkę dla rangon"));
+  vi.mocked(axios.post).mockResolvedValueOnce({ data: { fields: { text: { changed: false } } } });
+  confirm();
+  await screen.findByText(/Nic nie zmieniono/);
+  expect(screen.getByText(/Nie znaleziono tego fragmentu/)).toBeTruthy();
+  expect(screen.queryByText("✓ zastosowano")).toBeNull();
+});
+
 it("reports a failed re-analysis without losing the proposals or advancing the context step", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   await open();

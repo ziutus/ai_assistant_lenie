@@ -44,7 +44,7 @@ it("adds an entry with one alias per line", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Dodaj" }));
   await waitFor(() => expect(axios.post).toHaveBeenCalledWith("/ner_channel_glossary", {
     author: "Na Wschód od Bliskiego Wschodu", canonical_name: "Marco Rubio", aliases: ["Marku Rubio", "Rubia"],
-    fuzzy: true, note: null,
+    fuzzy: true, intentional_aliases: false, note: null,
   }, expect.any(Object)));
   expect(await screen.findByText(/Dodano „Marco Rubio”/)).toBeTruthy();
 });
@@ -55,9 +55,10 @@ it("edits aliases and the fuzzy switch", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Edytuj" }));
   fireEvent.change(screen.getByLabelText("Aliasy Pete Hegseth"), { target: { value: "He H\nHekset" } });
   fireEvent.click(screen.getByLabelText("Przybliżone Pete Hegseth"));
+  fireEvent.click(screen.getByLabelText("Celowe Pete Hegseth"));
   fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
   await waitFor(() => expect(axios.patch).toHaveBeenCalledWith("/ner_channel_glossary/1",
-    { aliases: ["He H", "Hekset"], fuzzy: false, note: "doc 10872" }, expect.any(Object)));
+    { aliases: ["He H", "Hekset"], fuzzy: false, intentional_aliases: true, note: "doc 10872" }, expect.any(Object)));
 });
 
 it("deletes only after a second click", async () => {
