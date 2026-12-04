@@ -2389,7 +2389,8 @@ class NerChannelGlossaryEntry(Base):
     handed to the NER service; the stored transcript is never changed. ``author`` is matched
     against Document.byline. ``aliases`` are exact phrases replaced by ``canonical_name``
     ("He H" -> "Pete Hegseth"); with ``fuzzy`` a capitalized word that sounds like the last word of
-    ``canonical_name`` ("Hekset", "Hexeta") is replaced by that word.
+    ``canonical_name`` ("Hekset", "Hexeta") is replaced by that word. ``intentional_aliases`` marks aliases the
+    author says on purpose (a YouTube euphemism): transcript spellcheck then leaves them alone.
     """
 
     __tablename__ = "ner_channel_glossary"
@@ -2399,6 +2400,7 @@ class NerChannelGlossaryEntry(Base):
     canonical_name: Mapped[str] = mapped_column(Text, nullable=False)
     aliases: Mapped[list[str]] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'::jsonb"))
     fuzzy: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("true"))
+    intentional_aliases: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     note: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())

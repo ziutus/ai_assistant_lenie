@@ -83,9 +83,26 @@ class TestChannelGlossaryTerms:
 
     def test_terms_are_read_for_the_documents_channel(self):
         session = MagicMock()
-        session.scalars.return_value = [SimpleNamespace(canonical_name="Koalang", note=None)]
+        session.scalars.return_value = [SimpleNamespace(canonical_name="Koalang", note=None, aliases=["Koalenkiem"], intentional_aliases=False)]
         assert _REAL_CHANNEL_TERMS(session, " Kanał ") == [sc.ChannelTerm("Koalang", "")]
         assert _REAL_CHANNEL_TERMS(session, None) == [] and session.scalars.call_count == 1
+
+
+class TestIntentionalAliases:
+    def _terms(self, intentional):
+        session = MagicMock()
+        session.scalars.return_value = [SimpleNamespace(
+            canonical_name="Izrael", note=None, intentional_aliases=intentional,
+            aliases=["tamtokrajowych", "tamto krajowego"])]
+        return _REAL_CHANNEL_TERMS(session, "Kanał")
+
+    @pytest.mark.parametrize("word", ["tamtokrajowych", "Tamtokrajowych", "krajowego"])
+    def test_words_of_intentional_aliases_belong_to_the_channel(self, word):
+        assert sc.is_channel_form(word, self._terms(True))
+        assert not sc.is_channel_form(word, self._terms(False))
+
+    def test_other_forms_are_not_guessed(self):
+        assert not sc.is_channel_form("tamtokrajowymi", self._terms(True))
 
 
 class TestChaptersAndSuspects:

@@ -9,7 +9,7 @@ import { AuthorizationContext } from "../context/authorizationContext";
 
 type Entry = {
   id: number; author: string; canonical_name: string; aliases: string[]; fuzzy: boolean;
-  note: string | null; created_by: string | null; created_at: string | null;
+  intentional_aliases?: boolean; note: string | null; created_by: string | null; created_at: string | null;
 };
 
 const day = (value: string | null) => (value ? value.replace("T", " ").slice(0, 16) : "—");
@@ -30,8 +30,8 @@ const NerChannelGlossary = () => {
   const [notice, setNotice] = React.useState("");
   const [confirmDelete, setConfirmDelete] = React.useState<number | null>(null);
   const [editId, setEditId] = React.useState<number | null>(null);
-  const [edit, setEdit] = React.useState({ aliases: "", fuzzy: true, note: "" });
-  const [form, setForm] = React.useState({ author: authorFilter, canonical_name: "", aliases: "", fuzzy: true, note: "" });
+  const [edit, setEdit] = React.useState({ aliases: "", fuzzy: true, intentional: false, note: "" });
+  const [form, setForm] = React.useState({ author: authorFilter, canonical_name: "", aliases: "", fuzzy: true, intentional: false, note: "" });
 
   const headers = React.useMemo(() => ({ "x-api-key": apiKey ?? "", "Content-Type": "application/json" }), [apiKey]);
 
@@ -48,12 +48,12 @@ const NerChannelGlossary = () => {
     setNotice(""); setError("");
     const body = {
       author: form.author, canonical_name: form.canonical_name, aliases: parseAliases(form.aliases),
-      fuzzy: form.fuzzy, note: form.note.trim() || null,
+      fuzzy: form.fuzzy, intentional_aliases: form.intentional, note: form.note.trim() || null,
     };
     axios.post(`${apiUrl}/ner_channel_glossary`, body, { headers })
       .then(() => {
         setNotice(`Dodano „${form.canonical_name.trim()}”. Zadziała przy następnym odświeżeniu encji dokumentu.`);
-        setForm({ ...form, canonical_name: "", aliases: "", note: "" });
+        setForm({ ...form, canonical_name: "", aliases: "", intentional: false, note: "" });
         load();
       })
       .catch(e => setError(errorText(e, "Nie udało się dodać wpisu")));
@@ -61,13 +61,15 @@ const NerChannelGlossary = () => {
 
   const startEdit = (entry: Entry) => {
     setEditId(entry.id);
-    setEdit({ aliases: entry.aliases.join("\n"), fuzzy: entry.fuzzy, note: entry.note ?? "" });
+    setEdit({ aliases: entry.aliases.join("\n"), fuzzy: entry.fuzzy, intentional: !!entry.intentional_aliases,
+      note: entry.note ?? "" });
   };
 
   const saveEdit = (entry: Entry) => {
     setNotice(""); setError("");
     axios.patch(`${apiUrl}/ner_channel_glossary/${entry.id}`,
-      { aliases: parseAliases(edit.aliases), fuzzy: edit.fuzzy, note: edit.note.trim() || null }, { headers })
+      { aliases: parseAliases(edit.aliases), fuzzy: edit.fuzzy, intentional_aliases: edit.intentional,
+        note: edit.note.trim() || null }, { headers })
       .then(() => { setEditId(null); setNotice(`Zapisano „${entry.canonical_name}”.`); load(); })
       .catch(e => setError(errorText(e, "Nie udało się zapisać zmian")));
   };
@@ -94,7 +96,8 @@ const NerChannelGlossary = () => {
       nazwy (np. <code>Hekset</code>, <code>Hexeta</code> → <code>Hegseth</code>), zamieniany jest na ten człon.
       Zapisany transkrypt się nie zmienia. Zmiana działa przy następnym „Wykryj osoby i miejsca”.
       Nazwy z tej listy (także odmienione) nie są też zgłaszane jako błędy transkrypcji, a gdy podejrzane słowo
-      brzmi podobnie, model dostaje nazwę razem z notatką.
+      brzmi podobnie, model dostaje nazwę razem z notatką. Aliasów też nie zgłasza, jeśli wpis ma zaznaczone
+      „celowe słowa autora, nie błędy” (tylko dokładnie wpisane formy).
     </p>
     {error && <p role="alert" style={{ color: "#b91c1c" }}>{error}</p>}
     {notice && <p role="status" style={{ color: "#15803d" }}>{notice}</p>}
@@ -118,6 +121,12 @@ const NerChannelGlossary = () => {
         <input type="checkbox" aria-label="Dopasowanie przybliżone" checked={form.fuzzy}
           onChange={e => setForm({ ...form, fuzzy: e.target.checked })} />{" "}
         Dopasowanie przybliżone ostatniego członu nazwy
+      </label>
+      <label style={field}>
+        <input type="checkbox" aria-label="Celowe słowa autora" checked={form.intentional}
+          onChange={e => setForm({ ...form, intentional: e.target.checked })} />{" "}
+        Aliasy to celowe słowa autora, nie błędy (np. eufemizm przeciw shadow banowi) — panel błędów transkrypcji
+        ich nie zgłasza
       </label>
       <label style={field}>Notatka{" "}
         <input aria-label="Notatka" value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} />
@@ -151,10 +160,15 @@ const NerChannelGlossary = () => {
                     <input type="checkbox" aria-label={`Przybliżone ${entry.canonical_name}`} checked={edit.fuzzy}
                       onChange={e => setEdit({ ...edit, fuzzy: e.target.checked })} /> przybliżone
                   </label>
+                  <label style={{ display: "block" }}>
+                    <input type="checkbox" aria-label={`Celowe ${entry.canonical_name}`} checked={edit.intentional}
+                      onChange={e => setEdit({ ...edit, intentional: e.target.checked })} /> celowe słowa autora, nie błędy
+                  </label>
                 </>
               : <>
                   {entry.aliases.map(a => <code key={a} style={{ marginRight: 8 }}>{a}</code>)}
                   <div style={muted}>{entry.fuzzy ? "dopasowanie przybliżone: tak" : "dopasowanie przybliżone: nie"}</div>
+                  {entry.intentional_aliases && <div style={muted}>celowe słowa autora, nie błędy</div>}
                 </>}
           </td>
           <td style={td}>

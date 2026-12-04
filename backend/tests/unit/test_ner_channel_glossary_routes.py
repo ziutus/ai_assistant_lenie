@@ -96,6 +96,18 @@ def test_patch_updates_fields(api):
     assert (entry.aliases, entry.fuzzy, entry.note) == (["Hekset"], False, "n")
 
 
+def test_intentional_aliases_flag(api):
+    client, session = api
+    body = {"author": "K", "canonical_name": "Izrael", "intentional_aliases": True}
+    assert client.post("/ner_channel_glossary", json=body).status_code == 201
+    assert session.add.call_args.args[0].intentional_aliases is True
+    entry = stored(intentional_aliases=False)
+    session.get.return_value = entry
+    assert client.patch("/ner_channel_glossary/3", json={"intentional_aliases": True}).status_code == 200
+    assert entry.intentional_aliases is True
+    assert client.patch("/ner_channel_glossary/3", json={"intentional_aliases": "tak"}).status_code == 400
+
+
 def test_patch_and_delete_unknown_entry(api):
     client, _ = api
     assert client.patch("/ner_channel_glossary/9", json={"fuzzy": True}).status_code == 404

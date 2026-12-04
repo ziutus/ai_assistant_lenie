@@ -83,6 +83,8 @@ class ChannelTerm:
 
     name: str
     note: str = ""
+    # Casefolded words of the aliases the author says on purpose ("tamtokrajowych"); never reported as slips.
+    words: frozenset = frozenset()
 
 
 def channel_terms(session, byline) -> list[ChannelTerm]:
@@ -95,7 +97,13 @@ def channel_terms(session, byline) -> list[ChannelTerm]:
         .where(func.lower(NerChannelGlossaryEntry.author) == author.lower())
         .order_by(NerChannelGlossaryEntry.id)
     )
-    return [ChannelTerm(row.canonical_name, row.note or "") for row in rows]
+    return [ChannelTerm(row.canonical_name, row.note or "", _intentional_words(row)) for row in rows]
+
+
+def _intentional_words(row) -> frozenset:
+    if not row.intentional_aliases:
+        return frozenset()
+    return frozenset(word.casefold() for alias in row.aliases or [] for word in _WORD.findall(alias))
 
 
 def _term_words(name: str) -> list[str]:
@@ -103,9 +111,9 @@ def _term_words(name: str) -> list[str]:
 
 
 def is_channel_form(word: str, terms) -> bool:
-    """True when ``word`` is a glossary name (or a word of one), possibly inflected."""
+    """True when ``word`` is a glossary name (or a word of one), possibly inflected, or an intentional alias."""
     word = word.casefold()
-    return any(word.startswith(stem) and word[len(stem):] in TERM_ENDINGS
+    return any(word in term.words for term in terms) or any(word.startswith(stem) and word[len(stem):] in TERM_ENDINGS
                for term in terms for stem in _term_words(term.name))
 
 
