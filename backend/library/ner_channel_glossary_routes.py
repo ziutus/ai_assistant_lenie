@@ -12,7 +12,8 @@ from library.db.models import Document, NerChannelGlossaryEntry, NerGlossaryAppl
 bp = Blueprint("ner_channel_glossary", __name__)
 
 MAX_TEXT_LENGTH = 200
-MAX_ALIASES = 20
+# Polish inflection of one name or euphemism easily needs several dozen exact forms.
+MAX_ALIASES = 100
 
 
 def _serialize(entry) -> dict:
@@ -52,8 +53,9 @@ def _body() -> dict:
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         abort(400, "Wymagany obiekt JSON")
-    if "fuzzy" in data and not isinstance(data["fuzzy"], bool):
-        abort(400, "fuzzy musi być wartością logiczną")
+    for field in ("fuzzy", "intentional_aliases"):
+        if field in data and not isinstance(data[field], bool):
+            abort(400, f"{field} musi być wartością logiczną")
     return data
 
 
@@ -91,7 +93,7 @@ def add_entry():
     canonical = _clean_text(data.get("canonical_name"), "canonical_name")
     entry = NerChannelGlossaryEntry(
         author=author, canonical_name=canonical, aliases=_clean_aliases(data.get("aliases")),
-        fuzzy=data.get("fuzzy", True), note=_clean_text(data.get("note"), "note", required=False),
+        fuzzy=data.get("fuzzy", True), intentional_aliases=data.get("intentional_aliases", False), note=_clean_text(data.get("note"), "note", required=False),
         created_by=str(getattr(g.auth, "key_name", None) or getattr(g.auth, "user_id", None) or "api")[:100]
         if getattr(g, "auth", None) is not None else None,
     )
@@ -121,6 +123,8 @@ def patch_entry(entry_id: int):
             entry.aliases = _clean_aliases(data["aliases"])
         if "fuzzy" in data:
             entry.fuzzy = data["fuzzy"]
+        if "intentional_aliases" in data:
+            entry.intentional_aliases = data["intentional_aliases"]
         if "note" in data:
             entry.note = _clean_text(data["note"], "note", required=False)
         session.commit()

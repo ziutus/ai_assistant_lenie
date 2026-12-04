@@ -27,6 +27,8 @@ VOCABULARY = {
     "obywatel": ("obywatel(ka)", "obywatel(ka)", (PC,)),
     "siedziba": ("ma siedzibę w / należy do", "siedziba", (OC,)),
     "czlonek": ("członek", "ma członka", (PO,)),
+    # a unit/branch belongs to a larger formation ("Siły Operacji Specjalnych" -> "Ukraińskie siły specjalne")
+    "czesc_organizacji": ("jest częścią", "obejmuje", (OO,)),
     "malzonek": ("małżonek", "małżonek", (PP,)),
     "partner_zyciowy": ("partner życiowy", "partner życiowy", (PP,)),
     "rodzic": ("rodzic", "dziecko", (PP,)),

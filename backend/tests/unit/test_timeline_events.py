@@ -203,6 +203,54 @@ def test_compact_day_month_uses_publication_year():
     assert result["date_precision"] == "day"
 
 
+@pytest.mark.parametrize(
+    ("date_text", "reference", "expected"),
+    [
+        ("22 listopada", datetime.date(2026, 12, 1), datetime.date(2026, 11, 22)),
+        ("22 listopada", datetime.date(2026, 1, 10), datetime.date(2025, 11, 22)),
+        ("1 grudnia", datetime.date(2026, 12, 1), datetime.date(2026, 12, 1)),
+    ],
+)
+def test_day_and_month_without_year_uses_reference_date(date_text, reference, expected):
+    result = timeline_events.normalize_date_text(date_text, reference)
+
+    assert result is not None
+    assert result["event_date"] == expected
+    assert result["date_precision"] == "day"
+    assert result["sort_year"] == expected.year
+
+
+def test_day_and_month_without_year_needs_reference_date():
+    assert timeline_events.normalize_date_text("22 listopada") is None
+    assert timeline_events.normalize_date_text("31 listopada", datetime.date(2026, 12, 1)) is None
+
+
+def test_event_without_year_in_text_is_kept_and_marked(monkeypatch):
+    fragment = "22 listopada Ukraińcy zatopili go w porcie w Bengazi za pomocą dronów morskich."
+    payload = json.dumps([
+        {
+            "type": "event",
+            "date_text": "22 listopada",
+            "description": "Ukraińcy zatopili okręt w porcie w Bengazi.",
+            "quote": "22 listopada Ukraińcy zatopili go w porcie w Bengazi",
+        }
+    ], ensure_ascii=False)
+    monkeypatch.setattr(
+        timeline_events,
+        "ai_ask",
+        lambda *_args, **_kwargs: SimpleNamespace(response_text=payload, usage=fake_usage()),
+    )
+
+    events, report = timeline_events.extract_fragment_events(
+        fragment, 0, "model", reference_date=datetime.date(2026, 12, 1),
+    )
+
+    assert report["rejected_without_date"] == 0
+    assert len(events) == 1
+    assert events[0]["event_date"] == datetime.date(2026, 11, 22)
+    assert events[0]["description"].endswith(timeline_events.YEAR_FROM_REFERENCE_NOTE)
+
+
 def test_dateparser_result_with_unrelated_year_is_rejected(monkeypatch):
     monkeypatch.setattr(timeline_events.dateparser, "parse", lambda *_args, **_kwargs: datetime.datetime(112, 1, 1))
 

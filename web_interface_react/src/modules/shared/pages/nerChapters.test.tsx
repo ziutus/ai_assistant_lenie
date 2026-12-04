@@ -943,6 +943,42 @@ it("runs the event detection of that chapter from the bar and keeps the events p
   await waitFor(() => expect(vi.mocked(axios.post).mock.calls.some(([url]) => String(url).endsWith("/document/42/chapter/1/detect_events"))).toBe(true));
 });
 
+const datedEvent = (overrides: Record<string, unknown> = {}) => ({
+  id: 5, date_text: "1938", event_date: "1938-09-30", event_date_end: null, description: "Układ w Monachium",
+  anchor_quote: "Tusk był w Kijowie.", ignored: false, world_events: [], ...overrides,
+});
+
+it("backs the sentence quoted by a dated event with blue and keeps the entity marks on top", async () => {
+  mockApi({ "/document/42/events": { events: [datedEvent()] } });
+  await open();
+  const chapter = within(screen.getByRole("region", { name: "#1 Wstęp" }));
+
+  const backed = await waitFor(() => {
+    const found = document.querySelector("[data-dated-event]");
+    expect(found).toBeTruthy();
+    return found as HTMLElement;
+  });
+  expect(backed.textContent).toContain("Tusk był w Kijowie.");
+  expect(backed.getAttribute("title")).toContain("1938 — Układ w Monachium");
+  // The person and the place inside the sentence keep their own marks.
+  expect(within(backed).getByText("Tusk").tagName).toBe("MARK");
+  expect(within(backed).getByText("Kijowie").tagName).toBe("MARK");
+  // The other sentence of the chapter is not backed.
+  expect(chapter.getByText("Nic więcej.").closest("[data-dated-event]")).toBeNull();
+
+  // The kind filter switches the backdrop off.
+  fireEvent.click(screen.getByRole("checkbox", { name: "Wydarzenia z datą" }));
+  expect(document.querySelector("[data-dated-event]")).toBeNull();
+});
+
+it("does not back a sentence for an ignored dated event", async () => {
+  mockApi({ "/document/42/events": { events: [datedEvent({ ignored: true })] } });
+  await open();
+  await screen.findAllByText(/^Wydarzenia z datą w rozdziale/);
+  await waitFor(() => expect(vi.mocked(axios.get).mock.calls.some(([url]) => url === "/document/42/events")).toBe(true));
+  expect(document.querySelector("[data-dated-event]")).toBeNull();
+});
+
 it("a skipped chapter keeps only its merge buttons in the header row", async () => {
   await open();
   const skipped = within(screen.getByRole("region", { name: "#2 Sponsor" }));

@@ -152,7 +152,8 @@ def document_transcript_spellcheck_reanalyze(doc_id: int):
         return error
     try:
         result = spellcheck.reanalyze(items, doc.text, model=model, chapter_types=doc.chapter_types,
-                                      context_chars=context_chars, document_id=doc_id)
+                                      context_chars=context_chars, document_id=doc_id,
+                                      terms=spellcheck.channel_terms(session, doc.byline))
     except spellcheck.SpellcheckUnavailable:
         logger.exception("Spellcheck dictionary missing")
         return jsonify(status="error", error_code="dictionary_unavailable",

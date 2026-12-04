@@ -74,6 +74,17 @@ def organization_relations(identifier):
         get_scoped_session(), identifier, request.args.get("include_rejected") == "1"))
 
 
+@bp.get("/organizations/<int:identifier>/graph")
+def organization_graph(identifier):
+    require(Organization, identifier)
+    try:
+        depth = int(request.args.get("depth", 2))
+    except ValueError:
+        raise service.RelationError("Invalid depth")
+    from library.organization_relations_graph import build_organization_graph
+    return jsonify(status="success", **build_organization_graph(get_scoped_session(), identifier, depth))
+
+
 @bp.get("/document/<int:identifier>/relations")
 def document_relations(identifier):
     require(Document, identifier)

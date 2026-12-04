@@ -902,7 +902,11 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # which must not have already created a bogus Organization row).
         from library.ner_corrections import apply_ner_corrections
 
+        before_corrections = {key: dict(group) for key, group in groups.items()}
         apply_ner_corrections(session, document_id, groups, getattr(doc, "byline", None))
+        for key, group in groups.items():
+            if key[0] == "orgName" and group != before_corrections.get(key):
+                group["manual"] = True
 
         folded_places = _merge_lemma_split_places(groups)
         if folded_places:
@@ -991,6 +995,57 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     [key[1] for key in dropped_by_context],
                 )
 
+        from library.org_person_classifier import classify_org_person_candidates
+
+        # Protect surviving manual organizations before an automatic retype can
+        # create a person with the same identity. Review decisions replay below.
+        manual_rows = (
+            session.query(DocumentEntity)
+            .filter(DocumentEntity.document_id == document_id, DocumentEntity.source == "manual")
+            .all()
+        )
+        manual_org_names = {
+            name.casefold() for row in manual_rows if row.entity_type == "orgName"
+            for name in [row.entity_text, *(row.variants or [])]
+        }
+        person_candidates = {
+            key: group for key, group in groups.items()
+            if not manual_org_names.intersection(
+                name.casefold() for name in [key[1], *identity_variants(group)]
+            )
+        }
+        org_person_results = classify_org_person_candidates(
+            session, text, getattr(doc, "title", None) or "", person_candidates, document_id,
+            document_type=getattr(doc, "document_type", None),
+        )
+        for result in org_person_results:
+            converted = result["dropped"] and result["key"] in groups
+            if converted and exclusions:
+                group = groups[result["key"]]
+                converted = not is_excluded(
+                    exclusions, "persName", result["entity_text"], getattr(doc, "byline", None),
+                    raw_terms=[*group.get("raw_lemmas", []), *identity_variants(group)],
+                    document_id=document_id,
+                )
+            if converted:
+                group = groups.pop(result["key"])
+                target_key = ("persName", result["entity_text"])
+                if target_key in groups:
+                    target = groups[target_key]
+                    target["count"] += group["count"]
+                    # Same accumulated fields as apply_ner_corrections.
+                    for field in ("variants", "raw_lemmas", "descriptor_variants"):
+                        if field in group:
+                            target[field] = list(dict.fromkeys([*target.get(field, []), *group[field]]))
+                else:
+                    groups[target_key] = group
+            session.add_all([NerContextClassification(
+                document_id=document_id, entity_type="orgName", entity_text=result["entity_text"],
+                predicted_class=result["predicted_class"][:20], confidence=result["confidence"],
+                rationale=result["rationale"], context_excerpt=result["context"][:2000],
+                model=result["model"], dropped=converted,
+            )])
+
         # orgName groups: merge same-organization spelling splits within this one
         # NER result (e.g. "Interia"/"Interii" both present as separate lemma
         # groups), then resolve each merged group against the global organizations
@@ -1068,11 +1123,6 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # violate the (document_id, entity_type, entity_text) unique constraint.
         # Manual counts and variants remain untouched; only chapter-scoped
         # mention evidence is recomputed after all decision replays below.
-        manual_rows = (
-            session.query(DocumentEntity)
-            .filter(DocumentEntity.document_id == document_id, DocumentEntity.source == "manual")
-            .all()
-        )
         manual_keys_by_type: dict[str, set[str]] = {}
         for manual_row in manual_rows:
             names = {manual_row.entity_text.casefold(), *(v.casefold() for v in (manual_row.variants or []))}

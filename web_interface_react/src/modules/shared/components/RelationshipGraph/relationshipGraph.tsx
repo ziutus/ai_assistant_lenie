@@ -121,7 +121,20 @@ export function relationEdgeData(edge: RelationshipGraphEdge): VisEdge {
     font: { size: 12, color: edge.outside_period ? "#64748b" : "#334155", background: "#f8fafc", strokeWidth: 0 } };
 }
 
-export default function RelationshipGraph({ data }: { data: RelationshipGraphData }) {
+const ZOOM_STEP = 1.3;
+
+export default function RelationshipGraph({ data, height = 365, controls = false }: {
+  data: RelationshipGraphData;
+  /** Canvas height in px (365 on the reader). */
+  height?: number;
+  /** Show zoom in / zoom out / fit buttons (the reader relies on the mouse wheel only). */
+  controls?: boolean;
+}) {
+  const networkRef = React.useRef<Network | null>(null);
+  const zoomBy = (factor: number) => {
+    const network = networkRef.current;
+    if (network) network.moveTo({ scale: network.getScale() * factor, animation: true });
+  };
   const hasRelations = data.edges.some(edge => edge.status !== undefined);
   const [showUnconnected, setShowUnconnected] = React.useState(!hasRelations);
   React.useEffect(() => setShowUnconnected(!hasRelations), [hasRelations]);
@@ -147,7 +160,8 @@ export default function RelationshipGraph({ data }: { data: RelationshipGraphDat
     const edges = new DataSet<VisEdge>(data.edges.map(relationEdgeData));
     const network = new Network(container, { nodes, edges }, GRAPH_OPTIONS);
     network.on("click", params => setSelectedId(params.nodes.length ? String(params.nodes[0]) : null));
-    return () => network.destroy();
+    networkRef.current = network;
+    return () => { networkRef.current = null; network.destroy(); };
   }, [data, showUnconnected]);
 
   if (data.nodes.length < 2) return null;
@@ -158,7 +172,12 @@ export default function RelationshipGraph({ data }: { data: RelationshipGraphDat
         🕸️ Graf powiązań ({data.nodes.length})
       </summary>
       <label><input type="checkbox" checked={showUnconnected} onChange={event => setShowUnconnected(event.target.checked)} /> Pokaż niepowiązane</label>
-      <div ref={containerRef} aria-label="Graf powiązań dokumentu" style={{ height: 365, marginTop: 8 }} />
+      {controls && <div role="group" aria-label="Sterowanie widokiem grafu" style={{ display: "inline-flex", gap: 4, marginLeft: 12 }}>
+        <button type="button" onClick={() => zoomBy(ZOOM_STEP)} aria-label="Przybliż graf" title="Przybliż">＋</button>
+        <button type="button" onClick={() => zoomBy(1 / ZOOM_STEP)} aria-label="Oddal graf" title="Oddal">−</button>
+        <button type="button" onClick={() => networkRef.current?.fit({ animation: true })} aria-label="Dopasuj graf do okna" title="Dopasuj do okna">⤢ Dopasuj</button>
+      </div>}
+      <div ref={containerRef} aria-label="Graf powiązań dokumentu" style={{ height, marginTop: 8 }} />
       <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 10px", fontSize: "0.72em", color: "#475569" }}>
         {(Object.keys(TYPE_LABELS) as RelationshipGraphNode["type"][]).filter(type => data.nodes.some(node => node.type === type)).map(type => (
           <span key={type}><span aria-hidden="true" style={{ color: NODE_COLORS[type] }}>●</span> {TYPE_LABELS[type]}</span>

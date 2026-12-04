@@ -139,6 +139,7 @@ const markedEntities = (entities: any): MarkedEntities => ({
 });
 
 const READER_ENTITY_COLORS_KEY = "lenie_readerEntityColors";
+const READER_DATED_EVENTS_KEY = "lenie_readerDatedEvents";
 
 function loadReaderEntityColors(): boolean {
   try { return localStorage.getItem(READER_ENTITY_COLORS_KEY) === "1"; } catch { return false; }
@@ -538,6 +539,8 @@ interface EntityDescriptions {
   glossary?: { terms: string[]; byTerm: Map<string, { canonical: string; hint: string }> };
   // "Show entities in the text": every mention coloured by type, as on /ner/:id (key: term.toLowerCase()).
   colored?: { terms: string[]; byTerm: Map<string, { kind: HighlightKind; title: string }> };
+  // "Show dated events in the text": the quote of each proposal, backed with blue (entity marks stay inside it).
+  datedEvents?: { quote: string; title: string }[];
 }
 
 function buildEntityColors(
@@ -654,7 +657,7 @@ function renderParagraphWithNotes(
   described?: EntityDescriptions,
   onWikiLinkClick?: (targetId: number) => void,
 ): { nodes: React.ReactNode[]; paragraphTint: UserNote | null; timelineTint: boolean; timelineFound: boolean } {
-  type Match = { idx: number; len: number; kind: "note" | "entity" | "timeline" | "described" | "glossary" | "colored";
+  type Match = { idx: number; len: number; kind: "note" | "entity" | "timeline" | "described" | "glossary" | "colored" | "dated";
     note?: UserNote; description?: string; canonical?: string; entityKind?: HighlightKind };
   const noteMatches: Match[] = notes
     .map(n => ({ note: n, idx: text.indexOf(n.anchor_quote), len: n.anchor_quote.length, kind: "note" as const }))
@@ -686,13 +689,19 @@ function renderParagraphWithNotes(
       || normalizeWs(row.anchor_quote).includes(normalizeWs(text))))
     .flatMap(row => findEntityMatches(text, [row.phrase]).map(m => ({ ...m, kind: "described" as const, description: officeTitle(row) })));
   const outsideOffices = (m: Match) => !officeMatches.some(o => m.idx < o.idx + o.len && o.idx < m.idx + m.len);
+  // Dated-event quotes are the OUTER layer: marks cannot nest, so the quote is drawn as a wrapper whose inside is
+  // rendered again (below) and keeps its entity / note marks.
+  const datedMatches: Match[] = (described?.datedEvents ?? []).flatMap(event => {
+    const idx = text.indexOf(event.quote);
+    return idx >= 0 ? [{ idx, len: event.quote.length, kind: "dated" as const, description: event.title }] : [];
+  });
   const timelineIndex = timelineAnchor ? text.indexOf(timelineAnchor) : -1;
   const timelineMatches: Match[] = timelineAnchor && timelineIndex >= 0
     ? [{ idx: timelineIndex, len: timelineAnchor.length, kind: "timeline" }]
     : [];
   // A key sentence may sit inside an outlier passage; highlights cannot nest, so the outlier is cut around it.
   const matches = splitOutliersAroundKeys(
-    [...timelineMatches, ...noteMatches, ...officeMatches, ...glossaryMatches.filter(outsideOffices),
+    [...timelineMatches, ...datedMatches, ...noteMatches, ...officeMatches, ...glossaryMatches.filter(outsideOffices),
       ...entityMatches.filter(outsideOffices), ...coloredMatches.filter(outsideOffices), ...describedMatches.filter(outsideOffices)]
       .sort((a, b) => a.idx - b.idx || b.len - a.len),
   );
@@ -733,6 +742,21 @@ function renderParagraphWithNotes(
         >
           {renderInline(quoted, refs, onAnchorClick, images, wikiLinks, onWikiLinkClick)}
         </mark>
+      );
+    } else if (m.kind === "dated") {
+      nodes.push(
+        <span
+          key={`dated-${i}`}
+          className="dated-event-highlight"
+          data-dated-event=""
+          title={`Wydarzenie z datą: ${m.description}`}
+          style={{ background: "#eff6ff", borderBottom: "2px solid #60a5fa" }}
+        >
+          {renderParagraphWithNotes(
+            quoted, notes, refs, highlightTerms, timelineAnchor, onAnchorClick, images, wikiLinks,
+            described ? { ...described, datedEvents: undefined } : undefined, onWikiLinkClick,
+          ).nodes}
+        </span>
       );
     } else if (m.kind === "timeline") {
       nodes.push(
@@ -1241,6 +1265,15 @@ const Read: React.FC = () => {
     setEntityColors(on);
     try { localStorage.setItem(READER_ENTITY_COLORS_KEY, on ? "1" : "0"); } catch { /* storage blocked */ }
   };
+  // dated-event quotes backed with blue (off by default, remembered per browser); the list is fetched on first use
+  const [datedEvents, setDatedEvents] = React.useState(() => {
+    try { return localStorage.getItem(READER_DATED_EVENTS_KEY) === "1"; } catch { return false; }
+  });
+  const [datedEventList, setDatedEventList] = React.useState<{ quote: string; title: string }[]>([]);
+  const toggleDatedEvents = (on: boolean) => {
+    setDatedEvents(on);
+    try { localStorage.setItem(READER_DATED_EVENTS_KEY, on ? "1" : "0"); } catch { /* storage blocked */ }
+  };
   // terms to <mark> in the chapter text — seeded from ?highlight= (set by the
   // persons page's document links, using the document's raw_mention) or a
   // sidebar chip click (which supplies the entity's known surface variants)
@@ -1403,6 +1436,27 @@ const Read: React.FC = () => {
       } catch { /* Citations are optional reader enrichment. */ }
     })();
   }, [apiUrl, id, apiKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Dated-event quotes for the "Pokaż wydarzenia z datą" switch: fetched only while it is on (ignored proposals are
+  // not returned by default).
+  React.useEffect(() => {
+    if (!datedEvents) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch(`${apiUrl}/document/${id}/events`, { headers });
+        const data = await response.json();
+        const rows: { anchor_quote?: string | null; date_text?: string; description?: string }[] =
+          Array.isArray(data) ? data : data.events ?? [];
+        if (!cancelled) {
+          setDatedEventList(rows.filter(row => row.anchor_quote).map(row => ({
+            quote: row.anchor_quote as string, title: `${row.date_text ?? ""} — ${row.description ?? ""}`,
+          })));
+        }
+      } catch { if (!cancelled) setDatedEventList([]); /* the backdrop is optional reader enrichment */ }
+    })();
+    return () => { cancelled = true; };
+  }, [apiUrl, id, apiKey, datedEvents]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // "Stan przetwarzania" checklist — refetched after an in-reader entity edit
   // so the NER step flips without a reload.
@@ -1959,9 +2013,11 @@ const Read: React.FC = () => {
       const described = buildEntityDescriptions(shownPersons, shownOrganizations, shownFacilities,
         showOriginalWording ? null : glossary, documentType,
         readerCompact ? offices.items : offices.items.filter(r => r.reader_chapter_position === position));
-      if (!entityColors) return described;
+      const withDated: EntityDescriptions = datedEvents && datedEventList.length
+        ? { ...described, datedEvents: datedEventList } : described;
+      if (!entityColors) return withDated;
       return {
-        ...described,
+        ...withDated,
         colored: buildEntityColors([
           ["persName", shownPersons], ["orgName", shownOrganizations],
           ["place", [...allPlaceItems, ...shownFacilities]], ["event", shownMarked.events],
@@ -1970,7 +2026,7 @@ const Read: React.FC = () => {
       };
     },
     [shownPersons, shownOrganizations, shownFacilities, allPlaceItems, shownMarked, entityColors,
-      glossary, showOriginalWording, documentType, offices.items, position, readerCompact],
+      datedEvents, datedEventList, glossary, showOriginalWording, documentType, offices.items, position, readerCompact],
   );
   const shownPlaceItems = (scoped ? scoped.placeItems : placeItems)
     .filter(item => item.relevance !== "figurative" && item.place_verification_status !== "rejected");
@@ -2220,6 +2276,13 @@ const Read: React.FC = () => {
           }}>
             <input type="checkbox" checked={entityColors} onChange={e => toggleEntityColors(e.target.checked)} />
             Pokaż encje w tekście
+          </label>
+          <label style={{
+            display: "flex", width: "fit-content", alignItems: "center", gap: 6, margin: "0 0 12px",
+            fontSize: "0.85em", color: "#334155", cursor: "pointer",
+          }}>
+            <input type="checkbox" checked={datedEvents} onChange={e => toggleDatedEvents(e.target.checked)} />
+            Pokaż wydarzenia z datą w tekście
           </label>
           {highlightTerms.length > 0 && (
             <div style={{

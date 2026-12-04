@@ -1,5 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { entityDescription, splitByEntities, type HighlightEntry } from "./entityHighlight";
+import { entityDescription, sentenceIndexesForQuote, splitByEntities, type HighlightEntry } from "./entityHighlight";
+
+describe("sentenceIndexesForQuote", () => {
+  const sentences = ["Wstęp do tematu.", "W 1938 roku podpisano układ w Monachium.", "Potem  wybuchła wojna.", "Koniec."];
+
+  it("finds the one sentence that contains the quote", () => {
+    expect(sentenceIndexesForQuote(sentences, "podpisano układ w Monachium")).toEqual([1]);
+  });
+
+  it("returns every sentence a quote running across sentences touches", () => {
+    expect(sentenceIndexesForQuote(sentences, "w Monachium. Potem wybuchła wojna.")).toEqual([1, 2]);
+  });
+
+  it("ignores case and whitespace differences", () => {
+    expect(sentenceIndexesForQuote(sentences, "  POTEM wybuchła\nwojna. ")).toEqual([2]);
+  });
+
+  it("returns nothing for a missing or empty quote", () => {
+    expect(sentenceIndexesForQuote(sentences, "tego nie ma")).toEqual([]);
+    expect(sentenceIndexesForQuote(sentences, "   ")).toEqual([]);
+  });
+});
 
 const person: HighlightEntry = { kind: "persName", label: "Donald Tusk", variants: ["Donald Tusk", "Tuska"] };
 const place: HighlightEntry = { kind: "place", label: "Kijów", variants: ["Kijów", "Kijowa"] };

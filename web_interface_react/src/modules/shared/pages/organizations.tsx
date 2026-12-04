@@ -3,6 +3,7 @@ import React from "react";
 import axios from "axios";
 import OrganizationIdentifiers from "../components/OrganizationIdentifiers";
 import RelatedCompanies from "../components/RelatedCompanies";
+import OrganizationGraph from "../components/OrganizationGraph/organizationGraph";
 import OrganizationTypesManager, { type OrganizationTypeItem } from "../components/OrganizationTypesManager/organizationTypesManager";
 import { NavLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
@@ -926,6 +927,8 @@ const Organizations = () => {
           </div>
 
           <RegistryRelations key={`entity-relations-${organization.id}`} entity={{ type: "organization", id: organization.id }} apiUrl={apiUrl} apiKey={apiKey ?? ""} />
+          <OrganizationGraph key={`graph-${organization.id}`} organizationId={organization.id} apiUrl={apiUrl}
+            apiKey={apiKey ?? ""} refreshKey={relationsRefresh} />
           <RelatedCompanies key={`relations-${organization.id}`} organizationId={organization.id}
             apiUrl={apiUrl} headers={headers} refreshKey={relationsRefresh} />
 

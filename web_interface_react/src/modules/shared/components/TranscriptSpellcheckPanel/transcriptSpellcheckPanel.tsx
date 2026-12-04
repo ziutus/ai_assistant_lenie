@@ -32,10 +32,14 @@ type Reanalysis = {
 // `edited`: the reviewer typed the replacement, a re-analysis must not overwrite it (it is offered as `suggestion`).
 type Row = Proposal & {
   checked: boolean; applied: boolean; edited?: boolean; reason?: string | null; suggestion?: string; note?: string;
+  // `fragment`: a longer stretch of the transcript to replace instead of the single word; `wordReplacement` is the
+  // replacement to restore when the reviewer goes back to the word alone.
+  fragment?: string; wordReplacement?: string;
 };
 type ModelSettings = { default_model: string | null; saved: boolean; models: ModelOption[] };
 const skippedLabels: Record<string, string> = {
   capitalized: "wielkie litery", fillers: "wypełniacze", short: "krótkie", repeated: "powtarzane", over_limit: "ponad limit",
+  glossary: "ze słownika kanału",
 };
 const chapterTypeLabels: Record<string, string> = { REKLAMA: "reklama", SZUM: "szum", ZRODLA: "źródła" };
 const rejectedLabels: Record<string, string> = {
@@ -45,10 +49,29 @@ const rejectedLabels: Record<string, string> = {
 };
 // Context (characters on each side of the word) of the successive re-analyses; mirrors the server's steps.
 const CONTEXT_STEPS = [400, 900, 1800];
+const patternOf = (row: Row) => row.fragment === undefined ? row.original : row.fragment.trim();
+const isExtended = (row: Row) => patternOf(row) !== row.original;
+// The text to add on one side of the fragment, taken from the context. The first and the last word of the context
+// may be cut in half by the server's character window, so they are never offered.
+function neighbour(context: string, fragment: string, side: "before" | "after") {
+  const at = context.toLowerCase().indexOf(fragment.trim().toLowerCase());
+  if (!fragment.trim() || at === -1) return null;
+  if (side === "before") {
+    const match = context.slice(0, at).match(/\S+\s*$/);
+    return match && match.index! > 0 ? match[0] : null;
+  }
+  const rest = context.slice(at + fragment.trim().length);
+  const match = rest.match(/^\s*[^\s]+/);
+  return match && match[0].length < rest.length ? match[0] : null;
+}
 const total = (counts: Counters) => Object.values(counts).reduce((sum, count) => sum + count, 0);
 const chapterLabel = (chapter?: number, title?: string) =>
   chapter === undefined ? "" : chapter === 0 ? "wstęp" : `rozdz. ${chapter}${title ? ` „${title}”` : ""}`;
 const costText = (usage: Usage) => `${usage?.tokens ?? "?"} tokenów · koszt: ${usage?.cost ?? "nieznany"} ${usage?.currency ?? "?"}`;
+
+// Whether the text to search for is in the shown context (the server squeezes its whitespace).
+const inContext = (context: string, pattern: string) =>
+  context.toLowerCase().includes(pattern.replace(/\s+/g, " ").toLowerCase());
 
 function Context({ text, original }: { text: string; original: string }) {
   if (!original) return <>{text}</>;
@@ -68,6 +91,7 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
   const [result, setResult] = React.useState<Result>();
   const [rows, setRows] = React.useState<Row[]>([]);
   const [knownRejected, setKnownRejected] = React.useState<KnownRejected[]>([]);
+  const [hideDecided, setHideDecided] = React.useState(false);
   const [level, setLevel] = React.useState(0); // how many re-analyses were done: the next one reads a larger context
   const [busy, setBusy] = React.useState(false);
   const [confirming, setConfirming] = React.useState(false);
@@ -78,9 +102,14 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
   const selected = models.find(item => item.id === model);
   const modelBlocked = !!selected && isModelUnavailable(selected);
   const checked = rows.filter(row => row.checked && !row.applied);
-  const invalid = !checked.length || checked.some(row => !row.replacement.trim());
+  // Decided: ticked or already applied (a rejected row leaves the list at once). Hiding keeps only the doubtful ones.
+  const isDecided = (row: Row) => row.checked || row.applied;
+  const decided = rows.filter(isDecided).length;
+  const invalid = !checked.length || checked.some(row =>
+    !row.replacement.trim() || !patternOf(row) || patternOf(row) === row.replacement.trim());
   // A pair the reviewer already confirmed in several documents needs no second opinion from the model.
-  const reanalysable = rows.filter(row => !row.applied && !(row.source === "memory" && row.trusted));
+  // An extended fragment was worded by the reviewer; the model only knows how to repair the single word.
+  const reanalysable = rows.filter(row => !row.applied && !isExtended(row) && !(row.source === "memory" && row.trusted));
   const nextContext = CONTEXT_STEPS[Math.min(level, CONTEXT_STEPS.length - 1)];
   const run = async (operation: string, action: () => Promise<void>) => {
     if (running.current) return;
@@ -116,6 +145,7 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
     const { data } = await axios.post<Result>(endpoint, model ? { model } : {}, config);
     setResult(data);
     setLevel(0);
+    setHideDecided(false);
     setKnownRejected(data.known_rejected ?? []);
     // One list for the whole transcript, ordered by chapter (the sort is stable, so the server order holds inside one).
     setRows(data.proposals.filter(row => !dismissed.current.has(row.original))
@@ -157,18 +187,29 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
   const apply = () => run("Nie udało się zastosować poprawki", async () => {
     const done: Row[] = [];
     let saved = true;
+    let missing = 0;
     try {
       for (const row of checked) {
-        await axios.post(`${apiUrl}/transcript_corrections/apply`, {
-          document_id: Number(docId), dry_run: false, pattern: row.original, replacement: row.replacement,
-        }, config);
+        const { data } = await axios.post<{ fields?: Record<string, { changed?: boolean }> }>(
+          `${apiUrl}/transcript_corrections/apply`,
+          { document_id: Number(docId), dry_run: false, pattern: patternOf(row), replacement: row.replacement }, config);
+        // A hand-edited fragment may not be in the text word for word: say so instead of reporting it as applied.
+        if (isExtended(row) && data?.fields && !Object.values(data.fields).some(field => field.changed)) {
+          missing++;
+          setRows(items => items.map(item => item === row ? { ...item, checked: false,
+            note: "Nie znaleziono tego fragmentu w tekście — popraw pole „Szukaj”." } : item));
+          continue;
+        }
         done.push(row);
         setRows(items => items.map(item => item === row ? { ...item, checked: false, applied: true } : item));
       }
     } finally {
+      if (missing && !done.length) setMessage(`Nie znaleziono w tekście: ${missing}. Nic nie zmieniono.`);
       if (done.length) {
-        saved = await remember(done.map(row => ({ original: row.original, decision: "accepted", replacement: row.replacement })));
-        setMessage(`Zastosowano ${done.length} poprawek w tekście. Encje i chunki nie zostały przebudowane — uruchom „Wykryj osoby i miejsca”, jeśli to potrzebne.${saved ? "" : " Nie zapisano decyzji w pamięci kanału."}`);
+        // A longer fragment is a one-off repair of this sentence, not a spelling to remember for the channel.
+        saved = await remember(done.filter(row => !isExtended(row))
+          .map(row => ({ original: row.original, decision: "accepted", replacement: row.replacement })));
+        setMessage(`Zastosowano ${done.length} poprawek w tekście. Encje i chunki nie zostały przebudowane — uruchom „Wykryj osoby i miejsca”, jeśli to potrzebne.${missing ? ` Nie znaleziono w tekście: ${missing}.` : ""}${saved ? "" : " Nie zapisano decyzji w pamięci kanału."}`);
         onApplied();
       }
     }
@@ -240,27 +281,63 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
       {rows.length > 0 && <>
         <button type="button" onClick={() => { setConfirming(false); setRows(items => items.map(item => item.applied ? item : { ...item, checked: true })); }}>Zaznacz wszystkie</button>{" "}
         <button type="button" onClick={() => { setConfirming(false); setRows(items => items.map(item => ({ ...item, checked: false }))); }}>Odznacz wszystkie</button>{" "}
+        <button type="button" aria-pressed={hideDecided} disabled={!hideDecided && !decided}
+          title="Zdecydowane to zaznaczone i zastosowane; na liście zostają tylko te do rozstrzygnięcia"
+          onClick={() => setHideDecided(value => !value)}>
+          {hideDecided ? "Pokaż zdecydowane" : "Ukryj zdecydowane"} ({decided})</button>{" "}
         <button type="button" disabled={modelBlocked || !reanalysable.length} onClick={reanalyse}
           title="Model czyta dłuższy fragment wokół każdej nieodrzuconej poprawki i podaje, co mówca miał na myśli">
           Przeanalizuj ponownie z większym kontekstem (±{nextContext} znaków)</button>
-        {rows.map((row, index) => <div key={row.original} style={{ marginTop: 10 }}>
+        {hideDecided && decided === rows.length && <p>Wszystkie pozycje są zdecydowane.</p>}
+        {/* filtered inside map: `index` must stay the position in `rows` */}
+        {rows.map((row, index) => hideDecided && isDecided(row) ? null : <div key={row.original} style={{ marginTop: 10 }}>
           {row.applied ? <span>✓ zastosowano </span> : <input type="checkbox" aria-label={`Zastosuj poprawkę dla ${row.original}`}
             checked={row.checked} onChange={event => update(index, { checked: event.target.checked })} />}
-          <span>{row.original} → </span>
-          <input aria-label={`Poprawka dla ${row.original}`} value={row.replacement} disabled={row.applied}
-            onChange={event => update(index, { replacement: event.target.value, edited: true })} />
+          {row.fragment === undefined ? <>
+            <span>{row.original} → </span>
+            <input aria-label={`Poprawka dla ${row.original}`} value={row.replacement} disabled={row.applied}
+              onChange={event => update(index, { replacement: event.target.value, edited: true })} />
+          </> : <span>{row.original} (dłuższy fragment)</span>}
           <span> ×{row.count} · pewność: {({ high: "wysoka", medium: "średnia", low: "niska" })[row.confidence]}
             {row.chapter !== undefined && <> · {chapterLabel(row.chapter, row.chapter_title)}</>}
             {row.source === "memory" && <> · z pamięci{row.memory_documents ? ` (${row.memory_documents} dok.)` : ""}{row.trusted ? ", sprawdzone" : ""}</>} </span>
           <button type="button" aria-label={`Odrzuć poprawkę dla ${row.original}`} disabled={row.applied}
             title="To nie jest błąd transkrypcji: słowo zostanie zapamiętane i nie będzie ponownie proponowane dla tego kanału"
             onClick={() => reject(index)}>Odrzuć</button>
+          {!row.applied && row.fragment === undefined && <>{" "}
+            <button type="button" aria-label={`Rozszerz fragment dla ${row.original}`}
+              title="Popraw więcej niż jedno słowo, np. razem z poprzednim"
+              onClick={() => update(index, { fragment: row.original, wordReplacement: row.replacement })}>Rozszerz fragment</button></>}
+          {row.fragment !== undefined && <p>
+            <label>Szukaj: <input aria-label={`Fragment w tekście dla ${row.original}`} value={row.fragment}
+              size={Math.max(20, row.fragment.length + 2)} maxLength={200} disabled={row.applied}
+              onChange={event => update(index, { fragment: event.target.value, note: undefined })} /></label>{" "}
+            <label>Zamień na: <input aria-label={`Poprawka dla ${row.original}`} value={row.replacement}
+              size={Math.max(20, row.replacement.length + 2)} maxLength={200} disabled={row.applied}
+              onChange={event => update(index, { replacement: event.target.value, edited: true })} /></label>
+            {!row.applied && !!patternOf(row) && !inContext(row.context, patternOf(row)) && <><br />
+              <span role="alert">Tekstu z „Szukaj” nie ma w zdaniu poniżej. Zostaw tam stary tekst, a nowy wpisz w „Zamień na”.</span></>}
+            <br />
+            {!row.applied && <>{(["before", "after"] as const).map(side => {
+              const added = neighbour(row.context, row.fragment!, side);
+              const label = side === "before" ? "słowo przed" : "słowo po";
+              return <React.Fragment key={side}><button type="button" disabled={!added}
+                aria-label={`Dodaj ${label} dla ${row.original}`}
+                onClick={() => update(index, { edited: true,
+                  fragment: side === "before" ? added + row.fragment!.trim() : row.fragment!.trim() + added,
+                  replacement: side === "before" ? added + row.replacement : row.replacement + added })}>+ {label}</button>{" "}</React.Fragment>;
+            })}
+              <button type="button" aria-label={`Tylko jedno słowo dla ${row.original}`}
+                onClick={() => update(index, { fragment: undefined, replacement: row.wordReplacement ?? row.replacement,
+                  wordReplacement: undefined, edited: false, note: undefined })}>Tylko jedno słowo</button>
+              <br />Zmiana dotyczy tylko tego dokumentu, bez zapisu w pamięci kanału.</>}
+          </p>}
           {row.reason && <p>Co mówca miał na myśli: {row.reason}</p>}
           {row.suggestion && <p>Model proponuje po ponownej analizie: „{row.suggestion}”{" "}
             <button type="button" aria-label={`Użyj propozycji modelu dla ${row.original}`}
               onClick={() => update(index, { replacement: row.suggestion!, suggestion: undefined, edited: false })}>Użyj</button></p>}
           {row.note && <p>{row.note}</p>}
-          <p style={row.context.length > 700 ? { maxHeight: "14em", overflow: "auto" } : undefined}><Context text={row.context} original={row.original} /></p>
+          <p style={row.context.length > 700 ? { maxHeight: "14em", overflow: "auto" } : undefined}><Context text={row.context} original={patternOf(row)} /></p>
         </div>)}
         <button type="button" disabled={invalid} onClick={() => setConfirming(true)}>Zastosuj zaznaczone ({checked.length})</button>
         {confirming && <div>

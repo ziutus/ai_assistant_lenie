@@ -256,7 +256,15 @@ interface Props {
   onBusyChange?: (busy: boolean) => void;
   /** Called when the document's information sources changed here (an entry became a source, or a detection stored some). */
   onSourcesChanged?: () => void;
+  /**
+   * The chapter's shown (not ignored) proposals that carry a quote, reported on load and after every change, so the
+   * host can mark the quoted sentences in the text. An ignored or converted proposal drops out of the list.
+   */
+  onMarksChange?: (marks: DatedEventMark[]) => void;
 }
+
+/** One proposal as the host needs it to highlight its sentence: the verbatim quote and a tooltip. */
+export interface DatedEventMark { id?: number; quote: string; title: string }
 
 const DETECT_TITLE = "Model szuka w tym rozdziale wydarzeń z datą; wynik zastępuje wcześniejsze propozycje tego rozdziału";
 
@@ -275,7 +283,7 @@ export const ChapterEventsDetectButton = ({ onClick, busy }: { onClick: () => vo
  * registry of world events ("➕ Do rejestru wydarzeń", `PromoteForm`).
  */
 const ChapterEventsPanel = ({
-  apiUrl, apiKey, docId, position, detectSignal, onBusyChange, onSourcesChanged,
+  apiUrl, apiKey, docId, position, detectSignal, onBusyChange, onSourcesChanged, onMarksChange,
 }: Props) => {
   const headers = React.useMemo(() => ({ "x-api-key": apiKey }), [apiKey]);
   const modelState = useChapterModel(apiUrl, apiKey);
@@ -392,6 +400,16 @@ const ChapterEventsPanel = ({
 
   const shown = (events ?? []).filter((entry) => !entry.ignored);
   const dismissed = (events ?? []).filter((entry) => entry.ignored);
+
+  // Only a change of the proposals is reported (the host usually passes a fresh callback on every render).
+  React.useEffect(() => {
+    if (events === null) return;
+    onMarksChange?.(shown.filter((entry) => entry.anchor_quote).map((entry) => ({
+      id: entry.id,
+      quote: entry.anchor_quote as string,
+      title: `${entry.date_text} — ${entry.description}`,
+    })));
+  }, [events]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div style={{ marginTop: 6 }}>
