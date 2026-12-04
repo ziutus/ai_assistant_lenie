@@ -224,6 +224,7 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T52 | Dwuznaczne słowo: skrót nazwy partii i rzeczownik pospolity | ta sama forma „Platforma” oznacza partię, serwis lub konstrukcję; globalny alias nie rozróżnia wzmianek | „rząd Platformy”, „domen Platformy”, „Platformy Wyrzutni” | E082 |
 | T53 | Dwa przekłady jednej obcej nazwy jako osobne organizacje | obca nazwa ma więcej niż jeden poprawny polski przekład („watan” = ojczyzna / naród), a rejestr dopasowuje tylko dokładną nazwę lub alias, więc drugi przekład tworzy nowy rekord bez opisu | „Tarcza Narodu” obok „Tarcza Ojczyzny” | E083 |
 | T54 | Przymiotnik kraju małą literą po rzeczowniku „wody” | spaCy nie oznacza frazy, a filtry małej litery i POS=ADJ w `aggregate_entities_detailed` odrzucają przymiotnik odkrajowy, więc wzmianka kraju nie jest liczona | „wodach libijskich” (dok. #11311) | E084 |
+| T55 | Człowiek jako organizacja utrwalona pustym wpisem rejestru | spaCy losowo nadaje obcemu, przekręconemu przez STT nazwisku typ `orgName`, a rejestr zakłada organizację bez typu i opisu, która przy kolejnych odświeżeniach potwierdza błąd | „Gidi Eisencot” jako organizacja | E085 |
 
 Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T53,
 ...) zamiast naciągać istniejącą.
@@ -1182,3 +1183,16 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** kod — nowy `library/country_waters.py` (`detect_country_waters`) i `entity_service._add_country_waters()` zaraz po `_add_place_mentions()`: zamknięta lista form „wody/wód/wodach/wodami/wodom” plus następujące słowo rozpoznane przez `canonical_country_name()`, obie części małą literą (wyjątek: „Wody Polskie”, „wody Libii”), pominięte spany już znalezione przez spaCy; bez LLM.
 - **Test regresyjny:** `backend/tests/unit/test_country_waters.py`, `TestCountryWaters` w `backend/tests/unit/test_entity_service.py` (zdanie z dok. #11311).
 - **Status:** żywy bug naprawiony w kodzie (stary dokument wymaga odświeżenia NER po wdrożeniu).
+
+### E085 — „Gidi Eisencot” jako organizacja, nie osoba (dok. #11316, 2026-12-03)
+
+- **Typ encji:** orgName (powinno być persName)
+- **Kategoria:** T55 — człowiek jako organizacja utrwalona pustym wpisem rejestru.
+- **Zdanie źródłowe:** „Przypomnijmy, że przywódca bloku opozycyjnego, czyli Gidi Eisencot, były szef sztabu, powiedział, że w nadchodzących dniach będzie kontynuował wysiłki na rzecz rozszerzenia koalicji.”
+- **Objaw:** były szef sztabu (Gadi Eisenkot) widoczny jako organizacja; w pięciu dokumentach ta sama osoba rozpadała się na organizacje, miejsca i kilka osób.
+- **Przyczyna źródłowa:** spaCy losowo typuje przekręcone nazwisko; `organization_registry` zakłada pusty wpis, który potem sam potwierdza typ; `org_context_classifier` sprawdza tylko jednowyrazowe nazwy nieznane rejestrowi i reaguje wyłącznie na `common_noun`.
+- **Poprawka:** kod i dane. Dane (REST/SQL, 2026-12-02): osoba #1725 „Gadi Eisenkot” z aliasami, wpis słownika kanału, wykluczenia `orgName`, scalenia w dok. 11222, 11223, 11234, 11237, 11316, usunięte puste organizacje. Kod: `library/org_person_classifier.py` w `refresh_document_entities()` — dwa zgodne przebiegi `person`/`high` zamieniają `orgName` na `persName` przed rejestrem; kandydaci to także puste wpisy rejestru; model `NER_ORG_PERSON_MODEL` (domyślnie `openrouter/google/gemma-4-31b-it`), tylko typy publiczne.
+- **Pomiar (2026-12-03, 260 prawdziwych kandydatów z 10 dokumentów, po jednym przebiegu):** Bielik z pierwszym promptem 9 błędnych / 23 trafne zamiany; Bielik z promptem o klasach typowanych 3 / 23; `mistral-small-3.2-24b` 0 / 18; `gemma-4-31b-it` 0 / 24; kod produkcyjny (gemma) 23 zamiany, wszystkie to ludzie. Zestaw 28 przypadków: 0 błędów w dwóch przebiegach. Wniosek: ułożone przypadki testowe (20/20 na Bieliku) nie wykryły błędów widocznych na prawdziwych danych.
+- **Modele decyzyjne (ci sami kandydaci, jedno sformułowanie pytania, jeden przebieg):** trafne/błędne zamiany `typesafe/jev-1.13` 26/4 bez progu i 22/1 przy progu 0,9; `microsoft/microsoft-decision-1` 25/6 bez progu i 16/2 przy 0,95. Tańsze (0,008 $ i 0,004 $ za 10 dokumentów), ale gang „Trende Arakwa” przechodził u Jeva nawet przy 0,95. Decyzja użytkownika: zostaje gemma.
+- **Test regresyjny:** `backend/tests/unit/test_org_person_classifier.py`, `test_org_person_*` w `backend/tests/unit/test_entity_service.py`; pomiar modeli: `backend/imports/evaluate_org_person.py`.
+- **Status:** żywy bug naprawiony w kodzie (stare dokumenty wymagają odświeżenia NER).

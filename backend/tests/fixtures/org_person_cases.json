@@ -1,0 +1,145 @@
+{
+  "title": "Osoba czy organizacja — kontekst polski",
+  "cases": [
+    {
+      "candidate": "Gidi Eisencot",
+      "context": "Przypomnijmy, że przywódca bloku opozycyjnego, czyli Gidi Eisencot, były szef sztabu, powiedział, że w nadchodzących dniach będzie kontynuował wysiłki na rzecz rozszerzenia koalicji.",
+      "expected": "person"
+    },
+    {
+      "candidate": "Eisencot",
+      "context": "Eisencot powiedział, że będzie kontynuował wysiłki na rzecz rozszerzenia koalicji. Były szef sztabu wystąpił w telewizji.",
+      "expected": "person"
+    },
+    {
+      "candidate": "Gady Eisencot",
+      "context": "Gady Eisencot był szefem sztabu. Polityk zabrał głos w debacie.",
+      "expected": "person"
+    },
+    {
+      "candidate": "Donald Tusk",
+      "context": "Premier Donald Tusk powiedział, że spotka się z ministrami.",
+      "expected": "person"
+    },
+    {
+      "candidate": "Emmanuel Macron",
+      "context": "Prezydent Emmanuel Macron przyjął delegację w pałacu.",
+      "expected": "person"
+    },
+    {
+      "candidate": "Merz",
+      "context": "Kanclerz Merz powiedział, że jest gotów do rozmów.",
+      "expected": "person"
+    },
+    {
+      "candidate": "Jan Kowalski",
+      "context": "Jan Kowalski został dyrektorem szkoły. Nauczyciel opowiedział o swojej pracy.",
+      "expected": "person"
+    },
+    {
+      "candidate": "Netanjahu",
+      "context": "Premier Netanjahu zapowiedział, że przedstawi swój plan.",
+      "expected": "person"
+    },
+    {
+      "candidate": "Raiffeisen",
+      "context": "Raiffeisen ogłosił wyniki finansowe. Bank zwiększył przychody z kredytów.",
+      "expected": "organization"
+    },
+    {
+      "candidate": "Rheinmetall",
+      "context": "Rheinmetall podpisał kontrakt na dostawę pojazdów wojskowych. Spółka zwiększy produkcję.",
+      "expected": "organization"
+    },
+    {
+      "candidate": "Hezbollah",
+      "context": "Hezbollah wydał komunikat o działaniach swoich oddziałów.",
+      "expected": "organization"
+    },
+    {
+      "candidate": "Likud",
+      "context": "Likud zdobył kolejne mandaty w parlamencie i rozpoczął negocjacje koalicyjne.",
+      "expected": "organization"
+    },
+    {
+      "candidate": "Rothschild",
+      "context": "Bank Rothschild doradzał spółce przy przejęciu konkurenta.",
+      "expected": "organization"
+    },
+    {
+      "candidate": "Siemens",
+      "context": "Siemens otworzył nowy zakład produkcyjny. Koncern zatrudni inżynierów.",
+      "expected": "organization"
+    },
+    {
+      "candidate": "Bloomberg",
+      "context": "Agencja Bloomberg podała wiadomość o wynikach wyborów.",
+      "expected": "organization"
+    },
+    {
+      "candidate": "Beyachat",
+      "context": "Partia Beyachat przedstawiła listę kandydatów i program wyborczy.",
+      "expected": "organization"
+    },
+    {
+      "candidate": "Jaszar",
+      "context": "Jaszar to nowa partia polityczna. Ugrupowanie stara się o wejście do koalicji.",
+      "expected": "organization"
+    },
+    {
+      "candidate": "Fundacja Batorego",
+      "context": "Fundacja Batorego opublikowała raport o samorządach.",
+      "expected": "organization"
+    },
+    {
+      "candidate": "Sojusz Eisenkotta",
+      "context": "Sojusz Eisenkotta to określenie bloku skupionego wokół tego polityka, a nie jego nazwisko.",
+      "expected": "organization"
+    },
+    {
+      "candidate": "Reuters",
+      "context": "Reuters opublikował depeszę. Agencja potwierdziła informacje u dwóch źródeł.",
+      "expected": "organization"
+    },
+    {
+      "candidate": "Republikanów",
+      "expected": "group",
+      "context": "te ataki Republikanów nijak się miały do tych ataków, które prowadził Trump"
+    },
+    {
+      "candidate": "Trende Arakwa",
+      "expected": "organization",
+      "context": "zginął przywódca wenezuelskiego gangu Trende Arakwa"
+    },
+    {
+      "candidate": "Cioto Gram",
+      "expected": "place",
+      "context": "został podpalony w mieście portowym Cioto Gram"
+    },
+    {
+      "candidate": "Dodge",
+      "expected": "organization",
+      "context": "przewodził działaniom administracji Trumpa zmierzającym do przebudowy federalnego systemu zatrudnienia za sprawą strawy Dodge"
+    },
+    {
+      "candidate": "Kretesem",
+      "expected": "phrase",
+      "context": "te kolejne wybory przegrałby z Kretesem"
+    },
+    {
+      "candidate": "Messi",
+      "expected": "thing",
+      "context": "atak 17 listopada na tankowiec Navig 8 Messi powiązany z Adnokiem"
+    },
+    {
+      "candidate": "Vans",
+      "expected": "person",
+      "context": "Na pierwszym miejscu Vans, na drugim Rubio. Są powszechnie uważani za głównych kandydatów partii republikańskiej"
+    },
+    {
+      "candidate": "Dino",
+      "expected": "person",
+      "context": "Sędzia Sądu Najwyższego Flavio, również Dino, nakazał brazylijskiej policji federalnej zbadanie charakteru kontaktów"
+    }
+  ]
+}
