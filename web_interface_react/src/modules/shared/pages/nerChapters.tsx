@@ -6,7 +6,7 @@ import { AuthorizationContext } from "../context/authorizationContext";
 import EntitiesPanel, { type EntitiesByType, type EntityItem } from "../components/EntitiesPanel/entitiesPanel";
 import ChannelBadge from "../components/ChannelBadge";
 import ChapterDescriptionsPanel, { ChapterDescriptionsButton } from "../components/ChapterDescriptionsPanel/chapterDescriptionsPanel";
-import ChapterEventsPanel, { ChapterEventsDetectButton } from "../components/ChapterEventsPanel/chapterEventsPanel";
+import ChapterEventsPanel, { ChapterEventsDetectButton, type DatedEventMark } from "../components/ChapterEventsPanel/chapterEventsPanel";
 import ChapterRegionDictionary from "../components/ChapterRegionDictionary/chapterRegionDictionary";
 import ChapterSourcesPanel from "../components/ChapterSourcesPanel/chapterSourcesPanel";
 import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
@@ -22,7 +22,7 @@ import ConceptRegistryDialog from "../components/ConceptRegistryDialog/conceptRe
 import RequestErrorDetails from "../components/RequestErrorDetails/requestErrorDetails";
 import { describeRequestError, type RequestErrorInfo } from "../utils/requestError";
 import {
-  entityDescription, KIND_COLORS, KIND_LABELS, splitByEntities, type HighlightEntry, type HighlightKind,
+  entityDescription, KIND_COLORS, KIND_LABELS, sentenceIndexesForQuote, splitByEntities, type HighlightEntry, type HighlightKind,
 } from "../utils/entityHighlight";
 
 type ChapterType = "TEMAT" | "REKLAMA" | "SZUM" | "ZRODLA";
@@ -49,7 +49,7 @@ interface EntityResponse {
 }
 
 const TYPE_LABELS: Record<ChapterType, string> = { TEMAT: "Treść", REKLAMA: "Reklama", SZUM: "Szum", ZRODLA: "Źródła" };
-const KINDS: HighlightKind[] = ["persName", "place", "orgName", "country", "event", "product", "concept", "office"];
+const KINDS: HighlightKind[] = ["persName", "place", "orgName", "country", "event", "product", "concept", "office", "dated_event"];
 
 const isShown = (item: EntityItem) => !item.is_country && item.place_verification_status !== "rejected";
 const itemName = (item: EntityItem) => item.canonical_name ?? item.text;
@@ -633,6 +633,10 @@ const NerChapters = () => {
   const [officeVersion, setOfficeVersion] = React.useState(0);
   const offices = useOffices(id, officeVersion + panelKey);
   const officesChanged = () => setOfficeVersion(v => v + 1);
+  // Dated-event proposals per chapter (reported by each ChapterEventsPanel): their quoted sentences get a blue backdrop.
+  const [datedMarks, setDatedMarks] = React.useState<Record<number, DatedEventMark[]>>({});
+  const setChapterMarks = React.useCallback((position: number, marks: DatedEventMark[]) =>
+    setDatedMarks((current) => ({ ...current, [position]: marks })), []);
   const [addedMessage, setAddedMessage] = React.useState("");
   const closeSelectionMenu = React.useCallback(() => setSelectionMenu(null), []);
   const openSelectionMenu = (event: React.MouseEvent, chapterPosition: number) => {
@@ -655,8 +659,19 @@ const NerChapters = () => {
     const entities = filterEntities(raw?.entities, kinds, query);
     const groups = type === "TEMAT" ? visibleGroups(raw?.country_groups, kinds, query) : [];
     const countryHighlights = type === "TEMAT" ? [...highlightCountries(raw?.entities, kinds, query), ...groupHighlights(groups)] : [];
+    // sentence.index -> tooltip of the dated events quoted in it; the sentence is wrapped, so entity marks stay on top.
+    const datedSentences = new Map<number, string>();
+    if (type === "TEMAT" && kinds.has("dated_event") && section.sentences) {
+      const texts = section.sentences.map((sentence) => sentence.text);
+      for (const mark of datedMarks[section.position] ?? []) {
+        for (const at of sentenceIndexesForQuote(texts, mark.quote)) {
+          const key = section.sentences[at].index;
+          datedSentences.set(key, [datedSentences.get(key), mark.title].filter(Boolean).join(" · "));
+        }
+      }
+    }
     return {
-      section, type, entities, count: entityCount(entities), countryHighlights, groups,
+      section, type, entities, count: entityCount(entities), countryHighlights, groups, datedSentences,
       countries: type === "TEMAT" ? chapterCountries(raw?.entities) : [],
     };
   });
@@ -912,7 +927,7 @@ const NerChapters = () => {
                     <RequestErrorDetails details={paragraphError.details} />
                   </div>
                 )}
-                {visible.map(({ section, type, entities, count, countries, countryHighlights, groups }) => (
+                {visible.map(({ section, type, entities, count, countries, countryHighlights, groups, datedSentences }) => (
                   <section key={section.position} id={`ner-chapter-${section.position}`}
                     aria-label={headless ? "Cały tekst" : chapterTitle(section)}
                     style={{ marginTop: 12, padding: 10, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
@@ -943,7 +958,11 @@ const NerChapters = () => {
                           {section.sentences?.map((sentence) => (
                             <React.Fragment key={sentence.index}>
                             {sentence.paragraph_start && <div aria-hidden="true" style={{ height: "0.8em" }} />}
-                            <span>
+                            <span {...(datedSentences.has(sentence.index) ? {
+                              "data-dated-event": "",
+                              title: `Wydarzenie z datą: ${datedSentences.get(sentence.index)}`,
+                              style: { background: "#eff6ff", borderBottom: `2px solid #60a5fa` },
+                            } : {})}>
                               {splitByEntities(sentence.text, withFocus(focus,
                                 [...(kinds.has("office") ? offices.items.filter(r => r.chapter_position === section.position && r.status !== "rejected"
                                   && (r.anchor_quote.includes(sentence.text.trim()) || sentence.text.includes(r.anchor_quote))).map(r => ({
@@ -986,6 +1005,7 @@ const NerChapters = () => {
                             onOpenChange={(value) => setDescriptionsFor(value ? section.position : null)} />}
                           {id && <ChapterEventsPanel apiUrl={apiUrl} apiKey={apiKey ?? ""} docId={id}
                             position={section.position}
+                            onMarksChange={(marks) => setChapterMarks(section.position, marks)}
                             detectSignal={eventsDetect?.position === section.position ? eventsDetect.nonce : 0}
                             onBusyChange={(busy) => setEventsBusyFor((current) =>
                               busy ? section.position : current === section.position ? null : current)}

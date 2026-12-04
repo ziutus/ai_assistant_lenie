@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { renderInline, renderMarkdown } from "./read";
 
@@ -150,5 +150,35 @@ describe("renderMarkdown — entities shown in the text", () => {
     expect(container.querySelector("mark.entity-colored")).toBeNull();
     expect(container.querySelector("mark.entity-highlight")?.getAttribute("title"))
       .toBe("Front Ludowy (Organizacje) — Koalicja");
+  });
+});
+
+describe("renderMarkdown — dated events shown in the text", () => {
+  const colored = {
+    terms: ["Frontu Ludowego"],
+    byTerm: new Map([["frontu ludowego", { kind: "orgName" as const, title: "Front Ludowy (Organizacje)" }]]),
+  };
+  const text = "Wstęp bez daty. W 1936 roku do władzy doszło po zwycięstwie Frontu Ludowego. Koniec.";
+  const show_ = (datedEvents?: { quote: string; title: string }[]) => render(
+    <MemoryRouter>
+      <div>{renderMarkdown(text, [], undefined, undefined, null,
+        undefined, undefined, undefined, { terms: [], descriptionByTerm: new Map(), colored, datedEvents })}</div>
+    </MemoryRouter>);
+
+  it("backs the quoted passage and keeps the entity mark inside it", () => {
+    const { container } = show_([{ quote: "W 1936 roku do władzy doszło po zwycięstwie Frontu Ludowego.", title: "1936 — Wybory" }]);
+    const backed = container.querySelector("[data-dated-event]") as HTMLElement;
+    expect(backed.textContent).toBe("W 1936 roku do władzy doszło po zwycięstwie Frontu Ludowego.");
+    expect(backed.getAttribute("title")).toBe("Wydarzenie z datą: 1936 — Wybory");
+    expect(backed.querySelector("mark.entity-colored")?.textContent).toBe("Frontu Ludowego");
+    // Text outside the quote stays plain.
+    expect(container.textContent).toContain("Wstęp bez daty.");
+    expect(container.querySelectorAll("[data-dated-event]")).toHaveLength(1);
+  });
+
+  it("draws nothing without proposals or when the quote is not in the paragraph", () => {
+    expect(show_().container.querySelector("[data-dated-event]")).toBeNull();
+    cleanup();
+    expect(show_([{ quote: "tego cytatu tu nie ma", title: "x" }]).container.querySelector("[data-dated-event]")).toBeNull();
   });
 });
