@@ -44,6 +44,50 @@ def db():
         yield session
 
 
+_REAL_CHANNEL_TERMS = sc.channel_terms
+
+
+@pytest.fixture(autouse=True)
+def no_glossary(monkeypatch):
+    """The in-memory database holds only the spellcheck memory; the glossary is exercised separately."""
+    monkeypatch.setattr(sc, "channel_terms", lambda session, byline: [])
+
+
+class TestChannelGlossaryTerms:
+    TERMS = [sc.ChannelTerm("Koalang", "Aluzyjny żargon z Paradyzji."), sc.ChannelTerm("Pete Hegseth")]
+    TEXT = "Jedziemy bez koalangów i koalangu, koalangiem, koalangowo, a potem koalenkiem."
+
+    @pytest.mark.parametrize("word", ["koalang", "Koalangu", "koalangów", "koalangiem", "koalangowych", "hegsetha"])
+    def test_inflected_forms_belong_to_the_channel(self, word):
+        assert sc.is_channel_form(word, self.TERMS)
+
+    @pytest.mark.parametrize("word", ["koalank", "koalicja", "koalangxyz", "pete"])
+    def test_other_words_do_not(self, word):
+        assert not sc.is_channel_form(word, self.TERMS)
+
+    def test_forms_are_not_suspects_but_a_slip_of_the_name_still_is(self):
+        found = sc.find_suspects(self.TEXT, analyser=A, terms=self.TERMS)
+        words = {s["word"] for s in found["suspects"]}
+        assert "koalenkiem" in words and not words & {"koalangów", "koalangu", "koalangiem", "koalangowo"}
+        assert found["skipped"]["glossary"] == 4
+
+    def test_a_replacement_may_use_the_name(self):
+        assert sc.validate_replacement("koalank", "koalang", analyser=A, terms=self.TERMS) == "koalang"
+        assert sc.validate_replacement("koalank", "koalang", analyser=A) == "!unknown_word"
+
+    def test_the_model_gets_the_note_only_for_a_similar_word(self):
+        prompt = sc.build_prompt([{"word": "koalenkiem", "context": "c"}], self.TERMS)
+        assert "- Koalang: Aluzyjny żargon z Paradyzji." in prompt and "Hegseth" not in prompt
+        assert "Słownik kanału" not in sc.build_prompt([{"word": "spóromyśliwiec", "context": "c"}], self.TERMS)
+        assert "- Koalang" in sc.build_reanalysis_prompt([{"word": "koalank", "context": "c"}], self.TERMS)
+
+    def test_terms_are_read_for_the_documents_channel(self):
+        session = MagicMock()
+        session.scalars.return_value = [SimpleNamespace(canonical_name="Koalang", note=None)]
+        assert _REAL_CHANNEL_TERMS(session, " Kanał ") == [sc.ChannelTerm("Koalang", "")]
+        assert _REAL_CHANNEL_TERMS(session, None) == [] and session.scalars.call_count == 1
+
+
 class TestChaptersAndSuspects:
     def test_chapters_are_numbered_like_the_ner_page(self):
         chapters = sc.chapters_of(TEXT, TYPES)

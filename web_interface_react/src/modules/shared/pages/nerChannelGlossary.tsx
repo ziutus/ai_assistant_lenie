@@ -93,6 +93,8 @@ const NerChannelGlossary = () => {
       włączonym <strong>dopasowaniu przybliżonym</strong> wyraz zapisany wielką literą, który brzmi jak ostatni człon
       nazwy (np. <code>Hekset</code>, <code>Hexeta</code> → <code>Hegseth</code>), zamieniany jest na ten człon.
       Zapisany transkrypt się nie zmienia. Zmiana działa przy następnym „Wykryj osoby i miejsca”.
+      Nazwy z tej listy (także odmienione) nie są też zgłaszane jako błędy transkrypcji, a gdy podejrzane słowo
+      brzmi podobnie, model dostaje nazwę razem z notatką.
     </p>
     {error && <p role="alert" style={{ color: "#b91c1c" }}>{error}</p>}
     {notice && <p role="status" style={{ color: "#15803d" }}>{notice}</p>}

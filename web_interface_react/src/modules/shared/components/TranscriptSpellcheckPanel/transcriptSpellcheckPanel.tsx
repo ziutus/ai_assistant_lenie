@@ -36,6 +36,7 @@ type Row = Proposal & {
 type ModelSettings = { default_model: string | null; saved: boolean; models: ModelOption[] };
 const skippedLabels: Record<string, string> = {
   capitalized: "wielkie litery", fillers: "wypełniacze", short: "krótkie", repeated: "powtarzane", over_limit: "ponad limit",
+  glossary: "ze słownika kanału",
 };
 const chapterTypeLabels: Record<string, string> = { REKLAMA: "reklama", SZUM: "szum", ZRODLA: "źródła" };
 const rejectedLabels: Record<string, string> = {
