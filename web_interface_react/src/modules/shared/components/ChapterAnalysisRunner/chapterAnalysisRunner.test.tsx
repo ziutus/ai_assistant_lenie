@@ -116,6 +116,21 @@ describe("ChapterAnalysisRunner", () => {
     expect(mocked.post.mock.calls[0][1]).toEqual({});
   });
 
+  it("tells the server the chapter is numbered like /ner (preamble 0) when asked to", async () => {
+    mocked.post.mockResolvedValue({ data: { model: "m", kept_previous: false, time_periods: [], report: {} } });
+    render(
+      <ChapterAnalysisRunner apiUrl="http://api" apiKey="k" docId={5} position={0} numbering="editor"
+        endpoint="detect_time_period" resultKey="time_periods" summary="Ocena okresu" buttonLabel="Oceń okres"
+        title="t" onResult={vi.fn()} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń okres" }));
+
+    await waitFor(() => expect(mocked.post).toHaveBeenCalled());
+    expect(mocked.post.mock.calls[0][0]).toBe("http://api/document/5/chapter/0/detect_time_period");
+    expect(mocked.post.mock.calls[0][1]).toEqual({ numbering: "editor" });
+  });
+
   it("explains a failed request in plain Polish with technical details", async () => {
     mocked.post.mockRejectedValue({ message: "Network Error", code: "ERR_NETWORK", config: { method: "post", url: "http://api/x" } });
     render(

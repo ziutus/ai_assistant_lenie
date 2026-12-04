@@ -213,15 +213,20 @@ def _excluded_chapter_titles(doc) -> set[str]:
     }
 
 
-def extract_document_periods(session, doc, model: str | None = None, *, chapter_position: int | None = None) -> dict:
-    """Classify periods per reader chapter (whole document when it has no chapters)."""
+def extract_document_periods(
+    session, doc, model: str | None = None, *, chapter_position: int | None = None, editor_numbering: bool = False,
+) -> dict:
+    """Classify periods per reader chapter (whole document when it has no chapters).
+
+    With ``editor_numbering`` ``chapter_position`` is numbered like ``/ner/:id`` (preamble = 0).
+    """
     del session  # Kept in the public API for symmetry with refresh_document_periods.
     selected_model = model or load_config().get("TIME_PERIOD_MODEL") or DEFAULT_TIME_PERIOD_MODEL
     periods: list[dict] = []
     chapter_reports: list[dict] = []
     # A chapter the user asks for by number is always classified; a whole-document run skips non-content chapters.
     excluded = _excluded_chapter_titles(doc) if chapter_position is None else set()
-    for chapter in _chapters_for_document(doc, chapter_position):
+    for chapter in _chapters_for_document(doc, chapter_position, editor_numbering=editor_numbering):
         if chapter["title"] in excluded:
             continue
         extracted, report = classify_chapter(
@@ -245,6 +250,7 @@ def extract_document_periods(session, doc, model: str | None = None, *, chapter_
 
 def refresh_document_periods(
     session, doc, model: str | None = None, *, chapter_position: int | None = None, keep_previous_on_failure: bool = False,
+    editor_numbering: bool = False,
 ) -> dict:
     """Replace stored periods for a document, or one explicitly selected chapter.
 
@@ -252,7 +258,9 @@ def refresh_document_periods(
     ``keep_previous_on_failure`` a single-chapter refresh that found nothing AND had an invalid answer leaves the
     stored periods alone instead of deleting them (``kept_previous`` in the result).
     """
-    result = extract_document_periods(session, doc, model, chapter_position=chapter_position)
+    result = extract_document_periods(
+        session, doc, model, chapter_position=chapter_position, editor_numbering=editor_numbering,
+    )
     failed = any(report.get("invalid_json") for report in result["chapters"])
     if keep_previous_on_failure and not result["periods"] and failed:
         result["rows"] = []

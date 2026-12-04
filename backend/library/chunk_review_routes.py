@@ -2513,17 +2513,23 @@ def _detect_chapter_stage(doc_id: int, position: int, stage: str):
     if doc is None:
         abort(404, f"Document {doc_id} not found")
     model = model or cam.default_model(session)
-    # An article without ## headings is stored as one whole-document row: the chapter the reader shows means that row.
-    scope = resolve_chapter_scope(doc, position)
+    # `/ner/:id` numbers chapters its own way (preamble = 0) and says so with `numbering: "editor"`; the reader
+    # (default) uses detect_chapters() numbers, where an article without ## headings is one whole-document row.
+    editor_numbering = data.get("numbering") == "editor"
+    scope = position if editor_numbering else resolve_chapter_scope(doc, position)
 
     try:
         if stage == "tones":
             from library.tones import refresh_document_tones
-            result = refresh_document_tones(session, doc, model, chapter_position=scope, keep_previous_on_failure=True)
+            result = refresh_document_tones(
+                session, doc, model, chapter_position=scope, keep_previous_on_failure=True,
+                editor_numbering=editor_numbering,
+            )
         else:
             from library.time_periods import refresh_document_periods
             result = refresh_document_periods(
                 session, doc, model, chapter_position=scope, keep_previous_on_failure=True,
+                editor_numbering=editor_numbering,
             )
         session.commit()
     except ValueError:
