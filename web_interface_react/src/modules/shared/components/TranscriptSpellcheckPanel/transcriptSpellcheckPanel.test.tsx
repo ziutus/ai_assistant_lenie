@@ -341,7 +341,9 @@ it("replaces the longer fragment and does not store it in the channel memory", a
 
 it("keeps a fragment that is not in the text open and says so", async () => {
   await proposeLonger();
+  expect(screen.queryByRole("alert")).toBeNull();
   fireEvent.change(screen.getByLabelText("Fragment w tekście dla rangon"), { target: { value: "wysoki ragnon" } });
+  expect(screen.getByRole("alert").textContent).toContain("nie ma w zdaniu");
   fireEvent.click(screen.getByLabelText("Zastosuj poprawkę dla rangon"));
   vi.mocked(axios.post).mockResolvedValueOnce({ data: { fields: { text: { changed: false } } } });
   confirm();

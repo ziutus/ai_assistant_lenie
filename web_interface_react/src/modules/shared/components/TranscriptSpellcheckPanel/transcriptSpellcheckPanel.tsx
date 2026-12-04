@@ -69,6 +69,10 @@ const chapterLabel = (chapter?: number, title?: string) =>
   chapter === undefined ? "" : chapter === 0 ? "wstęp" : `rozdz. ${chapter}${title ? ` „${title}”` : ""}`;
 const costText = (usage: Usage) => `${usage?.tokens ?? "?"} tokenów · koszt: ${usage?.cost ?? "nieznany"} ${usage?.currency ?? "?"}`;
 
+// Whether the text to search for is in the shown context (the server squeezes its whitespace).
+const inContext = (context: string, pattern: string) =>
+  context.toLowerCase().includes(pattern.replace(/\s+/g, " ").toLowerCase());
+
 function Context({ text, original }: { text: string; original: string }) {
   if (!original) return <>{text}</>;
   const escaped = original.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -193,7 +197,7 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
         if (isExtended(row) && data?.fields && !Object.values(data.fields).some(field => field.changed)) {
           missing++;
           setRows(items => items.map(item => item === row ? { ...item, checked: false,
-            note: "Nie znaleziono tego fragmentu w tekście — popraw „Fragment w tekście”." } : item));
+            note: "Nie znaleziono tego fragmentu w tekście — popraw pole „Szukaj”." } : item));
           continue;
         }
         done.push(row);
@@ -289,9 +293,11 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
         {rows.map((row, index) => hideDecided && isDecided(row) ? null : <div key={row.original} style={{ marginTop: 10 }}>
           {row.applied ? <span>✓ zastosowano </span> : <input type="checkbox" aria-label={`Zastosuj poprawkę dla ${row.original}`}
             checked={row.checked} onChange={event => update(index, { checked: event.target.checked })} />}
-          <span>{row.original} → </span>
-          <input aria-label={`Poprawka dla ${row.original}`} value={row.replacement} disabled={row.applied}
-            onChange={event => update(index, { replacement: event.target.value, edited: true })} />
+          {row.fragment === undefined ? <>
+            <span>{row.original} → </span>
+            <input aria-label={`Poprawka dla ${row.original}`} value={row.replacement} disabled={row.applied}
+              onChange={event => update(index, { replacement: event.target.value, edited: true })} />
+          </> : <span>{row.original} (dłuższy fragment)</span>}
           <span> ×{row.count} · pewność: {({ high: "wysoka", medium: "średnia", low: "niska" })[row.confidence]}
             {row.chapter !== undefined && <> · {chapterLabel(row.chapter, row.chapter_title)}</>}
             {row.source === "memory" && <> · z pamięci{row.memory_documents ? ` (${row.memory_documents} dok.)` : ""}{row.trusted ? ", sprawdzone" : ""}</>} </span>
@@ -303,22 +309,28 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
               title="Popraw więcej niż jedno słowo, np. razem z poprzednim"
               onClick={() => update(index, { fragment: row.original, wordReplacement: row.replacement })}>Rozszerz fragment</button></>}
           {row.fragment !== undefined && <p>
-            <label>Fragment w tekście <input aria-label={`Fragment w tekście dla ${row.original}`} value={row.fragment}
+            <label>Szukaj: <input aria-label={`Fragment w tekście dla ${row.original}`} value={row.fragment}
               size={Math.max(20, row.fragment.length + 2)} maxLength={200} disabled={row.applied}
-              onChange={event => update(index, { fragment: event.target.value })} /></label>
+              onChange={event => update(index, { fragment: event.target.value, note: undefined })} /></label>{" "}
+            <label>Zamień na: <input aria-label={`Poprawka dla ${row.original}`} value={row.replacement}
+              size={Math.max(20, row.replacement.length + 2)} maxLength={200} disabled={row.applied}
+              onChange={event => update(index, { replacement: event.target.value, edited: true })} /></label>
+            {!row.applied && !!patternOf(row) && !inContext(row.context, patternOf(row)) && <><br />
+              <span role="alert">Tekstu z „Szukaj” nie ma w zdaniu poniżej. Zostaw tam stary tekst, a nowy wpisz w „Zamień na”.</span></>}
+            <br />
             {!row.applied && <>{(["before", "after"] as const).map(side => {
               const added = neighbour(row.context, row.fragment!, side);
               const label = side === "before" ? "słowo przed" : "słowo po";
-              return <React.Fragment key={side}>{" "}<button type="button" disabled={!added}
+              return <React.Fragment key={side}><button type="button" disabled={!added}
                 aria-label={`Dodaj ${label} dla ${row.original}`}
                 onClick={() => update(index, { edited: true,
                   fragment: side === "before" ? added + row.fragment!.trim() : row.fragment!.trim() + added,
-                  replacement: side === "before" ? added + row.replacement : row.replacement + added })}>+ {label}</button></React.Fragment>;
-            })}{" "}
+                  replacement: side === "before" ? added + row.replacement : row.replacement + added })}>+ {label}</button>{" "}</React.Fragment>;
+            })}
               <button type="button" aria-label={`Tylko jedno słowo dla ${row.original}`}
                 onClick={() => update(index, { fragment: undefined, replacement: row.wordReplacement ?? row.replacement,
                   wordReplacement: undefined, edited: false, note: undefined })}>Tylko jedno słowo</button>
-              <br />Poprawka w polu wyżej zastąpi cały ten fragment (tylko w tym dokumencie, bez zapisu w pamięci kanału).</>}
+              <br />Zmiana dotyczy tylko tego dokumentu, bez zapisu w pamięci kanału.</>}
           </p>}
           {row.reason && <p>Co mówca miał na myśli: {row.reason}</p>}
           {row.suggestion && <p>Model proponuje po ponownej analizie: „{row.suggestion}”{" "}
