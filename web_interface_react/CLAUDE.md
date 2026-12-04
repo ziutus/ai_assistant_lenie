@@ -76,7 +76,7 @@ but the panel shows ONE list (no chapter-by-chapter clicking): rows are ordered 
 „title”" label. Proposals come back UNCHECKED — the model's `confidence` is `high` even for wrong answers — except a pair
 from memory confirmed by several documents (`source: "memory"`, `trusted`: shown as "z pamięci (N dok.), sprawdzone",
 pre-ticked, no model call was spent on it). Each row has an editable replacement, the context with the word marked, "Odrzuć"
-and "Zaznacz wszystkie". "Odrzuć" means "this is not a transcription error": the row leaves the list at once and the rejection
+and "Zaznacz wszystkie". "Ukryj zdecydowane (N)" / "Pokaż zdecydowane (N)" filters out the ticked and applied rows so only the doubtful ones stay (ticking a row while hidden removes it at once; "Zastosuj zaznaczone" still counts the hidden ticked rows; a new proposal run shows everything again). "Odrzuć" means "this is not a transcription error": the row leaves the list at once and the rejection
 is remembered for the channel (`POST /document/:id/transcript_spellcheck/decisions`), so the word is neither shown to the
 model again nor proposed again; the collapsed "Pominięte — odrzucone wcześniej (N)" list restores one (`DELETE
 /transcript_spellcheck/memory/:id`). "Przeanalizuj ponownie z większym kontekstem (±N znaków)" re-asks the model about

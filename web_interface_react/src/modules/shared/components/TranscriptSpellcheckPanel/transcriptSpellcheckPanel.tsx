@@ -69,6 +69,7 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
   const [result, setResult] = React.useState<Result>();
   const [rows, setRows] = React.useState<Row[]>([]);
   const [knownRejected, setKnownRejected] = React.useState<KnownRejected[]>([]);
+  const [hideDecided, setHideDecided] = React.useState(false);
   const [level, setLevel] = React.useState(0); // how many re-analyses were done: the next one reads a larger context
   const [busy, setBusy] = React.useState(false);
   const [confirming, setConfirming] = React.useState(false);
@@ -79,6 +80,9 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
   const selected = models.find(item => item.id === model);
   const modelBlocked = !!selected && isModelUnavailable(selected);
   const checked = rows.filter(row => row.checked && !row.applied);
+  // Decided: ticked or already applied (a rejected row leaves the list at once). Hiding keeps only the doubtful ones.
+  const isDecided = (row: Row) => row.checked || row.applied;
+  const decided = rows.filter(isDecided).length;
   const invalid = !checked.length || checked.some(row => !row.replacement.trim());
   // A pair the reviewer already confirmed in several documents needs no second opinion from the model.
   const reanalysable = rows.filter(row => !row.applied && !(row.source === "memory" && row.trusted));
@@ -117,6 +121,7 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
     const { data } = await axios.post<Result>(endpoint, model ? { model } : {}, config);
     setResult(data);
     setLevel(0);
+    setHideDecided(false);
     setKnownRejected(data.known_rejected ?? []);
     // One list for the whole transcript, ordered by chapter (the sort is stable, so the server order holds inside one).
     setRows(data.proposals.filter(row => !dismissed.current.has(row.original))
@@ -241,10 +246,16 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
       {rows.length > 0 && <>
         <button type="button" onClick={() => { setConfirming(false); setRows(items => items.map(item => item.applied ? item : { ...item, checked: true })); }}>Zaznacz wszystkie</button>{" "}
         <button type="button" onClick={() => { setConfirming(false); setRows(items => items.map(item => ({ ...item, checked: false }))); }}>Odznacz wszystkie</button>{" "}
+        <button type="button" aria-pressed={hideDecided} disabled={!hideDecided && !decided}
+          title="Zdecydowane to zaznaczone i zastosowane; na liście zostają tylko te do rozstrzygnięcia"
+          onClick={() => setHideDecided(value => !value)}>
+          {hideDecided ? "Pokaż zdecydowane" : "Ukryj zdecydowane"} ({decided})</button>{" "}
         <button type="button" disabled={modelBlocked || !reanalysable.length} onClick={reanalyse}
           title="Model czyta dłuższy fragment wokół każdej nieodrzuconej poprawki i podaje, co mówca miał na myśli">
           Przeanalizuj ponownie z większym kontekstem (±{nextContext} znaków)</button>
-        {rows.map((row, index) => <div key={row.original} style={{ marginTop: 10 }}>
+        {hideDecided && decided === rows.length && <p>Wszystkie pozycje są zdecydowane.</p>}
+        {/* filtered inside map: `index` must stay the position in `rows` */}
+        {rows.map((row, index) => hideDecided && isDecided(row) ? null : <div key={row.original} style={{ marginTop: 10 }}>
           {row.applied ? <span>✓ zastosowano </span> : <input type="checkbox" aria-label={`Zastosuj poprawkę dla ${row.original}`}
             checked={row.checked} onChange={event => update(index, { checked: event.target.checked })} />}
           <span>{row.original} → </span>
