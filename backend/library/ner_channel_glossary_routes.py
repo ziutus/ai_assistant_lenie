@@ -12,7 +12,8 @@ from library.db.models import Document, NerChannelGlossaryEntry, NerGlossaryAppl
 bp = Blueprint("ner_channel_glossary", __name__)
 
 MAX_TEXT_LENGTH = 200
-MAX_ALIASES = 20
+# Polish inflection of one name or euphemism easily needs several dozen exact forms.
+MAX_ALIASES = 100
 
 
 def _serialize(entry) -> dict:

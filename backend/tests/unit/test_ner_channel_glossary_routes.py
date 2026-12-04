@@ -72,6 +72,13 @@ def test_rejects_invalid_bodies(api, body):
     session.add.assert_not_called()
 
 
+@pytest.mark.parametrize("count, status", [(100, 201), (101, 400)])
+def test_alias_limit(api, count, status):
+    client, _ = api
+    body = {"author": "K", "canonical_name": "Izrael", "aliases": [f"forma {i}" for i in range(count)]}
+    assert client.post("/ner_channel_glossary", json=body).status_code == status
+
+
 def test_duplicate_is_a_conflict(api):
     client, session = api
     session.commit.side_effect = IntegrityError("x", {}, Exception())
