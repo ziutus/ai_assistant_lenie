@@ -2569,6 +2569,7 @@ def website_entities_research_description(entity_id: int):
     from sqlalchemy.exc import IntegrityError
     from library import entity_research as research
     from library.db.models import DocumentEntity, Person
+    from library.person_registry import AmbiguousPersonNameError
     from library.place_registry import PLACE_TYPES
 
     data = request.get_json(silent=True)
@@ -2625,9 +2626,12 @@ def website_entities_research_description(entity_id: int):
     except IntegrityError:
         session.rollback()
         return jsonify(status="error", message="Wystąpił konflikt zapisu. Odśwież listę encji i spróbuj ponownie."), 409
-    except ValueError as exc:
+    except AmbiguousPersonNameError:
         session.rollback()
-        return jsonify(status="error", message=str(exc)), 400
+        return jsonify(status="error", message="To imię i nazwisko pasuje do kilku osób. Wskaż osobę w rejestrze."), 409
+    except ValueError:
+        session.rollback()
+        return jsonify(status="error", message="Sprawdź nazwę encji i tekst do dopisania."), 400
     except Exception:
         session.rollback()
         logging.exception("Research save failed for entity %s", entity_id)

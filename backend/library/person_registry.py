@@ -147,6 +147,10 @@ def _persons_linked_to_document(session, document_id: int) -> list[Person]:
     )
 
 
+class AmbiguousPersonNameError(ValueError):
+    """A name or alias matches more than one person."""
+
+
 def find_by_alias(session, name: str, *, require_unique: bool = False) -> Person | None:
     """Exact (case-insensitive) match on canonical name or any alias."""
     lowered = name.strip().lower()
@@ -156,7 +160,7 @@ def find_by_alias(session, name: str, *, require_unique: bool = False) -> Person
             (func.lower(Person.canonical_name) == lowered) | Person.id.in_(alias_ids),
         ).limit(2)).all()
         if len(matches) > 1:
-            raise ValueError("To imię i nazwisko pasuje do kilku osób. Najpierw wskaż osobę z rejestru.")
+            raise AmbiguousPersonNameError
         return matches[0] if matches else None
     person = session.execute(
         select(Person).where(func.lower(Person.canonical_name) == lowered)

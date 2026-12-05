@@ -386,6 +386,24 @@ def test_research_save_links_unresolved_person_in_the_same_transaction(client):
     session.commit.assert_called_once()
 
 
+def test_research_save_does_not_expose_internal_validation_errors(client):
+    from library.db.models import DocumentEntity
+
+    entity = DocumentEntity(id=1, document_id=42, entity_type="placeName", entity_text="Aden")
+    session = MagicMock()
+    session.get.return_value = entity
+    with patch("server.get_scoped_session", return_value=session), patch(
+        "library.place_registry.upsert_profile", side_effect=ValueError("wewnętrzny szczegół"),
+    ):
+        response = client.put("/website_entities/1/research_description", headers=API_HEADERS, json={
+            "kind": "place", "mention": "Aden", "person_id": None, "description": "Port.",
+        })
+    assert response.status_code == 400
+    assert response.get_json()["message"] == "Sprawdź nazwę encji i tekst do dopisania."
+    session.rollback.assert_called_once()
+    session.commit.assert_not_called()
+
+
 @pytest.mark.parametrize("case,expected", [("success", 200), ("same", 400), ("not_person", 400), ("rollback", 500)])
 def test_merge_document_persons(client, case, expected):
     # "Stone" and "Andy Stone" were two person chips of one document.
