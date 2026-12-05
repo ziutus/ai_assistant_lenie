@@ -18,7 +18,10 @@ export const historicalCountryDetails = (country?: CountryRef) => {
 };
 
 export const countryLabel = (country: CountryRef) => {
-  if (country.entity_kind !== "historical") return country.name_pl;
+  if (country.entity_kind !== "historical") {
+    const year = country.valid_from && Number(country.valid_from.slice(0, 4));
+    return year ? `${country.name_pl} (od ${year})` : country.name_pl;
+  }
   const details = [country.aliases?.[0], existenceRange(country)].filter(Boolean);
   return details.length ? `${country.name_pl} (${details.join(", ")})` : country.name_pl;
 };

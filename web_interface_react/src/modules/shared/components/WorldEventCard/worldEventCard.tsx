@@ -236,7 +236,7 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
                   {matchingHistorical.map((c) => <option key={c.id} value={c.slug}>{countryLabel(c)}</option>)}
                 </optgroup>}
                 <optgroup label="Współczesny katalog">
-                  {countries.filter((c) => c.entity_kind !== "historical").map((c) => <option key={c.id} value={c.slug}>{c.name_pl}</option>)}
+                  {countries.filter((c) => c.entity_kind !== "historical").map((c) => <option key={c.id} value={c.slug}>{countryLabel(c)}</option>)}
                 </optgroup>
                 {otherHistorical.length > 0 && <optgroup label="Pozostałe państwa historyczne">
                   {otherHistorical.map((c) => <option key={c.id} value={c.slug}>{countryLabel(c)}</option>)}

@@ -203,7 +203,7 @@ const WorldEvents = () => {
           <select aria-label="Kraj" value={country} onChange={(e) => update({ country: e.target.value || null, page: null })}>
             <option value="">Wszystkie kraje</option>
             <optgroup label="Współczesny katalog">
-              {countries.filter((c) => c.entity_kind !== "historical").map((c) => <option key={c.slug} value={c.slug}>{c.name_pl}</option>)}
+              {countries.filter((c) => c.entity_kind !== "historical").map((c) => <option key={c.slug} value={c.slug}>{countryLabel(c)}</option>)}
             </optgroup>
             {historicalCountries.length > 0 && <optgroup label="Państwa historyczne">
               {historicalCountries.map((c) => <option key={c.slug} value={c.slug}>{countryLabel(c)}</option>)}

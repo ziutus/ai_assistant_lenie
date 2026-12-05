@@ -201,8 +201,9 @@ def country_to_dict(country: Country) -> dict:
         "entity_kind": country.entity_kind,
     }
     if country.entity_kind == "historical":
+        data["aliases"] = country.aliases or []
+    if country.entity_kind == "historical" or country.valid_from is not None or country.valid_to is not None:
         data.update(
-            aliases=country.aliases or [],
             valid_from=format_partial_date(country.valid_from, country.valid_from_precision),
             valid_to=format_partial_date(country.valid_to, country.valid_to_precision),
         )

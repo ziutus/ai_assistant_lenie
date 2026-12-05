@@ -1,5 +1,7 @@
 """HTTP-level tests for library/geopolitics_routes.py (Flask test client, in-memory SQLite)."""
 
+import datetime
+
 import pytest
 
 pytest.importorskip("sqlalchemy")
@@ -34,8 +36,11 @@ def client(monkeypatch):
     create_schema(engine)
     _StubBase.metadata.create_all(engine)
     session = sessionmaker(bind=engine)()
-    for slug, name, code in [("brazylia", "Brazylia", "BRA"), ("stany-zjednoczone", "Stany Zjednoczone", "USA")]:
-        session.add(Country(slug=slug, name_pl=name, iso3=code, map_code=code))
+    session.add(Country(
+        slug="brazylia", name_pl="Brazylia", iso3="BRA", map_code="BRA",
+        valid_from=datetime.date(1822, 1, 1), valid_from_precision="year",
+    ))
+    session.add(Country(slug="stany-zjednoczone", name_pl="Stany Zjednoczone", iso3="USA", map_code="USA"))
     session.add(StubDocument(id=1, text_md="x"))
     session.commit()
     monkeypatch.setattr(routes, "get_scoped_session", lambda: session)
@@ -64,6 +69,9 @@ def _relation(client, **over):
 def test_countries_and_axes(client):
     countries = client.get("/countries").get_json()["countries"]
     assert [c["slug"] for c in countries] == ["brazylia", "stany-zjednoczone"]
+    assert countries[0]["valid_from"] == "1822"
+    assert countries[0]["valid_to"] is None
+    assert "valid_from" not in countries[1]
     axes = client.get("/geopolitics/axes").get_json()["axes"]
     assert {a["value"] for a in axes} == {"political", "security"}
     assert set(axes[0]["scale"]) == {"-2", "-1", "0", "1", "2"}
