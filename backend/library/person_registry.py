@@ -6,6 +6,11 @@ with LLM context disambiguation → pg_trgm fuzzy match against the registry →
 document_persons links with a confidence level. Low-confidence links get
 confidence=manual_review — they are queued for a human, never silently merged.
 
+Single-word masculine adjectival surnames use a closed oblique suffix list
+(-skiego/-skiemu/-skim and -cki/-dzki equivalents) for nominative Wikidata
+queries and name guards. The surface mention stays in LLM context, aliases,
+raw_mention and entity text. No feminine or multi-word normalization is applied.
+
 Junk guard: a mention that is a single word AND has no Wikidata human match is
 skipped entirely (spaCy persName noise: product names like "Hornet",
 "Starlinek" — real people are referred to by full name at least once, and the
@@ -36,6 +41,20 @@ def _strip_accents(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
+def adjectival_surname_nominative(mention: str) -> str:
+    """Normalize only single-word masculine -ski/-cki/-dzki oblique forms."""
+    if len(mention.split()) != 1:
+        return mention
+    for ending, nominative in (
+        ("skiego", "ski"), ("skiemu", "ski"), ("skim", "ski"),
+        ("ckiego", "cki"), ("ckiemu", "cki"), ("ckim", "cki"),
+        ("dzkiego", "dzki"), ("dzkiemu", "dzki"), ("dzkim", "dzki"),
+    ):
+        if mention.lower().endswith(ending) and len(mention) > len(ending):
+            return mention[:-len(ending)] + nominative
+    return mention
+
+
 def label_matches_mention(mention: str, label: str) -> bool:
     """Name-consistency guard on the LLM's Wikidata pick.
 
@@ -46,7 +65,7 @@ def label_matches_mention(mention: str, label: str) -> bool:
     vice versa — "Lepen" matches "Marine Le Pen", "Macrona" matches "Emmanuel
     Macron", "demokratas" does not match "Žemaitė".
     """
-    mention_tokens = [t for t in _strip_accents(mention.lower()).split() if len(t) >= 3]
+    mention_tokens = [t for t in _strip_accents(adjectival_surname_nominative(mention).lower()).split() if len(t) >= 3]
     label_tokens = [t for t in _strip_accents(label.lower()).replace("-", " ").split() if len(t) >= 2]
     label_joined = "".join(label_tokens)
     for m in mention_tokens:
@@ -65,7 +84,7 @@ def is_surname_mention(mention: str, label: str) -> bool:
     for almost any first name (doc 11184, "Pani Ewa").
     """
     label_tokens = _strip_accents(label.lower()).replace("-", " ").split()
-    mention_key = _strip_accents(mention.lower()).strip()
+    mention_key = _strip_accents(adjectival_surname_nominative(mention).lower()).strip()
     if len(label_tokens) < 2 or len(mention_key) < 3:
         return False
     last = label_tokens[-1]
@@ -416,7 +435,7 @@ def resolve_document_persons(
                     continue
 
             # 2. Wikidata humans + LLM context disambiguation
-            candidates = search_persons(name)
+            candidates = search_persons(adjectival_surname_nominative(name))
             if len(name.split()) < 2:
                 # A lone word is only usable as a surname (see is_surname_mention).
                 candidates = [c for c in candidates if is_surname_mention(name, c["label"])]
