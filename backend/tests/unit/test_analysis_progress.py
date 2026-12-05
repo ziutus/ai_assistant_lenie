@@ -1,6 +1,7 @@
 """Stages of the text analysis (library/analysis_progress.py) and their endpoints."""
 
 import datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -15,13 +16,23 @@ from library.db.models import Document  # noqa: E402
 CHAPTERED = "## Pierwszy\n\njeden akapit\n\ndrugi akapit\n\n## Drugi\n\ntekst\n\ndalej\n\n## Reklama\n\nkup"
 
 
-def _session(positions=None, scalar=None):
-    """``positions``: chapter positions stored per result model; ``scalar``: answer of the "was it run" queries."""
+class _Rows(list):
+    def first(self):
+        return self[0] if self else None
+
+
+def _session(positions=None, scalar=None, chunks=()):
+    """``positions``: values per queried model; ``scalar``: answer of the single-value queries; ``chunks``: rows."""
     sess = MagicMock()
     positions = positions or {}
-    sess.scalars.side_effect = lambda stmt: positions.get(stmt.column_descriptions[0]["entity"].__name__, [])
+    sess.scalars.side_effect = lambda stmt: _Rows(positions.get(stmt.column_descriptions[0]["entity"].__name__, []))
+    sess.execute.return_value.all.return_value = list(chunks)
     sess.scalar.return_value = scalar
     return sess
+
+
+def _chunk(chunk_id, kind="TEMAT", status="approved"):
+    return SimpleNamespace(id=chunk_id, type=kind, status=status)
 
 
 def _states(session, doc):
@@ -55,6 +66,7 @@ def test_derived_stages_and_chapter_coverage_skip_advertisements():
     assert states == {
         "chapter_list": "done", "formatting": "done", "chapter_review": "todo", "countries": "done",
         "ner": "done", "time_periods": "partial", "events": "todo", "tones": "done",
+        "chunks": "todo", "chunk_review": "todo", "embeddings": "todo",
     }
 
 
@@ -62,6 +74,26 @@ def test_a_run_that_found_nothing_is_partial():
     states = _states(_session(scalar=1), _doc(text=CHAPTERED))
 
     assert states["events"] == "partial"
+
+
+@pytest.mark.parametrize("run_status,chunks,embedded,expected", [
+    # fresh split: only the automatically approved noise
+    ("created", [_chunk(1, status="pending"), _chunk(2, "SZUM")], [], ("done", "todo", "todo")),
+    ("in_review", [_chunk(1), _chunk(3, status="pending")], [1], ("done", "partial", "done")),
+    ("reviewed", [_chunk(1), _chunk(3), _chunk(2, "REKLAMA")], [1], ("done", "done", "partial")),
+    ("reviewed", [_chunk(1)], [None], ("done", "done", "partial")),
+])
+def test_chunk_stages(run_status, chunks, embedded, expected):
+    positions = {"DocumentAnalysisRun": [SimpleNamespace(id=7, status=run_status)], "DocumentEmbedding": embedded}
+    states = _states(_session(positions=positions, chunks=chunks), _doc(text=""))
+
+    assert (states["chunks"], states["chunk_review"], states["embeddings"]) == expected
+
+
+def test_a_running_analysis_job_and_whole_document_embeddings():
+    states = _states(_session(positions={"DocumentEmbedding": [None]}, scalar="running"), _doc(text=""))
+
+    assert (states["chunks"], states["embeddings"]) == ("partial", "done")
 
 
 def test_manual_mark_makes_a_stage_done_and_can_be_withdrawn():

@@ -22,15 +22,18 @@ interface Props {
   editorPath?: string;
   /** Set on the NER review, which then needs no link to itself. */
   onNerPage?: boolean;
+  /** Set on the chunk review, likewise. */
+  onChunksPage?: boolean;
 }
 
 const STATE_ICON = { done: "✓", partial: "◐", todo: "○" };
 const STATE_NAME = { done: "zrobione", partial: "częściowo", todo: "do zrobienia" };
 /** Stages worked on in the NER review; the first three are done on the editor page itself. */
 const ON_NER_PAGE = new Set(["countries", "ner", "time_periods", "events", "tones"]);
+const ON_CHUNKS_PAGE = new Set(["chunks", "chunk_review", "embeddings"]);
 
 /** Stages of the text analysis as a row of arrows; a click shows the detail and lets the reader mark the stage. */
-const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, onNerPage }: Props) => {
+const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, onNerPage, onChunksPage }: Props) => {
   const [stages, setStages] = React.useState<ProgressStage[]>([]);
   const [selected, setSelected] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
@@ -110,7 +113,9 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, on
           <span>{STATE_NAME[shown.state]} — {shown.detail}</span>
           {shown.marked_at && <span>oznaczone ręcznie {shown.marked_at.slice(0, 10)}</span>}
           {!onNerPage && ON_NER_PAGE.has(shown.key) && <NavLink to={`/ner/${docId}`}>Przejdź do przeglądu NER →</NavLink>}
-          {editorPath && !ON_NER_PAGE.has(shown.key) && <NavLink to={editorPath}>Przejdź do edytora →</NavLink>}
+          {!onChunksPage && ON_CHUNKS_PAGE.has(shown.key) && <NavLink to={`/chunks/${docId}`}>Przejdź do chunków →</NavLink>}
+          {editorPath && !ON_NER_PAGE.has(shown.key) && !ON_CHUNKS_PAGE.has(shown.key) &&
+            <NavLink to={editorPath}>Przejdź do edytora →</NavLink>}
           {(shown.marked_at || shown.state !== "done") && (
             <button type="button" disabled={saving} onClick={() => void mark(shown, !shown.marked_at)}>
               {shown.marked_at ? "Cofnij oznaczenie" : "Oznacz jako zrobione"}

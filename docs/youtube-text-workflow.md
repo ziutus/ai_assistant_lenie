@@ -19,7 +19,7 @@ Oznaczenia mechanizmu (te same co w `document-analysis-pipeline.md`, plus człow
 
 ## Ważne: kolejność nie jest wymuszona
 
-Pasek ośmiu etapów na `/youtube/:id`, `/ner/:id` i `/chunks/:id` (`GET /document/<id>/analysis_progress`) pokazuje postęp wyliczony
+Pasek jedenastu etapów (ostatnie trzy: chunki, ich przegląd i embeddingi) na `/youtube/:id`, `/ner/:id` i `/chunks/:id` (`GET /document/<id>/analysis_progress`) pokazuje postęp wyliczony
 z danych i ręcznych oznaczeń; niczego nie wymusza. Dokument nie ma jednego wspólnego statusu postępu. `processing_status` opisuje tylko etap techniczny
 (`URL_ADDED` → `NEED_TRANSCRIPTION` → `NEED_MANUAL_REVIEW` → `EMBEDDING_EXIST`), a stan reszty to
 osobne ślady w bazie: run analizy i chunki, `entities_checked_at`, `enrichment_run_at`, tagi. Jedyną

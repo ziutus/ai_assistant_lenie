@@ -11,7 +11,8 @@ from datetime import datetime
 from sqlalchemy import select
 
 from library.db.models import (
-    CountryDetectionRun, Document, DocumentEvent, DocumentTimePeriod, DocumentTone, LlmUsageLog,
+    CountryDetectionRun, Document, DocumentAnalysisJob, DocumentAnalysisRun, DocumentChunk, DocumentEmbedding,
+    DocumentEvent, DocumentTimePeriod, DocumentTone, LlmUsageLog,
 )
 from library.transcript_chapter_boundaries import describe_sections, parse_sections
 
@@ -24,8 +25,14 @@ STAGES = (
     ("time_periods", "Okresy historyczne"),
     ("events", "Wydarzenia"),
     ("tones", "Ton rozdziału"),
+    ("chunks", "Chunki"),
+    ("chunk_review", "Przegląd chunków"),
+    ("embeddings", "Embeddingi"),
 )
 STAGE_KEYS = tuple(key for key, _ in STAGES)
+
+# Same list as the reader's readiness checklist (chunk_review_routes._READINESS_OPEN_CHUNK_STATUSES).
+_OPEN_CHUNK_STATUSES = ("pending", "needs_reanalysis", "split_requested", "split")
 
 # Per-chapter analyses: result table and the LLM operation that proves a run which found nothing.
 _CHAPTER_STAGES = {
@@ -94,6 +101,66 @@ def _chapter_stage_state(session, doc_id: int, stage: str, content: set[int]) ->
     return "todo", "nie uruchomiono"
 
 
+def _chunk_stages(session, doc_id: int) -> dict[str, tuple[str, str]]:
+    """Chunks, their review and embeddings, all judged on the newest run that was not superseded."""
+    run = session.scalars(
+        select(DocumentAnalysisRun)
+        .where(DocumentAnalysisRun.document_id == doc_id, DocumentAnalysisRun.status != "superseded")
+        .order_by(DocumentAnalysisRun.created_at.desc())
+        .limit(1)
+    ).first()
+    job = session.scalar(
+        select(DocumentAnalysisJob.status)
+        .where(DocumentAnalysisJob.document_id == doc_id)
+        .order_by(DocumentAnalysisJob.created_at.desc())
+        .limit(1)
+    )
+    chunks = [] if run is None else session.execute(
+        select(DocumentChunk.id, DocumentChunk.type, DocumentChunk.status).where(DocumentChunk.run_id == run.id)
+    ).all()
+    # One entry per chunk that has embeddings; None stands for embeddings of the whole document.
+    embedded = set(session.scalars(
+        select(DocumentEmbedding.chunk_id).where(DocumentEmbedding.document_id == doc_id).distinct()
+    ))
+
+    if job in ("queued", "running"):
+        split = "partial", "analiza w toku"
+    elif chunks:
+        kinds = [(label, sum(1 for c in chunks if c.type == kind))
+                 for kind, label in (("TEMAT", "temat"), ("REKLAMA", "reklama"), ("SZUM", "szum"), ("ZRODLA", "źródła"))]
+        split = "done", f"chunków: {len(chunks)} ({', '.join(f'{label} {n}' for label, n in kinds if n)})"
+    elif job == "failed":
+        split = "partial", "ostatnia analiza nie powiodła się"
+    else:
+        split = "todo", "brak chunków"
+
+    opened = sum(1 for c in chunks if c.status in _OPEN_CHUNK_STATUSES)
+    approved = [c for c in chunks if c.status == "approved"]
+    topics = [c.id for c in approved if c.type == "TEMAT"]  # only these get embeddings
+    counts = f"zatwierdzone {len(approved)} z {len(chunks)}"
+    if not chunks:
+        review = "todo", "brak chunków do przeglądu"
+    elif run.status == "reviewed" and not opened:
+        review = "done", f"{counts}, przegląd zakończony"
+    elif topics or not opened:  # noise is approved automatically, so it alone does not start the review
+        review = "partial", f"{counts}, przegląd niezakończony"
+    else:
+        review = "todo", counts
+
+    covered = len(embedded & set(topics))
+    if topics and covered == len(topics):
+        vectors = "done", f"{covered} z {len(topics)} zatwierdzonych chunków TEMAT"
+    elif covered:
+        vectors = "partial", f"{covered} z {len(topics)} zatwierdzonych chunków TEMAT"
+    elif embedded and not chunks:
+        vectors = "done", "embeddingi całego dokumentu"
+    elif embedded:
+        vectors = "partial", "są embeddingi, ale nie z obecnych chunków"
+    else:
+        vectors = "todo", "brak embeddingów"
+    return {"chunks": split, "chunk_review": review, "embeddings": vectors}
+
+
 def analysis_progress(session, doc: Document) -> list[dict]:
     """The stages in order: ``{key, label, state: done|partial|todo, detail, marked_at}``."""
     text = doc.text or ""
@@ -107,6 +174,7 @@ def analysis_progress(session, doc: Document) -> list[dict]:
         "countries": _countries_state(session, doc),
         "ner": _ner_state(doc),
         **{stage: _chapter_stage_state(session, doc.id, stage, content) for stage in _CHAPTER_STAGES},
+        **_chunk_stages(session, doc.id),
     }
     marks = doc.analysis_progress_marks or {}
     return [
