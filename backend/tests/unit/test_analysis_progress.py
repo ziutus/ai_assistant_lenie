@@ -64,10 +64,24 @@ def test_derived_stages_and_chapter_coverage_skip_advertisements():
     states = _states(_session(positions={"DocumentTone": [1, 2], "DocumentTimePeriod": [2]}), doc)
 
     assert states == {
-        "chapter_list": "done", "formatting": "done", "chapter_review": "todo", "countries": "done",
+        "chapter_list": "done", "formatting": "done", "chapter_review": "todo", "spellcheck": "todo",
+        "countries": "done",
         "ner": "done", "time_periods": "partial", "events": "todo", "tones": "done",
         "chunks": "todo", "chunk_review": "todo", "embeddings": "todo",
     }
+
+
+@pytest.mark.parametrize("answers,expected", [
+    ([3], "done"),                  # decisions of the reviewer
+    ([0, 11], "partial"),           # a model run without decisions
+    ([0, None, 12], "partial"),     # only a stored dictionary rule changed the text
+    ([0, None, None], "todo"),
+])
+def test_spellcheck_stage(answers, expected):
+    session = _session()
+    session.scalar.side_effect = answers
+
+    assert ap._spellcheck_state(session, 5)[0] == expected
 
 
 def test_a_run_that_found_nothing_is_partial():
