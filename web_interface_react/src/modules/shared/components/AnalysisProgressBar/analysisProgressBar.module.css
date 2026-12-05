@@ -13,6 +13,11 @@
   margin-right: -8px;
 }
 
+/* The overlap must not stick out of the page. */
+.item:last-child {
+  margin-right: 0;
+}
+
 /* The arrow: a point on the right, a matching notch on the left. */
 .step {
   --tip: 14px;
