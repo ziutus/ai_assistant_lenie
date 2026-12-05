@@ -567,6 +567,16 @@ python -X utf8 imports/fix_ambiguous_institution_orgs.py            # dry-run (d
 python -X utf8 imports/fix_ambiguous_institution_orgs.py --apply
 ```
 
+### `fix_country_institution_orgs.py`
+
+Registry repair for institutions shared by many countries (`library/country_institutions.py`): renames organizations such as "Ministerstwo Obrony Rosji" to "Ministerstwo Obrony (Rosja)", merges duplicates of the same pair, and moves country-bearing aliases off bare organizations. Documents linked to a bare organization ("MSZ") are left for a NER refresh. Goes through `rename_organization()` / `merge_organizations()`, idempotent; dry-run (default) executes everything and rolls back.
+
+```bash
+cd backend
+python -X utf8 imports/fix_country_institution_orgs.py            # dry-run (default)
+python -X utf8 imports/fix_country_institution_orgs.py --apply
+```
+
 ### `create_country_organizations.py`
 
 Creates or promotes one registry organization per country of `library/country_gazetteer.py` (`organization_type='country'`, a `based_in` tie to the `kraj-<slug>`, `primary_note_document_id` pointing at the imported `…/Kraje/…/<Country>.md` note when exactly one file name matches — case- and diacritic-insensitive). An existing organization is promoted only when its canonical name matches; a match through an alias alone (an NER lemma such as "Male" with alias "Mali"), another organization type or several candidates are reported as `CONFLICT` and left untouched for a human to rename/merge first. No aliases are generated and `description` stays empty (the note holds the text). Planning is pure (`library/country_organizations.py`, tests: `tests/unit/test_country_organizations.py`); the report lists countries whose note is missing or ambiguous.
