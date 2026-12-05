@@ -32,6 +32,7 @@ from library.ner_client import NERServiceUnavailable, aggregate_entities_detaile
 from library.ner_normalization import normalize_ner_text, strip_content_markers, strip_markdown_emphasis
 from library.org_compound_names import merge_compound_org_names
 from library.organization_registry import (
+    CONFIDENCE_CANONICAL_MATCHED,
     CONFIDENCE_CONTEXT_LLM_MATCHED,
     ambiguous_alias_candidates_for_forms,
     merge_ner_groups,
@@ -725,6 +726,38 @@ def _drop_persons_named_like_places(groups: dict, session=None) -> list[str]:
     return dropped
 
 
+def _institution_rows(
+    session, document_id: int, institutions: dict, rows: list, manual_names: set[str], exclusions: list,
+    author: str | None, organization_confidence: dict,
+) -> tuple[list[DocumentEntity], list[dict]]:
+    """Rows for "(institution) (country)" entities; adds their registry links to ``organization_confidence``.
+
+    Mentions are quoted ``scoped_mentions`` with ``mention_count`` 0 and no variants, so one country's
+    "MSZ" never matches another's. Without a country the row stays unlinked.
+    """
+    from library.country_institutions import resolve_institution_organization
+
+    taken = {row.entity_text.casefold() for row in rows if row.entity_type == "orgName"}
+    result, provenance = [], []
+    for name, entry in institutions.items():
+        mentions = [mention for mention in entry["mentions"] if mention["form"].casefold() not in manual_names]
+        if not mentions or name.casefold() in manual_names or name.casefold() in taken:
+            continue
+        forms = list(dict.fromkeys(mention["form"] for mention in mentions))
+        if exclusions and is_excluded(exclusions, "orgName", name, author, raw_terms=forms, document_id=document_id):
+            continue
+        organization_id = None
+        if entry["country"]:
+            organization_id = resolve_institution_organization(session, name, entry).id
+            organization_confidence.setdefault(name, (organization_id, CONFIDENCE_CANONICAL_MATCHED))
+        result.append(DocumentEntity(
+            document_id=document_id, entity_type="orgName", entity_text=name, mention_count=0,
+            variants=[], scoped_mentions=mentions,
+        ))
+        provenance.append({"text": name, "variants": entry["explicit_forms"], "organization_id": organization_id})
+    return result, provenance
+
+
 def refresh_document_entities(session, document_id: int, text: str) -> list[DocumentEntity]:
     """Run NER on text and replace the document's rows in document_entities.
 
@@ -907,6 +940,12 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         for key, group in groups.items():
             if key[0] == "orgName" and group != before_corrections.get(key):
                 group["manual"] = True
+
+        # "MSZ", "Ministerstwo Obrony", "rząd": one organization per country, decided per mention.
+        # Replaces those NER groups before any organization is resolved by its bare name.
+        from library.country_institutions import extract_institutions
+
+        institutions = extract_institutions(groups, scoped_text)
 
         folded_places = _merge_lemma_split_places(groups)
         if folded_places:
@@ -1203,6 +1242,11 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         rows.extend(refresh_geo_mentions(
             [*rows, *manual_rows], scoped_text, document_id, exclusions, getattr(doc, "byline", None),
         ))
+        institution_rows, institution_groups = _institution_rows(
+            session, document_id, institutions, rows, manual_keys_by_type.get("orgName", set()), exclusions,
+            getattr(doc, "byline", None), organization_confidence,
+        )
+        rows.extend(institution_rows)
         session.add_all(rows)
         if organization_confidence:
             session.flush()
@@ -1235,7 +1279,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             }
             for (entity_type, entity_text), group in groups.items()
             if entity_type == "orgName"
-        ]
+        ] + institution_groups
         if doc is not None and organization_groups:
             from library.information_provenance import refresh_ner_cited_sources
 
