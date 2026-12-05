@@ -524,7 +524,7 @@ def _canonicalize_and_merge_places(
         # is never silently overwritten by a differently-spelled duplicate.
         target = next((row for row in rows if row.entity_text == canonical), None)
         if target is None:
-            target = max(rows, key=lambda row: row.mention_count)
+            target = max(rows, key=lambda row: (row.mention_count or 0) + len(row.scoped_mentions or []))
         for row in rows:
             if row is target:
                 continue
@@ -645,7 +645,8 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
                 canonical = canonical_place_name(ent.entity_text, ent.geocode.display_name or "")
                 group = groups.setdefault(canonical, {"mentions": 0, "surface": ent.entity_text, "surface_mentions": 0})
                 group.setdefault("variants", []).extend(ent.variants or [])
-                mentions = ent.mention_count or 1
+                mentions = (ent.mention_count or 0) + len(ent.scoped_mentions or [])
+                mentions = mentions or 1
                 group["mentions"] += mentions
                 if mentions > group["surface_mentions"]:
                     group["surface"] = ent.entity_text
