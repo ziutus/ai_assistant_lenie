@@ -1198,6 +1198,11 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                 groups.items(), key=lambda kv: (-kv[1]["count"], kv[0]),
             )
         ]
+        from library.coordinated_geo_features import refresh_mentions as refresh_geo_mentions
+
+        rows.extend(refresh_geo_mentions(
+            [*rows, *manual_rows], scoped_text, document_id, exclusions, getattr(doc, "byline", None),
+        ))
         session.add_all(rows)
         if organization_confidence:
             session.flush()
@@ -1421,7 +1426,7 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
     for row in rows:
         item: dict = {"id": row.id, "text": row.entity_text, "count": row.mention_count,
                       "variants": row.variants or [], "relevance": row.relevance or "central"}
-        if row.entity_type == "orgName" and row.scoped_mentions:
+        if row.entity_type in (*PLACE_TYPES, "orgName") and row.scoped_mentions:
             item["scoped_mentions"] = row.scoped_mentions
             item["count"] += len(row.scoped_mentions)
         if row.entity_type in {*place_types, "orgName"}:
@@ -1643,7 +1648,7 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
                 local_count += 1
 
             scoped_forms = []
-            if entity_type == "orgName" and item.get("scoped_mentions"):
+            if entity_type in (*PLACE_TYPES, "orgName") and item.get("scoped_mentions"):
                 from library.org_bare_heads import matched_scoped_forms
 
                 scoped_forms = matched_scoped_forms(item["scoped_mentions"], text, matched_spans)
@@ -1780,7 +1785,21 @@ def merge_document_entities(
         if value.casefold() != target.entity_text.casefold():
             combined_variants.setdefault(value)
     target.variants = list(combined_variants)
-    target.scoped_mentions = None  # Recompute chapter evidence after identity changes.
+    if target.entity_type in PLACE_TYPES:
+        # Preserve occurrences, including repeated identical quotes, but do not
+        # duplicate evidence when replaying a merge onto a surviving manual row.
+        mentions = list(target.scoped_mentions or [])
+        seen = Counter((m["form"], m["quote"]) for m in mentions)
+        source_mentions = source.scoped_mentions if source.entity_type in PLACE_TYPES else []
+        for mention in source_mentions or []:
+            key = (mention["form"], mention["quote"])
+            if seen[key]:
+                seen[key] -= 1
+            else:
+                mentions.append(mention)
+        target.scoped_mentions = mentions or None
+    else:
+        target.scoped_mentions = None  # Organization evidence needs reclassification.
     if add_count:  # False when replaying onto a manual row that already carries this count
         target.mention_count += source.mention_count
     if target.geocode_id is None and source.geocode_id is not None:

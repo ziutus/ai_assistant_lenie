@@ -216,8 +216,8 @@ class TestMergeEntitiesOfSamePerson:
     @staticmethod
     def _row(text, count=1, variants=(), source="ner"):
         from types import SimpleNamespace
-        return SimpleNamespace(entity_text=text, mention_count=count, variants=list(variants),
-                               source=source, geocode_id=None)
+        return SimpleNamespace(entity_type="persName", entity_text=text, mention_count=count, variants=list(variants),
+                               source=source, geocode_id=None, scoped_mentions=None)
 
     @staticmethod
     def _link(person_id, canonical, raw_mention):

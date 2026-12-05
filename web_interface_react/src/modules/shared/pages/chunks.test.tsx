@@ -6,6 +6,9 @@ import type { AuthorizationState } from "../../../types";
 import { AuthorizationContext } from "../context/authorizationContext";
 import Chunks from "./chunks";
 
+// The stage bar loads its own data (covered by its own tests).
+vi.mock("../components/AnalysisProgressBar/analysisProgressBar", () => ({ default: () => null }));
+
 const auth: AuthorizationState = {
   apiUrl: "http://api.test", apiKey: "test-key", apiType: "Docker",
   setApiUrl: vi.fn(), setApiKey: vi.fn(), setApiType: vi.fn(),

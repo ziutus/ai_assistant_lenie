@@ -1196,3 +1196,15 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Modele decyzyjne (ci sami kandydaci, jedno sformułowanie pytania, jeden przebieg):** trafne/błędne zamiany `typesafe/jev-1.13` 26/4 bez progu i 22/1 przy progu 0,9; `microsoft/microsoft-decision-1` 25/6 bez progu i 16/2 przy 0,95. Tańsze (0,008 $ i 0,004 $ za 10 dokumentów), ale gang „Trende Arakwa” przechodził u Jeva nawet przy 0,95. Decyzja użytkownika: zostaje gemma.
 - **Test regresyjny:** `backend/tests/unit/test_org_person_classifier.py`, `test_org_person_*` w `backend/tests/unit/test_entity_service.py`; pomiar modeli: `backend/imports/evaluate_org_person.py`.
 - **Status:** żywy bug naprawiony w kodzie (stare dokumenty wymagają odświeżenia NER).
+
+
+### E086 — Wspólny człon nazw mórz pomija dalsze morze (dok. #11321, 2026-12-05)
+
+- **Typ encji:** geogName / placeName.
+- **Kategoria:** elipsa wspólnego rzeczownika w koordynacji nazw geograficznych.
+- **Zdanie źródłowe:** „Porównał politykę współczesnej Francji i Wielkiej Brytanii do historycznych prób odcięcia Rosji od Morza Bałtyckiego i Czarnego.”
+- **Objaw:** rozpoznane Morze Bałtyckie, brak wzmianki Morza Czarnego.
+- **Przyczyna źródłowa:** gazetteer dopasowuje pełną nazwę; przymiotnik „Czarnego” nie zawiera wspólnego członu „Morza”.
+- **Poprawka:** deterministyczny `coordinated_geo_features.py`, zamknięta walidacja przez gazetteer, dalsze przymiotniki wyłącznie w `scoped_mentions` z cytatem rozdziału. Refresh zastępuje dowody, respektuje wykluczenia i odtwarza decyzje recenzenta; odczyt, scalenia i progi liczą scoped mentions. Dodane Morze Egejskie i Morze Azowskie. Bez zmian danych.
+- **Test regresyjny:** `backend/tests/unit/test_coordinated_geo_features.py`: dok. #11321, lista z #853, #345, #8217, #9204, negatywna Argentyna, idempotencja, decyzje człowieka, licznik i podświetlenia rozdziału.
+- **Status:** żywy bug naprawiony w kodzie (stare dokumenty wymagają odświeżenia NER).

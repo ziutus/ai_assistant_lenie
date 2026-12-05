@@ -785,6 +785,8 @@ class Document(Base):
     chapter_list: Mapped[str | None] = mapped_column(Text)
     chapter_notes: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     chapter_types: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    # Stages of the text analysis marked as done by hand ({stage: ISO time}), see library/analysis_progress.py.
+    analysis_progress_marks: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     outline_md: Mapped[str | None] = mapped_column(Text)
     outline_anchors: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     video_description: Mapped[str | None] = mapped_column(Text)
