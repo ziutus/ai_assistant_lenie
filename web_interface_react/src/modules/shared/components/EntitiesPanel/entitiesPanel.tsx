@@ -12,6 +12,7 @@ import type { CountryTag } from "../CountryMap/countryMap";
 import InfoTip from "../InfoTip";
 import SkillHint from "../SkillHint";
 import RejectedPlaces from "./rejectedPlaces";
+import EntityResearchDialog from "./entityResearchDialog";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import OrganizationMergePreview, { type MergePreviewData } from "./organizationMergePreview";
 
@@ -690,6 +691,7 @@ const EntitiesPanel = ({
   // miejsce-* tags of Document.tags (summary of verified places), read-only.
   const [placeTags, setPlaceTags] = React.useState<string[]>([]);
   const [editMode, setEditMode] = React.useState(false);
+  const [researchFor, setResearchFor] = React.useState<{ item: EntityItem; kind: "person" | "place" } | null>(null);
   // "To inna osoba…" flow: chip whose person link is being re-pointed
   const [mergeFor, setMergeFor] = React.useState<EntityItem | null>(null);
   const [searchQ, setSearchQ] = React.useState("");
@@ -865,6 +867,7 @@ const EntitiesPanel = ({
     setMergePreview(null);
     setMessage("");
     setEditMode(false);
+    setResearchFor(null);
     setMergeFor(null);
     setOrgMergeFor(null);
     setPlaceMergeFor(null);
@@ -1864,6 +1867,7 @@ const EntitiesPanel = ({
     })),
   }];
   const personMenuActions = (item: EntityItem, chapterPersons?: EntityItem[]): MenuEntry[] => item.id == null ? [] : [
+    { label: "Uzupełnij opis z LLM…", action: () => { resetFlows(); setResearchFor({ item, kind: "person" }); } },
     ...showInTextEntry(item, "persName"),
     ...relevanceEntries(item),
     // A nickname ("Łacha Piachu") or a mishearing: name the real person, or point the mention at a registry person.
@@ -1893,6 +1897,7 @@ const EntitiesPanel = ({
     } },
   ];
   const placeMenuActions = (item: EntityItem): MenuEntry[] => item.id == null ? [] : [
+    { label: "Uzupełnij opis z LLM…", action: () => { resetFlows(); setResearchFor({ item, kind: "place" }); } },
     ...showInTextEntry(item, "place"),
     ...relevanceEntries(item),
     { label: "Popraw nazwę", action: () => { resetFlows(); setRenameFor(item); setRenameText(item.text); setRenameFixText(false); } },
@@ -2185,6 +2190,9 @@ const EntitiesPanel = ({
 
   return (
     <div style={{ marginTop: "10px", padding: "8px", border: "1px solid #ddd", borderRadius: "6px" }}>
+      {researchFor && <EntityResearchDialog {...researchFor} docId={docId} apiUrl={apiUrl} headers={jsonHeaders}
+        onClose={() => setResearchFor(null)}
+        onSaved={() => { setResearchFor(null); setMessage("Zapisano uzupełnienie w rejestrze."); fetchEntities(); }} />}
       {mentionMenu && mentionEntries.length > 0 && (
         <div role="menu" ref={mentionMenuRef} aria-label={`Działania: ${mentionMenu.item.text}`}
           style={{ position: "fixed", zIndex: 30, minWidth: 230, maxWidth: "calc(100vw - 16px)", maxHeight: mentionPlace?.maxHeight ?? "70vh",

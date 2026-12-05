@@ -2539,9 +2539,8 @@ def website_entities_real_name(entity_id: int):
     documents resolve it directly, and the document's link is pointed at the person (merging a previous
     link). The entity row and its text stay as they are, so the mentions keep highlighting.
     """
-    from sqlalchemy import func as sa_func, select as sa_select
     from library import person_registry
-    from library.db.models import DocumentEntity, DocumentPerson, Person
+    from library.db.models import DocumentEntity
 
     data = request.get_json(silent=True) or {}
     name = data.get('name')
@@ -2555,33 +2554,85 @@ def website_entities_real_name(entity_id: int):
     if entity.entity_type != "persName":
         return jsonify(status="error", message="Encja nie jest osobą."), 400
     try:
-        person = person_registry.find_by_alias(session, name)
-        created = person is None
-        if created:
-            person = Person(canonical_name=name)
-            session.add(person)
-            session.flush()
-        for form in dict.fromkeys([entity.entity_text, *(entity.variants or [])]):
-            person_registry.add_person_alias(session, person, form)
-        link = session.execute(sa_select(DocumentPerson).where(
-            DocumentPerson.document_id == entity.document_id,
-            sa_func.lower(DocumentPerson.raw_mention) == entity.entity_text.lower(),
-        )).scalars().first()
-        if link is None:
-            session.add(DocumentPerson(
-                document_id=entity.document_id, person_id=person.id, raw_mention=entity.entity_text,
-                confidence=person_registry.CONFIDENCE_MANUAL_CONFIRMED,
-            ))
-        elif link.person_id != person.id:
-            person_registry.merge_review_link(session, link, person)
-        else:
-            link.confidence = person_registry.CONFIDENCE_MANUAL_CONFIRMED
+        person, created = person_registry.assign_mention_real_name(session, entity, name)
         session.commit()
     except Exception:
         session.rollback()
         logging.exception("Real name assignment failed for entity %s", entity_id)
         return jsonify(status="error", message="Nie udało się nadać nazwiska."), 500
     return jsonify(status="success", person_id=person.id, canonical_name=person.canonical_name, created=created), 200
+
+
+@app.route('/website_entities/<int:entity_id>/research_description', methods=['POST', 'PUT'])
+def website_entities_research_description(entity_id: int):
+    """POST drafts from pasted material; PUT appends the reviewed text to the registry."""
+    from sqlalchemy.exc import IntegrityError
+    from library import entity_research as research
+    from library.db.models import DocumentEntity, Person
+    from library.place_registry import PLACE_TYPES
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(status="error", message="Podaj dane w formacie JSON."), 400
+    saving = request.method == 'PUT'
+    session = get_scoped_session()
+    entity = session.get(DocumentEntity, entity_id, with_for_update=saving)
+    if entity is None:
+        return jsonify(status="error", message="Nie znaleziono encji."), 404
+    if entity.entity_type not in ("persName", *PLACE_TYPES):
+        return jsonify(status="error", message="Uzupełnienie jest dostępne dla osób i miejsc."), 400
+    is_person = entity.entity_type == "persName"
+    if data.get("mention") != entity.entity_text or data.get("kind") != ("person" if is_person else "place"):
+        return jsonify(status="error", message="Wzmianka się zmieniła. Odśwież listę encji."), 409
+
+    person_id = research.linked_person_id(session, entity) if is_person else None
+    if data.get("person_id") != person_id:
+        return jsonify(status="error", message="Powiązanie osoby się zmieniło. Odśwież listę encji."), 409
+
+    name = entity.entity_text
+    person = None
+    if is_person:
+        person = session.get(Person, person_id, with_for_update=saving) if person_id is not None else None
+        if person_id is not None and person is None:
+            return jsonify(status="error", message="Nie znaleziono osoby. Odśwież listę encji."), 409
+        name = person.canonical_name if person is not None else data.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 500:
+            return jsonify(status="error", message="Podaj pełną nazwę osoby (do 500 znaków)."), 400
+        name = name.strip()
+
+    if not saving:
+        source = data.get("source")
+        if not isinstance(source, str) or not 1 <= len(source.strip()) <= research.MAX_SOURCE_CHARS:
+            return jsonify(status="error", message="Wklej materiał źródłowy (do 12 000 znaków)."), 400
+        try:
+            description = research.draft_description(entity.entity_type, name, source.strip())
+        except Exception as exc:
+            logging.error("Research draft failed for entity %s: %s", entity_id, type(exc).__name__)
+            return jsonify(status="error", message="Model nie przygotował propozycji. Spróbuj ponownie."), 502
+        if description and len(description) > research.MAX_DESCRIPTION_CHARS:
+            return jsonify(status="error", message="Model zwrócił zbyt długi opis. Skróć materiał i ponów próbę."), 502
+        return jsonify(status="success", description=description)
+
+    description = data.get("description")
+    if not isinstance(description, str) or not 1 <= len(description.strip()) <= research.MAX_DESCRIPTION_CHARS:
+        return jsonify(status="error", message="Podaj opis do zapisania (do 4 000 znaków)."), 400
+    try:
+        if is_person:
+            person_id = research.append_person_description(session, entity, person, name, description.strip())
+        else:
+            research.append_place_note(session, name, description.strip())
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        return jsonify(status="error", message="Wystąpił konflikt zapisu. Odśwież listę encji i spróbuj ponownie."), 409
+    except ValueError as exc:
+        session.rollback()
+        return jsonify(status="error", message=str(exc)), 400
+    except Exception:
+        session.rollback()
+        logging.exception("Research save failed for entity %s", entity_id)
+        return jsonify(status="error", message="Nie udało się zapisać uzupełnienia w rejestrze."), 500
+    return jsonify(status="success", person_id=person_id)
 
 
 @app.route('/website_entities/<int:entity_id>/describe', methods=['POST'])

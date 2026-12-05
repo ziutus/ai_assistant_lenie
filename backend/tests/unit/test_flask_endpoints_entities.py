@@ -322,6 +322,70 @@ def test_person_real_name(client, case, expected):
         session.commit.assert_not_called()
 
 
+def test_research_draft_uses_pasted_text_without_writing(client):
+    from library.db.models import DocumentEntity
+
+    entity = DocumentEntity(id=1, document_id=42, entity_type="persName", entity_text="Baszkirow")
+    session = MagicMock()
+    session.get.return_value = entity
+    with patch("server.get_scoped_session", return_value=session), patch(
+        "library.entity_research.linked_person_id", return_value=None,
+    ), patch("library.entity_research.draft_description", return_value="Rzeczniczka gubernatora.") as draft:
+        response = client.post("/website_entities/1/research_description", headers=API_HEADERS, json={
+            "kind": "person", "mention": "Baszkirow", "person_id": None,
+            "name": "Mariam Baszkirowa", "source": "Materiał znaleziony w Google.",
+        })
+    assert response.status_code == 200
+    assert response.get_json()["description"] == "Rzeczniczka gubernatora."
+    draft.assert_called_once_with("persName", "Mariam Baszkirowa", "Materiał znaleziony w Google.")
+    session.add.assert_not_called()
+    session.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("kind", ["person", "place"])
+def test_research_save_appends_approved_text_once(client, kind):
+    from library.db.models import DocumentEntity, Person, PlaceProfile
+
+    entity_type = "persName" if kind == "person" else "geogName"
+    entity = DocumentEntity(id=1, document_id=42, entity_type=entity_type, entity_text="Nazwa")
+    person = Person(id=9, canonical_name="Nazwa", long_description="Pierwszy opis.")
+    place = PlaceProfile(canonical_name="Nazwa", note="Pierwszy opis.")
+    person_id = person.id if kind == "person" else None
+    session = MagicMock()
+    session.get.side_effect = lambda model, key, **options: person if model is Person else entity
+    body = {"kind": kind, "mention": "Nazwa", "person_id": person_id, "description": "Dopisane fakty."}
+    with patch("server.get_scoped_session", return_value=session), patch(
+        "library.entity_research.linked_person_id", return_value=person_id,
+    ), patch("library.place_registry.upsert_profile", return_value=place), patch(
+        "library.entity_research.draft_description",
+    ) as draft:
+        for _ in range(2):
+            response = client.put("/website_entities/1/research_description", headers=API_HEADERS, json=body)
+            assert response.status_code == 200
+    draft.assert_not_called()
+    assert (person.long_description if kind == "person" else place.note) == "Pierwszy opis.\n\nDopisane fakty."
+
+
+def test_research_save_links_unresolved_person_in_the_same_transaction(client):
+    from library.db.models import DocumentEntity, Person
+
+    entity = DocumentEntity(id=1, document_id=42, entity_type="persName", entity_text="Baszkirow")
+    person = Person(id=9, canonical_name="Mariam Baszkirowa")
+    session = MagicMock()
+    session.get.return_value = entity
+    with patch("server.get_scoped_session", return_value=session), patch(
+        "library.entity_research.linked_person_id", return_value=None,
+    ), patch("library.person_registry.assign_mention_real_name", return_value=(person, True)) as assign:
+        response = client.put("/website_entities/1/research_description", headers=API_HEADERS, json={
+            "kind": "person", "mention": "Baszkirow", "person_id": None,
+            "name": "Mariam Baszkirowa", "description": "Rzeczniczka gubernatora.",
+        })
+    assert response.status_code == 200 and response.get_json()["person_id"] == 9
+    assign.assert_called_once_with(session, entity, "Mariam Baszkirowa", require_unique=True)
+    assert person.long_description == "Rzeczniczka gubernatora."
+    session.commit.assert_called_once()
+
+
 @pytest.mark.parametrize("case,expected", [("success", 200), ("same", 400), ("not_person", 400), ("rollback", 500)])
 def test_merge_document_persons(client, case, expected):
     # "Stone" and "Andy Stone" were two person chips of one document.

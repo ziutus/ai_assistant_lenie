@@ -272,13 +272,18 @@ other chips had; they now use the same menus. Actions that need a page-owned for
 
 | Chip | Highlight in text | Change type to | Delete | Type-specific entries |
 |---|---|---|---|---|
-| Person | yes | place, organization, product, event, concept | "× Usuń encję", "🚫 To nie jest osoba" | real name, another registry person, merge within document, topic relevance, transcription slip |
+| Person | yes | place, organization, product, event, concept | "× Usuń encję", "🚫 To nie jest osoba" | "Uzupełnij opis z LLM…", real name, another registry person, merge within document, topic relevance, transcription slip |
 | Organization / cited source | yes | place, person, product, event, concept | "× Usuń encję", "🚫 Usuń i nie wykrywaj więcej" | rename (global), description / source data, merge, "Dodaj/Zmień stronę Wikipedii" (a registry organization; swaps only the Wikipedia entry of its `links`, other links stay; the chip shows 📖), split, transcription slip |
-| Place | yes | organization, person, product, event, concept | "× Usuń encję", "🚫 Usuń i nie wykrywaj więcej" | rename (geocodes), merge, split, Wikipedia, place registry, topic relevance, transcription slip |
+| Place | yes | organization, person, product, event, concept | "× Usuń encję", "🚫 Usuń i nie wykrywaj więcej" | "Uzupełnij opis z LLM…", rename (geocodes), merge, split, Wikipedia, place registry, topic relevance, transcription slip |
 | Product / system | yes | person, organization, place, event, concept | "× Usuń encję" | "Scal z innymi zapisami…" |
 | Concept / ideology (`conceptName`, orange highlight, row "Pojęcia i ideologie") | yes | person, organization, place, product, event | "× Usuń encję" | "Dodaj do rejestru pojęć…" — or, once linked (`registry_concept` in the item, 🔗 on the chip), "🔗 W rejestrze: #N …" (opens `/concepts?id=N`), "Zmień powiązanie z rejestrem…" and "Odłącz od pojęcia z rejestru" (`POST /concepts/mentions/unlink` for this document); "Popraw nazwę" (rename in this document only) |
 | Event name | yes | person, organization, place, product, concept | "× Usuń encję" | "Dodaj opis wydarzenia…" / "Opis wydarzenia…", "Dodaj do rejestru wydarzeń…" — or, once the name is linked (`registry_event` in the item, 🔗 on the chip), "🔗 W rejestrze: #N …" (opens `/world-events`), "Zmień powiązanie z rejestrem…" (the dialog unlinks the old event first) and "Odłącz od wydarzenia z rejestru" (`POST /world_events/mentions/unlink` for this document) |
 | Country | — | — | — | none: a read-only row derived from places and `kraj-*` tags |
+
+The research action accepts pasted source text. `POST /website_entities/:id/research_description` drafts
+an editable proposal. Save appends it to the person's long description or the place's registry note
+through `PUT` on the same endpoint. An unlinked person requires a full name, which is resolved or
+created in the same transaction as the save.
 
 All targets in "Change type to" live in one `Zmień na…` submenu (`retypeSubmenu`); children are the target types without the chip's own type.
 
