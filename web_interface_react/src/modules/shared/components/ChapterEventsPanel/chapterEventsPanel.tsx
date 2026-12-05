@@ -252,6 +252,8 @@ interface Props {
    * its own "Wykryj wydarzenia" button.
    */
   detectSignal?: number;
+  /** Bump to reload the stored proposals (the host ran a detection itself). */
+  refreshKey?: number;
   /** Tells the host whether a detection is running (to show "Wykrywam…" on its button). */
   onBusyChange?: (busy: boolean) => void;
   /** Called when the document's information sources changed here (an entry became a source, or a detection stored some). */
@@ -284,6 +286,7 @@ export const ChapterEventsDetectButton = ({ onClick, busy }: { onClick: () => vo
  */
 const ChapterEventsPanel = ({
   apiUrl, apiKey, docId, position, detectSignal, onBusyChange, onSourcesChanged, onMarksChange,
+  refreshKey = 0,
 }: Props) => {
   const headers = React.useMemo(() => ({ "x-api-key": apiKey }), [apiKey]);
   const modelState = useChapterModel(apiUrl, apiKey);
@@ -388,7 +391,7 @@ const ChapterEventsPanel = ({
   React.useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiUrl, docId, position]);
+  }, [apiUrl, docId, position, refreshKey]);
 
   React.useEffect(() => {
     if (detectSignal) void detect();
