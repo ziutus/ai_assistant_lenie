@@ -297,8 +297,12 @@ other chips had; they now use the same menus. Actions that need a page-owned for
 
 The research action accepts pasted source text. `POST /website_entities/:id/research_description` drafts
 an editable proposal. Save appends it to the person's long description or the place's registry note
-through `PUT` on the same endpoint. An unlinked person requires a full name, which is resolved or
-created in the same transaction as the save.
+through `PUT` on the same endpoint. An unlinked person's name can be left empty when drafting:
+the model proposes a full nominative name from the pasted material, checked against the mention.
+POST returns `name` (null when unavailable or not requested). The UI fills only an empty name field
+without clearing the draft; manual name edits still clear it. Saving requires a full name, which is
+resolved or created in the same transaction as the save. The dialog uses an explicit auto margin
+to stay centered despite the global margin reset.
 
 All targets in "Change type to" live in one `Zmień na…` submenu (`retypeSubmenu`); children are the target types without the chip's own type.
 

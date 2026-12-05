@@ -4,6 +4,7 @@ import type React from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EntitiesPanel, { EntityChips, placeMentionMenu } from "./entitiesPanel";
+import EntityResearchDialog from "./entityResearchDialog";
 
 vi.mock("axios");
 afterEach(cleanup);
@@ -120,6 +121,52 @@ it.each(["person", "place"] as const)("drafts pasted facts for a %s and saves on
   fireEvent.click(dialog.getByRole("button", { name: "Zapisz w rejestrze" }));
   await screen.findByText("Zapisano uzupełnienie w rejestrze.");
   expect(axios.put).toHaveBeenCalledWith(url, { ...target, description: "Zatwierdzony tekst." }, expect.anything());
+});
+
+it.each(["Piotr Czajkowski", null])("drafts without a name and handles the proposed name %s", async proposed => {
+  vi.mocked(axios.post).mockResolvedValue({ data: { description: "Kompozytor.", name: proposed } });
+  vi.mocked(axios.put).mockResolvedValue({ data: {} });
+  render(<EntityResearchDialog item={{ id: 11, text: "Czajkowskiego", count: 1 }} kind="person"
+    docId={42} apiUrl="" headers={{}} onClose={vi.fn()} onSaved={vi.fn()} />);
+  expect(screen.getByRole("dialog").style.margin).toBe("auto");
+  const name = screen.getByLabelText<HTMLInputElement>("Imię i nazwisko osoby");
+  const draft = screen.getByRole<HTMLButtonElement>("button", { name: "Przygotuj opis z LLM" });
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Zapisz w rejestrze" });
+  expect(draft.disabled).toBe(true);
+  expect(screen.getByText(/Możesz zostawić puste/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Tekst z Google lub innego źródła"), { target: { value: "Materiał." } });
+  expect(draft.disabled).toBe(false);
+  fireEvent.click(draft);
+  const description = screen.getByLabelText<HTMLTextAreaElement>("Tekst do dopisania w rejestrze");
+  await waitFor(() => expect(description.value).toBe("Kompozytor."));
+  expect(name.value).toBe(proposed ?? "");
+  expect(save.disabled).toBe(!proposed);
+  expect(axios.post).toHaveBeenCalledWith("/website_entities/11/research_description",
+    { kind: "person", mention: "Czajkowskiego", person_id: null, name: "", source: "Materiał." }, expect.anything());
+  if (proposed) {
+    fireEvent.click(save);
+    await waitFor(() => expect(axios.put).toHaveBeenCalledWith("/website_entities/11/research_description",
+      { kind: "person", mention: "Czajkowskiego", person_id: null, name: proposed, description: "Kompozytor." }, expect.anything()));
+    await waitFor(() => expect(name.disabled).toBe(false));
+  } else {
+    expect(screen.getByText("Nie znaleziono imienia i nazwiska. Wpisz je przed zapisaniem.")).toBeTruthy();
+    fireEvent.click(save);
+    expect(axios.put).not.toHaveBeenCalled();
+  }
+  fireEvent.change(name, { target: { value: "Jan Czajkowski" } });
+  expect(description.value).toBe("");
+});
+
+it("keeps a manually entered name when the draft response proposes another", async () => {
+  vi.mocked(axios.post).mockResolvedValue({ data: { description: "Opis.", name: "Piotr Czajkowski" } });
+  render(<EntityResearchDialog item={{ id: 11, text: "Czajkowskiego", count: 1 }} kind="person"
+    docId={42} apiUrl="" headers={{}} onClose={vi.fn()} onSaved={vi.fn()} />);
+  const name = screen.getByLabelText<HTMLInputElement>("Imię i nazwisko osoby");
+  fireEvent.change(name, { target: { value: "Jan Czajkowski" } });
+  fireEvent.change(screen.getByLabelText("Tekst z Google lub innego źródła"), { target: { value: "Materiał." } });
+  fireEvent.click(screen.getByRole("button", { name: "Przygotuj opis z LLM" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Tekst do dopisania w rejestrze").value).toBe("Opis."));
+  expect(name.value).toBe("Jan Czajkowski");
 });
 
 it("keeps country history with hidden country chips and refreshes after detection", async () => {

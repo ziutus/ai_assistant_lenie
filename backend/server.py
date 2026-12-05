@@ -2565,7 +2565,13 @@ def website_entities_real_name(entity_id: int):
 
 @app.route('/website_entities/<int:entity_id>/research_description', methods=['POST', 'PUT'])
 def website_entities_research_description(entity_id: int):
-    """POST drafts from pasted material; PUT appends the reviewed text to the registry."""
+    """POST drafts from pasted material; PUT appends the reviewed text to the registry.
+
+    For an unlinked person with no name, POST separately proposes a mention-consistent
+    nominative full name from the material. Returns name (null if unavailable/not requested)
+    and description; name lookup failure falls back to the mention for drafting.
+    PUT still requires a full name for unlinked persons.
+    """
     from sqlalchemy.exc import IntegrityError
     from library import entity_research as research
     from library.db.models import DocumentEntity, Person
@@ -2597,7 +2603,9 @@ def website_entities_research_description(entity_id: int):
         if person_id is not None and person is None:
             return jsonify(status="error", message="Nie znaleziono osoby. Odśwież listę encji."), 409
         name = person.canonical_name if person is not None else data.get("name")
-        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 500:
+        if not saving and person is None and (name is None or isinstance(name, str) and not name.strip()):
+            name = ""
+        elif not isinstance(name, str) or not name.strip() or len(name.strip()) > 500:
             return jsonify(status="error", message="Podaj pełną nazwę osoby (do 500 znaków)."), 400
         name = name.strip()
 
@@ -2605,6 +2613,13 @@ def website_entities_research_description(entity_id: int):
         source = data.get("source")
         if not isinstance(source, str) or not 1 <= len(source.strip()) <= research.MAX_SOURCE_CHARS:
             return jsonify(status="error", message="Wklej materiał źródłowy (do 12 000 znaków)."), 400
+        proposed_name = None
+        if is_person and person is None and not name:
+            try:
+                proposed_name = research.draft_person_name(entity.entity_text, source.strip())
+            except Exception as exc:
+                logging.error("Research name failed for entity %s: %s", entity_id, type(exc).__name__)
+            name = proposed_name or entity.entity_text
         try:
             description = research.draft_description(entity.entity_type, name, source.strip())
         except Exception as exc:
@@ -2612,7 +2627,7 @@ def website_entities_research_description(entity_id: int):
             return jsonify(status="error", message="Model nie przygotował propozycji. Spróbuj ponownie."), 502
         if description and len(description) > research.MAX_DESCRIPTION_CHARS:
             return jsonify(status="error", message="Model zwrócił zbyt długi opis. Skróć materiał i ponów próbę."), 502
-        return jsonify(status="success", description=description)
+        return jsonify(status="success", description=description, name=proposed_name)
 
     description = data.get("description")
     if not isinstance(description, str) or not 1 <= len(description.strip()) <= research.MAX_DESCRIPTION_CHARS:

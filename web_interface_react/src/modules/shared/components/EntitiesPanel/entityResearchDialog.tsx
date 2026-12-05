@@ -19,6 +19,7 @@ export default function EntityResearchDialog({ item, kind, docId, apiUrl, header
   const dialogRef = React.useRef<HTMLDialogElement>(null);
   const requestRef = React.useRef<AbortController | null>(null);
   const titleId = React.useId();
+  const nameHintId = React.useId();
   const needsName = kind === "person" && item.person_id == null;
   const [name, setName] = React.useState("");
   const [source, setSource] = React.useState("");
@@ -58,6 +59,10 @@ export default function EntityResearchDialog({ item, kind, docId, apiUrl, header
         if (request.signal.aborted) return;
         if (data.description) setDescription(data.description);
         else setNotice("Model nie znalazł w materiale informacji o tej encji. Uzupełnij materiał lub wpisz opis ręcznie.");
+        if (needsName) {
+          if (data.name) setName(current => current.trim() ? current : data.name);
+          else if (!name.trim()) setNotice("Nie znaleziono imienia i nazwiska. Wpisz je przed zapisaniem.");
+        }
       }
     } catch (failure) {
       if (request.signal.aborted) return;
@@ -76,21 +81,23 @@ export default function EntityResearchDialog({ item, kind, docId, apiUrl, header
 
   return (
     <dialog ref={dialogRef} aria-labelledby={titleId}
-      style={{ width: "min(540px, 88vw)", maxHeight: "85vh", border: "1px solid #94a3b8", borderRadius: 8 }}
+      style={{ margin: "auto", width: "min(540px, 88vw)", maxHeight: "85vh", border: "1px solid #94a3b8", borderRadius: 8 }}
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
       <h2 id={titleId} style={{ marginTop: 0 }}>Uzupełnij opis · {item.canonical_name ?? item.text}</h2>
       {needsName && (
-        <label style={{ display: "block", marginBottom: 8 }}>Imię i nazwisko osoby
-          <input value={name} maxLength={500} disabled={busy} style={{ display: "block", width: "100%" }}
+        <div style={{ marginBottom: 8 }}><label style={{ display: "block" }}>Imię i nazwisko osoby
+          <input value={name} maxLength={500} disabled={busy} aria-describedby={nameHintId} style={{ display: "block", width: "100%" }}
             onChange={(event) => { setName(event.target.value); setDescription(""); }} />
         </label>
+          <small id={nameHintId}>Możesz zostawić puste — model odczyta imię i nazwisko z wklejonego tekstu.</small>
+        </div>
       )}
       <label style={{ display: "block" }}>Tekst z Google lub innego źródła
         <textarea value={source} rows={5} maxLength={12000} disabled={busy}
           style={{ display: "block", width: "100%", boxSizing: "border-box" }}
           onChange={(event) => setSource(event.target.value)} />
       </label>
-      <button type="button" disabled={busy || !source.trim() || (needsName && !name.trim())}
+      <button type="button" disabled={busy || !source.trim()}
         style={{ margin: "8px 0" }} onClick={() => void submit(false)}>Przygotuj opis z LLM</button>
       <label style={{ display: "block" }}>Tekst do dopisania w rejestrze
         <textarea value={description} rows={5} maxLength={4000} disabled={busy}
