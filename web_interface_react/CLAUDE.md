@@ -57,10 +57,21 @@ action buttons stay imperative. The short rule for agents lives in
 ### Chapter button bar (`/ner/:id`)
 
 A content chapter has ONE bar of buttons (`renderChapterBar`, `aria-label` "Przyciski rozdziału N") at the top of its
-right-hand column, above the chips: "Uzupełnij brakujące opisy", "Wykryj wydarzenia", "Scal z poprzednim/następnym",
+right-hand column, above the chips: "Uzupełnij brakujące opisy", "Wykryj wydarzenia", "Oceń ton", "Oceń okres historyczny", "Wykryj stanowiska", "Scal z poprzednim/następnym",
 "Podziel na akapity", "Oznacz jako szum", "Oznacz jako reklamę". It wraps onto a second row (`flex-wrap`) instead of spreading across the
 whole chapter width. A skipped (ad/noise/source) chapter has no right-hand column, so it keeps only its merge buttons
 in the header row. A new chapter-level button goes into `renderChapterBar`, not into the header.
+
+### Analyses of a chapter and of the whole document (`/ner/:id`)
+
+`components/ChapterAnalyses` (`useChapterAnalyses`) runs events, tone, historical period and office detection from the
+chapter bar (one chapter) and from the "Analizy całego dokumentu" row above the entities panel (every non-empty content
+chapter, one request at a time, after a confirmation; "Przerwij po tym rozdziale"; stops after two failures in a row).
+It deliberately loops over the per-chapter endpoints (editor numbering) instead of `POST /document/:id/enrich`, which
+numbers chapters like the reader. The chapter's events button still goes through `ChapterEventsPanel` (model picker,
+"Analogie historyczne"); tone and period from these buttons use the default model. While a run is going, merge, split,
+noise/ad and restore buttons are disabled; finished runs reload the panels (`refreshKey`). On this page `OfficesPanel`
+gets `hideDetect`, so "Wykryj stanowiska" lives only in the bar.
 
 ### Transcript spellcheck panel (`/ner/:id`)
 

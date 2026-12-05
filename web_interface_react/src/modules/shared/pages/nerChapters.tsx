@@ -6,6 +6,7 @@ import { AuthorizationContext } from "../context/authorizationContext";
 import EntitiesPanel, { type EntitiesByType, type EntityItem } from "../components/EntitiesPanel/entitiesPanel";
 import ChannelBadge from "../components/ChannelBadge";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
+import { ANALYSES, AnalysisOutcome, DocumentAnalysesBar, useChapterAnalyses, type AnalysisKind } from "../components/ChapterAnalyses/chapterAnalyses";
 import ChapterDescriptionsPanel, { ChapterDescriptionsButton } from "../components/ChapterDescriptionsPanel/chapterDescriptionsPanel";
 import ChapterEventsPanel, { ChapterEventsDetectButton, type DatedEventMark } from "../components/ChapterEventsPanel/chapterEventsPanel";
 import ChapterRegionDictionary from "../components/ChapterRegionDictionary/chapterRegionDictionary";
@@ -337,7 +338,7 @@ const NerChapters = () => {
   // Same endpoint and guards as the editor's chapter panel: the text is rewritten, so the
   // chapter list and the per-chapter entities are refetched afterwards.
   const mergeChapter = async (position: number, label: string) => {
-    if (merging || !window.confirm(`Scalić ${label}? Numery kolejnych rozdziałów zmienią się.`)) return;
+    if (merging || analysing || !window.confirm(`Scalić ${label}? Numery kolejnych rozdziałów zmienią się.`)) return;
     setMerging(true);
     setMergeError("");
     try {
@@ -412,7 +413,7 @@ const NerChapters = () => {
   // The entities that were removed together with the marking are NOT brought back (they lived only in this chapter),
   // so the confirmation says so and points to the detection button.
   const restoreChapter = async (position: number, label: string) => {
-    if (merging) return;
+    if (merging || analysing) return;
     if (!window.confirm(
       `Przywrócić ${label} jako treść? Encje usunięte przy oznaczaniu nie wrócą same — po przywróceniu uruchom „Wykryj osoby, miejsca i obiekty”.`,
     )) return;
@@ -440,7 +441,7 @@ const NerChapters = () => {
   // Marks a content chapter as noise or as an advertisement (same endpoint as the editor's type select) and
   // then drops the entities that were mentioned only there; entities shared with other chapters stay.
   const markChapterAs = async (position: number, label: string, newType: "SZUM" | "REKLAMA") => {
-    if (merging) return;
+    if (merging || analysing) return;
     const asWhat = newType === "REKLAMA" ? "reklamę" : "szum";
     let fullData = entityData;
     if (chapterMode) {
@@ -584,7 +585,6 @@ const NerChapters = () => {
   // The entities panel is running a detection (NER, countries, geopolitics). The paragraph split rewrites the text
   // those detections read, so it waits for them (and for event detection) — the server answers 409 otherwise.
   const [panelBusy, setPanelBusy] = React.useState(false);
-  const detectionBusy = panelBusy || eventsBusyFor !== null;
   const [sourcesVersion, setSourcesVersion] = React.useState(0);
   // Tone passages found on request (ToneSpansPanel); one list for the whole document, filtered per chapter by the panel.
   const [toneSpans, setToneSpans] = useToneSpans(apiUrl, apiKey, id);
@@ -634,6 +634,18 @@ const NerChapters = () => {
   const [officeVersion, setOfficeVersion] = React.useState(0);
   const offices = useOffices(id, officeVersion + panelKey);
   const officesChanged = () => setOfficeVersion(v => v + 1);
+  // Tone / period / office / event runs started from the chapter bar or for the whole document.
+  const [eventsVersion, setEventsVersion] = React.useState(0);
+  const [periodVersion, setPeriodVersion] = React.useState(0);
+  const analyses = useChapterAnalyses(apiUrl, apiKey ?? undefined, id, (kind) => {
+    if (kind === "events") { setEventsVersion((current) => current + 1); setSourcesVersion((current) => current + 1); }
+    if (kind === "tone") setToneVersion((current) => current + 1);
+    if (kind === "period") setPeriodVersion((current) => current + 1);
+    if (kind === "offices") setOfficeVersion((current) => current + 1);
+  });
+  // Merging or retyping chapters renumbers them, so it waits until a run over the chapters is over.
+  const analysing = analyses.running !== null;
+  const detectionBusy = panelBusy || eventsBusyFor !== null || analysing;
   // Dated-event proposals per chapter (reported by each ChapterEventsPanel): their quoted sentences get a blue backdrop.
   const [datedMarks, setDatedMarks] = React.useState<Record<number, DatedEventMark[]>>({});
   const setChapterMarks = React.useCallback((position: number, marks: DatedEventMark[]) =>
@@ -687,15 +699,22 @@ const NerChapters = () => {
           onClick={() => setDescriptionsFor((current) => current === section.position ? null : section.position)} />
       )}
       {type === "TEMAT" && id && (
-        <ChapterEventsDetectButton busy={eventsBusyFor === section.position}
+        <ChapterEventsDetectButton busy={eventsBusyFor === section.position || analysing}
           onClick={() => setEventsDetect((current) => ({ position: section.position, nonce: (current?.nonce ?? 0) + 1 }))} />
       )}
+      {type === "TEMAT" && id && (["tone", "period", "offices"] as AnalysisKind[]).map((kind) => (
+        <button key={kind} type="button" title={ANALYSES[kind].title} disabled={analysing || merging || paragraphizing !== null}
+          onClick={() => void analyses.run(kind, section.position, [section.position])}>
+          {analyses.running?.kind === kind && analyses.running.scope === section.position
+            ? `⏳ ${ANALYSES[kind].operation}…` : ANALYSES[kind].label}
+        </button>
+      ))}
       {section.position >= 2 && (
-        <button type="button" disabled={merging || paragraphizing !== null} aria-label={`Scal rozdział ${section.position} z poprzednim`}
+        <button type="button" disabled={merging || analysing || paragraphizing !== null} aria-label={`Scal rozdział ${section.position} z poprzednim`}
           onClick={() => void mergeChapter(section.position, "ten rozdział z poprzednim")}>⇡ Scal z poprzednim</button>
       )}
       {section.position >= 1 && section.position < lastPosition && (
-        <button type="button" disabled={merging || paragraphizing !== null} aria-label={`Scal rozdział ${section.position} z następnym`}
+        <button type="button" disabled={merging || analysing || paragraphizing !== null} aria-label={`Scal rozdział ${section.position} z następnym`}
           onClick={() => void mergeChapter(section.position + 1, "ten rozdział z następnym")}>⇣ Scal z następnym</button>
       )}
       {type === "TEMAT" && section.position >= 1 && (
@@ -708,15 +727,15 @@ const NerChapters = () => {
         </button>
       )}
       {type === "TEMAT" && section.position >= 1 && (
-        <button type="button" disabled={merging || loadingEntities || paragraphizing !== null} aria-label={`Oznacz rozdział ${section.position} jako szum`}
+        <button type="button" disabled={merging || analysing || loadingEntities || paragraphizing !== null} aria-label={`Oznacz rozdział ${section.position} jako szum`}
           onClick={() => void markChapterAs(section.position, "ten rozdział", "SZUM")}>🗑 Oznacz jako szum</button>
       )}
       {type === "TEMAT" && section.position >= 1 && (
-        <button type="button" disabled={merging || loadingEntities || paragraphizing !== null} aria-label={`Oznacz rozdział ${section.position} jako reklamę`}
+        <button type="button" disabled={merging || analysing || loadingEntities || paragraphizing !== null} aria-label={`Oznacz rozdział ${section.position} jako reklamę`}
           onClick={() => void markChapterAs(section.position, "ten rozdział", "REKLAMA")}>📢 Oznacz jako reklamę</button>
       )}
       {(type === "SZUM" || type === "REKLAMA") && section.position >= 1 && (
-        <button type="button" disabled={merging || paragraphizing !== null}
+        <button type="button" disabled={merging || analysing || paragraphizing !== null}
           aria-label={`Przywróć rozdział ${section.position} jako treść`}
           title={`Cofa oznaczenie „${TYPE_LABELS[type]}”; usunięte encje trzeba wykryć ponownie`}
           onClick={() => void restoreChapter(section.position, "ten rozdział")}>↺ Przywróć jako treść</button>
@@ -895,6 +914,11 @@ const NerChapters = () => {
               onClose={closeSelectionMenu}
               onAdded={(message) => { setSelectionMenu(null); setAddedMessage(message); setPanelKey((current) => current + 1); setVersion((current) => current + 1); }} />
           )}
+          {id && !noText && sections.length > 0 && (
+            <DocumentAnalysesBar analyses={analyses} disabled={merging || paragraphizing !== null || eventsBusyFor !== null}
+              positions={chapters.filter((item) => item.type === "TEMAT" && item.section.sentence_count > 0)
+                .map((item) => item.section.position)} />
+          )}
           <EntitiesPanel
             docId={id}
             hideCountriesRow={chapterMode}
@@ -1002,6 +1026,7 @@ const NerChapters = () => {
                             style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
                             {renderChapterBar(section, type)}
                           </div>
+                          <AnalysisOutcome result={analyses.result} scope={section.position} />
                           {renderGroups(entities)}
                           {id && <ChapterDescriptionsPanel apiUrl={apiUrl} apiKey={apiKey ?? ""} docId={id}
                             position={section.position} onSaved={() => setVersion((current) => current + 1)}
@@ -1011,6 +1036,7 @@ const NerChapters = () => {
                             position={section.position}
                             onMarksChange={(marks) => setChapterMarks(section.position, marks)}
                             detectSignal={eventsDetect?.position === section.position ? eventsDetect.nonce : 0}
+                            refreshKey={eventsVersion}
                             onBusyChange={(busy) => setEventsBusyFor((current) =>
                               busy ? section.position : current === section.position ? null : current)}
                             onSourcesChanged={() => setSourcesVersion((current) => current + 1)} />}
@@ -1019,8 +1045,8 @@ const NerChapters = () => {
                             refreshKey={sourcesVersion} />}
                           {id && (
                             <div aria-label={`Ton i okres rozdziału ${section.position}`}>
-                              <TimePeriodsPanel docId={id} currentChapter={section.position} numbering="editor" />
-                              {id && <OfficesPanel docId={id} currentChapter={section.position} items={offices.items} onChanged={officesChanged} />}
+                              <TimePeriodsPanel docId={id} currentChapter={section.position} numbering="editor" refreshKey={periodVersion} />
+                              {id && <OfficesPanel docId={id} currentChapter={section.position} items={offices.items} onChanged={officesChanged} hideDetect />}
                               <TonePanel docId={id} currentChapter={section.position} numbering="editor" refreshKey={toneVersion} />
                               <ToneSpansPanel docId={id} currentChapter={section.position} compact={false}
                                 spans={toneSpans} onSpansChange={setToneSpans}
