@@ -651,8 +651,8 @@ const EntitiesPanel = ({
   hideCountriesRow?: boolean;
   // Page-owned controls drawn at the end of the header row (e.g. the whole-document / single-chapter switch on /ner/:id).
   headerExtra?: React.ReactNode;
-  // Page-owned actions (/ner/:id). When set, the header shows ALL actions in one block of labelled rows - the
-  // panel's own buttons and the host's - instead of the single button row: "Wykrywanie", "Analizy", "Tekst i edycja".
+  // Page-owned actions (/ner/:id), placed among the panel's own buttons in the one header row: `detection` after
+  // "Wykryj państwa", `analysis` before the geopolitics button, `text` before "Edytuj"; `status` goes under the row.
   actionGroups?: { detection?: React.ReactNode; analysis?: React.ReactNode; text?: React.ReactNode; status?: React.ReactNode };
 }) => {
   const { apiKey, apiUrl } = React.useContext(AuthorizationContext);
@@ -2250,27 +2250,21 @@ const EntitiesPanel = ({
             {editMode ? "Zakończ edycję" : "Edytuj"}
           </button>
         );
-        const title = <strong>Osoby, miejsca i obiekty (NER)</strong>;
-        const rowStyle: React.CSSProperties = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 };
-        if (!actionGroups) {
-          return <div style={rowStyle}>{title}{detectButtons}{geopoliticsButton}{editButton}{headerExtra}</div>;
-        }
-        const row = (label: string, buttons: React.ReactNode) => (
-          <div role="group" aria-label={label} style={{ ...rowStyle, gap: 6, marginTop: 6 }}>
-            <span style={{ minWidth: 110, color: "#475569" }}>{label}:</span>
-            {buttons}
-          </div>
-        );
         return (
-          <div>
-            <div style={rowStyle}>{title}{headerExtra}</div>
-            <div role="group" aria-label="Akcje dla całego dokumentu">
-              {row("Wykrywanie", <>{detectButtons}{actionGroups.detection}</>)}
-              {row("Analizy", <>{actionGroups.analysis}{geopoliticsButton}</>)}
-              {row("Tekst i edycja", <>{actionGroups.text}{editButton}</>)}
+          <>
+            <div role="group" aria-label="Akcje dla całego dokumentu"
+              style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+              <strong>Osoby, miejsca i obiekty (NER)</strong>
+              {detectButtons}
+              {actionGroups?.detection}
+              {actionGroups?.analysis}
+              {geopoliticsButton}
+              {actionGroups?.text}
+              {editButton}
+              {headerExtra}
             </div>
-            {actionGroups.status}
-          </div>
+            {actionGroups?.status}
+          </>
         );
       })()}
       {/* The result of an action sits right under the buttons that started it: on /ner/:id this panel also holds every
