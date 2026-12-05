@@ -4,8 +4,13 @@ import { Link, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
 import WorldEventCard, {
-  errorText, type CountryRef, type Kind, type Role, type WorldEvent,
+  errorText, type Kind, type Role, type WorldEvent,
 } from "../components/WorldEventCard/worldEventCard";
+import { countryLabel, type CountryRef } from "../utils/countryDisplay";
+import CollapsibleSection from "../components/CollapsibleSection/collapsibleSection";
+import RequestErrorDetails from "../components/RequestErrorDetails/requestErrorDetails";
+import { describeRequestError, type RequestErrorInfo } from "../utils/requestError";
+import { probeBackend } from "../utils/backendProbe";
 
 // ADR-034: the registry of world events. An event may have no country and no date (an outage, a product
 // launch, a pandemic declared by WHO), several names, and is told apart from a mere NAME that a reader marked
@@ -32,6 +37,8 @@ const WorldEvents = () => {
   const withCountries = params.get("with_countries") ?? "";
   const country = params.get("country") ?? "";
   const status = params.get("status") ?? "";
+  const yearFrom = params.get("year_from") ?? "";
+  const yearTo = params.get("year_to") ?? "";
   const requestedSize = Number(params.get("page_size") ?? DEFAULT_PAGE_SIZE);
   const pageSize = PAGE_SIZES.includes(requestedSize) ? requestedSize : DEFAULT_PAGE_SIZE;
   const requestedPage = Number(params.get("page") ?? "1");
@@ -40,6 +47,7 @@ const WorldEvents = () => {
   const [kinds, setKinds] = React.useState<Kind[]>([]);
   const [roles, setRoles] = React.useState<Role[]>([]);
   const [countries, setCountries] = React.useState<CountryRef[]>([]);
+  const historicalCountries = countries.filter((country) => country.entity_kind === "historical");
   const [events, setEvents] = React.useState<WorldEvent[]>([]);
   const [mentions, setMentions] = React.useState<MentionGroup[]>([]);
   const [total, setTotal] = React.useState(0);
@@ -48,6 +56,9 @@ const WorldEvents = () => {
   const [notice, setNotice] = React.useState("");
   const [reload, setReload] = React.useState(0);
   const [queryText, setQueryText] = React.useState(q);
+  const [countryError, setCountryError] = React.useState<RequestErrorInfo | null>(null);
+  const [savingCountry, setSavingCountry] = React.useState(false);
+  const [showCountryForm, setShowCountryForm] = React.useState(false);
   const [form, setForm] = React.useState({ title: "", kind: "other", event_date: "", event_date_end: "", is_ongoing: false, description: "", aliases: "" });
 
   const update = (changes: Record<string, string | null>) => {
@@ -63,7 +74,8 @@ const WorldEvents = () => {
   React.useEffect(() => {
     axios.get(`${apiUrl}/geo_event_kinds`, { headers }).then((r) => setKinds(r.data.kinds ?? [])).catch(() => undefined);
     axios.get(`${apiUrl}/geo_event_roles`, { headers }).then((r) => setRoles(r.data.roles ?? [])).catch(() => undefined);
-    axios.get(`${apiUrl}/countries`, { headers }).then((r) => setCountries(r.data.countries ?? [])).catch(() => undefined);
+    axios.get(`${apiUrl}/countries`, { headers, params: { include_historical: 1 } })
+      .then((r) => setCountries(r.data.countries ?? [])).catch(() => undefined);
   }, [apiUrl, headers]);
 
   React.useEffect(() => {
@@ -72,7 +84,11 @@ const WorldEvents = () => {
     setError("");
     const paging = { limit: pageSize, offset: (page - 1) * pageSize };
     const request = tab === "events"
-      ? axios.get(`${apiUrl}/world_events`, { headers, params: { ...(q && { q }), ...(kind && { kind }), ...(withCountries && { with_countries: withCountries }), ...(country && { country }), ...(status && { status }), ...paging } })
+      ? axios.get(`${apiUrl}/world_events`, { headers, params: {
+        ...(q && { q }), ...(kind && { kind }), ...(withCountries && { with_countries: withCountries }),
+        ...(country && { country }), ...(status && { status }), ...(yearFrom && { year_from: yearFrom }),
+        ...(yearTo && { year_to: yearTo }), ...paging,
+      } })
       : axios.get(`${apiUrl}/world_events/unlinked`, { headers, params: { ...(q && { q }), ...paging } });
     request
       .then((r) => {
@@ -83,7 +99,37 @@ const WorldEvents = () => {
       .catch((reason) => { if (!cancelled) setError(`Nie udało się pobrać danych: ${errorText(reason)}`); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [apiUrl, headers, tab, q, kind, withCountries, country, status, page, pageSize, reload]);
+  }, [apiUrl, headers, tab, q, kind, withCountries, country, status, yearFrom, yearTo, page, pageSize, reload]);
+
+  const addCountry = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    const value = (key: string) => String(formData.get(key) ?? "").trim();
+    const payload = {
+      name_pl: value("name_pl"), slug: value("slug") || undefined,
+      valid_from: value("valid_from") || undefined, valid_to: value("valid_to") || undefined,
+      aliases: value("aliases").split(",").map((alias) => alias.trim()).filter(Boolean),
+    };
+    const startedAt = Date.now();
+    setSavingCountry(true);
+    setCountryError(null);
+    try {
+      const { data } = await axios.post(`${apiUrl}/countries/historical`, payload, { headers });
+      setCountries((previous) => [...previous, data.country].sort((a, b) => a.name_pl.localeCompare(b.name_pl, "pl")));
+      setShowCountryForm(false);
+      message(`Dodano państwo „${data.country.name_pl}”.`);
+    } catch (reason) {
+      console.error("Nie udało się dodać państwa historycznego", reason);
+      const failure = describeRequestError(reason, "Nie udało się dodać państwa historycznego", { startedAt });
+      if (axios.isAxiosError(reason) && !reason.response) {
+        const probe = await probeBackend(apiUrl);
+        failure.details += `\n${probe.join("\n")}\nRozmiar danych: ${new TextEncoder().encode(JSON.stringify(payload)).length} B`;
+      }
+      setCountryError(failure);
+    } finally {
+      setSavingCountry(false);
+    }
+  };
 
   const addEvent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,7 +176,17 @@ const WorldEvents = () => {
       {error && <p role="alert" style={{ color: "#a33" }}>{error}</p>}
       {notice && <p role="status" style={{ color: "#166534" }}>{notice}</p>}
 
-      <form onSubmit={(e) => { e.preventDefault(); update({ q: queryText.trim() || null, page: null }); }}
+      <form onSubmit={(e) => {
+        e.preventDefault();
+        const filters = new FormData(e.currentTarget);
+        update({
+          q: queryText.trim() || null, page: null,
+          ...(tab === "events" && {
+            year_from: String(filters.get("year_from") ?? "") || null,
+            year_to: String(filters.get("year_to") ?? "") || null,
+          }),
+        });
+      }}
         style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 8 }}>
         <input type="search" aria-label="Szukaj wydarzenia" placeholder="Szukaj po nazwie…" value={queryText}
           onChange={(e) => setQueryText(e.target.value)} style={{ padding: "4px 8px" }} />
@@ -146,8 +202,17 @@ const WorldEvents = () => {
           </select>
           <select aria-label="Kraj" value={country} onChange={(e) => update({ country: e.target.value || null, page: null })}>
             <option value="">Wszystkie kraje</option>
-            {countries.map((c) => <option key={c.slug} value={c.slug}>{c.name_pl}</option>)}
+            <optgroup label="Współczesny katalog">
+              {countries.filter((c) => c.entity_kind !== "historical").map((c) => <option key={c.slug} value={c.slug}>{countryLabel(c)}</option>)}
+            </optgroup>
+            {historicalCountries.length > 0 && <optgroup label="Państwa historyczne">
+              {historicalCountries.map((c) => <option key={c.slug} value={c.slug}>{countryLabel(c)}</option>)}
+            </optgroup>}
           </select>
+          <label>Rok od <input key={`from-${yearFrom}`} name="year_from" type="number" min={1} max={9999}
+            defaultValue={yearFrom} style={{ width: "6em" }} /></label>
+          <label>Rok do <input key={`to-${yearTo}`} name="year_to" type="number" min={1} max={9999}
+            defaultValue={yearTo} style={{ width: "6em" }} /></label>
           <select aria-label="Status wydarzenia" value={status} onChange={(e) => update({ status: e.target.value || null, page: null })}>
             <option value="">Wszystkie statusy</option>
             <option value="confirmed">Zatwierdzone</option>
@@ -161,6 +226,18 @@ const WorldEvents = () => {
 
       {tab === "events" && (
         <>
+          <CollapsibleSection title="Dodaj państwo historyczne" open={showCountryForm}
+            onToggle={(e) => setShowCountryForm(e.currentTarget.open)}>
+            {showCountryForm && <form onSubmit={addCountry} style={{ display: "grid", gap: 6, maxWidth: 560, padding: 8 }}>
+              <label>Nazwa państwa <input name="name_pl" required maxLength={120} /></label>
+              <label>Identyfikator (opcjonalny) <input name="slug" maxLength={80} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" /></label>
+              <label>Początek istnienia <input name="valid_from" placeholder="RRRR, RRRR-MM lub RRRR-MM-DD" /></label>
+              <label>Koniec istnienia <input name="valid_to" placeholder="RRRR, RRRR-MM lub RRRR-MM-DD" /></label>
+              <label>Inne nazwy (po przecinku) <input name="aliases" /></label>
+              <div><button type="submit" className="button" disabled={savingCountry}>Dodaj państwo</button></div>
+              {countryError && <div role="alert"><p>{countryError.summary}</p><RequestErrorDetails details={countryError.details} /></div>}
+            </form>}
+          </CollapsibleSection>
           <details style={{ marginBottom: 10 }}>
             <summary>➕ Dodaj wydarzenie</summary>
             <form onSubmit={addEvent} aria-label="Nowe wydarzenie" style={{ display: "grid", gap: 6, maxWidth: 560, padding: 8 }}>

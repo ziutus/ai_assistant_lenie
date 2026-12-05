@@ -329,6 +329,15 @@ def test_search_ignores_accents(session):
     assert [e.title for e in svc.list_events(session, q="lodzi")[0]] == ["Wybory w Łodzi"]
 
 
+def test_period_filter_matches_events_that_overlap_the_requested_year(session):
+    make(session, "Wydarzenie wieloletnie", event_date="1869", event_date_end="1871")
+    make(session, "Wydarzenie jednorazowe", event_date="1869")
+    make(session, "Wydarzenie bez daty")
+    assert [event.title for event in svc.list_events(session, year_from="1870", year_to="1870")[0]] == [
+        "Wydarzenie wieloletnie",
+    ]
+
+
 # --- evidence: direct needs both countries, context is background -----------------------------------------------
 
 

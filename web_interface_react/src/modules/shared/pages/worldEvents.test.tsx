@@ -83,6 +83,40 @@ it("passes the search, kind and country filters to the registry", async () => {
   expect((screen.getByLabelText("Rodzaj wydarzenia") as HTMLSelectElement).value).toBe("election");
 });
 
+it("filters by event years and suggests historical participants for the event date", async () => {
+  const prussia = {
+    id: 8, slug: "krolestwo-prus", name_pl: "Królestwo Prus", entity_kind: "historical",
+    aliases: ["Prusy"], valid_from: "1701", valid_to: "1918",
+  };
+  const czechia = { id: 11, slug: "czechy", name_pl: "Czechy", entity_kind: "state", valid_from: "1993" };
+  const dispatch = {
+    ...outage, title: "Publikacja depeszy emskiej", event_date: "1870-07-13",
+    participants: [{ type: "country", country: prussia, role: "actor" }],
+  };
+  respond({ "/countries": { countries: [ISRAEL, prussia, czechia] }, "/world_events": { total: 1, events: [dispatch] } });
+  open("/world-events?year_from=1870&year_to=1871");
+  await screen.findByText("Publikacja depeszy emskiej");
+  expect(screen.getByText("państwo historyczne · 1701–1918")).toBeTruthy();
+  const countryFilter = screen.getByLabelText("Kraj");
+  expect(countryFilter.querySelector('optgroup[label="Państwa historyczne"]')?.textContent)
+    .toContain("Królestwo Prus");
+  expect(countryFilter.querySelector('optgroup[label="Współczesny katalog"]')?.textContent)
+    .toContain("Izrael");
+  expect(within(countryFilter).getByRole("option", { name: "Czechy (od 1993)" })).toBeTruthy();
+  await waitFor(() => expect(axios.get).toHaveBeenCalledWith("/world_events", {
+    ...H, params: { year_from: "1870", year_to: "1871", limit: 25, offset: 0 },
+  }));
+  fireEvent.click(screen.getByRole("button", { name: "Edytuj" }));
+  const picker = screen.getByLabelText("Kraj uczestnika");
+  const matches = picker.querySelector('optgroup[label="Państwa historyczne z okresu wydarzenia"]');
+  expect(matches?.textContent).toContain("Królestwo Prus (Prusy, 1701–1918)");
+  fireEvent.change(screen.getByLabelText("Rok do"), { target: { value: "1870" } });
+  fireEvent.click(screen.getByRole("button", { name: "Szukaj" }));
+  await waitFor(() => expect(axios.get).toHaveBeenCalledWith("/world_events", {
+    ...H, params: { year_from: "1870", year_to: "1870", limit: 25, offset: 0 },
+  }));
+});
+
 it("filters by country and by status and keeps both in the URL", async () => {
   open("/world-events?country=izrael&status=proposed");
   await screen.findByRole("list", { name: "Wydarzenia" });

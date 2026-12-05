@@ -7,11 +7,12 @@ import "leaflet/dist/leaflet.css";
 import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
 import { isModelUnavailable, modelOptionText, type ModelOption } from "../utils/modelDetails";
+import { historicalCountryDetails, type CountryRef } from "../utils/countryDisplay";
 
 // ADR-033: source-backed world events and directed, versioned relation assessments between countries.
 // The map draws only CONFIRMED assessments; proposals (from the LLM or by hand) wait in the queue.
 
-interface Country { id: number; slug: string; name_pl: string; map_code: string; iso3: string | null }
+interface Country extends CountryRef { map_code: string | null; iso3: string | null }
 interface Axis { value: string; label: string; scale: Record<string, string> }
 interface EventSource { id: number; document_id: number; quote: string; stance: string }
 interface GeoEvent {
@@ -42,8 +43,12 @@ const ROLE_LABEL: Record<string, string> = {
 };
 const eventDates = (e: { event_date: string | null; event_date_end?: string | null; is_ongoing?: boolean }) =>
   !e.event_date ? "bez daty" : e.event_date_end ? `${e.event_date} – ${e.event_date_end}` : e.is_ongoing ? `${e.event_date} – trwa` : e.event_date;
-const participantLabel = (p: GeoEvent["participants"][number]) =>
-  `${p.country?.name_pl ?? p.organization?.name ?? p.person?.name ?? "?"} (${ROLE_LABEL[p.role] ?? p.role})`;
+const participantLabel = (p: GeoEvent["participants"][number]) => {
+  const name = p.country?.name_pl ?? p.organization?.name ?? p.person?.name ?? "?";
+  const role = ROLE_LABEL[p.role] ?? p.role;
+  const historical = historicalCountryDetails(p.country);
+  return `${name} (${historical ? `${role}, ${historical}` : role})`;
+};
 const STATUS_LABEL: Record<string, string> = { proposed: "propozycja", confirmed: "zatwierdzone", rejected: "odrzucone" };
 const SCORE_COLOR: Record<string, string> = { "-2": "#b91c1c", "-1": "#f97316", "0": "#9ca3af", "1": "#86efac", "2": "#15803d" };
 const SCORE_WORD: Record<string, string> = { "-2": "wroga", "-1": "napięta", "0": "neutralna", "1": "przyjazna", "2": "sojusznicza" };
@@ -195,7 +200,7 @@ const Geopolitics = () => {
   const selected = countries.find((c) => c.slug === countrySlug);
   const byMapCode = React.useMemo(() => {
     const map = new Map<string, Assessment>();
-    relations.forEach((r) => { if (r.other_country) map.set(r.other_country.map_code, r); });
+    relations.forEach((r) => { if (r.other_country?.map_code) map.set(r.other_country.map_code, r); });
     return map;
   }, [relations]);
 
