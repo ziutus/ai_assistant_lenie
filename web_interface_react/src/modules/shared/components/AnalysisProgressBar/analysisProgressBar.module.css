@@ -1,0 +1,88 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex: 1 1 116px;
+  margin-right: -8px;
+}
+
+/* The overlap must not stick out of the page. */
+.item:last-child {
+  margin-right: 0;
+}
+
+/* The arrow: a point on the right, a matching notch on the left. */
+.step {
+  --tip: 14px;
+  flex: 1;
+  min-height: 46px;
+  padding: 4px calc(var(--tip) + 2px);
+  border: 0;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%, var(--tip) 50%);
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.item:first-child .step {
+  clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%);
+  padding-left: 8px;
+}
+
+.step:hover {
+  filter: brightness(0.94);
+}
+
+/* clip-path would cut off an outline, so the focus ring is drawn inside. */
+.step:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  filter: brightness(0.85);
+}
+
+.done {
+  background: #bbf7d0;
+  color: #14532d;
+}
+
+.partial {
+  background: #fde68a;
+  color: #78350f;
+}
+
+.todo {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+/* The first stage still waiting for work. */
+.current {
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.selected {
+  font-weight: 700;
+}
+
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+  font-size: 0.85rem;
+}

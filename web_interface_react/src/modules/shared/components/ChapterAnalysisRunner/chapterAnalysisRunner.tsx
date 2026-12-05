@@ -2,6 +2,7 @@ import React from "react";
 import axios from "axios";
 import ChapterModelPicker, { useChapterModel } from "../ChapterModelPicker/chapterModelPicker";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
+import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 
 /** What `POST /document/:id/chapter/:pos/detect_tone` and `.../detect_time_period` answer (the part the UI reads). */
@@ -78,6 +79,7 @@ function ChapterAnalysisRunner<Item>({
         model: data.model, kept_previous: Boolean(data.kept_previous), items: data[resultKey] ?? [], report: data.report ?? {},
       };
       onResult(result);
+      window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
       setNote(describeRun(result, resultKey === "tones" ? "poprzedni ton" : "poprzednie okresy"));
     } catch (err) {
       setError(describeRequestError(err, `${summary} (rozdział ${position})`, {

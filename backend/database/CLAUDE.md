@@ -53,6 +53,7 @@ Main document storage. Each row represents a collected web resource (article, vi
 | `document_length` | `integer` | Text length in characters |
 | `chapter_list` | `text` | Chapter/section list (for videos/transcripts) |
 | `chapter_types` | `jsonb` (nullable) | Ordered H2 types (TEMAT, REKLAMA, SZUM, ZRODLA); NULL or count mismatch resolves to all TEMAT. |
+| `analysis_progress_marks` | `jsonb NULL` | Stages of the text analysis marked as done by hand (`{stage: ISO time}`), migration `d7a3e5b19f84`. |
 | `outline_md` | `text NULL` | Approved topical Markdown outline, separate from timestamped chapters |
 | `outline_anchors` | `jsonb NULL` | Version 1 payload: `outline_sha256` (UTF-8 SHA-256 of the exact outline) and `anchors` (`title`, verbatim `sentence`), at most 40 |
 | `original_id` | `text` | External identifier (e.g. YouTube video ID) |
