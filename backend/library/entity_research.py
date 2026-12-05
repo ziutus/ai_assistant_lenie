@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 
 from library import person_registry, place_registry
 from library.db.models import Person
@@ -39,7 +40,31 @@ def draft_person_name(mention: str, source: str) -> str | None:
     if (len(name.splitlines()) != 1 or not 2 <= len(name.split()) <= 6 or len(name) > 500
             or not _name_fits_mention(mention, name)):
         return None
+    words = name.split()
+    if len(words) == 3 and words[1].casefold().endswith(("owicz", "ewicz", "icz", "owna", "ewna", "iczna")):
+        # Enforce the requested omission even when the model keeps the patronymic.
+        name = f"{words[0]} {words[2]}"
     return name
+
+
+def _source_urls(source: str) -> list[str]:
+    """Extract ordered, unique URLs, keeping balanced parentheses in paths."""
+    urls = []
+    for match in re.finditer(r"https?://[^\s<>\[\]\"'„”«»]+", source, re.IGNORECASE):
+        url = match.group()
+        depth = 0
+        for index, char in enumerate(url):
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                if depth == 0:
+                    url = url[:index]
+                    break
+                depth -= 1
+        url = url.rstrip(".,;:!?…}")
+        if url not in urls:
+            urls.append(url)
+    return urls
 
 
 def draft_description(kind: str, name: str, source: str) -> str | None:
@@ -59,7 +84,18 @@ def draft_description(kind: str, name: str, source: str) -> str | None:
     response = ai_ask(prompt, model=_tagging_model(), temperature=0.0, max_token_count=700,
                       operation="entity_research_description")
     description = (response.response_text or "").strip()
-    return description if description and description.upper() != "BRAK" else None
+    if not description or description.upper() == "BRAK":
+        return None
+    existing_urls = _source_urls(description)
+    added_source = False
+    for url in _source_urls(source):
+        if url in existing_urls:
+            continue
+        addition = f"\n{url}" if added_source else f"\n\nŹródła:\n{url}"
+        if len(description) + len(addition) <= MAX_DESCRIPTION_CHARS:
+            description += addition
+            added_source = True
+    return description
 
 
 def linked_person_id(session, entity) -> int | None:
