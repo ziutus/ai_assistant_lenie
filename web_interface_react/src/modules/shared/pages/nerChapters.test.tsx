@@ -9,6 +9,8 @@ vi.mock("../context/authorizationContext", async () => {
   const { createContext } = await import("react");
   return { AuthorizationContext: createContext({ apiUrl: "", apiKey: "test-key" }) };
 });
+// The stage bar loads its own data (covered by its own tests).
+vi.mock("../components/AnalysisProgressBar/analysisProgressBar", () => ({ default: () => null }));
 // The real panel owns the action menus and dialogs (covered by its own tests); here it only
 // reports its first load and hands the page a renderGroups() that lists the entity names.
 vi.mock("../components/EntitiesPanel/entitiesPanel", async () => {

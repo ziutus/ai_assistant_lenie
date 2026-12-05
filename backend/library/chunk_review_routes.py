@@ -2914,6 +2914,37 @@ def document_readiness(doc_id: int):
     })
 
 
+@bp.route("/document/<int:doc_id>/analysis_progress", methods=["GET"])
+def document_analysis_progress(doc_id: int):
+    """Stages of the text analysis with their state, for the progress bar on ``/youtube/:id``."""
+    from library.analysis_progress import analysis_progress
+
+    session = get_scoped_session()
+    doc = session.get(Document, doc_id)
+    if doc is None:
+        abort(404, f"Document {doc_id} not found")
+    return jsonify({"status": "success", "doc_id": doc_id, "stages": analysis_progress(session, doc)})
+
+
+@bp.route("/document/<int:doc_id>/analysis_progress/<stage>", methods=["PUT"])
+def put_document_analysis_progress_mark(doc_id: int, stage: str):
+    """Mark one stage as done by hand (``{"done": true}``) or withdraw the mark (``{"done": false}``)."""
+    from library.analysis_progress import STAGE_KEYS, analysis_progress, set_stage_mark
+
+    done = (request.get_json(silent=True) or {}).get("done")
+    if not isinstance(done, bool):
+        return jsonify({"status": "error", "message": "done must be a boolean"}), 400
+    if stage not in STAGE_KEYS:
+        return jsonify({"status": "error", "message": "Unknown stage"}), 400
+    session = get_scoped_session()
+    doc = session.get(Document, doc_id)
+    if doc is None:
+        abort(404, f"Document {doc_id} not found")
+    set_stage_mark(doc, stage, done)
+    session.commit()
+    return jsonify({"status": "success", "doc_id": doc_id, "stages": analysis_progress(session, doc)})
+
+
 @bp.route("/document/<int:doc_id>/enrich", methods=["POST"])
 def enrich_document_stage(doc_id: int):
     """Run one opt-in reader enrichment stage.

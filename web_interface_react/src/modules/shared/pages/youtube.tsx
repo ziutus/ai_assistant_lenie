@@ -1,6 +1,7 @@
 import React from "react";
 import CollapsibleSection from "../components/CollapsibleSection/collapsibleSection";
 import TranscriptChaptersSuggest from "../components/TranscriptChaptersSuggest/transcriptChaptersSuggest";
+import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
 import SkillCommand from "../components/SkillCommand";
 import ChapterBoundariesPanel from "../components/ChapterBoundariesPanel/chapterBoundariesPanel";
 import { renderMarkdown } from "./read";
@@ -218,6 +219,10 @@ const Youtube = () => {
           📖 Flow pracy z tekstem (dokumentacja)
         </a>
       </div>
+      {id && (
+        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id}
+          refreshKey={`${formik.values.text?.length ?? 0}|${formik.values.chapter_list?.length ?? 0}|${isLoading || chapterEditorBusy}`} />
+      )}
       <form onSubmit={formik.handleSubmit} style={{ maxWidth: "800px" }}>
         {id && (
           <>
