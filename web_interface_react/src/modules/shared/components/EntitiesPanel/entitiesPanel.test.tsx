@@ -1065,16 +1065,18 @@ it("explains a network error on entity detection with target, source and a copya
   expect(screen.getByRole("button", { name: "Kopiuj szczegóły" })).toBeTruthy();
 });
 
-it("draws page-owned extraActions in the action row between the geopolitics button and Edytuj", async () => {
-  render(<MemoryRouter><EntitiesPanel docId={11205} extraActions={<button type="button">Akcja strony</button>} /></MemoryRouter>);
+it("groups its own and the page's document actions into labelled rows", async () => {
+  render(<MemoryRouter><EntitiesPanel docId={11205} actionGroups={{
+    detection: <button type="button">Wykrycie strony</button>,
+    analysis: <button type="button">Analiza strony</button>,
+    text: <button type="button">Tekst strony</button>,
+  }} /></MemoryRouter>);
   await screen.findByRole("button", { name: place.text });
-  const labels = screen.getAllByRole("button").map((button) => button.textContent);
-  const geopolitics = labels.indexOf("Zaproponuj relacje geopolityczne");
-  const extra = labels.indexOf("Akcja strony");
-  const edit = labels.indexOf("Edytuj");
-  expect(geopolitics).toBeGreaterThan(-1);
-  expect(extra).toBe(geopolitics + 1);
-  expect(edit).toBe(extra + 1);
+  const buttons = (name: string) => Array.from(screen.getByRole("group", { name }).querySelectorAll("button"))
+    .map((button) => button.textContent);
+  expect(buttons("Wykrywanie")).toEqual(["Wykryj osoby, miejsca i obiekty", "Wykryj państwa", "Wykrycie strony"]);
+  expect(buttons("Analizy")).toEqual(["Analiza strony", "Zaproponuj relacje geopolityczne"]);
+  expect(buttons("Tekst i edycja")).toEqual(["Tekst strony", "Edytuj"]);
 });
 
 it("proposes geopolitical events with the default model, reports the cost and keeps the panel busy meanwhile", async () => {

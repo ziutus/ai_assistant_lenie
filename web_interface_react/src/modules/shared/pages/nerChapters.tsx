@@ -6,7 +6,7 @@ import { AuthorizationContext } from "../context/authorizationContext";
 import EntitiesPanel, { type EntitiesByType, type EntityItem } from "../components/EntitiesPanel/entitiesPanel";
 import ChannelBadge from "../components/ChannelBadge";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
-import { ANALYSES, AnalysisOutcome, DocumentAnalysesBar, useChapterAnalyses, type AnalysisKind } from "../components/ChapterAnalyses/chapterAnalyses";
+import { ANALYSES, AnalysisOutcome, DocumentAnalysisButtons, DocumentAnalysisStatus, useChapterAnalyses, type AnalysisKind } from "../components/ChapterAnalyses/chapterAnalyses";
 import ChapterDescriptionsPanel, { ChapterDescriptionsButton } from "../components/ChapterDescriptionsPanel/chapterDescriptionsPanel";
 import ChapterEventsPanel, { ChapterEventsDetectButton, type DatedEventMark } from "../components/ChapterEventsPanel/chapterEventsPanel";
 import ChapterRegionDictionary from "../components/ChapterRegionDictionary/chapterRegionDictionary";
@@ -689,6 +689,12 @@ const NerChapters = () => {
     };
   });
   const lastPosition = Math.max(0, ...sections.map((section) => section.position));
+  const analysablePositions = chapters.filter((item) => item.type === "TEMAT" && item.section.sentence_count > 0)
+    .map((item) => item.section.position);
+  const documentAnalysisButtons = (analysisKinds: AnalysisKind[]) => id && (
+    <DocumentAnalysisButtons kinds={analysisKinds} analyses={analyses} positions={analysablePositions}
+      disabled={merging || paragraphizing !== null || eventsBusyFor !== null} />
+  );
 
   // The chapter's buttons. A content chapter shows them as ONE bar (wrapping onto two rows if needed) at the top of its
   // right-hand column; a skipped chapter has no such column, so its merge buttons stay in the header row.
@@ -914,25 +920,25 @@ const NerChapters = () => {
               onClose={closeSelectionMenu}
               onAdded={(message) => { setSelectionMenu(null); setAddedMessage(message); setPanelKey((current) => current + 1); setVersion((current) => current + 1); }} />
           )}
-          {id && !noText && sections.length > 0 && (
-            <DocumentAnalysesBar analyses={analyses} disabled={merging || paragraphizing !== null || eventsBusyFor !== null}
-              positions={chapters.filter((item) => item.type === "TEMAT" && item.section.sentence_count > 0)
-                .map((item) => item.section.position)} />
-          )}
           <EntitiesPanel
             docId={id}
             hideCountriesRow={chapterMode}
             headerExtra={chaptered ? scopeSwitch : null}
             externalDisabled={paragraphizing !== null}
             onBusyChange={setPanelBusy}
-            extraActions={sections.some((section) => section.position >= 1) ? (
+            actionGroups={noText || sections.length === 0 ? undefined : {
+              detection: documentAnalysisButtons(["offices"]),
+              analysis: documentAnalysisButtons(["events", "tone", "period"]),
+              text: sections.some((section) => section.position >= 1) && (
               <button className="button" type="button" disabled={merging || paragraphizing !== null || detectionBusy}
                 title={detectionBusy ? "Poczekaj, aż skończy się wykrywanie w tym dokumencie"
                   : "Bielik wybiera granice akapitów w każdym rozdziale; tekst się nie zmienia"}
                 onClick={() => void paragraphizeAll()}>
                 {paragraphizing === "all" ? "⏳ Dzielę cały tekst na akapity…" : "¶ Podziel cały tekst na akapity"}
               </button>
-            ) : null}
+              ),
+              status: <DocumentAnalysisStatus analyses={analyses} />,
+            }}
             refreshKey={panelKey}
             onShowInText={showInText}
             onDescribeEvent={setDescribing}

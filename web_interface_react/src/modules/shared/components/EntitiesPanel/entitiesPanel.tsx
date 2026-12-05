@@ -597,7 +597,7 @@ const EntitiesPanel = ({
   countries: providedCountries,
   hideCountriesRow = false,
   headerExtra,
-  extraActions,
+  actionGroups,
   refreshKey = 0,
   chapterRenderer,
   onShowInText,
@@ -651,9 +651,9 @@ const EntitiesPanel = ({
   hideCountriesRow?: boolean;
   // Page-owned controls drawn at the end of the header row (e.g. the whole-document / single-chapter switch on /ner/:id).
   headerExtra?: React.ReactNode;
-  // Page-owned action buttons drawn in the same row as "Wykryj …" / "Zaproponuj relacje geopolityczne", just before
-  // "Edytuj" (e.g. "Podziel cały tekst na akapity" on /ner/:id). Unlike headerExtra they sit with the other actions.
-  extraActions?: React.ReactNode;
+  // Page-owned actions (/ner/:id). When set, the header shows ALL actions in one block of labelled rows - the
+  // panel's own buttons and the host's - instead of the single button row: "Wykrywanie", "Analizy", "Tekst i edycja".
+  actionGroups?: { detection?: React.ReactNode; analysis?: React.ReactNode; text?: React.ReactNode; status?: React.ReactNode };
 }) => {
   const { apiKey, apiUrl } = React.useContext(AuthorizationContext);
   const [entities, setEntities] = React.useState<EntitiesByType | null>(null);
@@ -2224,8 +2224,9 @@ const EntitiesPanel = ({
           })}
         </div>
       )}
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <strong>Osoby, miejsca i obiekty (NER)</strong>
+      {(() => {
+        const detectButtons = (
+          <>
         <button className={"button"} type="button" disabled={isRefreshing || isDetectingCountries || isProposingGeopolitics || enrichmentActive || externalDisabled} onClick={handleRefresh}>
           {isRefreshing ? "Wykrywam..." : "Wykryj osoby, miejsca i obiekty"}
         </button>
@@ -2234,20 +2235,44 @@ const EntitiesPanel = ({
           onClick={handleDetectCountries}>
           {isDetectingCountries ? "Wykrywam państwa..." : "Wykryj państwa"}
         </button>
+          </>
+        );
+        const geopoliticsButton = (
         <button className={"button"} type="button"
           title="Model (domyślny z strony Geopolityka) tylko proponuje wydarzenia i zmiany relacji między państwami; nic nie trafia na mapę bez Twojego zatwierdzenia."
           disabled={isRefreshing || isDetectingCountries || isProposingGeopolitics || enrichmentActive || externalDisabled}
           onClick={handleProposeGeopolitics}>
           {isProposingGeopolitics ? "Analizuję geopolitykę..." : "Zaproponuj relacje geopolityczne"}
         </button>
-        {extraActions}
-        {!isEmpty && (
+        );
+        const editButton = !isEmpty && (
           <button className={"button"} type="button" onClick={() => { setRenameFor(null); setEditMode(!editMode); setMergeFor(null); setOrgMergeFor(null); setPlaceMergeFor(null); setAliasFor(null); setExcludeFor(null); setDeleteFor(null); }}>
             {editMode ? "Zakończ edycję" : "Edytuj"}
           </button>
-        )}
-        {headerExtra}
-      </div>
+        );
+        const title = <strong>Osoby, miejsca i obiekty (NER)</strong>;
+        const rowStyle: React.CSSProperties = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 };
+        if (!actionGroups) {
+          return <div style={rowStyle}>{title}{detectButtons}{geopoliticsButton}{editButton}{headerExtra}</div>;
+        }
+        const row = (label: string, buttons: React.ReactNode) => (
+          <div role="group" aria-label={label} style={{ ...rowStyle, gap: 6, marginTop: 6 }}>
+            <span style={{ minWidth: 110, color: "#475569" }}>{label}:</span>
+            {buttons}
+          </div>
+        );
+        return (
+          <div>
+            <div style={rowStyle}>{title}{headerExtra}</div>
+            <div role="group" aria-label="Akcje dla całego dokumentu">
+              {row("Wykrywanie", <>{detectButtons}{actionGroups.detection}</>)}
+              {row("Analizy", <>{actionGroups.analysis}{geopoliticsButton}</>)}
+              {row("Tekst i edycja", <>{actionGroups.text}{editButton}</>)}
+            </div>
+            {actionGroups.status}
+          </div>
+        );
+      })()}
       {/* The result of an action sits right under the buttons that started it: on /ner/:id this panel also holds every
           chip, so a message at the very bottom was several screens away. The polite live region stays mounted (a region
           that appears together with its text is often not announced); an error with technical details is a role="alert". */}

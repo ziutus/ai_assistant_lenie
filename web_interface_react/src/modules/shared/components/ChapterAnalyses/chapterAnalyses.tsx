@@ -41,8 +41,6 @@ export const ANALYSES: Record<AnalysisKind, AnalysisDefinition> = {
   },
 };
 
-export const ANALYSIS_KINDS = Object.keys(ANALYSES) as AnalysisKind[];
-
 /** `"all"` = every content chapter of the document, a number = that one chapter. */
 export type AnalysisScope = "all" | number;
 
@@ -163,15 +161,16 @@ export const AnalysisOutcome = ({ result, scope }: { result: AnalysisResult | nu
   ) : null
 );
 
-interface DocumentBarProps {
+interface DocumentButtonsProps {
+  kinds: AnalysisKind[];
   positions: number[];
   analyses: ReturnType<typeof useChapterAnalyses>;
   disabled: boolean;
 }
 
-/** The "whole document" row of analysis buttons on `/ner/:id`. */
-export const DocumentAnalysesBar = ({ positions, analyses, disabled }: DocumentBarProps) => {
-  const { running, result, run, cancel } = analyses;
+/** Whole-document analysis buttons on `/ner/:id`; the host places them among its other document actions. */
+export const DocumentAnalysisButtons = ({ kinds, positions, analyses, disabled }: DocumentButtonsProps) => {
+  const { running, run } = analyses;
   const start = (kind: AnalysisKind) => {
     const { operation, usesModel } = ANALYSES[kind];
     if (!window.confirm(
@@ -182,16 +181,21 @@ export const DocumentAnalysesBar = ({ positions, analyses, disabled }: DocumentB
     void run(kind, "all", positions);
   };
   return (
-    <div style={{ marginBottom: 8 }}>
-      <div role="group" aria-label="Analizy całego dokumentu"
-        style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-        <strong>Analizy całego dokumentu:</strong>
-        {ANALYSIS_KINDS.map((kind) => (
-          <button key={kind} type="button" title={ANALYSES[kind].title}
-            disabled={disabled || running !== null || positions.length === 0}
-            onClick={() => start(kind)}>{ANALYSES[kind].label}</button>
-        ))}
-      </div>
+    <>
+      {kinds.map((kind) => (
+        <button key={kind} className="button" type="button" title={ANALYSES[kind].title}
+          disabled={disabled || running !== null || positions.length === 0}
+          onClick={() => start(kind)}>{ANALYSES[kind].label}</button>
+      ))}
+    </>
+  );
+};
+
+/** Progress and outcome of a whole-document run. */
+export const DocumentAnalysisStatus = ({ analyses }: { analyses: ReturnType<typeof useChapterAnalyses> }) => {
+  const { running, result, cancel } = analyses;
+  return (
+    <>
       {running?.scope === "all" && (
         <p role="status" aria-busy="true" style={{ margin: "4px 0", fontSize: "0.85em" }}>
           ⏳ {ANALYSES[running.kind].operation}: rozdział {running.done + 1} z {running.total}. Nie zamykaj tej strony.{" "}
@@ -199,6 +203,6 @@ export const DocumentAnalysesBar = ({ positions, analyses, disabled }: DocumentB
         </p>
       )}
       <AnalysisOutcome result={result} scope="all" />
-    </div>
+    </>
   );
 };

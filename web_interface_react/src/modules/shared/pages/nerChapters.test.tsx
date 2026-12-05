@@ -16,11 +16,14 @@ vi.mock("../components/AnalysisProgressBar/analysisProgressBar", () => ({ defaul
 vi.mock("../components/EntitiesPanel/entitiesPanel", async () => {
   const React = await import("react");
   return {
-    default: ({ chapterRenderer, onEntitiesChanged, onShowInText, onDescribeEvent, onMergeProducts, mentionMenu, hideCountriesRow, headerExtra, extraActions, externalDisabled, onBusyChange }: any) => {
+    default: ({ chapterRenderer, onEntitiesChanged, onShowInText, onDescribeEvent, onMergeProducts, mentionMenu, hideCountriesRow, headerExtra, actionGroups, externalDisabled, onBusyChange }: any) => {
       React.useEffect(() => { onEntitiesChanged?.(); }, []);
       return <div data-testid="panel" data-hide-countries={hideCountriesRow ? "yes" : "no"}
         data-external-disabled={externalDisabled ? "yes" : "no"}>
-        {extraActions}
+        <div role="group" aria-label="Akcje dla całego dokumentu">
+          {actionGroups?.detection}{actionGroups?.analysis}{actionGroups?.text}
+        </div>
+        {actionGroups?.status}
         {headerExtra}
         <button onClick={() => onEntitiesChanged?.()}>zmień encje</button>
         <button onClick={() => onBusyChange?.(true)}>panel zajęty</button>
@@ -1021,7 +1024,7 @@ it("runs a whole-document analysis chapter by chapter, skipping advertisement ch
   vi.stubGlobal("confirm", vi.fn(() => true));
   vi.mocked(axios.post).mockResolvedValue({ data: { status: "success" } });
   await open();
-  const row = within(screen.getByRole("group", { name: "Analizy całego dokumentu" }));
+  const row = within(screen.getByRole("group", { name: "Akcje dla całego dokumentu" }));
   fireEvent.click(row.getByRole("button", { name: /Oceń ton/ }));
   await screen.findByText(/Ocena tonu: gotowe rozdziały 2 z 2/);
   expect(vi.mocked(axios.post).mock.calls.map(([url, body]) => [url, body])).toEqual([
@@ -1033,7 +1036,7 @@ it("runs a whole-document analysis chapter by chapter, skipping advertisement ch
 it("does nothing when the whole-document analysis is not confirmed", async () => {
   vi.stubGlobal("confirm", vi.fn(() => false));
   await open();
-  fireEvent.click(within(screen.getByRole("group", { name: "Analizy całego dokumentu" }))
+  fireEvent.click(within(screen.getByRole("group", { name: "Akcje dla całego dokumentu" }))
     .getByRole("button", { name: /Wykryj wydarzenia/ }));
   expect(axios.post).not.toHaveBeenCalled();
 });
