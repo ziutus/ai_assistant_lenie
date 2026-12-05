@@ -3,7 +3,7 @@
 Endpoints (x-api-key required via the global before_request; writes are blocked for read_only keys there):
   GET  /geo_event_kinds, /geo_event_roles            — dictionaries with Polish labels (kinds: DB table only)
   POST /geo_event_kinds                              — {code, label, sort_order?}: add a kind, service key
-  GET  /world_events?q=&kind=&status=&country=&with_countries=&limit=&offset=
+  GET  /world_events?q=&kind=&status=&country=&with_countries=&year_from=&year_to=&limit=&offset=
                                                      — canonical events with the documents that mention them
   GET  /world_events/unlinked?q=&limit=&offset=      — named-event mentions not linked to any event, with suggestions
   GET  /world_events/candidates?name=                — events a name may mean (alias first, then similar)
@@ -231,6 +231,8 @@ def get_world_events():
             status=request.args.get("status") or None,
             with_countries=_flag("with_countries"),
             country_id=country_id,
+            year_from=request.args.get("year_from"),
+            year_to=request.args.get("year_to"),
             limit=_int_arg("limit", 50, 200) or 50,
             offset=_int_arg("offset", 0, 1_000_000),
         )

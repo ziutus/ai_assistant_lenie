@@ -69,6 +69,32 @@ def test_countries_and_axes(client):
     assert set(axes[0]["scale"]) == {"-2", "-1", "0", "1", "2"}
 
 
+def test_historical_country_is_available_as_an_event_participant(client):
+    body = {"name_pl": "Królestwo Prus", "aliases": ["Prusy"], "valid_from": "1701", "valid_to": "1918-11"}
+    response = client.post("/countries/historical", json=body)
+    assert response.status_code == 201
+    country = response.get_json()["country"]
+    assert country["slug"] == "krolestwo-prus"
+    assert country["entity_kind"] == "historical"
+    assert country["map_code"] is None
+    assert country["aliases"] == ["Prusy"]
+    assert (country["valid_from"], country["valid_to"]) == ("1701", "1918-11")
+    assert client.post("/countries/historical", json=body).status_code == 409
+    assert client.post("/countries/historical", json={**body, "valid_from": "1920"}).status_code == 400
+    assert country not in client.get("/countries").get_json()["countries"]
+    assert country in client.get("/countries?include_historical=1").get_json()["countries"]
+
+    entry = client.post("/geo_events", json={
+        "title": "Publikacja depeszy emskiej", "event_date": "1870-07-13", "kind": "diplomatic",
+        "participants": [{"type": "country", "ref": "krolestwo-prus", "role": "actor"}],
+    })
+    assert entry.status_code == 201
+    event = entry.get_json()["event"]
+    assert event["participants"] == [{"type": "country", "country": country, "role": "actor"}]
+    assert client.get("/geo_events?country=krolestwo-prus&year_from=1870&year_to=1870").get_json()["total"] == 1
+    assert client.get("/geo_events?year_from=1871").get_json()["total"] == 0
+
+
 def test_proposal_lifecycle_through_http(client):
     created = _relation(client)
     assert created.status_code == 201

@@ -8,7 +8,28 @@ import WorldEventWebEnrichDialog from "../WorldEventWebEnrichDialog/worldEventWe
 
 export interface Kind { code: string; label: string }
 export interface Role { code: string; label: string }
-export interface CountryRef { id: number; slug: string; name_pl: string }
+export interface CountryRef {
+  id: number;
+  slug: string;
+  name_pl: string;
+  entity_kind?: string;
+  aliases?: string[];
+  valid_from?: string | null;
+  valid_to?: string | null;
+}
+
+export const countryLabel = (country: CountryRef) => {
+  if (country.entity_kind !== "historical") return country.name_pl;
+  const alias = country.aliases?.[0];
+  const dates = country.valid_from || country.valid_to
+    ? `${country.valid_from ?? "?"}–${country.valid_to ?? "?"}` : "historyczne";
+  return `${country.name_pl} (${alias ? `${alias}, ` : ""}${dates})`;
+};
+
+const isBefore = (left: string, right: string) => {
+  const precision = Math.min(left.length, right.length);
+  return left.slice(0, precision) < right.slice(0, precision);
+};
 export interface Participant {
   type: "country" | "organization" | "person";
   role: string;
@@ -117,6 +138,15 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
   };
 
   const rolesFor = participant.type === "person" ? roles.filter((r) => r.code !== "location") : roles;
+  const historical = countries.filter((country) => country.entity_kind === "historical");
+  const start = event.event_date;
+  const matchingHistorical = start ? historical.filter((country) => {
+    const end = event.event_date_end ?? start;
+    return (!country.valid_to || !isBefore(country.valid_to, start))
+      && (event.is_ongoing || !country.valid_from || !isBefore(end, country.valid_from))
+      && (country.valid_from || country.valid_to);
+  }) : [];
+  const otherHistorical = historical.filter((country) => !matchingHistorical.includes(country));
 
   return (
     <li style={{ padding: "8px 10px", marginBottom: 8, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
@@ -213,7 +243,15 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
             {participant.type === "country"
               ? <select aria-label="Kraj uczestnika" value={participant.ref} onChange={(e) => setParticipant({ ...participant, ref: e.target.value })}>
                 <option value="">— kraj —</option>
-                {countries.map((c) => <option key={c.id} value={c.slug}>{c.name_pl}</option>)}
+                {matchingHistorical.length > 0 && <optgroup label="Państwa historyczne z okresu wydarzenia">
+                  {matchingHistorical.map((c) => <option key={c.id} value={c.slug}>{countryLabel(c)}</option>)}
+                </optgroup>}
+                <optgroup label="Współczesny katalog">
+                  {countries.filter((c) => c.entity_kind !== "historical").map((c) => <option key={c.id} value={c.slug}>{c.name_pl}</option>)}
+                </optgroup>
+                {otherHistorical.length > 0 && <optgroup label="Pozostałe państwa historyczne">
+                  {otherHistorical.map((c) => <option key={c.id} value={c.slug}>{countryLabel(c)}</option>)}
+                </optgroup>}
               </select>
               : <input aria-label="Uczestnik (id lub dokładna nazwa)" placeholder="id lub dokładna nazwa z rejestru" value={participant.ref}
                 onChange={(e) => setParticipant({ ...participant, ref: e.target.value })} />}

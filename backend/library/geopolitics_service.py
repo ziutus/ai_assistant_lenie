@@ -10,6 +10,7 @@ transaction; the exclusion constraint of migration d7e1a4b9c205 is the concurren
 backstop.
 """
 
+import calendar
 import datetime
 import hashlib
 import re
@@ -34,6 +35,7 @@ from library.db.models import (
     Organization,
     Person,
 )
+from library.partial_dates import format_partial_date
 
 # axis -> (label, what -2 and +2 mean). Scores are -2..+2 on every axis.
 AXES: dict[str, dict] = {
@@ -181,13 +183,16 @@ def validate_confidence(confidence) -> float:
 # --- countries ---------------------------------------------------------------
 
 
-def list_countries(session) -> list[dict]:
-    rows = session.scalars(select(Country).where(Country.active.is_(True)).order_by(Country.name_pl)).all()
+def list_countries(session, *, include_historical: bool = False) -> list[dict]:
+    query = select(Country).where(Country.active.is_(True))
+    if not include_historical:
+        query = query.where(Country.entity_kind != "historical")
+    rows = session.scalars(query.order_by(Country.name_pl)).all()
     return [country_to_dict(row) for row in rows]
 
 
 def country_to_dict(country: Country) -> dict:
-    return {
+    data = {
         "id": country.id,
         "slug": country.slug,
         "name_pl": country.name_pl,
@@ -195,6 +200,47 @@ def country_to_dict(country: Country) -> dict:
         "map_code": country.map_code,
         "entity_kind": country.entity_kind,
     }
+    if country.entity_kind == "historical":
+        data.update(
+            aliases=country.aliases or [],
+            valid_from=format_partial_date(country.valid_from, country.valid_from_precision),
+            valid_to=format_partial_date(country.valid_to, country.valid_to_precision),
+        )
+    return data
+
+
+def create_historical_country(session, data: dict) -> Country:
+    name = data.get("name_pl")
+    if not isinstance(name, str) or not 1 <= len(name := normalize_text(name)) <= 120:
+        raise GeopoliticsError("Podaj nazwę państwa o długości do 120 znaków.")
+    slug = data.get("slug") or search_key(name).replace(" ", "-")
+    if not isinstance(slug, str) or len(slug) > 80 or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+        raise GeopoliticsError("Identyfikator państwa może zawierać małe litery ASCII, cyfry i łączniki.")
+    aliases = data.get("aliases", [])
+    if not isinstance(aliases, list) or not all(isinstance(a, str) and 1 <= len(normalize_text(a)) <= 120 for a in aliases):
+        raise GeopoliticsError("Podaj aliasy jako listę nazw o długości do 120 znaków.")
+    try:
+        start, start_precision = parse_optional_date(data.get("valid_from"))
+        end, end_precision = parse_optional_date(data.get("valid_to"))
+    except GeopoliticsError as exc:
+        raise GeopoliticsError("Podaj datę istnienia w formacie RRRR, RRRR-MM lub RRRR-MM-DD.") from exc
+    if end_precision == "year":
+        end = end.replace(month=12, day=31)
+    elif end_precision == "month":
+        end = end.replace(day=calendar.monthrange(end.year, end.month)[1])
+    if start and end and start > end:
+        raise GeopoliticsError("Koniec istnienia państwa musi przypadać po jego początku lub w tym samym dniu.")
+    country = Country(
+        slug=slug, name_pl=name, entity_kind="historical",
+        aliases=list(dict.fromkeys(normalize_text(a) for a in aliases)),
+        valid_from=start, valid_to=end, valid_from_precision=start_precision, valid_to_precision=end_precision,
+    )
+    session.add(country)
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        raise GeopoliticsError("Państwo o tym identyfikatorze już istnieje.", 409) from exc
+    return country
 
 
 def resolve_country(session, ref) -> Country:
@@ -619,6 +665,8 @@ def list_events(
     q: str | None = None,
     with_countries: bool | None = None,
     undated: bool | None = None,
+    year_from: str | None = None,
+    year_to: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[GeoEvent], int]:
@@ -642,6 +690,18 @@ def list_events(
         query = query.where(GeoEvent.event_date.is_(None))
     elif undated is False:
         query = query.where(GeoEvent.event_date.is_not(None))
+    if year_from or year_to:
+        if any(value and not re.fullmatch(r"[0-9]{1,4}", value) for value in (year_from, year_to)):
+            raise GeopoliticsError("Podaj lata z zakresu od 1 do 9999.")
+        first_year, last_year = int(year_from or 1), int(year_to or 9999)
+        if not 1 <= first_year <= last_year <= 9999:
+            raise GeopoliticsError("Podaj poprawny zakres lat od 1 do 9999.")
+        query = query.where(GeoEvent.event_date <= datetime.date(last_year, 12, 31))
+        if year_from:
+            query = query.where(or_(
+                GeoEvent.is_ongoing,
+                func.coalesce(GeoEvent.event_date_end, GeoEvent.event_date) >= datetime.date(first_year, 1, 1),
+            ))
     if q and search_key(q):
         needle = f"%{search_key(q)}%"
         query = query.where(
