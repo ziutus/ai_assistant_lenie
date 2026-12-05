@@ -9,6 +9,7 @@ import { buildObsidianNoteUrl } from "../utils/obsidian";
 import { toOpenableSourceUrl } from "../utils/sourceUrl";
 import ChannelBadge from "../components/ChannelBadge";
 import SkillHint from "../components/SkillHint";
+import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -2557,6 +2558,10 @@ const Chunks = () => {
         </button>
         <div style={{ marginLeft: "auto" }}><ReaderIdentityBadge identity={identity} /></div>
       </div>
+
+      {id && (docType === "youtube" || docType === "movie") &&
+        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={`/${docType}/${id}`}
+          refreshKey={`${selectedRun}|${chunks.length}|${docProcessingStatus}|${jobStatus}|${enrichingStage}|${reanalyzingAll}`} />}
 
       <p style={{ margin: "0 0 12px", fontSize: "0.85em", color: "#64748b", maxWidth: 900 }}>
         <strong>Czym jest chunk?</strong> Chunk to spójny fragment dokumentu dotyczący jednego tematu

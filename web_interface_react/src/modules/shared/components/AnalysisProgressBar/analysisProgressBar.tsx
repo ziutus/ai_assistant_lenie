@@ -18,8 +18,10 @@ interface Props {
   docId: string;
   /** Changes when the page saved something that may move a stage. */
   refreshKey?: string;
-  /** Set on the NER review: the editor page of the document, where the first three stages are done. */
+  /** The editor page of the document, where the first three stages are done; unset on the editor itself. */
   editorPath?: string;
+  /** Set on the NER review, which then needs no link to itself. */
+  onNerPage?: boolean;
 }
 
 const STATE_ICON = { done: "✓", partial: "◐", todo: "○" };
@@ -28,7 +30,7 @@ const STATE_NAME = { done: "zrobione", partial: "częściowo", todo: "do zrobien
 const ON_NER_PAGE = new Set(["countries", "ner", "time_periods", "events", "tones"]);
 
 /** Stages of the text analysis as a row of arrows; a click shows the detail and lets the reader mark the stage. */
-const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath }: Props) => {
+const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, onNerPage }: Props) => {
   const [stages, setStages] = React.useState<ProgressStage[]>([]);
   const [selected, setSelected] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
@@ -107,7 +109,7 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath }: 
           <strong>{shown.label}</strong>
           <span>{STATE_NAME[shown.state]} — {shown.detail}</span>
           {shown.marked_at && <span>oznaczone ręcznie {shown.marked_at.slice(0, 10)}</span>}
-          {!editorPath && ON_NER_PAGE.has(shown.key) && <NavLink to={`/ner/${docId}`}>Przejdź do przeglądu NER →</NavLink>}
+          {!onNerPage && ON_NER_PAGE.has(shown.key) && <NavLink to={`/ner/${docId}`}>Przejdź do przeglądu NER →</NavLink>}
           {editorPath && !ON_NER_PAGE.has(shown.key) && <NavLink to={editorPath}>Przejdź do edytora →</NavLink>}
           {(shown.marked_at || shown.state !== "done") && (
             <button type="button" disabled={saving} onClick={() => void mark(shown, !shown.marked_at)}>

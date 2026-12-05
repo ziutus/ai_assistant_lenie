@@ -773,7 +773,7 @@ const NerChapters = () => {
         {" · "}<Link to={`/read/${id}`}>Czytnik</Link>
       </div>
       {id && (doc?.document_type === "youtube" || doc?.document_type === "movie") &&
-        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath}
+        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath} onNerPage
           refreshKey={`${version}|${sectionsVersion}|${panelKey}|${panelBusy}|${eventsBusyFor}|${paragraphizing}`} />}
       {(doc?.document_type === "youtube" || doc?.document_type === "movie") &&
         <TranscriptSpellcheckPanel key={id} docId={id} onApplied={() => { setPanelKey((c) => c + 1); setVersion((c) => c + 1); }} />}

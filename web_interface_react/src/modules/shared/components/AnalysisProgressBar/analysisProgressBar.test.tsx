@@ -38,7 +38,7 @@ test("shows the stages, highlights the first unfinished one and marks it by hand
 
 test("on the NER review it links to the editor and reloads after an analysis", async () => {
   mocked.get.mockResolvedValue({ data: { stages: [stage("formatting", "Formatowanie transkrypcji", "todo")] } });
-  render(<MemoryRouter><AnalysisProgressBar apiUrl="http://api" apiKey="k" docId="5" editorPath="/youtube/5" /></MemoryRouter>);
+  render(<MemoryRouter><AnalysisProgressBar apiUrl="http://api" apiKey="k" docId="5" editorPath="/youtube/5" onNerPage /></MemoryRouter>);
 
   fireEvent.click(await screen.findByRole("button", { name: "Formatowanie transkrypcji: do zrobienia" }));
   expect(screen.getByRole("link").getAttribute("href")).toBe("/youtube/5");
