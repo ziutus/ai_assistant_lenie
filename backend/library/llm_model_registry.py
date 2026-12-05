@@ -26,6 +26,7 @@ _TASKS = {
     "organization_description", "tool_tags", "content_group_suggestion", "transcript_chapters", "geopolitics",
     "world_event_web_enrich", "relation_extraction",
     "transcript_spellcheck",  # speech-to-text slips found by the dictionary (library/transcript_spellcheck.py)
+    "entity_research",  # person name and description from pasted source material
     "chapter_analysis",  # tone, historical period and dated events of one chapter (library/chapter_analysis_model.py)
 }
 

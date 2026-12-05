@@ -295,10 +295,18 @@ other chips had; they now use the same menus. Actions that need a page-owned for
 | Event name | yes | person, organization, place, product, concept | "× Usuń encję" | "Dodaj opis wydarzenia…" / "Opis wydarzenia…", "Dodaj do rejestru wydarzeń…" — or, once the name is linked (`registry_event` in the item, 🔗 on the chip), "🔗 W rejestrze: #N …" (opens `/world-events`), "Zmień powiązanie z rejestrem…" (the dialog unlinks the old event first) and "Odłącz od wydarzenia z rejestru" (`POST /world_events/mentions/unlink` for this document) |
 | Country | — | — | — | none: a read-only row derived from places and `kraj-*` tags |
 
-The research action accepts pasted source text. `POST /website_entities/:id/research_description` drafts
+The research action accepts pasted source text. Above the draft button it reuses `ChapterModelPicker` and
+`useChapterModel` with `/entity_research/model`, initially open and preselected to the household default,
+showing prices/context and disabled unavailable models. The shared save/reset buttons remember the household
+choice. POST sends the selected `model`; if loading fails it omits it and uses the server default. PUT saves
+only the reviewed text, without a model. `POST /website_entities/:id/research_description` drafts
 an editable proposal. Save appends it to the person's long description or the place's registry note
-through `PUT` on the same endpoint. An unlinked person requires a full name, which is resolved or
-created in the same transaction as the save.
+through `PUT` on the same endpoint. An unlinked person's name can be left empty when drafting:
+the model proposes a full nominative name from the pasted material, checked against the mention.
+POST returns `name` (null when unavailable or not requested). The UI fills only an empty name field
+without clearing the draft; manual name edits still clear it. Saving requires a full name, which is
+resolved or created in the same transaction as the save. The dialog uses an explicit auto margin
+to stay centered despite the global margin reset.
 
 All targets in "Change type to" live in one `Zmień na…` submenu (`retypeSubmenu`); children are the target types without the chip's own type.
 

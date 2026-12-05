@@ -7,6 +7,12 @@ import pytest
 pytest.importorskip("sqlalchemy")
 pytest.importorskip("flask")
 
+@pytest.fixture(autouse=True)
+def research_default():
+    with patch("library.entity_research_model.default_model", return_value="research-model"):
+        yield
+
+
 API_HEADERS = {"x-api-key": "test-api-key"}
 
 
@@ -322,6 +328,86 @@ def test_person_real_name(client, case, expected):
         session.commit.assert_not_called()
 
 
+@pytest.mark.parametrize("provided_name", [None, "", "  "])
+@pytest.mark.parametrize("proposal", ["Piotr Czajkowski", None, RuntimeError("failed")])
+def test_research_draft_proposes_missing_name(client, provided_name, proposal):
+    from library.db.models import DocumentEntity
+
+    entity = DocumentEntity(id=1, document_id=42, entity_type="persName", entity_text="Czajkowskiego")
+    session = MagicMock()
+    session.get.return_value = entity
+    body = {"kind": "person", "mention": entity.entity_text, "source": "Materiał."}
+    if provided_name is not None:
+        body["name"] = provided_name
+    with patch("server.get_scoped_session", return_value=session), patch(
+        "library.entity_research.linked_person_id", return_value=None,
+    ), patch("library.entity_research.draft_person_name") as propose, patch(
+        "library.entity_research.draft_description", return_value="Opis.",
+    ) as draft:
+        if isinstance(proposal, Exception):
+            propose.side_effect = proposal
+        else:
+            propose.return_value = proposal
+        response = client.post("/website_entities/1/research_description", headers=API_HEADERS, json=body)
+    accepted = proposal if isinstance(proposal, str) else None
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "success", "description": "Opis.", "name": accepted}
+    propose.assert_called_once_with("Czajkowskiego", "Materiał.", model="research-model")
+    draft.assert_called_once_with("persName", accepted or "Czajkowskiego", "Materiał.", model="research-model")
+    session.add.assert_not_called()
+    session.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("kind", ["typed", "linked", "place", "save"])
+def test_research_skips_name_lookup(client, kind):
+    from library.db.models import DocumentEntity, Person
+
+    entity = DocumentEntity(id=1, document_id=42, entity_type="placeName" if kind == "place" else "persName",
+                            entity_text="Czajkowskiego")
+    person = Person(id=9, canonical_name="Piotr Czajkowski")
+    session = MagicMock()
+    session.get.side_effect = lambda model, key, **kw: person if model is Person else entity
+    body = {"kind": "place" if kind == "place" else "person", "mention": entity.entity_text,
+            "person_id": 9 if kind == "linked" else None, "source": "Materiał.", "description": "Opis."}
+    if kind == "typed":
+        body["name"] = "Jan Czajkowski"
+    with patch("server.get_scoped_session", return_value=session), patch(
+        "library.entity_research.linked_person_id", return_value=body["person_id"],
+    ), patch("library.entity_research.draft_person_name") as propose, patch(
+        "library.entity_research.draft_description", return_value="Opis.",
+    ) as draft:
+        response = (client.put if kind == "save" else client.post)(
+            "/website_entities/1/research_description", headers=API_HEADERS, json=body)
+    assert response.status_code == (400 if kind == "save" else 200)
+    propose.assert_not_called()
+    session.commit.assert_not_called()
+    if kind == "save":
+        draft.assert_not_called()
+    else:
+        assert response.get_json()["name"] is None
+        expected = "Jan Czajkowski" if kind == "typed" else person.canonical_name if kind == "linked" else entity.entity_text
+        draft.assert_called_once_with(entity.entity_type, expected, "Materiał.", model="research-model")
+
+
+@pytest.mark.parametrize("answer,expected", [
+    ("Piotr Czajkowski", "Piotr Czajkowski"), ("BRAK", None), ("", None),
+    ("Czajkowski", None), ("Jan Kowalski", None), ("Piotr\nCzajkowski", None),
+    ("Piotr\rCzajkowski", None), ("Piotr Czajkowski a b c d e", None),
+    ("Piotr Czajkowski " + "a" * 500, None),
+])
+def test_research_name_validation(answer, expected):
+    from library.entity_research import draft_person_name
+
+    with patch("library.ai.ai_ask", return_value=MagicMock(response_text=answer)) as ask, patch(
+        "library.article_tagging._tagging_model", return_value="test-model",
+    ):
+        assert draft_person_name("Czajkowskiego", "Piotr Czajkowski był kompozytorem.") == expected
+    assert ask.call_args.kwargs == {"model": "test-model", "temperature": 0.0,
+                                    "max_token_count": 100, "operation": "entity_research_name"}
+    assert '"wzmianka": "Czajkowskiego"' in ask.call_args.args[0]
+    assert '"materiał": "Piotr Czajkowski był kompozytorem."' in ask.call_args.args[0]
+
+
 def test_research_draft_uses_pasted_text_without_writing(client):
     from library.db.models import DocumentEntity
 
@@ -337,7 +423,7 @@ def test_research_draft_uses_pasted_text_without_writing(client):
         })
     assert response.status_code == 200
     assert response.get_json()["description"] == "Rzeczniczka gubernatora."
-    draft.assert_called_once_with("persName", "Mariam Baszkirowa", "Materiał znaleziony w Google.")
+    draft.assert_called_once_with("persName", "Mariam Baszkirowa", "Materiał znaleziony w Google.", model="research-model")
     session.add.assert_not_called()
     session.commit.assert_not_called()
 

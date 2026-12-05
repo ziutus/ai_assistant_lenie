@@ -2563,9 +2563,48 @@ def website_entities_real_name(entity_id: int):
     return jsonify(status="success", person_id=person.id, canonical_name=person.canonical_name, created=created), 200
 
 
+@app.route("/entity_research/model", methods=["GET"])
+def get_entity_research_model():
+    """Models offered for the entity research with prices, and the one in effect."""
+    from library import entity_research_model as cam
+    from library.llm_model_registry import selectable_models
+
+    session = get_scoped_session()
+    return jsonify({
+        "status": "success",
+        "default_model": cam.default_model(session),
+        "saved": cam.has_saved_choice(session),
+        "models": selectable_models(cam.TASK),
+    })
+
+
+@app.route("/entity_research/model", methods=["PUT"])
+def put_entity_research_model():
+    """Set the household default model (``{"model": id}``); ``{"model": null}`` restores the built-in default."""
+    from library import app_settings
+    from library import entity_research_model as cam
+    from library.llm_model_registry import is_selectable
+
+    body = request.get_json(silent=True) or {}
+    if "model" not in body:
+        return jsonify({"status": "error", "message": "model is required"}), 400
+    model = body["model"]
+    if model is not None and (not isinstance(model, str) or not is_selectable(model, cam.TASK)):
+        return jsonify({"status": "error", "message": "Model is not available"}), 400
+    session = get_scoped_session()
+    app_settings.set_setting(session, cam.SETTING_KEY, model)
+    return jsonify({"status": "success", "default_model": cam.default_model(session), "saved": model is not None})
+
+
 @app.route('/website_entities/<int:entity_id>/research_description', methods=['POST', 'PUT'])
 def website_entities_research_description(entity_id: int):
-    """POST drafts from pasted material; PUT appends the reviewed text to the registry."""
+    """POST drafts from pasted material; PUT appends the reviewed text to the registry.
+
+    For an unlinked person with no name, POST separately proposes a mention-consistent
+    nominative full name from the material. Returns name (null if unavailable/not requested)
+    and description; name lookup failure falls back to the mention for drafting.
+    PUT still requires a full name for unlinked persons.
+    """
     from sqlalchemy.exc import IntegrityError
     from library import entity_research as research
     from library.db.models import DocumentEntity, Person
@@ -2576,6 +2615,12 @@ def website_entities_research_description(entity_id: int):
     if not isinstance(data, dict):
         return jsonify(status="error", message="Podaj dane w formacie JSON."), 400
     saving = request.method == 'PUT'
+    from library import entity_research_model
+    from library.llm_model_registry import is_selectable
+
+    if not saving and "model" in data:
+        if not isinstance(data["model"], str) or not is_selectable(data["model"], entity_research_model.TASK):
+            return jsonify(status="error", message="Model is not available"), 400
     session = get_scoped_session()
     entity = session.get(DocumentEntity, entity_id, with_for_update=saving)
     if entity is None:
@@ -2597,7 +2642,9 @@ def website_entities_research_description(entity_id: int):
         if person_id is not None and person is None:
             return jsonify(status="error", message="Nie znaleziono osoby. Odśwież listę encji."), 409
         name = person.canonical_name if person is not None else data.get("name")
-        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 500:
+        if not saving and person is None and (name is None or isinstance(name, str) and not name.strip()):
+            name = ""
+        elif not isinstance(name, str) or not name.strip() or len(name.strip()) > 500:
             return jsonify(status="error", message="Podaj pełną nazwę osoby (do 500 znaków)."), 400
         name = name.strip()
 
@@ -2605,14 +2652,24 @@ def website_entities_research_description(entity_id: int):
         source = data.get("source")
         if not isinstance(source, str) or not 1 <= len(source.strip()) <= research.MAX_SOURCE_CHARS:
             return jsonify(status="error", message="Wklej materiał źródłowy (do 12 000 znaków)."), 400
+        model = data["model"] if "model" in data else entity_research_model.default_model(session)
+        if model is None:
+            return jsonify(status="error", message="Brak dostępnego modelu."), 503
+        proposed_name = None
+        if is_person and person is None and not name:
+            try:
+                proposed_name = research.draft_person_name(entity.entity_text, source.strip(), model=model)
+            except Exception as exc:
+                logging.error("Research name failed for entity %s: %s", entity_id, type(exc).__name__)
+            name = proposed_name or entity.entity_text
         try:
-            description = research.draft_description(entity.entity_type, name, source.strip())
+            description = research.draft_description(entity.entity_type, name, source.strip(), model=model)
         except Exception as exc:
             logging.error("Research draft failed for entity %s: %s", entity_id, type(exc).__name__)
             return jsonify(status="error", message="Model nie przygotował propozycji. Spróbuj ponownie."), 502
         if description and len(description) > research.MAX_DESCRIPTION_CHARS:
             return jsonify(status="error", message="Model zwrócił zbyt długi opis. Skróć materiał i ponów próbę."), 502
-        return jsonify(status="success", description=description)
+        return jsonify(status="success", description=description, name=proposed_name)
 
     description = data.get("description")
     if not isinstance(description, str) or not 1 <= len(description.strip()) <= research.MAX_DESCRIPTION_CHARS:
