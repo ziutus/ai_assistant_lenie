@@ -3,7 +3,9 @@
 Searches Wikidata for entities matching a person name and keeps only entities
 that are actually humans (P31 = Q5) — the drone "Shahed" or a ship named after
 a person must not become a Person row. Public API, no key needed; polite
-User-Agent per Wikimedia policy. All failures degrade to an empty result:
+User-Agent per Wikimedia policy. Relevance hits are supplemented with incoming-link
+ranked hits, deduplicated by QID, and enriched in one request. Either search may
+fail independently; available hits survive. No hits or enrichment failure returns []:
 disambiguation is an enhancement, never a reason to fail a pipeline.
 
 See docs/adr/adr-037-person-registry-dedicated-tables.md and docs/ner-integration-plan.md (stage 4).
@@ -122,25 +124,31 @@ def search_persons(name: str, language: str = "pl") -> list[dict]:
     only a namesake gamer; live E2E 2026-07-10). Fulltext ranks Donald Trump
     first for "Trump".
 
-    Returns up to MAX_CANDIDATES dicts: {"qid", "label", "description"} —
+    Supplements relevance hits with up to MAX_CANDIDATES hits of the same query
+    sorted by incoming_links_desc. Deduplicates by QID, keeping relevance order
+    first, then fetches all entities in one wbgetentities call. Either search
+    may fail independently without losing the other search's hits.
+
+    Returns up to 2 * MAX_CANDIDATES dicts: {"qid", "label", "description", "wikipedia_url"} —
     description (occupation/known-for) is the context the LLM uses to pick
-    the right person. Empty list on miss or any failure.
+    the right person. Empty list if both searches miss/fail or enrichment fails.
     """
     if not name or not name.strip():
         return []
 
-    search = _get({
+    search_params = {
         "action": "query",
         "list": "search",
         "srsearch": f"{name.strip()} haswbstatement:P31={HUMAN_QID}",
         "srlimit": MAX_CANDIDATES,
-    })
-    if not search:
-        return []
-    qids = [
-        h["title"] for h in search.get("query", {}).get("search", [])
+    }
+    search = _get(search_params)
+    popular = _get({**search_params, "srsort": "incoming_links_desc"})
+    qids = list(dict.fromkeys(
+        h["title"] for result in (search, popular)
+        for h in (result or {}).get("query", {}).get("search", [])
         if h.get("title", "").startswith("Q")
-    ]
+    ))
     if not qids:
         return []
 

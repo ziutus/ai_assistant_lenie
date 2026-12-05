@@ -225,6 +225,7 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T53 | Dwa przekłady jednej obcej nazwy jako osobne organizacje | obca nazwa ma więcej niż jeden poprawny polski przekład („watan” = ojczyzna / naród), a rejestr dopasowuje tylko dokładną nazwę lub alias, więc drugi przekład tworzy nowy rekord bez opisu | „Tarcza Narodu” obok „Tarcza Ojczyzny” | E083 |
 | T54 | Przymiotnik kraju małą literą po rzeczowniku „wody” | spaCy nie oznacza frazy, a filtry małej litery i POS=ADJ w `aggregate_entities_detailed` odrzucają przymiotnik odkrajowy, więc wzmianka kraju nie jest liczona | „wodach libijskich” (dok. #11311) | E084 |
 | T55 | Człowiek jako organizacja utrwalona pustym wpisem rejestru | spaCy losowo nadaje obcemu, przekręconemu przez STT nazwisku typ `orgName`, a rejestr zakłada organizację bez typu i opisu, która przy kolejnych odświeżeniach potwierdza błąd | „Gidi Eisencot” jako organizacja | E085 |
+| T56 | Znana osoba nie trafia na listę kandydatów | Odmienione nazwisko przymiotnikowe idzie do Wikidata bez zmiany, a ranking trafności przy częstym nazwisku pomija najbardziej znaną osobę; LLM nie jest wtedy pytany albo nie ma kogo wybrać | „Czajkowskiego” bez osoby | E087 |
 
 Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T53,
 ...) zamiast naciągać istniejącą.
@@ -1208,3 +1209,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** deterministyczny `coordinated_geo_features.py`, zamknięta walidacja przez gazetteer, dalsze przymiotniki wyłącznie w `scoped_mentions` z cytatem rozdziału. Refresh zastępuje dowody, respektuje wykluczenia i odtwarza decyzje recenzenta; odczyt, scalenia i progi liczą scoped mentions. Dodane Morze Egejskie i Morze Azowskie. Bez zmian danych.
 - **Test regresyjny:** `backend/tests/unit/test_coordinated_geo_features.py`: dok. #11321, lista z #853, #345, #8217, #9204, negatywna Argentyna, idempotencja, decyzje człowieka, licznik i podświetlenia rozdziału.
 - **Status:** żywy bug naprawiony w kodzie (stare dokumenty wymagają odświeżenia NER).
+
+### E087 — „Czajkowskiego” i „Dostojewskiego” bez powiązanej osoby (dok. #11321, 2026-12-05)
+
+- **Typ encji:** persName.
+- **Kategoria:** T56 — znana osoba nie trafia na listę kandydatów.
+- **Zdanie źródłowe:** „Pieskow oczywiście rozpamiętywał historię, przywoływał Tołstoja, Dostojewskiego, Czajkowskiego, powiedział, uważają Rosjan za Azjatów.”
+- **Objaw:** „Tołstoj” powiązany z Lwem Tołstojem, „Czajkowskiego” i „Dostojewskiego” bez osoby.
+- **Przyczyna źródłowa:** spaCy zostawił dopełniacz; `search_persons("Czajkowskiego")` zwraca 2 niezwiązane osoby, więc `confirm_person_with_llm()` nie był wywołany, a jednowyrazowa wzmianka została pominięta. Sam mianownik nie wystarcza: Piotr Czajkowski (Q7315) nie mieści się w pierwszej dziesiątce wyników trafności (181 trafień), a przy `srsort=incoming_links_desc` jest pierwszy.
+- **Poprawka:** kod — `person_registry.adjectival_surname_nominative()` (zamknięta lista męskich końcówek `-ski/-cki/-dzki`, tylko jednowyrazowe wzmianki) oraz `wikidata_client.search_persons()` łączące wyniki trafności i popularności.
+- **Test regresyjny:** `backend/tests/unit/test_person_adjectival_surnames.py`, `test_wikidata_person_search_merge.py`.
+- **Status:** żywy bug naprawiony w kodzie (stare dokumenty wymagają ponownego rozpoznania osób).

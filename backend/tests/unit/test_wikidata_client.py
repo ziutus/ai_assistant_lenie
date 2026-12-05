@@ -43,9 +43,15 @@ def _response(body):
     return resp
 
 
+@pytest.fixture(autouse=True)
+def no_event_database():
+    with patch("library.external_service_events.record_external_service_event"):
+        yield
+
+
 class TestSearchPersons:
     def test_returns_candidates_with_labels_and_descriptions(self):
-        responses = [_response(SEARCH_BODY), _response(ENTITIES_BODY)]
+        responses = [_response(SEARCH_BODY), _response(SEARCH_BODY), _response(ENTITIES_BODY)]
         with patch("library.wikidata_client.requests.get", side_effect=responses) as mock_get:
             results = search_persons("Trump")
 
@@ -60,7 +66,7 @@ class TestSearchPersons:
         assert "haswbstatement:P31=Q5" in mock_get.call_args_list[0].kwargs["params"]["srsearch"]
 
     def test_english_fallback_for_missing_polish_label(self):
-        responses = [_response(SEARCH_BODY), _response(ENTITIES_BODY)]
+        responses = [_response(SEARCH_BODY), _response(SEARCH_BODY), _response(ENTITIES_BODY)]
         with patch("library.wikidata_client.requests.get", side_effect=responses):
             results = search_persons("Trump")
         assert results[1]["label"] == "Trump"  # z labels.en
@@ -69,7 +75,7 @@ class TestSearchPersons:
         body = {"query": {"search": []}}
         with patch("library.wikidata_client.requests.get", return_value=_response(body)) as mock_get:
             assert search_persons("Xyzzyplugh Qwerty") == []
-        assert mock_get.call_count == 1  # bez drugiego zapytania o encje
+        assert mock_get.call_count == 2  # oba wyszukiwania, bez zapytania o encje
 
     def test_blank_name_short_circuits(self):
         with patch("library.wikidata_client.requests.get") as mock_get:
