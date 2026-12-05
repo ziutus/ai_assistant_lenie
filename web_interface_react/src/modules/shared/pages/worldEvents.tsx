@@ -4,8 +4,9 @@ import { Link, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
 import WorldEventCard, {
-  countryLabel, errorText, type CountryRef, type Kind, type Role, type WorldEvent,
+  errorText, type Kind, type Role, type WorldEvent,
 } from "../components/WorldEventCard/worldEventCard";
+import { countryLabel, type CountryRef } from "../utils/countryDisplay";
 import CollapsibleSection from "../components/CollapsibleSection/collapsibleSection";
 import RequestErrorDetails from "../components/RequestErrorDetails/requestErrorDetails";
 import { describeRequestError, type RequestErrorInfo } from "../utils/requestError";
@@ -46,6 +47,7 @@ const WorldEvents = () => {
   const [kinds, setKinds] = React.useState<Kind[]>([]);
   const [roles, setRoles] = React.useState<Role[]>([]);
   const [countries, setCountries] = React.useState<CountryRef[]>([]);
+  const historicalCountries = countries.filter((country) => country.entity_kind === "historical");
   const [events, setEvents] = React.useState<WorldEvent[]>([]);
   const [mentions, setMentions] = React.useState<MentionGroup[]>([]);
   const [total, setTotal] = React.useState(0);
@@ -200,7 +202,12 @@ const WorldEvents = () => {
           </select>
           <select aria-label="Kraj" value={country} onChange={(e) => update({ country: e.target.value || null, page: null })}>
             <option value="">Wszystkie kraje</option>
-            {countries.map((c) => <option key={c.slug} value={c.slug}>{countryLabel(c)}</option>)}
+            <optgroup label="Współczesny katalog">
+              {countries.filter((c) => c.entity_kind !== "historical").map((c) => <option key={c.slug} value={c.slug}>{c.name_pl}</option>)}
+            </optgroup>
+            {historicalCountries.length > 0 && <optgroup label="Państwa historyczne">
+              {historicalCountries.map((c) => <option key={c.slug} value={c.slug}>{countryLabel(c)}</option>)}
+            </optgroup>}
           </select>
           <label>Rok od <input key={`from-${yearFrom}`} name="year_from" type="number" min={1} max={9999}
             defaultValue={yearFrom} style={{ width: "6em" }} /></label>

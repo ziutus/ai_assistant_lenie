@@ -88,10 +88,19 @@ it("filters by event years and suggests historical participants for the event da
     id: 8, slug: "krolestwo-prus", name_pl: "Królestwo Prus", entity_kind: "historical",
     aliases: ["Prusy"], valid_from: "1701", valid_to: "1918",
   };
-  const dispatch = { ...outage, title: "Publikacja depeszy emskiej", event_date: "1870-07-13" };
+  const dispatch = {
+    ...outage, title: "Publikacja depeszy emskiej", event_date: "1870-07-13",
+    participants: [{ type: "country", country: prussia, role: "actor" }],
+  };
   respond({ "/countries": { countries: [ISRAEL, prussia] }, "/world_events": { total: 1, events: [dispatch] } });
   open("/world-events?year_from=1870&year_to=1871");
   await screen.findByText("Publikacja depeszy emskiej");
+  expect(screen.getByText("państwo historyczne · 1701–1918")).toBeTruthy();
+  const countryFilter = screen.getByLabelText("Kraj");
+  expect(countryFilter.querySelector('optgroup[label="Państwa historyczne"]')?.textContent)
+    .toContain("Królestwo Prus");
+  expect(countryFilter.querySelector('optgroup[label="Współczesny katalog"]')?.textContent)
+    .toContain("Izrael");
   await waitFor(() => expect(axios.get).toHaveBeenCalledWith("/world_events", {
     ...H, params: { year_from: "1870", year_to: "1871", limit: 25, offset: 0 },
   }));

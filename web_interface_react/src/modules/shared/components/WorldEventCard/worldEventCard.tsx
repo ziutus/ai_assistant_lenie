@@ -2,30 +2,13 @@ import React from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
 import WorldEventWebEnrichDialog from "../WorldEventWebEnrichDialog/worldEventWebEnrichDialog";
+import { countryLabel, historicalCountryDetails, type CountryRef } from "../../utils/countryDisplay";
 
 // One registry event (ADR-034): dates, kind, names (aliases), participants of three kinds, the documents that
 // talk about it. The card owns its small writes and asks the page to reload afterwards.
 
 export interface Kind { code: string; label: string }
 export interface Role { code: string; label: string }
-export interface CountryRef {
-  id: number;
-  slug: string;
-  name_pl: string;
-  entity_kind?: string;
-  aliases?: string[];
-  valid_from?: string | null;
-  valid_to?: string | null;
-}
-
-export const countryLabel = (country: CountryRef) => {
-  if (country.entity_kind !== "historical") return country.name_pl;
-  const alias = country.aliases?.[0];
-  const dates = country.valid_from || country.valid_to
-    ? `${country.valid_from ?? "?"}–${country.valid_to ?? "?"}` : "historyczne";
-  return `${country.name_pl} (${alias ? `${alias}, ` : ""}${dates})`;
-};
-
 const isBefore = (left: string, right: string) => {
   const precision = Math.min(left.length, right.length);
   return left.slice(0, precision) < right.slice(0, precision);
@@ -162,17 +145,23 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
       <div style={{ fontSize: "0.9em", margin: "4px 0" }} aria-label="Uczestnicy">
         {event.participants.length === 0
           ? <span style={{ color: "#94a3b8" }}>Bez uczestników (kraj nie jest wymagany).</span>
-          : event.participants.map((p) => (
-            <span key={`${p.type}-${participantId(p)}-${p.role}`}
-              style={{ display: "inline-block", margin: "0 6px 4px 0", padding: "1px 8px", borderRadius: 10, background: "#f1f5f9" }}
-              title={TYPE_LABEL[p.type]}>
-              {p.type === "organization" ? "🏢 " : p.type === "person" ? "👤 " : "🌍 "}
-              {participantName(p)} ({roles.find((r) => r.code === p.role)?.label ?? p.role})
-              <button type="button" aria-label={`Usuń uczestnika ${participantName(p)}`} disabled={busy}
-                style={{ border: 0, background: "none", cursor: "pointer", color: "#94a3b8" }}
-                onClick={() => run(() => axios.delete(`${url}/participants`, { headers, data: { type: p.type, id: participantId(p), role: p.role } }))}>×</button>
-            </span>
-          ))}
+          : event.participants.map((p) => {
+            const historicalDetails = historicalCountryDetails(p.country);
+            return (
+              <span key={`${p.type}-${participantId(p)}-${p.role}`}
+                style={{ display: "inline-block", margin: "0 6px 4px 0", padding: "1px 8px", borderRadius: 10, background: "#f1f5f9" }}
+                title={TYPE_LABEL[p.type]}>
+                {p.type === "organization" ? "🏢 " : p.type === "person" ? "👤 " : "🌍 "}
+                {participantName(p)} ({roles.find((r) => r.code === p.role)?.label ?? p.role})
+                {historicalDetails && <span style={{ marginLeft: 6, padding: "1px 5px", borderRadius: 4, background: "#ede9fe", color: "#4c1d95" }}>
+                  {historicalDetails}
+                </span>}
+                <button type="button" aria-label={`Usuń uczestnika ${participantName(p)}`} disabled={busy}
+                  style={{ border: 0, background: "none", cursor: "pointer", color: "#94a3b8" }}
+                  onClick={() => run(() => axios.delete(`${url}/participants`, { headers, data: { type: p.type, id: participantId(p), role: p.role } }))}>×</button>
+              </span>
+            );
+          })}
       </div>
 
       <div style={{ fontSize: "0.85em", margin: "4px 0" }} aria-label="Nazwy">
