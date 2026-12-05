@@ -78,17 +78,19 @@ interface PickerProps {
   summary?: string;
   disabled?: boolean;
   ariaLabel?: string;
+  initiallyOpen?: boolean;
+  externalText?: string;
 }
 
 /**
  * Collapsed model chooser: every option shows its price per 1 mln tokens and its context window, so a reviewer can
  * weigh a larger or cheaper model against Bielik (the built-in default) before running an analysis.
  */
-const ChapterModelPicker: React.FC<PickerProps> = ({ state, summary = "Model", disabled, ariaLabel = "Model do analizy rozdziału" }) => {
+const ChapterModelPicker: React.FC<PickerProps> = ({ state, summary = "Model", disabled, ariaLabel = "Model do analizy rozdziału", initiallyOpen = false, externalText = "tekst rozdziału" }) => {
   const { models, model, setModel, defaultModel, saved, loading, error, load, saveDefault } = state;
   const current = models.find((option) => option.id === model);
   return (
-    <details onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) load(); }} style={{ margin: "4px 0" }}>
+    <details open={initiallyOpen || undefined} onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) load(); }} style={{ margin: "4px 0" }}>
       <summary style={{ cursor: "pointer", fontSize: "0.85em" }}>
         {summary}: {current ? current.label : model || "domyślny"}
       </summary>
@@ -113,7 +115,7 @@ const ChapterModelPicker: React.FC<PickerProps> = ({ state, summary = "Model", d
         {saved && <button type="button" disabled={disabled || loading} onClick={() => void saveDefault(null)}>Przywróć domyślny serwera</button>}
       </div>
       {current?.external && (
-        <small style={{ color: "#b45309" }}>⚠ Zewnętrzny dostawca: tekst rozdziału zostanie do niego wysłany.</small>
+        <small style={{ color: "#b45309" }}>⚠ Zewnętrzny dostawca: {externalText} zostanie do niego wysłany.</small>
       )}
       {error && (
         <div role="alert" style={{ color: "#a33" }}>

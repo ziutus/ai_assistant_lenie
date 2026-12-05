@@ -21,7 +21,7 @@ def _name_fits_mention(mention: str, name: str) -> bool:
                for token in name.casefold().replace("-", " ").split())
 
 
-def draft_person_name(mention: str, source: str) -> str | None:
+def draft_person_name(mention: str, source: str, model: str | None = None) -> str | None:
     from library.ai import ai_ask
     from library.article_tagging import _tagging_model
 
@@ -34,7 +34,7 @@ def draft_person_name(mention: str, source: str) -> str | None:
         "jeśli materiał nie pozwala ich ustalić.\n\n"
         f"{data}"
     )
-    response = ai_ask(prompt, model=_tagging_model(), temperature=0.0, max_token_count=100,
+    response = ai_ask(prompt, model=model or _tagging_model(), temperature=0.0, max_token_count=100,
                       operation="entity_research_name")
     name = (response.response_text or "").strip()
     if (len(name.splitlines()) != 1 or not 2 <= len(name.split()) <= 6 or len(name) > 500
@@ -67,7 +67,7 @@ def _source_urls(source: str) -> list[str]:
     return urls
 
 
-def draft_description(kind: str, name: str, source: str) -> str | None:
+def draft_description(kind: str, name: str, source: str, model: str | None = None) -> str | None:
     from library.ai import ai_ask
     from library.article_tagging import _tagging_model
 
@@ -81,7 +81,7 @@ def draft_description(kind: str, name: str, source: str) -> str | None:
         "Zwróć sam tekst opisu.\n\n"
         f"{data}"
     )
-    response = ai_ask(prompt, model=_tagging_model(), temperature=0.0, max_token_count=700,
+    response = ai_ask(prompt, model=model or _tagging_model(), temperature=0.0, max_token_count=700,
                       operation="entity_research_description")
     description = (response.response_text or "").strip()
     if not description or description.upper() == "BRAK":

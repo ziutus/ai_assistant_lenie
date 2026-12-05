@@ -7,6 +7,12 @@ import pytest
 pytest.importorskip("sqlalchemy")
 pytest.importorskip("flask")
 
+@pytest.fixture(autouse=True)
+def research_default():
+    with patch("library.entity_research_model.default_model", return_value="research-model"):
+        yield
+
+
 API_HEADERS = {"x-api-key": "test-api-key"}
 
 
@@ -346,8 +352,8 @@ def test_research_draft_proposes_missing_name(client, provided_name, proposal):
     accepted = proposal if isinstance(proposal, str) else None
     assert response.status_code == 200
     assert response.get_json() == {"status": "success", "description": "Opis.", "name": accepted}
-    propose.assert_called_once_with("Czajkowskiego", "Materiał.")
-    draft.assert_called_once_with("persName", accepted or "Czajkowskiego", "Materiał.")
+    propose.assert_called_once_with("Czajkowskiego", "Materiał.", model="research-model")
+    draft.assert_called_once_with("persName", accepted or "Czajkowskiego", "Materiał.", model="research-model")
     session.add.assert_not_called()
     session.commit.assert_not_called()
 
@@ -380,7 +386,7 @@ def test_research_skips_name_lookup(client, kind):
     else:
         assert response.get_json()["name"] is None
         expected = "Jan Czajkowski" if kind == "typed" else person.canonical_name if kind == "linked" else entity.entity_text
-        draft.assert_called_once_with(entity.entity_type, expected, "Materiał.")
+        draft.assert_called_once_with(entity.entity_type, expected, "Materiał.", model="research-model")
 
 
 @pytest.mark.parametrize("answer,expected", [
@@ -417,7 +423,7 @@ def test_research_draft_uses_pasted_text_without_writing(client):
         })
     assert response.status_code == 200
     assert response.get_json()["description"] == "Rzeczniczka gubernatora."
-    draft.assert_called_once_with("persName", "Mariam Baszkirowa", "Materiał znaleziony w Google.")
+    draft.assert_called_once_with("persName", "Mariam Baszkirowa", "Materiał znaleziony w Google.", model="research-model")
     session.add.assert_not_called()
     session.commit.assert_not_called()
 

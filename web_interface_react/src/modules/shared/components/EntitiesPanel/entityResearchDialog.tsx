@@ -1,5 +1,6 @@
 import React from "react";
 import axios from "axios";
+import ChapterModelPicker, { useChapterModel } from "../ChapterModelPicker/chapterModelPicker";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import { probeBackend } from "../../utils/backendProbe";
 import { describeRequestError } from "../../utils/requestError";
@@ -16,6 +17,8 @@ interface Props {
 }
 
 export default function EntityResearchDialog({ item, kind, docId, apiUrl, headers, onClose, onSaved }: Props) {
+  const modelState = useChapterModel(apiUrl, headers["x-api-key"], "/entity_research/model");
+  React.useEffect(() => { modelState.load(); }, [modelState.load]);
   const dialogRef = React.useRef<HTMLDialogElement>(null);
   const requestRef = React.useRef<AbortController | null>(null);
   const titleId = React.useId();
@@ -55,7 +58,7 @@ export default function EntityResearchDialog({ item, kind, docId, apiUrl, header
         await axios.put(url, { ...target, description: description.trim() }, options);
         if (!request.signal.aborted) onSaved();
       } else {
-        const { data } = await axios.post(url, { ...target, source: source.trim() }, options);
+        const { data } = await axios.post(url, { ...target, source: source.trim(), ...(modelState.model ? { model: modelState.model } : {}) }, options);
         if (request.signal.aborted) return;
         if (data.description) setDescription(data.description);
         else setNotice("Model nie znalazł w materiale informacji o tej encji. Uzupełnij materiał lub wpisz opis ręcznie.");
@@ -97,6 +100,8 @@ export default function EntityResearchDialog({ item, kind, docId, apiUrl, header
           style={{ display: "block", width: "100%", boxSizing: "border-box" }}
           onChange={(event) => setSource(event.target.value)} />
       </label>
+      <ChapterModelPicker state={modelState} disabled={busy} ariaLabel="Model do uzupełnienia opisu"
+        initiallyOpen externalText="materiał źródłowy" />
       <button type="button" disabled={busy || !source.trim()}
         style={{ margin: "8px 0" }} onClick={() => void submit(false)}>Przygotuj opis z LLM</button>
       <label style={{ display: "block" }}>Tekst do dopisania w rejestrze

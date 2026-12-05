@@ -93,6 +93,59 @@ const clickRetype = (label: string) => {
   fireEvent.click(screen.getByRole("menuitem", { name: label }));
 };
 
+it("selects a research model with prices and context, remembers and resets the default", async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: { default_model: "first", saved: false, models: [
+    { id: "first", label: "First", available: true, context_length: 32000 },
+    { id: "second", label: "Second", available: true, context_length: 128000,
+      input_price_per_million: "1", output_price_per_million: "2", currency: "USD" },
+    { id: "off", label: "Off", available: false, unavailable_reason: "Brak klucza" },
+  ] } });
+  vi.mocked(axios.put).mockImplementation(async (_url, body) => {
+    const model = (body as { model: string | null }).model;
+    return { data: { default_model: model ?? "first", saved: model !== null } };
+  });
+  vi.mocked(axios.post).mockResolvedValue({ data: { description: "Opis." } });
+  render(<EntityResearchDialog item={place} kind="place" docId={42} apiUrl="" headers={{ "x-api-key": "key" }}
+    onClose={vi.fn()} onSaved={vi.fn()} />);
+  const select = screen.getByLabelText<HTMLSelectElement>("Model do uzupełnienia opisu");
+  await waitFor(() => expect(select.value).toBe("first"));
+  expect(axios.get).toHaveBeenCalledWith("/entity_research/model", { headers: { "x-api-key": "key" } });
+  expect(select.closest("details")?.open).toBe(true);
+  expect(within(select).getByText(/Second/).textContent).toMatch(/128/);
+  expect(within(select).getByText(/Second/).textContent).toContain("$1 / $2 za 1 mln tok.");
+  expect((within(select).getByText(/Off/) as HTMLOptionElement).disabled).toBe(true);
+  fireEvent.change(select, { target: { value: "second" } });
+  fireEvent.click(screen.getByRole("button", { name: "Ustaw jako domyślny" }));
+  await screen.findByRole("button", { name: "Przywróć domyślny serwera" });
+  expect(axios.put).toHaveBeenCalledWith("/entity_research/model", { model: "second" }, expect.anything());
+  fireEvent.change(screen.getByLabelText("Tekst z Google lub innego źródła"), { target: { value: "Materiał." } });
+  fireEvent.click(screen.getByRole("button", { name: "Przygotuj opis z LLM" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Tekst do dopisania w rejestrze").value).toBe("Opis."));
+  expect(axios.post).toHaveBeenCalledWith("/website_entities/7/research_description",
+    expect.objectContaining({ model: "second" }), expect.anything());
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz w rejestrze" }));
+  await waitFor(() => expect(axios.put).toHaveBeenCalledWith("/website_entities/7/research_description",
+    { kind: "place", mention: place.text, person_id: null, name: "", description: "Opis." }, expect.anything()));
+  await waitFor(() => expect(select.disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Przywróć domyślny serwera" }));
+  await waitFor(() => expect(select.value).toBe("first"));
+  expect(axios.put).toHaveBeenCalledWith("/entity_research/model", { model: null }, expect.anything());
+});
+
+it("drafts with the server default when loading research models fails", async () => {
+  vi.mocked(axios.get).mockRejectedValue({ response: { status: 500 }, config: { url: "/entity_research/model", method: "get" } });
+  vi.mocked(axios.post).mockResolvedValue({ data: { description: "Opis." } });
+  render(<EntityResearchDialog item={place} kind="place" docId={42} apiUrl="" headers={{}}
+    onClose={vi.fn()} onSaved={vi.fn()} />);
+  expect((await screen.findByRole("alert")).textContent).toContain("Pobieranie listy modeli");
+  expect(screen.getByText(/GET \/entity_research\/model/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Tekst z Google lub innego źródła"), { target: { value: "Materiał." } });
+  fireEvent.click(screen.getByRole("button", { name: "Przygotuj opis z LLM" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Tekst do dopisania w rejestrze").value).toBe("Opis."));
+  expect(axios.post).toHaveBeenCalledWith("/website_entities/7/research_description",
+    { kind: "place", mention: place.text, person_id: null, name: "", source: "Materiał." }, expect.anything());
+});
+
 it.each(["person", "place"] as const)("drafts pasted facts for a %s and saves only the approved text", async (kind) => {
   const person = { id: 11, text: "Baszkirow", count: 1 };
   const item = kind === "person" ? person : place;
