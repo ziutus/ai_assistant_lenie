@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 from sqlalchemy import func, or_, select
 
+from library.coordinated_geo_features import mention_count_expression
 from library.db.models import Document, DocumentEntity, PlaceProfile
 
 PLACE_TYPES = ("geogName", "placeName")
@@ -93,7 +94,7 @@ def list_places(session, *, query: str = "", only_with_wikipedia: bool = False, 
             key.label("key"),
             func.min(DocumentEntity.entity_text).label("name"),
             func.count(func.distinct(DocumentEntity.document_id)).label("documents"),
-            func.sum(DocumentEntity.mention_count).label("mentions"),
+            func.sum(mention_count_expression()).label("mentions"),
             func.bool_or(DocumentEntity.geocode_id.is_not(None)).label("located"),
         )
         .where(DocumentEntity.entity_type.in_(PLACE_TYPES),
@@ -133,7 +134,7 @@ def place_detail(session, name: str, *, document_limit: int = 200) -> dict:
     rows = session.execute(
         select(
             Document.id, Document.title, Document.document_type,
-            func.sum(DocumentEntity.mention_count).label("mentions"),
+            func.sum(mention_count_expression()).label("mentions"),
             func.array_agg(func.distinct(DocumentEntity.entity_text)).label("forms"),
         )
         .join(DocumentEntity, DocumentEntity.document_id == Document.id)
@@ -141,7 +142,7 @@ def place_detail(session, name: str, *, document_limit: int = 200) -> dict:
                or_(DocumentEntity.place_verification_status.is_(None),
                    DocumentEntity.place_verification_status != "rejected"))
         .group_by(Document.id)
-        .order_by(func.sum(DocumentEntity.mention_count).desc(), Document.id.desc())
+        .order_by(func.sum(mention_count_expression()).desc(), Document.id.desc())
         .limit(document_limit)
     ).all()
     return {

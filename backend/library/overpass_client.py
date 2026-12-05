@@ -185,6 +185,7 @@ def attach_document_pipelines(session, doc_id: int, progress_callback=None) -> d
     refreshes cost nothing. Queues changes on the session without committing.
     Returns {"checked": int, "resolved": [names]}.
     """
+    from library.coordinated_geo_features import mention_count_expression
     from library.db.models import DocumentEntity
     from library.place_verification import PLACE_ENTITY_TYPES
 
@@ -193,7 +194,7 @@ def attach_document_pipelines(session, doc_id: int, progress_callback=None) -> d
         .filter(
             DocumentEntity.document_id == doc_id,
             DocumentEntity.entity_type.in_(PLACE_ENTITY_TYPES),
-            DocumentEntity.mention_count >= 2,
+            mention_count_expression() >= 2,
         )
         .all()
     )

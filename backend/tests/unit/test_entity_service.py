@@ -1141,10 +1141,10 @@ class TestGetDocumentEntities:
 
     def test_groups_by_type(self):
         row1 = MagicMock(id=1, entity_type="persName", entity_text="Tusk", mention_count=2, geocode=None,
-                         relevance="central", place_verification_status=None, place_review_reason=None,
+                         relevance="central", place_verification_status=None, place_review_reason=None, scoped_mentions=None,
                          variants=["Tuska", "Tusk"])
         row2 = MagicMock(id=2, entity_type="geogName", entity_text="kotlina kłodzki", mention_count=1, geocode=None,
-                         relevance="central", place_verification_status=None, place_review_reason=None,
+                         relevance="central", place_verification_status=None, place_review_reason=None, scoped_mentions=None,
                          variants=["Kotlinie Kłodzkiej"])
         session = MagicMock()
         session.query.return_value.filter.return_value.order_by.return_value.all.return_value = [row1, row2]
@@ -1174,7 +1174,7 @@ class TestGetDocumentEntities:
     @staticmethod
     def _event_row(text, variants=()):
         return MagicMock(id=77, entity_type="eventName", entity_text=text, mention_count=1, geocode=None,
-                         relevance="central", place_verification_status=None, place_review_reason=None,
+                         relevance="central", place_verification_status=None, place_review_reason=None, scoped_mentions=None,
                          variants=list(variants), description=None)
 
     def test_event_name_carries_the_registry_event_it_is_linked_to_in_this_document(self):
@@ -1204,8 +1204,8 @@ class TestGetDocumentEntities:
     def test_groups_organization_without_geocoding_fields(self):
         row = MagicMock(
             id=4, entity_type="orgName", entity_text="Bloomberg",
-            mention_count=1, geocode=None, scoped_mentions=None,
-            relevance="central", place_verification_status=None, place_review_reason=None, variants=["Bloomberg"],
+            mention_count=1, geocode=None,
+            relevance="central", place_verification_status=None, place_review_reason=None, scoped_mentions=None, variants=["Bloomberg"],
         )
         session = MagicMock()
         session.query.return_value.filter.return_value.order_by.return_value.all.return_value = [row]
@@ -1222,7 +1222,7 @@ class TestGetDocumentEntities:
     def test_verified_place_carries_geocode_fields(self):
         geo = MagicMock(resolved=True, lat=50.45, lon=30.52, display_name="Kyiv, Ukraine")
         row = MagicMock(id=3, entity_type="placeName", entity_text="Kijów", mention_count=3, geocode=geo,
-                        relevance="central", place_verification_status=None, place_review_reason=None,
+                        relevance="central", place_verification_status=None, place_review_reason=None, scoped_mentions=None,
                         variants=["Kijowa"])
         session = MagicMock()
         session.query.return_value.filter.return_value.order_by.return_value.all.return_value = [row]
@@ -1238,7 +1238,7 @@ class TestGetDocumentEntities:
     def test_unresolved_place_marked_not_verified(self):
         geo = MagicMock(resolved=False)
         row = MagicMock(id=4, entity_type="geogName", entity_text="Jagami", mention_count=1, geocode=geo,
-                        relevance="central", place_verification_status=None, place_review_reason=None,
+                        relevance="central", place_verification_status=None, place_review_reason=None, scoped_mentions=None,
                         variants=[])
         session = MagicMock()
         session.query.return_value.filter.return_value.order_by.return_value.all.return_value = [row]
@@ -1257,7 +1257,7 @@ class TestGetDocumentEntities:
         (detect_countries() over-matched this and silently dropped "Port
         Sudan" out of place_verification.py's geocoding candidates)."""
         row = MagicMock(id=5, entity_type="placeName", entity_text="Port Sudan", mention_count=2, geocode=None,
-                         relevance="central", place_verification_status=None, place_review_reason=None,
+                         relevance="central", place_verification_status=None, place_review_reason=None, scoped_mentions=None,
                         variants=["Port Sudanu"])
         session = MagicMock()
         session.query.return_value.filter.return_value.order_by.return_value.all.return_value = [row]
@@ -1271,7 +1271,7 @@ class TestGetDocumentEntities:
 
     def test_actual_country_name_is_flagged_as_country(self):
         row = MagicMock(id=6, entity_type="placeName", entity_text="Sudan", mention_count=13, geocode=None,
-                         relevance="central", place_verification_status=None, place_review_reason=None,
+                         relevance="central", place_verification_status=None, place_review_reason=None, scoped_mentions=None,
                         variants=["Sudanie", "Sudanu"])
         session = MagicMock()
         session.query.return_value.filter.return_value.order_by.return_value.all.return_value = [row]

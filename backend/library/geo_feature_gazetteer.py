@@ -32,6 +32,8 @@ from unidecode import unidecode
 # by whitespace match adjacent words (optionally hyphenated).
 _GEO_FEATURE_DATA: list[tuple[str, tuple[str, ...]]] = [
     ("Morze Czerwone", ("morz* czerwon*",)),
+    ("Morze Egejskie", ("morz* egejsk*",)),
+    ("Morze Azowskie", ("morz* azowsk*",)),
     ("Morze Czarne", ("morz* czarn*",)),
     ("Morze Śródziemne", ("morz* srodziemn*",)),
     ("Morze Bałtyckie", ("morz* baltyck*",)),

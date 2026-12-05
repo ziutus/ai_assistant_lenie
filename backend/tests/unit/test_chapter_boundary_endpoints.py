@@ -517,3 +517,23 @@ def test_paragraphize_releases_the_document_when_the_model_fails(setup, monkeypa
     assert client.post("/document/42/paragraphize_transcript", json={}).status_code == 502
     with claim_document(42, "again"):  # not left claimed after the failure
         pass
+
+
+def test_chapter_entities_scoped_sea_names(setup, monkeypatch):
+    from library.coordinated_geo_features import find_mentions
+
+    client, _, doc, _ = setup
+    sentence = "Morzu Bałtyckim, Czarnym i Śródziemnym."
+    doc.text = "## Morza\n" + sentence + "\n## Inne\nCzarnym kotem."
+    doc.chapter_types = ["TEMAT", "TEMAT"]
+    mentions = find_mentions(doc.text)
+    grouped = {"placeName": [{"text": name, "count": len(scoped), "variants": [], "scoped_mentions": scoped}
+                             for name, scoped in mentions.items()]}
+    monkeypatch.setattr("library.entity_service.get_document_entities", lambda *_: grouped)
+    response = client.get("/document/42/chapter_entities")
+    assert response.status_code == 200
+    first, second = response.json["sections"]
+    assert {item["text"]: (item["count"], item["chapter_variants"]) for item in first["entities"]["placeName"]} == {
+        "Morze Czarne": (1, ["Czarnym"]), "Morze Śródziemne": (1, ["Śródziemnym"]),
+    }
+    assert second["entities"]["placeName"] == []
