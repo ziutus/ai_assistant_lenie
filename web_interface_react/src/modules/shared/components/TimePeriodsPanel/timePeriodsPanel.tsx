@@ -17,6 +17,8 @@ interface TimePeriodsPanelProps {
   currentChapter: number;
   /** "editor" on `/ner/:id`, where chapters are numbered from the preamble (0). */
   numbering?: "editor";
+  /** Bump to reload the stored periods after a run started elsewhere on the page. */
+  refreshKey?: number;
 }
 
 const CONFIDENCE_LABELS: Record<TimePeriodItem["confidence"], string> = {
@@ -38,7 +40,7 @@ export function formatPeriodYears(period: TimePeriodItem): string | null {
   return start != null ? `od ${formatPeriodYear(start)}` : `do ${formatPeriodYear(end!)}`;
 }
 
-const TimePeriodsPanel: React.FC<TimePeriodsPanelProps> = ({ docId, currentChapter, numbering }) => {
+const TimePeriodsPanel: React.FC<TimePeriodsPanelProps> = ({ docId, currentChapter, numbering, refreshKey = 0 }) => {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const [periods, setPeriods] = React.useState<TimePeriodItem[]>([]);
   const [scopeChapter, setScopeChapter] = React.useState(true);
@@ -69,7 +71,7 @@ const TimePeriodsPanel: React.FC<TimePeriodsPanelProps> = ({ docId, currentChapt
       }
     })();
     return () => { cancelled = true; };
-  }, [apiUrl, apiKey, docId]);
+  }, [apiUrl, apiKey, docId, refreshKey]);
 
   const hasChapterRows = React.useMemo(
     () => periods.some(period => period.chapter_position != null),

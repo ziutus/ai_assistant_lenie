@@ -89,8 +89,10 @@ function OfficeRow({ row, busy, action, search }: {
   </li>;
 }
 
-export default function OfficesPanel({ docId, currentChapter, items, onChanged }: {
+export default function OfficesPanel({ docId, currentChapter, items, onChanged, hideDetect }: {
   docId: string; currentChapter: number; items: OfficeMention[]; onChanged: () => void;
+  /** The host keeps "Wykryj stanowiska" among its own chapter buttons. */
+  hideDetect?: boolean;
 }) {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const [busy, setBusy] = React.useState(false);
@@ -113,7 +115,7 @@ export default function OfficesPanel({ docId, currentChapter, items, onChanged }
   };
   return <div role="group" aria-label="Stanowiska" style={{ marginTop: 8, fontSize: "0.9em" }}>
     <strong style={{ marginRight: 8 }}>Stanowiska</strong>
-    <button disabled={busy} onClick={() => action("post", `/document/${docId}/chapter/${currentChapter}/offices/detect`)}>Wykryj stanowiska</button>
+    {!hideDetect && <button disabled={busy} onClick={() => action("post", `/document/${docId}/chapter/${currentChapter}/offices/detect`)}>Wykryj stanowiska</button>}
     {busy && <span role="status"> Przetwarzanie stanowisk…</span>}
     <OfficeError error={error} />
     {warnings.map((w, i) => <p role="status" key={i}>{w}</p>)}
