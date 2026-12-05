@@ -166,9 +166,21 @@ def _persons_linked_to_document(session, document_id: int) -> list[Person]:
     )
 
 
-def find_by_alias(session, name: str) -> Person | None:
+class AmbiguousPersonNameError(ValueError):
+    """A name or alias matches more than one person."""
+
+
+def find_by_alias(session, name: str, *, require_unique: bool = False) -> Person | None:
     """Exact (case-insensitive) match on canonical name or any alias."""
     lowered = name.strip().lower()
+    if require_unique:
+        alias_ids = select(PersonAlias.person_id).where(func.lower(PersonAlias.alias) == lowered)
+        matches = session.scalars(select(Person).where(
+            (func.lower(Person.canonical_name) == lowered) | Person.id.in_(alias_ids),
+        ).limit(2)).all()
+        if len(matches) > 1:
+            raise AmbiguousPersonNameError
+        return matches[0] if matches else None
     person = session.execute(
         select(Person).where(func.lower(Person.canonical_name) == lowered)
     ).scalars().first()
@@ -218,6 +230,31 @@ def add_person_alias(session, person: Person, alias: str) -> bool:
 
 
 MAX_PERSON_LINKS = 20
+
+
+def assign_mention_real_name(
+    session, entity: DocumentEntity, name: str, *, require_unique: bool = False,
+) -> tuple[Person, bool]:
+    """Resolve or create a person for a manually identified mention, without committing."""
+    person = find_by_alias(session, name, require_unique=require_unique)
+    created = person is None
+    if person is None:
+        person = Person(canonical_name=name)
+        session.add(person)
+        session.flush()
+    for form in dict.fromkeys([entity.entity_text, *(entity.variants or [])]):
+        add_person_alias(session, person, form)
+    link = session.execute(select(DocumentPerson).where(
+        DocumentPerson.document_id == entity.document_id,
+        func.lower(DocumentPerson.raw_mention) == entity.entity_text.lower(),
+    )).scalars().first()
+    if link is None:
+        _link(session, entity.document_id, person, entity.entity_text, CONFIDENCE_MANUAL_CONFIRMED)
+    elif link.person_id != person.id:
+        merge_review_link(session, link, person)
+    else:
+        link.confidence = CONFIDENCE_MANUAL_CONFIRMED
+    return person, created
 
 
 def normalize_person_links(raw) -> list[dict]:

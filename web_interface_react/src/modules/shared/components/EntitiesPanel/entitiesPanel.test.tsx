@@ -92,6 +92,36 @@ const clickRetype = (label: string) => {
   fireEvent.click(screen.getByRole("menuitem", { name: label }));
 };
 
+it.each(["person", "place"] as const)("drafts pasted facts for a %s and saves only the approved text", async (kind) => {
+  const person = { id: 11, text: "Baszkirow", count: 1 };
+  const item = kind === "person" ? person : place;
+  vi.mocked(axios.get).mockImplementation(async (url) => ({ data: url.endsWith("enrichment_job")
+    ? { job: null }
+    : { entities: { persName: [person], orgName: [], geogName: [place], placeName: [] } } }));
+  vi.mocked(axios.post).mockResolvedValue({ data: { description: "Propozycja modelu." } });
+  vi.mocked(axios.put).mockResolvedValue({ data: {} });
+  render(<MemoryRouter><EntitiesPanel docId={42} /></MemoryRouter>);
+  await screen.findByRole("button", { name: item.text });
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: item.text }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Uzupełnij opis z LLM…" }));
+  const dialog = within(screen.getByRole("dialog"));
+  const name = kind === "person" ? "Mariam Baszkirowa" : "";
+  if (name) fireEvent.change(dialog.getByLabelText("Imię i nazwisko osoby"), { target: { value: name } });
+  fireEvent.change(dialog.getByLabelText("Tekst z Google lub innego źródła"), { target: { value: "Wklejone fakty." } });
+  fireEvent.click(dialog.getByRole("button", { name: "Przygotuj opis z LLM" }));
+  const approvedText = dialog.getByLabelText<HTMLTextAreaElement>("Tekst do dopisania w rejestrze");
+  await waitFor(() => expect(approvedText.value).toBe("Propozycja modelu."));
+  const url = `/website_entities/${item.id}/research_description`;
+  const target = { kind, mention: item.text, person_id: null, name };
+  expect(axios.post).toHaveBeenCalledWith(url, { ...target, source: "Wklejone fakty." }, expect.anything());
+  expect(axios.put).not.toHaveBeenCalled();
+  fireEvent.change(approvedText, { target: { value: "Zatwierdzony tekst." } });
+  fireEvent.click(dialog.getByRole("button", { name: "Zapisz w rejestrze" }));
+  await screen.findByText("Zapisano uzupełnienie w rejestrze.");
+  expect(axios.put).toHaveBeenCalledWith(url, { ...target, description: "Zatwierdzony tekst." }, expect.anything());
+});
+
 it("keeps country history with hidden country chips and refreshes after detection", async () => {
   vi.mocked(axios.get).mockImplementation(async url => ({ data: url.includes("country_detections")
     ? { detections: [] } : url.endsWith("enrichment_job") ? { job: null }
@@ -148,7 +178,7 @@ it("changes a place into an organization from the menu", async () => {
 it("renames a place without edit mode and refetches entities", async () => {
   render(<MemoryRouter><EntitiesPanel docId={10753} /></MemoryRouter>);
   await openMenu();
-  expect(screen.getAllByRole("menuitem")).toHaveLength(12);
+  expect(screen.getAllByRole("menuitem")).toHaveLength(13);
   fireEvent.click(screen.getByRole("menuitem", { name: "Popraw nazwę" }));
   const input = screen.getByRole("textbox", { name: "Popraw nazwę miejsca" });
   expect((input as HTMLInputElement).value).toBe(place.text);
