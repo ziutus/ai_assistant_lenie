@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { AuthorizationContext } from "../context/authorizationContext";
 import EntitiesPanel, { type EntitiesByType, type EntityItem } from "../components/EntitiesPanel/entitiesPanel";
 import ChannelBadge from "../components/ChannelBadge";
+import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
 import ChapterDescriptionsPanel, { ChapterDescriptionsButton } from "../components/ChapterDescriptionsPanel/chapterDescriptionsPanel";
 import ChapterEventsPanel, { ChapterEventsDetectButton, type DatedEventMark } from "../components/ChapterEventsPanel/chapterEventsPanel";
 import ChapterRegionDictionary from "../components/ChapterRegionDictionary/chapterRegionDictionary";
@@ -771,6 +772,9 @@ const NerChapters = () => {
         {" · "}<Link to={`/chunks/${id}`}>Chunki →</Link>
         {" · "}<Link to={`/read/${id}`}>Czytnik</Link>
       </div>
+      {id && (doc?.document_type === "youtube" || doc?.document_type === "movie") &&
+        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath}
+          refreshKey={`${version}|${sectionsVersion}|${panelKey}|${panelBusy}|${eventsBusyFor}|${paragraphizing}`} />}
       {(doc?.document_type === "youtube" || doc?.document_type === "movie") &&
         <TranscriptSpellcheckPanel key={id} docId={id} onApplied={() => { setPanelKey((c) => c + 1); setVersion((c) => c + 1); }} />}
       {chaptered && <div style={{ fontSize: "0.85em", color: "#64748b", marginBottom: 10 }}>

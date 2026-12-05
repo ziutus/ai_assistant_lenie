@@ -35,3 +35,14 @@ test("shows the stages, highlights the first unfinished one and marks it by hand
   expect(mocked.put.mock.calls[0].slice(0, 2)).toEqual(
     ["http://api/document/5/analysis_progress/chapter_review", { done: true }]);
 });
+
+test("on the NER review it links to the editor and reloads after an analysis", async () => {
+  mocked.get.mockResolvedValue({ data: { stages: [stage("formatting", "Formatowanie transkrypcji", "todo")] } });
+  render(<MemoryRouter><AnalysisProgressBar apiUrl="http://api" apiKey="k" docId="5" editorPath="/youtube/5" /></MemoryRouter>);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Formatowanie transkrypcji: do zrobienia" }));
+  expect(screen.getByRole("link").getAttribute("href")).toBe("/youtube/5");
+
+  window.dispatchEvent(new Event("lenie:analysis-changed"));
+  expect(mocked.get).toHaveBeenCalledTimes(2);
+});

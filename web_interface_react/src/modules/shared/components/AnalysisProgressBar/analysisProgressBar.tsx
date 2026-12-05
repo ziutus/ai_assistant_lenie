@@ -1,6 +1,7 @@
 import React from "react";
 import axios from "axios";
 import { NavLink } from "react-router-dom";
+import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
 import styles from "./analysisProgressBar.module.css";
 
 export interface ProgressStage {
@@ -17,6 +18,8 @@ interface Props {
   docId: string;
   /** Changes when the page saved something that may move a stage. */
   refreshKey?: string;
+  /** Set on the NER review: the editor page of the document, where the first three stages are done. */
+  editorPath?: string;
 }
 
 const STATE_ICON = { done: "✓", partial: "◐", todo: "○" };
@@ -25,7 +28,7 @@ const STATE_NAME = { done: "zrobione", partial: "częściowo", todo: "do zrobien
 const ON_NER_PAGE = new Set(["countries", "ner", "time_periods", "events", "tones"]);
 
 /** Stages of the text analysis as a row of arrows; a click shows the detail and lets the reader mark the stage. */
-const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey }: Props) => {
+const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath }: Props) => {
   const [stages, setStages] = React.useState<ProgressStage[]>([]);
   const [selected, setSelected] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
@@ -52,9 +55,11 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey }: Props) => {
     };
     load();
     window.addEventListener("focus", load);
+    window.addEventListener(ANALYSIS_CHANGED_EVENT, load);
     return () => {
       cancelled = true;
       window.removeEventListener("focus", load);
+      window.removeEventListener(ANALYSIS_CHANGED_EVENT, load);
     };
   }, [url, headers, refreshKey]);
 
@@ -102,7 +107,8 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey }: Props) => {
           <strong>{shown.label}</strong>
           <span>{STATE_NAME[shown.state]} — {shown.detail}</span>
           {shown.marked_at && <span>oznaczone ręcznie {shown.marked_at.slice(0, 10)}</span>}
-          {ON_NER_PAGE.has(shown.key) && <NavLink to={`/ner/${docId}`}>Przejdź do przeglądu NER →</NavLink>}
+          {!editorPath && ON_NER_PAGE.has(shown.key) && <NavLink to={`/ner/${docId}`}>Przejdź do przeglądu NER →</NavLink>}
+          {editorPath && !ON_NER_PAGE.has(shown.key) && <NavLink to={editorPath}>Przejdź do edytora →</NavLink>}
           {(shown.marked_at || shown.state !== "done") && (
             <button type="button" disabled={saving} onClick={() => void mark(shown, !shown.marked_at)}>
               {shown.marked_at ? "Cofnij oznaczenie" : "Oznacz jako zrobione"}
