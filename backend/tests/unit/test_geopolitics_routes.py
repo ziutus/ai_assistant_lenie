@@ -1,5 +1,7 @@
 """HTTP-level tests for library/geopolitics_routes.py (Flask test client, in-memory SQLite)."""
 
+import datetime
+
 import pytest
 
 pytest.importorskip("sqlalchemy")
@@ -34,8 +36,11 @@ def client(monkeypatch):
     create_schema(engine)
     _StubBase.metadata.create_all(engine)
     session = sessionmaker(bind=engine)()
-    for slug, name, code in [("brazylia", "Brazylia", "BRA"), ("stany-zjednoczone", "Stany Zjednoczone", "USA")]:
-        session.add(Country(slug=slug, name_pl=name, iso3=code, map_code=code))
+    session.add(Country(
+        slug="brazylia", name_pl="Brazylia", iso3="BRA", map_code="BRA",
+        valid_from=datetime.date(1822, 1, 1), valid_from_precision="year",
+    ))
+    session.add(Country(slug="stany-zjednoczone", name_pl="Stany Zjednoczone", iso3="USA", map_code="USA"))
     session.add(StubDocument(id=1, text_md="x"))
     session.commit()
     monkeypatch.setattr(routes, "get_scoped_session", lambda: session)
@@ -64,9 +69,38 @@ def _relation(client, **over):
 def test_countries_and_axes(client):
     countries = client.get("/countries").get_json()["countries"]
     assert [c["slug"] for c in countries] == ["brazylia", "stany-zjednoczone"]
+    assert countries[0]["valid_from"] == "1822"
+    assert countries[0]["valid_to"] is None
+    assert "valid_from" not in countries[1]
     axes = client.get("/geopolitics/axes").get_json()["axes"]
     assert {a["value"] for a in axes} == {"political", "security"}
     assert set(axes[0]["scale"]) == {"-2", "-1", "0", "1", "2"}
+
+
+def test_historical_country_is_available_as_an_event_participant(client):
+    body = {"name_pl": "Królestwo Prus", "aliases": ["Prusy"], "valid_from": "1701", "valid_to": "1918-11"}
+    response = client.post("/countries/historical", json=body)
+    assert response.status_code == 201
+    country = response.get_json()["country"]
+    assert country["slug"] == "krolestwo-prus"
+    assert country["entity_kind"] == "historical"
+    assert country["map_code"] is None
+    assert country["aliases"] == ["Prusy"]
+    assert (country["valid_from"], country["valid_to"]) == ("1701", "1918-11")
+    assert client.post("/countries/historical", json=body).status_code == 409
+    assert client.post("/countries/historical", json={**body, "valid_from": "1920"}).status_code == 400
+    assert country not in client.get("/countries").get_json()["countries"]
+    assert country in client.get("/countries?include_historical=1").get_json()["countries"]
+
+    entry = client.post("/geo_events", json={
+        "title": "Publikacja depeszy emskiej", "event_date": "1870-07-13", "kind": "diplomatic",
+        "participants": [{"type": "country", "ref": "krolestwo-prus", "role": "actor"}],
+    })
+    assert entry.status_code == 201
+    event = entry.get_json()["event"]
+    assert event["participants"] == [{"type": "country", "country": country, "role": "actor"}]
+    assert client.get("/geo_events?country=krolestwo-prus&year_from=1870&year_to=1870").get_json()["total"] == 1
+    assert client.get("/geo_events?year_from=1871").get_json()["total"] == 0
 
 
 def test_proposal_lifecycle_through_http(client):

@@ -4882,16 +4882,23 @@ class Country(Base):
 
     __tablename__ = "countries"
     __table_args__ = (
-        CheckConstraint("entity_kind IN ('state', 'disputed', 'territory')", name="ck_countries_kind"),
+        CheckConstraint("entity_kind IN ('state', 'disputed', 'territory', 'historical')", name="ck_countries_kind"),
+        CheckConstraint("valid_from IS NULL OR valid_to IS NULL OR valid_from <= valid_to",
+                        name="ck_countries_dates"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     slug: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
     name_pl: Mapped[str] = mapped_column(String(120), nullable=False)
     iso3: Mapped[str | None] = mapped_column(String(3), unique=True)
-    map_code: Mapped[str] = mapped_column(String(3), nullable=False, unique=True)
+    map_code: Mapped[str | None] = mapped_column(String(3), unique=True)
     entity_kind: Mapped[str] = mapped_column(String(20), nullable=False, server_default="state")
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("true"))
+    aliases: Mapped[list[str] | None] = mapped_column(JSON)
+    valid_from: Mapped[datetime.date | None] = mapped_column(Date)
+    valid_to: Mapped[datetime.date | None] = mapped_column(Date)
+    valid_from_precision: Mapped[str | None] = mapped_column(String(5))
+    valid_to_precision: Mapped[str | None] = mapped_column(String(5))
 
     def __repr__(self) -> str:
         return f"Country(id={self.id!r}, slug={self.slug!r})"

@@ -2,9 +2,10 @@
 
 Endpoints (x-api-key required via the global before_request; writes are blocked for
 read_only keys there):
-  GET  /countries                              — country dictionary
+  GET  /countries?include_historical=1         — country dictionary (historical entries are optional)
+  POST /countries/historical                   — {name_pl, slug?, aliases?, valid_from?, valid_to?}
   GET  /geopolitics/axes                       — axes with their score scales
-  GET  /geo_events?status=&country=&kind=&q=&with_countries=&undated=&limit=&offset=
+  GET  /geo_events?status=&country=&kind=&q=&with_countries=&undated=&year_from=&year_to=&limit=&offset=
   POST /geo_events                             — event {title, event_date?, kind?, participants[]?, aliases[]?, ...}
   GET  /geo_events/<id>
   PATCH /geo_events/<id>                       — {status} and/or {title, description, kind, event_date,
@@ -35,8 +36,10 @@ from library.geopolitics_service import (
     add_source,
     assessment_history,
     assessment_to_dict,
+    country_to_dict,
     create_assessment,
     create_event,
+    create_historical_country,
     decide_assessment,
     event_to_dict,
     list_countries,
@@ -89,7 +92,24 @@ def _int_arg(name: str, default: int, maximum: int) -> int:
 
 @bp.route("/countries", methods=["GET"])
 def get_countries():
-    return jsonify({"status": "success", "countries": list_countries(get_scoped_session())})
+    countries = list_countries(get_scoped_session(), include_historical=_flag("include_historical") is True)
+    return jsonify({"status": "success", "countries": countries})
+
+
+@bp.route("/countries/historical", methods=["POST"])
+def add_historical_country():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _error(GeopoliticsError("Podaj dane państwa jako obiekt JSON."))
+    session = get_scoped_session()
+    try:
+        country = create_historical_country(session, data)
+        result = country_to_dict(country)
+        session.commit()
+    except GeopoliticsError as exc:
+        session.rollback()
+        return _error(exc)
+    return jsonify({"status": "success", "country": result}), 201
 
 
 @bp.route("/geopolitics/axes", methods=["GET"])
@@ -130,6 +150,8 @@ def get_geo_events():
             q=request.args.get("q") or None,
             with_countries=_flag("with_countries"),
             undated=_flag("undated"),
+            year_from=request.args.get("year_from"),
+            year_to=request.args.get("year_to"),
             limit=_int_arg("limit", 50, 200) or 50,
             offset=_int_arg("offset", 0, 1_000_000),
         )
