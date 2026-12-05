@@ -8,11 +8,13 @@ mark any stage as done; the mark is stored in ``documents.analysis_progress_mark
 import re
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import cast, func, select
+from sqlalchemy.dialects.postgresql import JSONB
 
 from library.db.models import (
     CountryDetectionRun, Document, DocumentAnalysisJob, DocumentAnalysisRun, DocumentChunk, DocumentEmbedding,
-    DocumentEvent, DocumentTimePeriod, DocumentTone, LlmUsageLog,
+    DocumentEvent, DocumentTimePeriod, DocumentTone, LlmUsageLog, TranscriptCorrectionApplication,
+    TranscriptSpellcheckMemory,
 )
 from library.transcript_chapter_boundaries import describe_sections, parse_sections
 
@@ -20,6 +22,7 @@ STAGES = (
     ("chapter_list", "Lista rozdziałów"),
     ("formatting", "Formatowanie transkrypcji"),
     ("chapter_review", "Poprawienie rozdziałów"),
+    ("spellcheck", "Błędy transkrypcji"),
     ("countries", "Państwa"),
     ("ner", "NER"),
     ("time_periods", "Okresy historyczne"),
@@ -61,6 +64,31 @@ def _formatting_state(text: str) -> tuple[str, str]:
     if headings and paragraphs > headings:
         return "done", f"akapitów: {paragraphs}"
     return "todo", "tekst nie jest podzielony na akapity"
+
+
+def _spellcheck_state(session, doc_id: int) -> tuple[str, str]:
+    # Done = the reviewer decided about at least one word. A model run or a dictionary rewrite alone is only a start.
+    decided = session.scalar(
+        select(func.count()).select_from(TranscriptSpellcheckMemory)
+        .where(cast(TranscriptSpellcheckMemory.document_ids, JSONB).contains([doc_id]))
+    )
+    if decided:
+        return "done", f"zapisane decyzje o słowach: {decided}"
+    ran = session.scalar(
+        select(LlmUsageLog.id)
+        .where(LlmUsageLog.document_id == doc_id, LlmUsageLog.operation == "transcript_spellcheck")
+        .limit(1)
+    )
+    if ran is not None:
+        return "partial", "model zaproponował poprawki, brak zapisanych decyzji"
+    applied = session.scalar(
+        select(TranscriptCorrectionApplication.id)
+        .where(TranscriptCorrectionApplication.document_id == doc_id)
+        .limit(1)
+    )
+    if applied is not None:
+        return "partial", "zastosowano słownik poprawek, bez sprawdzenia słownikiem i modelem"
+    return "todo", "nie sprawdzono"
 
 
 def _countries_state(session, doc: Document) -> tuple[str, str]:
@@ -171,6 +199,7 @@ def analysis_progress(session, doc: Document) -> list[dict]:
         "chapter_list": _chapter_list_state(doc, text),
         "formatting": _formatting_state(text),
         "chapter_review": ("todo", "oznacz ręcznie po sprawdzeniu granic rozdziałów, reklam i szumu"),
+        "spellcheck": _spellcheck_state(session, doc.id),
         "countries": _countries_state(session, doc),
         "ner": _ner_state(doc),
         **{stage: _chapter_stage_state(session, doc.id, stage, content) for stage in _CHAPTER_STAGES},
