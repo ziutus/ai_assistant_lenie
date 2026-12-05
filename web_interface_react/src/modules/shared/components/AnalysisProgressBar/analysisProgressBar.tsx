@@ -29,7 +29,7 @@ interface Props {
 const STATE_ICON = { done: "✓", partial: "◐", todo: "○" };
 const STATE_NAME = { done: "zrobione", partial: "częściowo", todo: "do zrobienia" };
 /** Stages worked on in the NER review; the first three are done on the editor page itself. */
-const ON_NER_PAGE = new Set(["countries", "ner", "time_periods", "events", "tones"]);
+const ON_NER_PAGE = new Set(["spellcheck", "countries", "ner", "time_periods", "events", "tones"]);
 const ON_CHUNKS_PAGE = new Set(["chunks", "chunk_review", "embeddings"]);
 
 /** Stages of the text analysis as a row of arrows; a click shows the detail and lets the reader mark the stage. */

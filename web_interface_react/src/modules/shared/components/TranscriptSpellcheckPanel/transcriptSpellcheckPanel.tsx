@@ -1,6 +1,7 @@
 import React from "react";
 import axios from "axios";
 import { AuthorizationContext } from "../../context/authorizationContext";
+import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
 import { isModelUnavailable, ModelOption, modelOptionText } from "../../utils/modelDetails";
 import { describeRequestError, RequestErrorInfo } from "../../utils/requestError";
 import CollapsibleSection from "../CollapsibleSection/collapsibleSection";
@@ -128,6 +129,7 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
     if (!decisions.length) return true;
     try {
       await axios.post(`${endpoint}/decisions`, { decisions }, config);
+      window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
       return true;
     } catch (cause) { console.error(cause); return false; }
   };
@@ -143,6 +145,7 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
   });
   const propose = () => run("Nie udało się zaproponować poprawek", async () => {
     const { data } = await axios.post<Result>(endpoint, model ? { model } : {}, config);
+    window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
     setResult(data);
     setLevel(0);
     setHideDecided(false);
