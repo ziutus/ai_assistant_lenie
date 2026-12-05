@@ -221,10 +221,10 @@ def assign_mention_real_name(
         session.flush()
     for form in dict.fromkeys([entity.entity_text, *(entity.variants or [])]):
         add_person_alias(session, person, form)
-    link = session.scalars(select(DocumentPerson).where(
+    link = session.execute(select(DocumentPerson).where(
         DocumentPerson.document_id == entity.document_id,
         func.lower(DocumentPerson.raw_mention) == entity.entity_text.lower(),
-    )).first()
+    )).scalars().first()
     if link is None:
         _link(session, entity.document_id, person, entity.entity_text, CONFIDENCE_MANUAL_CONFIRMED)
     elif link.person_id != person.id:
