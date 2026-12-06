@@ -20,8 +20,10 @@ from library.transcript_chapter_boundaries import describe_sections, parse_secti
 
 STAGES = (
     ("chapter_list", "Lista rozdziałów"),
-    ("formatting", "Formatowanie transkrypcji"),
+    # Chapter boundaries are settled first: paragraphs are laid out inside the chapters, so moving sentences between
+    # chapters afterwards would invalidate them.
     ("chapter_review", "Poprawienie rozdziałów"),
+    ("formatting", "Formatowanie transkrypcji"),
     ("spellcheck", "Błędy transkrypcji"),
     ("countries", "Państwa"),
     ("ner", "NER"),

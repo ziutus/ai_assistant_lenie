@@ -56,6 +56,12 @@ def test_chapter_list_from_the_description_without_headings_is_partial():
     assert states["chapter_list"] == "partial"
 
 
+def test_stage_order_settles_chapter_boundaries_before_formatting():
+    keys = list(ap.STAGE_KEYS)
+    assert keys[:4] == ["chapter_list", "chapter_review", "formatting", "spellcheck"]
+    assert len(keys) == 12
+
+
 def test_derived_stages_and_chapter_coverage_skip_advertisements():
     doc = _doc(
         text=CHAPTERED, chapter_types=["TEMAT", "TEMAT", "REKLAMA"], tags="geopolityka,kraj-iran",

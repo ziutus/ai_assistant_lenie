@@ -80,8 +80,8 @@ The page's buttons go in through `EntitiesPanel`'s `actionGroups` prop, which on
 ### Pages of the text-analysis flow (stage bar)
 
 Every stage of `AnalysisProgressBar` is worked on in exactly ONE page, mapped in `utils/analysisProgress.ts` (`STAGE_PAGE`,
-`analysisPagePath`): `chapter_list` → the editor (`/youtube/:id`, `/movie/:id`), `formatting` → `/formatting/:id`,
-`chapter_review` → `/chapters/:id`, `spellcheck` → `/spellcheck/:id`, `countries`/`ner`/`time_periods`/`events`/`tones` →
+`analysisPagePath`): `chapter_list` → the editor (`/youtube/:id`, `/movie/:id`), `chapter_review` → `/chapters/:id`,
+`formatting` → `/formatting/:id` (in that order on the bar: boundaries are settled before paragraphs are laid out), `spellcheck` → `/spellcheck/:id`, `countries`/`ner`/`time_periods`/`events`/`tones` →
 `/ner/:id`, `chunks`/`chunk_review`/`embeddings` → `/chunks/:id`. The bar takes `page` (where it sits): clicking a stage of
 ANOTHER page navigates there at once (the editor path comes from `editorPath`, default `/youtube/:id`); clicking a stage of
 its own page opens the detail with "Oznacz jako zrobione" / "Cofnij oznaczenie". So a stage can be marked by hand only on its
