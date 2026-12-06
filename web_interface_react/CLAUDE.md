@@ -93,7 +93,11 @@ page's only element; elsewhere the panel stays a collapsible section) were moved
 the raw fields and a line of links to these pages (the raw text textarea stays hidden once chapters exist — the text is edited
 per chapter on `/chapters/:id`). `/formatting`, `/chapters` and `/spellcheck` share `components/TranscriptPageShell` (title,
 links to the editor / reader — deliberately NO link to `/ner/:id` (nor in `ChapterBoundariesPanel`): the flow goes through the stage bar —, the stage bar, "only for YouTube and movies" notice) and `useTranscriptDoc`
-(`GET /website_get`, `reload()` after a change). Tests: `analysisProgressBar.test.tsx`, `formatting.test.tsx`,
+(`GET /website_get`, `reload()` after a change). The shell also ends with `components/NextStageButton` ("Dalej: <stage> →"
+a plain link, never marks anything): `nextStage()` (`utils/analysisProgress.ts`) takes the first stage after the last stage of the
+current page that belongs to another page, in the order `GET .../analysis_progress` lists them, so reordering the stages in
+the backend needs no frontend change; none on the page holding the last stage. Only these three pages have it (`/ner` and
+`/chunks` hold several stages each). Tests: `nextStageButton.test.tsx`, `analysisProgressBar.test.tsx`, `formatting.test.tsx`,
 `chapters.test.tsx`, `spellcheck.test.tsx`.
 
 ### Transcript spellcheck panel (`/spellcheck/:id`)

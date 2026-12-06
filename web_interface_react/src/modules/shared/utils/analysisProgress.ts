@@ -30,3 +30,14 @@ export function analysisPagePath(page: AnalysisPage, docId: string, editorPath?:
     case "chunks": return `/chunks/${docId}`;
   }
 }
+
+/**
+ * The stage that follows the work of `page`: the first stage, in the order the server lists them, that lies after
+ * the last stage of this page and belongs to another page. `null` when this page holds the last stage.
+ */
+export function nextStage<T extends { key: string }>(stages: T[], page: AnalysisPage): T | null {
+  let last = -1;
+  stages.forEach((stage, index) => { if (STAGE_PAGE[stage.key] === page) last = index; });
+  if (last < 0) return null;
+  return stages.slice(last + 1).find((stage) => STAGE_PAGE[stage.key] && STAGE_PAGE[stage.key] !== page) ?? null;
+}

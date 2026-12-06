@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { AuthorizationContext } from "../../context/authorizationContext";
 import ChannelBadge from "../ChannelBadge";
 import AnalysisProgressBar from "../AnalysisProgressBar/analysisProgressBar";
+import NextStageButton from "../NextStageButton/nextStageButton";
 import type { AnalysisPage } from "../../utils/analysisProgress";
 
 export interface TranscriptDoc {
@@ -61,6 +62,8 @@ export default function TranscriptPageShell({ id, doc, heading, page, refreshKey
       {doc && !transcript
         ? <p style={{ color: "#92400e" }}>Ta strona dotyczy tylko filmów i nagrań YouTube.</p>
         : children}
+      {transcript && <NextStageButton apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath}
+        page={page} refreshKey={refreshKey} />}
     </div>
   );
 }
