@@ -91,13 +91,13 @@ own page. `/formatting/:id` (`pages/formatting.tsx`: "Podziel transkrypcję na a
 text has no `##` chapters, then `ChapterBoundariesPanel`) were moved out of `/youtube/:id`; the editor keeps the description,
 the raw fields and a line of links to these pages (the raw text textarea stays hidden once chapters exist — the text is edited
 per chapter on `/chapters/:id`). `/formatting`, `/chapters` and `/spellcheck` share `components/TranscriptPageShell` (title,
-links to the editor / `/ner/:id` / reader, the stage bar, "only for YouTube and movies" notice) and `useTranscriptDoc`
+links to the editor / reader — deliberately NO link to `/ner/:id` (nor in `ChapterBoundariesPanel`): the flow goes through the stage bar —, the stage bar, "only for YouTube and movies" notice) and `useTranscriptDoc`
 (`GET /website_get`, `reload()` after a change). Tests: `analysisProgressBar.test.tsx`, `formatting.test.tsx`,
 `chapters.test.tsx`, `spellcheck.test.tsx`.
 
 ### Transcript spellcheck panel (`/spellcheck/:id`)
 
-The panel has a page of its own (`pages/spellcheck.tsx`: header with links to the editor, `/ner/:id` and the reader, the
+The panel has a page of its own (`pages/spellcheck.tsx`: header with links to the editor and the reader, the
 stage bar, then the panel; for a non-transcript document it only explains that spellcheck concerns `youtube`/`movie`).
 It was moved out of `/ner/:id` so the NER review stays short; `/ner/:id` has a header link "Błędy transkrypcji →" for
 `youtube`/`movie`. `onApplied` only refreshes the bar; the chapters of `/ner/:id` reload on open. The page is built on
