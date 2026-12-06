@@ -81,7 +81,7 @@ function Context({ text, original }: { text: string; original: string }) {
     index % 2 ? <mark key={index}>{part}</mark> : part)}</>;
 }
 
-export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId: string; onApplied: () => void }) {
+export default function TranscriptSpellcheckPanel({ docId, onApplied, defaultOpen = false }: { docId: string; onApplied: () => void; defaultOpen?: boolean }) {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const opened = React.useRef(false);
   const running = React.useRef(false);
@@ -238,7 +238,11 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied }: { docId:
     setRows(items => items.map((item, i) => i === index ? { ...item, ...change } : item));
   };
   const memoryCount = result ? result.proposals.filter(row => row.source === "memory").length : 0;
-  return <CollapsibleSection title="Błędy transkrypcji (słownik + model)" onToggle={event => {
+  // A page that shows only this panel opens it at once; the model list is then loaded on mount, not on the first toggle.
+  React.useEffect(() => {
+    if (defaultOpen && !opened.current) { opened.current = true; void loadModels(); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <CollapsibleSection title="Błędy transkrypcji (słownik + model)" defaultOpen={defaultOpen} onToggle={event => {
     if (event.currentTarget.open && !opened.current) { opened.current = true; void loadModels(); }
   }}>
     <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0 }}>

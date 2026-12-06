@@ -102,12 +102,14 @@ async function open() {
 beforeEach(() => { vi.resetAllMocks(); mockApi(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it("shows spellcheck for youtube and movie, but not webpage documents", async () => {
+it("links to the transcription errors page for youtube and movie, but not webpage documents; the panel is not embedded", async () => {
   for (const document_type of ["youtube", "movie", "webpage"]) {
     mockApi({ "/website_get": { title: "Film testowy", document_type } });
     await open();
     await screen.findByText("Film testowy");
-    expect(Boolean(screen.queryByText("Błędy transkrypcji (słownik + model)"))).toBe(document_type !== "webpage");
+    expect(screen.queryByText("Błędy transkrypcji (słownik + model)")).toBeNull();
+    const link = screen.queryByRole("link", { name: "Błędy transkrypcji →" });
+    expect(link?.getAttribute("href") ?? null).toBe(document_type !== "webpage" ? "/spellcheck/42" : null);
     expect(vi.mocked(axios.get).mock.calls.some(([url]) => url.endsWith("/transcript_spellcheck/model"))).toBe(false);
     cleanup();
   }

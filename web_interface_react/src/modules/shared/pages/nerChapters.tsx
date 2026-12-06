@@ -1,5 +1,4 @@
 import React from "react";
-import TranscriptSpellcheckPanel from "../components/TranscriptSpellcheckPanel/transcriptSpellcheckPanel";
 import axios from "axios";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
@@ -812,14 +811,14 @@ const NerChapters = () => {
         {doc?.title ? <strong>{doc.title}</strong> : `Dokument ${id}`}
         {doc?.byline?.trim() && <>{" "}<ChannelBadge channel={doc.byline} /></>}
         {" · "}<Link to={editorPath}>← Edytor</Link>
+        {(doc?.document_type === "youtube" || doc?.document_type === "movie") &&
+          <>{" · "}<Link to={`/spellcheck/${id}`}>Błędy transkrypcji →</Link></>}
         {" · "}<Link to={`/chunks/${id}`}>Chunki →</Link>
         {" · "}<Link to={`/read/${id}`}>Czytnik</Link>
       </div>
       {id && (doc?.document_type === "youtube" || doc?.document_type === "movie") &&
-        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath} onNerPage
+        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath} page="ner"
           refreshKey={`${version}|${sectionsVersion}|${panelKey}|${panelBusy}|${eventsBusyFor}|${paragraphizing}`} />}
-      {(doc?.document_type === "youtube" || doc?.document_type === "movie") &&
-        <TranscriptSpellcheckPanel key={id} docId={id} onApplied={() => { setPanelKey((c) => c + 1); setVersion((c) => c + 1); }} />}
       {chaptered && <div style={{ fontSize: "0.85em", color: "#64748b", marginBottom: 10 }}>
         Encje są zapisane dla całego dokumentu: poprawka (nazwa, usunięcie, wykluczenie, scalenie) dotyczy wszystkich
         rozdziałów. Rozdziały typu reklama, szum i źródła są pomijane przez NER (typ ustawisz w edytorze albo przyciskiem „Oznacz jako szum” albo „Oznacz jako reklamę”, które usuwają też encje występujące tylko w tym rozdziale).

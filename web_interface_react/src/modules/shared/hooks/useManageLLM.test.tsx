@@ -39,6 +39,13 @@ it("can skip the NER review and go straight to the chunk analysis, with the same
   expect(navigate).toHaveBeenCalledWith("/chunks/42");
 });
 
+it("continues to the chapter boundaries page, the next stage of the flow, with the same save", async () => {
+  const { result } = hook();
+  await act(async () => { await result.current.handleSaveWebsiteNext(youtube, "chapters"); });
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(navigate).toHaveBeenCalledWith("/chapters/42");
+});
+
 it("does not navigate when saving fails", async () => {
   vi.mocked(axios.post).mockRejectedValue(new Error("boom"));
   vi.spyOn(console, "error").mockImplementation(() => {});

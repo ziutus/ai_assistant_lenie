@@ -236,9 +236,9 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
     }
   };
 
-  // `destination` only matters for YouTube: "ner" (default) continues to the per-chapter
-  // NER review, "chunks" skips it and goes straight to the chunk analysis.
-  const handleSaveWebsiteNext = async (website: any, destination: "ner" | "chunks" = "ner") => {
+  // `destination` only matters for YouTube: "chapters" is the next stage of the flow after the editor, "ner" (default)
+  // opens the per-chapter NER review, "chunks" goes straight to the chunk analysis.
+  const handleSaveWebsiteNext = async (website: any, destination: "ner" | "chunks" | "chapters" = "ner") => {
     setIsLoading(true);
     setAutoFlowComplete(false);
 
@@ -346,7 +346,8 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
         setIsLoading(false);
         setIsError(false);
         // NER review is per chapter: land on the first content chapter (position 1), not the whole document.
-        navigate(destination === "chunks" ? `/chunks/${website.id}` : `/ner/${website.id}/1`);
+        navigate(destination === "chunks" ? `/chunks/${website.id}`
+          : destination === "chapters" ? `/chapters/${website.id}` : `/ner/${website.id}/1`);
         return;
       }
 

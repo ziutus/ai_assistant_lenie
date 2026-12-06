@@ -1,7 +1,7 @@
 import React from "react";
 import axios from "axios";
-import { NavLink } from "react-router-dom";
-import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
+import { useNavigate } from "react-router-dom";
+import { ANALYSIS_CHANGED_EVENT, STAGE_PAGE, analysisPagePath, type AnalysisPage } from "../../utils/analysisProgress";
 import styles from "./analysisProgressBar.module.css";
 
 export interface ProgressStage {
@@ -10,30 +10,28 @@ export interface ProgressStage {
   state: "done" | "partial" | "todo";
   detail: string;
   marked_at: string | null;
+  /** Why the stage cannot be worked on yet (an earlier stage must produce its input); the bar then shows it disabled. */
+  blocked_reason?: string | null;
 }
 
 interface Props {
   apiUrl: string;
   apiKey: string | undefined;
   docId: string;
+  /** The page the bar sits on: its stages open the detail, every other stage navigates to its own page. */
+  page: AnalysisPage;
   /** Changes when the page saved something that may move a stage. */
   refreshKey?: string;
-  /** The editor page of the document, where the first three stages are done; unset on the editor itself. */
+  /** The editor of the document (`/youtube/:id` or `/movie/:id`); unset on the editor itself. */
   editorPath?: string;
-  /** Set on the NER review, which then needs no link to itself. */
-  onNerPage?: boolean;
-  /** Set on the chunk review, likewise. */
-  onChunksPage?: boolean;
 }
 
 const STATE_ICON = { done: "✓", partial: "◐", todo: "○" };
 const STATE_NAME = { done: "zrobione", partial: "częściowo", todo: "do zrobienia" };
-/** Stages worked on in the NER review; the first three are done on the editor page itself. */
-const ON_NER_PAGE = new Set(["spellcheck", "countries", "ner", "time_periods", "events", "tones"]);
-const ON_CHUNKS_PAGE = new Set(["chunks", "chunk_review", "embeddings"]);
 
-/** Stages of the text analysis as a row of arrows; a click shows the detail and lets the reader mark the stage. */
-const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, onNerPage, onChunksPage }: Props) => {
+/** Stages of the text analysis as a row of arrows. A stage worked on elsewhere opens its page at once; one of this page shows the detail and lets the reader mark it. */
+const AnalysisProgressBar = ({ apiUrl, apiKey, docId, page, refreshKey, editorPath }: Props) => {
+  const navigate = useNavigate();
   const [stages, setStages] = React.useState<ProgressStage[]>([]);
   const [selected, setSelected] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
@@ -81,7 +79,7 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, on
     }
   };
 
-  const current = stages.find((stage) => stage.state !== "done");
+  const current = stages.find((stage) => stage.state !== "done" && !stage.blocked_reason);
   const shown = stages.find((stage) => stage.key === selected);
 
   return (
@@ -95,12 +93,18 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, on
                 styles.step,
                 stage === current ? styles.current : styles[stage.state],
                 stage.key === selected ? styles.selected : "",
+                stage.blocked_reason ? styles.blocked : "",
               ].join(" ")}
-              title={`${STATE_NAME[stage.state]}: ${stage.detail}`}
+              disabled={Boolean(stage.blocked_reason)}
+              title={stage.blocked_reason ?? `${STATE_NAME[stage.state]}: ${stage.detail}`}
               aria-label={`${stage.label}: ${STATE_NAME[stage.state]}`}
               aria-expanded={stage.key === selected}
               aria-current={stage === current ? "step" : undefined}
-              onClick={() => setSelected(stage.key === selected ? null : stage.key)}
+              onClick={() => {
+                const target = STAGE_PAGE[stage.key];
+                if (target && target !== page) navigate(analysisPagePath(target, docId, editorPath));
+                else setSelected(stage.key === selected ? null : stage.key);
+              }}
             >
               <span aria-hidden="true">{STATE_ICON[stage.state]} </span>{stage.label}
             </button>
@@ -112,10 +116,6 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, on
           <strong>{shown.label}</strong>
           <span>{STATE_NAME[shown.state]} — {shown.detail}</span>
           {shown.marked_at && <span>oznaczone ręcznie {shown.marked_at.slice(0, 10)}</span>}
-          {!onNerPage && ON_NER_PAGE.has(shown.key) && <NavLink to={`/ner/${docId}`}>Przejdź do przeglądu NER →</NavLink>}
-          {!onChunksPage && ON_CHUNKS_PAGE.has(shown.key) && <NavLink to={`/chunks/${docId}`}>Przejdź do chunków →</NavLink>}
-          {editorPath && !ON_NER_PAGE.has(shown.key) && !ON_CHUNKS_PAGE.has(shown.key) &&
-            <NavLink to={editorPath}>Przejdź do edytora →</NavLink>}
           {(shown.marked_at || shown.state !== "done") && (
             <button type="button" disabled={saving} onClick={() => void mark(shown, !shown.marked_at)}>
               {shown.marked_at ? "Cofnij oznaczenie" : "Oznacz jako zrobione"}

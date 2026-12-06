@@ -20,8 +20,10 @@ from library.transcript_chapter_boundaries import describe_sections, parse_secti
 
 STAGES = (
     ("chapter_list", "Lista rozdziałów"),
-    ("formatting", "Formatowanie transkrypcji"),
+    # Chapter boundaries are settled first: paragraphs are laid out inside the chapters, so moving sentences between
+    # chapters afterwards would invalidate them.
     ("chapter_review", "Poprawienie rozdziałów"),
+    ("formatting", "Formatowanie transkrypcji"),
     ("spellcheck", "Błędy transkrypcji"),
     ("countries", "Państwa"),
     ("ner", "NER"),
@@ -206,6 +208,7 @@ def analysis_progress(session, doc: Document) -> list[dict]:
         **_chunk_stages(session, doc.id),
     }
     marks = doc.analysis_progress_marks or {}
+    blocked = _blocked_reasons(text)
     return [
         {
             "key": key,
@@ -213,9 +216,21 @@ def analysis_progress(session, doc: Document) -> list[dict]:
             "state": "done" if key in marks else computed[key][0],
             "detail": computed[key][1],
             "marked_at": marks.get(key),
+            "blocked_reason": blocked.get(key),
         }
         for key, label in STAGES
     ]
+
+
+def _blocked_reasons(text: str) -> dict[str, str]:
+    """Stages that cannot be worked on yet because an earlier stage has not produced what they need.
+
+    Only hard prerequisites are listed (the stage's own endpoint refuses without them); stages that merely work
+    better after an earlier one stay open. Paragraph formatting lays paragraphs out inside ``##`` chapters.
+    """
+    if any(section.heading for section in parse_sections(text)):
+        return {}
+    return {"formatting": "Najpierw ustal rozdziały (Lista rozdziałów)."}
 
 
 def set_stage_mark(doc: Document, stage: str, done: bool) -> None:
