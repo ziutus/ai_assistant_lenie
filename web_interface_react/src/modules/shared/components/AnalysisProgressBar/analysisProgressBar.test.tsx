@@ -68,6 +68,22 @@ test("a stage of another page navigates to that page at once", async () => {
   }
 });
 
+test("a blocked stage is disabled with the reason, does not navigate and is never the highlighted one", async () => {
+  mocked.get.mockResolvedValue({ data: { stages: [
+    stage("chapter_list", "Lista rozdziałów", "done"),
+    { ...stage("formatting", "Formatowanie transkrypcji", "todo"), blocked_reason: "Najpierw ustal rozdziały." },
+    stage("spellcheck", "Błędy transkrypcji", "todo"),
+  ] } });
+  renderBar("chapters");
+  const blocked = await screen.findByRole("button", { name: "Formatowanie transkrypcji: do zrobienia" }) as HTMLButtonElement;
+  expect(blocked.disabled).toBe(true);
+  expect(blocked.title).toBe("Najpierw ustal rozdziały.");
+  expect(blocked.getAttribute("aria-current")).toBeNull();
+  fireEvent.click(blocked);
+  expect(screen.getByTestId("where").textContent).toBe("/start");
+  expect(screen.getByRole("button", { name: "Błędy transkrypcji: do zrobienia" }).getAttribute("aria-current")).toBe("step");
+});
+
 test("the editor path of a movie is used for the first stage", async () => {
   mocked.get.mockResolvedValue({ data: { stages: [stage("chapter_list", "Lista rozdziałów", "todo")] } });
   renderBar("ner", "/movie/5");

@@ -56,6 +56,14 @@ def test_chapter_list_from_the_description_without_headings_is_partial():
     assert states["chapter_list"] == "partial"
 
 
+def test_formatting_is_blocked_until_the_text_has_chapters():
+    blocked = {s["key"]: s["blocked_reason"] for s in ap.analysis_progress(_session(), _doc(text="sam tekst bez nagłówków"))}
+    assert blocked["formatting"]
+    assert [key for key, reason in blocked.items() if reason] == ["formatting"]
+    open_ = {s["key"]: s["blocked_reason"] for s in ap.analysis_progress(_session(), _doc(text=CHAPTERED))}
+    assert not any(open_.values())
+
+
 def test_stage_order_settles_chapter_boundaries_before_formatting():
     keys = list(ap.STAGE_KEYS)
     assert keys[:4] == ["chapter_list", "chapter_review", "formatting", "spellcheck"]

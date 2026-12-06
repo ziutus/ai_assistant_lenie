@@ -20,7 +20,7 @@ interface Props {
  * navigates; a stage is marked done on the stage bar.
  */
 export default function NextStageButton({ apiUrl, apiKey, docId, page, refreshKey, editorPath }: Props) {
-  const [stages, setStages] = React.useState<{ key: string; label: string }[]>([]);
+  const [stages, setStages] = React.useState<{ key: string; label: string; blocked_reason?: string | null }[]>([]);
   React.useEffect(() => {
     let cancelled = false;
     const load = () => {

@@ -94,7 +94,7 @@ the raw fields and a line of links to these pages (the raw text textarea stays h
 per chapter on `/chapters/:id`). `/formatting`, `/chapters` and `/spellcheck` share `components/TranscriptPageShell` (title,
 links to the editor / reader — deliberately NO link to `/ner/:id` (nor in `ChapterBoundariesPanel`): the flow goes through the stage bar —, the stage bar, "only for YouTube and movies" notice) and `useTranscriptDoc`
 (`GET /website_get`, `reload()` after a change). The shell also ends with `components/NextStageButton` ("Dalej: <stage> →"
-a plain link, never marks anything): `nextStage()` (`utils/analysisProgress.ts`) takes the first stage after the last stage of the
+a plain link, never marks anything): `nextStage()` (`utils/analysisProgress.ts`; skips a stage with `blocked_reason`, which the bar draws disabled with the reason as tooltip — a hard prerequisite of the text, decided by the backend) takes the first stage after the last stage of the
 current page that belongs to another page, in the order `GET .../analysis_progress` lists them, so reordering the stages in
 the backend needs no frontend change; none on the page holding the last stage. Only these three pages have it (`/ner` and
 `/chunks` hold several stages each). Tests: `nextStageButton.test.tsx`, `analysisProgressBar.test.tsx`, `formatting.test.tsx`,

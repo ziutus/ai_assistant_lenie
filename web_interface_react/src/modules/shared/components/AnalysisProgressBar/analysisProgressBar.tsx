@@ -10,6 +10,8 @@ export interface ProgressStage {
   state: "done" | "partial" | "todo";
   detail: string;
   marked_at: string | null;
+  /** Why the stage cannot be worked on yet (an earlier stage must produce its input); the bar then shows it disabled. */
+  blocked_reason?: string | null;
 }
 
 interface Props {
@@ -77,7 +79,7 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, page, refreshKey, editorPa
     }
   };
 
-  const current = stages.find((stage) => stage.state !== "done");
+  const current = stages.find((stage) => stage.state !== "done" && !stage.blocked_reason);
   const shown = stages.find((stage) => stage.key === selected);
 
   return (
@@ -91,8 +93,10 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, page, refreshKey, editorPa
                 styles.step,
                 stage === current ? styles.current : styles[stage.state],
                 stage.key === selected ? styles.selected : "",
+                stage.blocked_reason ? styles.blocked : "",
               ].join(" ")}
-              title={`${STATE_NAME[stage.state]}: ${stage.detail}`}
+              disabled={Boolean(stage.blocked_reason)}
+              title={stage.blocked_reason ?? `${STATE_NAME[stage.state]}: ${stage.detail}`}
               aria-label={`${stage.label}: ${STATE_NAME[stage.state]}`}
               aria-expanded={stage.key === selected}
               aria-current={stage === current ? "step" : undefined}

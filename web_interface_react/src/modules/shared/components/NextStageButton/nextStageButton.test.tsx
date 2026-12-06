@@ -27,7 +27,12 @@ it("follows the order the server lists, so a reorder needs no change", () => {
   expect(nextStage(swapped, "chapters")?.key).toBe("spellcheck");
 });
 
-const renderButton = (page: "chapters" | "chunks") => render(
+it("skips a blocked stage", () => {
+  const blocked = stages.map((stage) => stage.key === "formatting" ? { ...stage, blocked_reason: "Najpierw rozdziały" } : stage);
+  expect(nextStage(blocked, "chapters")?.key).toBe("spellcheck");
+});
+
+const renderButton =(page: "chapters" | "chunks") => render(
   <MemoryRouter><NextStageButton apiUrl="http://api" apiKey="k" docId="5" page={page} /></MemoryRouter>);
 
 it("links to the page of the next stage", async () => {
