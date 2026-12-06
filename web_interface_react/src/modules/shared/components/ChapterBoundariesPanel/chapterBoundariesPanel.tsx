@@ -27,6 +27,8 @@ interface Props {
   docId: string;
   disabled?: boolean;
   defaultOpen?: boolean;
+  /** False draws a plain, always open frame (the page has nothing else); the sentences then load at once. */
+  collapsible?: boolean;
   onBusyChange?: (busy: boolean) => void;
   onSaved: () => Promise<unknown>;
 }
@@ -63,16 +65,16 @@ function errorMessage(error: unknown): string {
   return "Nie udało się zmienić lub pobrać granic rozdziałów. Spróbuj ponownie.";
 }
 
-export default function ChapterBoundariesPanel({ docId, disabled = false, defaultOpen = false, onBusyChange, onSaved }: Props) {
+export default function ChapterBoundariesPanel({ docId, disabled = false, defaultOpen = false, collapsible = true, onBusyChange, onSaved }: Props) {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
-  const panel = React.useRef<HTMLDetailsElement>(null);
+  const panel = React.useRef<HTMLElement>(null);
   const [pendingScrollRestore, setPendingScrollRestore] = React.useState<ScrollAnchor | null>(null);
   const [sections, setSections] = React.useState<Section[]>([]);
   const [entityData, setEntityData] = React.useState<EntityResponse | null>(null);
   const [entityError, setEntityError] = React.useState(false);
   const [typeChanged, setTypeChanged] = React.useState(false);
   const [openChapters, setOpenChapters] = React.useState<Set<number>>(new Set());
-  const [isOpen, setIsOpen] = React.useState(defaultOpen);
+  const [isOpen, setIsOpen] = React.useState(defaultOpen || !collapsible);
   const [split, setSplit] = React.useState<{ position: number; index: number; title: string; chapterType: ChapterType } | null>(null);
   const splitTrigger = React.useRef<HTMLButtonElement | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -181,9 +183,9 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
       position: split.position, sentence_index: split.index, title: split.title, chapter_type: split.chapterType,
     });
   };
-  return (
-    <CollapsibleSection title="Granice rozdziałów" ref={panel} open={isOpen} style={{ marginBottom: 14, padding: 12, border: "1px solid #cbd5e1", borderRadius: 6, background: "#f8fafc" }}
-      onToggle={event => { if (event.target === event.currentTarget) setIsOpen(event.currentTarget.open); }}>
+  const frameStyle: React.CSSProperties = { marginBottom: 14, padding: 12, border: "1px solid #cbd5e1", borderRadius: 6, background: "#f8fafc" };
+  const body = (
+    <>
       <p>Zapisuje od razu w bazie. Po zmianie formularz zostanie odświeżony — wcześniej zapisz inne zmiany.</p>
       {hasEmbeddings && <p role="status">Dokument ma embeddingi — otwórz go ponownie do edycji przed zmianą granic rozdziałów.</p>}
       {stale && <p role="status" style={{ color: "#92400e" }}>
@@ -306,8 +308,13 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
           </div>
         </CollapsibleSection>;
       })}
-    </CollapsibleSection>
+    </>
   );
+  // On a page of its own (the page's only element) a frame that folds away has no point.
+  return collapsible
+    ? <CollapsibleSection title="Granice rozdziałów" ref={panel as React.RefObject<HTMLDetailsElement>} open={isOpen} style={frameStyle}
+        onToggle={event => { if (event.target === event.currentTarget) setIsOpen(event.currentTarget.open); }}>{body}</CollapsibleSection>
+    : <section aria-label="Granice rozdziałów" ref={panel} style={frameStyle}>{body}</section>;
 }
 
 function ChapterNote({ note, position, disabled, onSave }: {

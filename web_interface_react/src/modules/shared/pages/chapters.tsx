@@ -30,7 +30,7 @@ const Chapters = () => {
       )}
       {message && <div role="status" style={{ marginBottom: 10 }}>{message}</div>}
       {doc && hasChapters && (
-        <ChapterBoundariesPanel key={id} docId={id} defaultOpen onBusyChange={setBusy}
+        <ChapterBoundariesPanel key={id} docId={id} defaultOpen collapsible={false} onBusyChange={setBusy}
           onSaved={async () => { reload(); setSaved((current) => current + 1); }} />
       )}
     </TranscriptPageShell>

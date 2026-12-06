@@ -70,6 +70,17 @@ it("also loads all chapters when a collapsed panel is opened", async () => {
   expect(document.querySelectorAll("details[data-chapter-position][open]")).toHaveLength(3);
 });
 
+it("without collapsing it is a plain always-open frame that loads at once", async () => {
+  render(<MemoryRouter>
+    <ChapterBoundariesPanel docId="42" onSaved={vi.fn().mockResolvedValue(undefined)} collapsible={false} />
+  </MemoryRouter>);
+  await screen.findByText("#1 Temat 1 · 4 zdań");
+  const frame = screen.getByRole("region", { name: "Granice rozdziałów" });
+  expect(frame.tagName).toBe("SECTION");
+  expect(screen.queryByText("Granice rozdziałów")).toBeNull();
+  expect(document.querySelectorAll("details[data-chapter-position][open]")).toHaveLength(3);
+});
+
 it.each([
   ["poprzedniego", 2, 2, 2],
   ["następnego", 3, 3, -2],
