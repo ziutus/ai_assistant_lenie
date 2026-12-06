@@ -77,7 +77,7 @@ _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     ("Litwa", ("litewsk*", "litw*")),
     ("Łotwa", ("lotewsk*", "lotw*")),
     ("Estonia", ("eston*",)),
-    ("Rosja", ("rosj*", "rosyj*")),
+    ("Rosja", ("rosj*", "rosyj*", "federacj* rosyjsk*")),
     ("Andora", ("andor*",)),
     ("Monako", ("monak*",)),
     ("San Marino", ("san marin*",)),
@@ -500,7 +500,14 @@ def count_country_mentions(text: str) -> list[tuple[CountryEntry, int]]:
     normalized = unidecode(text).lower()
     counted = []
     for entry, patterns in _compiled_countries():
-        total = sum(len(_valid_spans(pattern, normalized)) for pattern in patterns)
+        # A full name and its adjective variant may cover the same mention.
+        spans = sorted(span for pattern in patterns for span in _valid_spans(pattern, normalized))
+        total = 0
+        last_end = -1
+        for begin, end in spans:
+            if begin >= last_end:
+                total += 1
+            last_end = max(last_end, end)
         if total:
             counted.append((entry, total))
     return sorted(counted, key=lambda item: (-item[1], item[0].name_pl))

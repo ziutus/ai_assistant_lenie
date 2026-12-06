@@ -13,6 +13,18 @@ from library import geopolitical_region_gazetteer  # noqa: E402
 
 
 class TestCanonicalGeopoliticalRegionName:
+    @pytest.mark.parametrize("mention", ["Europa Północna", "Europy Północnej", "Europie Północnej"])
+    def test_northern_europe_doc_11321(self, mention):
+        # "szereg krajów Europy Północnej na czele z Wielką Brytanią próbuje skomplikować
+        # sytuację morską na Morzu Bałtyckim".
+        canonical = geopolitical_region_gazetteer.canonical_geopolitical_region_name(mention)
+        assert canonical == "Europa Północna"
+        assert geopolitical_region_gazetteer.geopolitical_region_centroid(canonical) == (62.0, 15.0)
+
+    @pytest.mark.parametrize("mention", ["Macedonia Północna", "Irlandia Północna"])
+    def test_other_northern_places_are_not_northern_europe(self, mention):
+        assert geopolitical_region_gazetteer.canonical_geopolitical_region_name(mention) is None
+
     @pytest.mark.parametrize("mention", ["Sahel", "Sahelu", "sahel"])
     def test_matches_sahel_inflected_forms(self, mention):
         """Doc #9394: "na Sahelu" (locative) — LocationIQ's only hit for the

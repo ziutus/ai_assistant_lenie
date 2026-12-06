@@ -1220,3 +1220,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** kod — `person_registry.adjectival_surname_nominative()` (zamknięta lista męskich końcówek `-ski/-cki/-dzki`, tylko jednowyrazowe wzmianki) oraz `wikidata_client.search_persons()` łączące wyniki trafności i popularności.
 - **Test regresyjny:** `backend/tests/unit/test_person_adjectival_surnames.py`, `test_wikidata_person_search_merge.py`.
 - **Status:** żywy bug naprawiony w kodzie (stare dokumenty wymagają ponownego rozpoznania osób).
+
+### E088 — „Federacji Rosyjskiej”, „Kaliningrada”, „Europy Północnej” i „Nowy Kaliningrad” jako błędne miejsca (dok. #11321, 2026-12-06)
+
+- **Typ encji:** placeName / geogName.
+- **Kategoria:** luka w zamkniętym gazetteerze (pełna nazwa kraju, odmiana miasta, makroregion) oraz błąd klasyfikatora kontekstu (medium jako miejsce).
+- **Zdanie źródłowe:** „…dla Federacji Rosyjskiej ustępstw…”; „…coś w tym Kaliningradzie jest na rzeczy…”; „…szereg krajów Europy Północnej na czele z Wielką Brytanią…”; „…lokalny portal… nazywa się Nowy Kaliningrad, poinformował…”.
+- **Objaw:** „Federacji Rosyjskiej” osobnym miejscem geokodowanym na uniwersytet, „Kaliningrada” duplikatem „Kaliningrad” (15 wzm.), „Europy Północnej” geokodowana na „Ambasadę Macedonii Północnej”, portal „Nowy Kaliningrad” jako wieś w obwodzie.
+- **Przyczyna źródłowa:** `canonical_country_name()` nie znał pełnej formy Rosji; spaCy nie zlematyzował „Kaliningradzie”, a geokoder zwraca dla „Kaliningrada” polską nazwę „Królewiec”, więc `is_plausible_match()` daje `resolved=false` i `_canonicalize_and_merge_places()` pomija wiersz; „Europa Północna” nie była w `geopolitical_region_gazetteer.py`; klasyfikator kontekstu dał `place/high` mimo uzasadnienia „portal internetowy”.
+- **Poprawka:** oba — `country_gazetteer.py` (`federacj* rosyjsk*`, bez podwójnego zliczania wzmianki), `city_gazetteer.py` (zamknięte formy Kaliningradu, bez przymiotników), `geopolitical_region_gazetteer.py` (Europa Północna); dane: `POST /website_entities/48085/to_organization` (decyzja `place_to_organization` jest odtwarzana po odświeżeniu NER).
+- **Test regresyjny:** `backend/tests/unit/test_country_gazetteer.py`, `test_city_gazetteer.py`, `test_geopolitical_region_gazetteer.py`, `test_ner_client.py`.
+- **Status:** żywy bug naprawiony w kodzie (stare dokumenty wymagają odświeżenia NER); „Nowy Kaliningrad” tylko dane.
