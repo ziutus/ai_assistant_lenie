@@ -85,6 +85,18 @@ def create(doc_id):
     return jsonify(status="success", item=service.serialize(row), warnings=[warning] if warning else []), 201
 
 
+@bp.post("/document/<int:doc_id>/offices/decide")
+def decide(doc_id):
+    """Confirm or reject several mentions at once: ``{"ids": [1, 2], "status": "confirmed"}``."""
+    session = get_scoped_session()
+    data = body()
+    if set(data) != {"ids", "status"}:
+        raise service.OfficeInputError("fields")
+    rows = service.decide_many(session, require(Document, doc_id), data["ids"], data["status"])
+    session.commit()
+    return jsonify(status="success", items=[service.serialize(r) for r in rows])
+
+
 @bp.patch("/office_mentions/<int:identifier>")
 def patch(identifier):
     row, data = require(DocumentOfficeMention, identifier), body()

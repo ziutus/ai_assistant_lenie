@@ -1,5 +1,6 @@
 """Resolution and review of office mentions. No LLM calls."""
 import hashlib
+import json
 import logging
 import re
 from datetime import date
@@ -33,7 +34,9 @@ INPUT_MESSAGES = {
     "person": "Nieprawidłowa osoba",
     "status": "Nieprawidłowy status",
     "no_person": "Najpierw wybierz rozpoznaną osobę",
+    "ids": "Podaj niepustą listę identyfikatorów wystąpień (najwyżej 200)",
 }
+MAX_BULK = 200
 LOOKUP_WARNING = "Nie udało się pobrać danych Wikidata"
 
 
@@ -175,12 +178,42 @@ def detect(session, doc, pos):
     return warnings
 
 
+def group_key(row):
+    """Identifier shared by proposals that may be reviewed together, else None.
+
+    Only proposals with one resolved person merge: the same office, country, person, chapter and temporal
+    evidence. Ambiguous (several candidates) or unresolved mentions always stay separate.
+    """
+    if row.status != "proposed" or not row.wikidata_qid or len(row.candidates or []) > 1:
+        return None
+    raw = json.dumps([row.chapter_position, row.office_code, row.country_slug, row.wikidata_qid,
+                      row.evidence, row.manual_year])
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def decide_many(session, doc, ids, status):
+    """Set one review status on several mentions of a document; all or nothing (caller commits)."""
+    if status not in ("confirmed", "rejected"):
+        raise OfficeInputError("status")
+    if (not isinstance(ids, list) or not 0 < len(ids) <= MAX_BULK
+            or any(type(i) is not int for i in ids) or len(set(ids)) != len(ids)):
+        raise OfficeInputError("ids")
+    rows = session.scalars(select(DocumentOfficeMention).where(
+        DocumentOfficeMention.document_id == doc.id, DocumentOfficeMention.id.in_(ids))).all()
+    if len(rows) != len(ids):
+        raise LookupError()
+    for row in rows:
+        row.status = status
+    return rows
+
+
 def serialize(row, doc=None):
     result = {c.name: getattr(row, c.name) for c in row.__table__.columns if c.name != "mention_hash"}
     for key in ("reference_date", "created_at", "updated_at"):
         result[key] = result[key].isoformat() if result[key] else None
     result.update(office_label=VOCABULARY[row.office_code][0],
-                  country_name=slug_to_name(row.country_slug) if row.country_slug else None)
+                  country_name=slug_to_name(row.country_slug) if row.country_slug else None,
+                  group_key=group_key(row))
     if doc is not None:
         try:
             result["reader_chapter_position"] = period_position(doc.text or doc.text_md or "", row.chapter_position) or 1
