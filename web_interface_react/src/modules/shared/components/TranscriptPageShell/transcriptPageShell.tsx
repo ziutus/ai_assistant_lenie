@@ -54,7 +54,6 @@ export default function TranscriptPageShell({ id, doc, heading, page, refreshKey
         {doc?.title ? <strong>{doc.title}</strong> : `Dokument ${id}`}
         {doc?.byline?.trim() && <>{" "}<ChannelBadge channel={doc.byline} /></>}
         {" · "}<Link to={editorPath}>← Edytor</Link>
-        {" · "}<Link to={`/ner/${id}`}>Przegląd NER →</Link>
         {" · "}<Link to={`/read/${id}`}>Czytnik</Link>
       </div>
       {transcript && <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath}

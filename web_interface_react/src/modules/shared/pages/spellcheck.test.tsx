@@ -29,7 +29,8 @@ it("shows the stage bar and the spellcheck panel for a transcript", async () => 
   expect(screen.getByTestId("panel").textContent).toBe("panel 42");
   expect(screen.getByTestId("bar")).toBeTruthy();
   expect(screen.getByRole("link", { name: "← Edytor" }).getAttribute("href")).toBe("/youtube/42");
-  expect(screen.getByRole("link", { name: "Przegląd NER →" }).getAttribute("href")).toBe("/ner/42");
+  // The flow goes through the stage bar only: no shortcut that skips stages.
+  expect(screen.queryByRole("link", { name: "Przegląd NER →" })).toBeNull();
 });
 
 it("explains that other document types have no transcription errors", async () => {
