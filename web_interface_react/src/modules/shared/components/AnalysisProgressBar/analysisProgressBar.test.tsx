@@ -47,6 +47,16 @@ test("on the NER review it links to the editor and reloads after an analysis", a
   expect(mocked.get).toHaveBeenCalledTimes(2);
 });
 
+test("the spellcheck stage links to its own page, except on that page", async () => {
+  mocked.get.mockResolvedValue({ data: { stages: [stage("spellcheck", "Błędy transkrypcji", "todo")] } });
+  const view = render(<MemoryRouter><AnalysisProgressBar apiUrl="http://api" apiKey="k" docId="5" onNerPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Błędy transkrypcji: do zrobienia" }));
+  expect(screen.getByRole("link").getAttribute("href")).toBe("/spellcheck/5");
+
+  view.rerender(<MemoryRouter><AnalysisProgressBar apiUrl="http://api" apiKey="k" docId="5" onSpellcheckPage /></MemoryRouter>);
+  expect(screen.queryByRole("link")).toBeNull();
+});
+
 test("chunk stages link to the chunk review, except on that page", async () => {
   mocked.get.mockResolvedValue({ data: { stages: [stage("chunks", "Chunki", "todo")] } });
   const view = render(<MemoryRouter><AnalysisProgressBar apiUrl="http://api" apiKey="k" docId="5" /></MemoryRouter>);

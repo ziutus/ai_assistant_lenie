@@ -77,10 +77,16 @@ On `/ner/:id` all document actions sit in the panel's ONE wrapping header row, w
 detection (with offices), the analyses (events, tone, period, geopolitics), then the paragraph split and "Edytuj".
 The page's buttons go in through `EntitiesPanel`'s `actionGroups` prop, which only decides their position.
 
-### Transcript spellcheck panel (`/ner/:id`)
+### Transcript spellcheck panel (`/spellcheck/:id`)
 
-`components/TranscriptSpellcheckPanel` (a collapsed `CollapsibleSection` "Błędy transkrypcji (słownik + model)" under the page
-header, shown only for `youtube`/`movie` documents) finds speech-to-text slips such as "spóromyśliwiec" with the backend
+The panel has a page of its own (`pages/spellcheck.tsx`: header with links to the editor, `/ner/:id` and the reader, the
+stage bar, then the panel; for a non-transcript document it only explains that spellcheck concerns `youtube`/`movie`).
+It was moved out of `/ner/:id` so the NER review stays short: the "Błędy transkrypcji" stage of `AnalysisProgressBar` links
+here ("Przejdź do błędów transkrypcji →", `onSpellcheckPage` hides it on this page) and `/ner/:id` has a header link
+"Błędy transkrypcji →" for `youtube`/`movie`. `onApplied` only refreshes the bar; the chapters of `/ner/:id` reload on open.
+
+`components/TranscriptSpellcheckPanel` (a collapsed `CollapsibleSection` "Błędy transkrypcji (słownik + model)", shown only for
+`youtube`/`movie` documents) finds speech-to-text slips such as "spóromyśliwiec" with the backend
 `POST /document/:id/transcript_spellcheck` (Morfeusz dictionary + a model, default Bielik; see `backend/library/CLAUDE.md`).
 Nothing calls the API until the section is opened (then `GET /transcript_spellcheck/model` loads the model list, shown
 with `modelOptionText`, external-provider warning, "Ustaw jako domyślny" / "Przywróć domyślny serwera" via `PUT`).
@@ -103,9 +109,9 @@ keeps the rows and does not advance the step. "Zastosuj zaznaczone (N)" needs an
 rows one by one to `POST /transcript_corrections/apply` (`document_id` as a number, `dry_run: false`, `pattern` + `replacement`:
 a one-document replacement, no rule stored) and stops at the first failure, keeping the remaining rows ticked; the rows that
 WERE applied are then remembered as approved pairs (`decisions`; a failed save only adds a note, it never hides that the text
-changed); `onApplied` reloads the chapters and the entity panel once (entities and chunks are NOT rebuilt). Errors go through
-`describeRequestError` / `RequestErrorDetails`. Tests: `transcriptSpellcheckPanel.test.tsx`, plus a visibility test in
-`nerChapters.test.tsx`.
+changed); `onApplied` fires once (entities and chunks are NOT rebuilt). Errors go through
+`describeRequestError` / `RequestErrorDetails`. Tests: `transcriptSpellcheckPanel.test.tsx`, `spellcheck.test.tsx`, and a link
+test in `nerChapters.test.tsx`.
 
 ### Vocabulary of events
 
