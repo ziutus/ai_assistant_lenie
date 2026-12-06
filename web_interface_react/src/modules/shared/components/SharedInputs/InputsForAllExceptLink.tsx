@@ -157,7 +157,8 @@ const InputsForAllExceptLink = ({
         type={"text"}
         multiline
       />
-      {formik.values.id && (
+      {/* Transcripts have the stage bar: entities are detected on /ner/:id, reached through the bar, not from here. */}
+      {formik.values.id && formik.values.document_type !== "youtube" && formik.values.document_type !== "movie" && (
         <section style={{ marginTop: 16, padding: 12, border: "1px solid #cbd5e1", borderRadius: 6, background: "#f8fafc" }}>
           <EntitiesSummary key={formik.values.id} docId={formik.values.id} externalDisabled={isLoading}
             onBusyChange={onProcessingChange} refreshKey={entitiesRefreshKey} />

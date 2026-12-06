@@ -22,8 +22,16 @@ it.each([undefined, false, true])("hides only the text input when hideText=%s wi
   expect(formik.handleChange).not.toHaveBeenCalled();
 });
 
-it("links the stage 2 summary to the NER review page of the document", () => {
-  const withId = { ...formik, values: { ...formik.values, id: 11239 } };
+it("links the entities summary of an article to the NER review page of the document", () => {
+  const withId = { ...formik, values: { ...formik.values, id: 11239, document_type: "webpage" } };
   render(<MemoryRouter><InputsForAllExceptLink formik={withId} isLoading={false} handleRemoveNotNeededText={vi.fn()} /></MemoryRouter>);
   expect(screen.getByRole("link", { name: /Przegląd NER/ }).getAttribute("href")).toBe("/ner/11239");
+  expect(screen.queryByText(/Etap 2/)).toBeNull();
+});
+
+it.each(["youtube", "movie"])("has no entities summary on a %s transcript: the flow goes through the stage bar", (type) => {
+  const withId = { ...formik, values: { ...formik.values, id: 11239, document_type: type } };
+  render(<MemoryRouter><InputsForAllExceptLink formik={withId} isLoading={false} handleRemoveNotNeededText={vi.fn()} /></MemoryRouter>);
+  expect(screen.queryByRole("link", { name: /Przegląd NER/ })).toBeNull();
+  expect(screen.queryByText("Osoby, miejsca i organizacje")).toBeNull();
 });
