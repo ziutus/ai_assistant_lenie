@@ -89,6 +89,12 @@ obraz, więc liczą się jako jeden serwis.
   **nie nadpisuj jej samowolnie**: zgłoś użytkownikowi, czyją zmianę nadpiszesz i
   dlaczego, i dopiero po jego zgodzie ponów z `--ack-overwrite`. Wdrożenie innego
   serwisu (np. `frontend`, gdy tamten wdrożył `backend`) nie jest konfliktem.
+- **Kod w `main` nie blokuje.** Wpis `deployed`, którego commit jest w `origin/main`
+  (`git merge-base --is-ancestor <commit z wpisu> origin/main`), nie jest już
+  zmianą do ochrony: kolejne wdrożenie z brancha scalonego z `origin/main` go
+  zawiera. Taki wpis zamknij sam przez `--mark-done=NAZWA` i wdróż, bez pytania
+  użytkownika i bez `--ack-overwrite`. Pytaj tylko o wpisy, których commita
+  nie ma w `main` (a mój branch go nie zawiera).
 - Po wdrożeniu twój wpis zostaje jako `deployed`, dopóki użytkownik nie potwierdzi
   testu. Gdy to potwierdzi (albo zmiana trafiła do `main` i jest wdrożona z niego),
   zamknij wpis: `bash ./infra/docker/nas-deploy.sh --mark-done` (własny branch)
