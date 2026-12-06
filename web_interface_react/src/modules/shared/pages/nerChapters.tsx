@@ -23,7 +23,7 @@ import ConceptRegistryDialog from "../components/ConceptRegistryDialog/conceptRe
 import RequestErrorDetails from "../components/RequestErrorDetails/requestErrorDetails";
 import { describeRequestError, type RequestErrorInfo } from "../utils/requestError";
 import {
-  entityDescription, KIND_COLORS, KIND_LABELS, sentenceIndexesForQuote, splitByEntities, type HighlightEntry, type HighlightKind,
+  entityDescription, KIND_COLORS, KIND_LABELS, officePersonEntries, sentenceIndexesForQuote, splitByEntities, type HighlightEntry, type HighlightKind,
 } from "../utils/entityHighlight";
 
 type ChapterType = "TEMAT" | "REKLAMA" | "SZUM" | "ZRODLA";
@@ -665,6 +665,24 @@ const NerChapters = () => {
     return next;
   });
 
+  // Office marks of one sentence. An office phrase followed by a person's surname is merged with that person into
+  // one mark ("prezydent Francji Macron"); the plain office mark stays for offices without a named holder in the text.
+  const officeMarks = (position: number, sentence: string, entities: ChapterEntities): HighlightEntry[] => {
+    if (!kinds.has("office")) return [];
+    const rows = offices.items.filter((r) => r.chapter_position === position && r.status !== "rejected"
+      && (r.anchor_quote.includes(sentence.trim()) || sentence.includes(r.anchor_quote)));
+    const persons = (entities.persName ?? []).map((item) => ({
+      label: itemName(item), variants: item.chapter_variants?.length ? item.chapter_variants : [item.text],
+      hint: entityDescription(item),
+    }));
+    return [
+      ...officePersonEntries(rows.map((r) => r.phrase), persons),
+      ...rows.map((r) => ({
+        kind: "office" as const, label: r.person_name || r.phrase, variants: [r.phrase], hint: officeTitle(r),
+      })),
+    ];
+  };
+
   const chapters = sections.map((section) => {
     const raw = entityData?.sections.find((item) => item.position === section.position);
     const type = raw?.type ?? section.type ?? "TEMAT";
@@ -997,10 +1015,8 @@ const NerChapters = () => {
                               style: { background: "#eff6ff", borderBottom: `2px solid #60a5fa` },
                             } : {})}>
                               {splitByEntities(sentence.text, withFocus(focus,
-                                [...(kinds.has("office") ? offices.items.filter(r => r.chapter_position === section.position && r.status !== "rejected"
-                                  && (r.anchor_quote.includes(sentence.text.trim()) || sentence.text.includes(r.anchor_quote))).map(r => ({
-                                    kind: "office" as const, label: r.person_name || r.phrase, variants: [r.phrase], hint: officeTitle(r),
-                                  })) : []), ...highlightEntries(entities), ...countryHighlights, ...glossaryHighlights.entries],
+                                [...officeMarks(section.position, sentence.text, entities), ...highlightEntries(entities),
+                                  ...countryHighlights, ...glossaryHighlights.entries],
                               )).map((segment, index) => {
                                 if (!segment.kind) return <React.Fragment key={index}>{segment.text}</React.Fragment>;
                                 // Glossary wording is shown as the glossary name (also inside an entity chip).
