@@ -13,6 +13,18 @@ from library import city_gazetteer  # noqa: E402
 
 
 class TestCanonicalCityName:
+    @pytest.mark.parametrize(
+        "mention",
+        ["Kaliningrad", "Kaliningradu", "Kaliningradzie", "Kaliningradem", "Kaliningradowi", "Kaliningrada"],
+    )
+    def test_kaliningrad_inflections_doc_11321(self, mention):
+        # "Więc coś tam w tym, coś w tym Kaliningradzie jest na rzeczy, tak?"
+        assert city_gazetteer.canonical_city_name(mention) == "Kaliningrad"
+
+    @pytest.mark.parametrize("mention", ["kaliningradzki", "Kaliningradzkiego"])
+    def test_kaliningrad_adjectives_are_not_the_city(self, mention):
+        assert city_gazetteer.canonical_city_name(mention) is None
+
     @pytest.mark.parametrize("mention", ["Gaza", "Gazę", "Gazy", "Gazie", "Gazą"])
     def test_matches_inflected_gaza(self, mention):
         assert city_gazetteer.canonical_city_name(mention) == "Gaza"
