@@ -1,7 +1,7 @@
 import React from "react";
 import axios from "axios";
-import { NavLink, useNavigate } from "react-router-dom";
-import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
+import { useNavigate } from "react-router-dom";
+import { ANALYSIS_CHANGED_EVENT, STAGE_PAGE, analysisPagePath, type AnalysisPage } from "../../utils/analysisProgress";
 import styles from "./analysisProgressBar.module.css";
 
 export interface ProgressStage {
@@ -16,27 +16,19 @@ interface Props {
   apiUrl: string;
   apiKey: string | undefined;
   docId: string;
+  /** The page the bar sits on: its stages open the detail, every other stage navigates to its own page. */
+  page: AnalysisPage;
   /** Changes when the page saved something that may move a stage. */
   refreshKey?: string;
-  /** The editor page of the document, where the first three stages are done; unset on the editor itself. */
+  /** The editor of the document (`/youtube/:id` or `/movie/:id`); unset on the editor itself. */
   editorPath?: string;
-  /** Set on the NER review, which then needs no link to itself. */
-  onNerPage?: boolean;
-  /** Set on the chunk review, likewise. */
-  onChunksPage?: boolean;
-  /** Set on the transcription-errors page, likewise. */
-  onSpellcheckPage?: boolean;
 }
 
 const STATE_ICON = { done: "✓", partial: "◐", todo: "○" };
 const STATE_NAME = { done: "zrobione", partial: "częściowo", todo: "do zrobienia" };
-/** Stages worked on in the NER review; the first three are done on the editor page itself. */
-const ON_NER_PAGE = new Set(["countries", "ner", "time_periods", "events", "tones"]);
-const ON_SPELLCHECK_PAGE = new Set(["spellcheck"]);
-const ON_CHUNKS_PAGE = new Set(["chunks", "chunk_review", "embeddings"]);
 
-/** Stages of the text analysis as a row of arrows; a click shows the detail and lets the reader mark the stage. */
-const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, onNerPage, onChunksPage, onSpellcheckPage }: Props) => {
+/** Stages of the text analysis as a row of arrows. A stage worked on elsewhere opens its page at once; one of this page shows the detail and lets the reader mark it. */
+const AnalysisProgressBar = ({ apiUrl, apiKey, docId, page, refreshKey, editorPath }: Props) => {
   const navigate = useNavigate();
   const [stages, setStages] = React.useState<ProgressStage[]>([]);
   const [selected, setSelected] = React.useState<string | null>(null);
@@ -105,8 +97,8 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, on
               aria-expanded={stage.key === selected}
               aria-current={stage === current ? "step" : undefined}
               onClick={() => {
-                // This stage is worked on only on its own page: go there at once instead of opening the detail.
-                if (!onSpellcheckPage && ON_SPELLCHECK_PAGE.has(stage.key)) navigate(`/spellcheck/${docId}`);
+                const target = STAGE_PAGE[stage.key];
+                if (target && target !== page) navigate(analysisPagePath(target, docId, editorPath));
                 else setSelected(stage.key === selected ? null : stage.key);
               }}
             >
@@ -120,10 +112,6 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, on
           <strong>{shown.label}</strong>
           <span>{STATE_NAME[shown.state]} — {shown.detail}</span>
           {shown.marked_at && <span>oznaczone ręcznie {shown.marked_at.slice(0, 10)}</span>}
-          {!onNerPage && ON_NER_PAGE.has(shown.key) && <NavLink to={`/ner/${docId}`}>Przejdź do przeglądu NER →</NavLink>}
-          {!onChunksPage && ON_CHUNKS_PAGE.has(shown.key) && <NavLink to={`/chunks/${docId}`}>Przejdź do chunków →</NavLink>}
-          {editorPath && !ON_NER_PAGE.has(shown.key) && !ON_SPELLCHECK_PAGE.has(shown.key) && !ON_CHUNKS_PAGE.has(shown.key) &&
-            <NavLink to={editorPath}>Przejdź do edytora →</NavLink>}
           {(shown.marked_at || shown.state !== "done") && (
             <button type="button" disabled={saving} onClick={() => void mark(shown, !shown.marked_at)}>
               {shown.marked_at ? "Cofnij oznaczenie" : "Oznacz jako zrobione"}

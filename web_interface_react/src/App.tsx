@@ -16,6 +16,8 @@ import Connect from "./modules/shared/pages/connect";
 import Chunks from "./modules/shared/pages/chunks";
 import NerChapters from "./modules/shared/pages/nerChapters";
 import Spellcheck from "./modules/shared/pages/spellcheck";
+import Formatting from "./modules/shared/pages/formatting";
+import Chapters from "./modules/shared/pages/chapters";
 import Places from "./modules/shared/pages/places";
 import WorldEvents from "./modules/shared/pages/worldEvents";
 import Geopolitics from "./modules/shared/pages/geopolitics";
@@ -109,6 +111,8 @@ function App() {
                   <Route path="/ner/:id" element={<NerChapters />} />
                   <Route path="/ner/:id/:chapter" element={<NerChapters />} />
                   <Route path="/spellcheck/:id" element={<Spellcheck />} />
+                  <Route path="/formatting/:id" element={<Formatting />} />
+                  <Route path="/chapters/:id" element={<Chapters />} />
                   <Route path="/chunks/:id" element={<Chunks />} />
                   <Route path="/read/:id" element={<Read />} />
                   <Route path="/entities/:id" element={<Entities />} />

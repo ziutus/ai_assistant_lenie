@@ -1,9 +1,7 @@
 import React from "react";
 import CollapsibleSection from "../components/CollapsibleSection/collapsibleSection";
-import TranscriptChaptersSuggest from "../components/TranscriptChaptersSuggest/transcriptChaptersSuggest";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
 import SkillCommand from "../components/SkillCommand";
-import ChapterBoundariesPanel from "../components/ChapterBoundariesPanel/chapterBoundariesPanel";
 import { renderMarkdown } from "./read";
 import axios from "axios";
 import { useFormik } from "formik";
@@ -73,25 +71,11 @@ const Youtube = () => {
   const hasDescription = descriptionLength > 0;
   const chapterCount = String(formik.values.chapter_list || "").split(/\r?\n/).filter((line) => line.trim()).length;
   const transcriptMissing = !String(formik.values.text || "").trim();
-  // Paragraphization is deliberately constrained to imported Markdown
-  // chapters, so the model can only add whitespace within a known section.
   const hasMarkdownChapters = /^## .+/m.test(String(formik.values.text || ""));
-  // A chapter that still has its imported single-block body yields one heading
-  // block and one body block; paragraphization adds more blocks per chapter.
-  const textBlocks = String(formik.values.text || "").split(/\n{2,}/).map((block) => block.trim()).filter(Boolean);
-  const headingBlocks = textBlocks.filter((block) => /^#{1,2} /.test(block)).length;
-  const paragraphBlocks = textBlocks.length - headingBlocks;
-  const alreadyParagraphized = hasMarkdownChapters && paragraphBlocks > headingBlocks;
   const canFetchCaptions = Boolean(id) && transcriptMissing
     && ["URL_ADDED", "NEED_TRANSCRIPTION", "TEMPORARY_ERROR", "READY_FOR_EMBEDDING"].includes(formik.values.processing_status);
   const showChapterEditor = Boolean(id) && hasMarkdownChapters && /^## /m.test(String(formik.values.text || ""));
-  const [chapterEditorBusy, setChapterEditorBusy] = React.useState(false);
   const [captionMessage, setCaptionMessage] = React.useState("");
-  const [paragraphizing, setParagraphizing] = React.useState(false);
-  const [paragraphMessage, setParagraphMessage] = React.useState("");
-  const [applyingOutline, setApplyingOutline] = React.useState(false);
-  const [outlineChaptersMessage, setOutlineChaptersMessage] = React.useState("");
-  const hasOutline = Boolean(String(formik.values.outline_md || "").trim());
   const [refetchingDescription, setRefetchingDescription] = React.useState(false);
   const [descriptionMessage, setDescriptionMessage] = React.useState("");
   // Covers the case where the fetch was triggered from /list (or another tab)
@@ -161,53 +145,6 @@ const Youtube = () => {
     }
   };
 
-  const paragraphizeTranscript = async () => {
-    if (!hasMarkdownChapters) return;
-    if (!id || !window.confirm("Podzielić transkrypcję na akapity tematyczne przy użyciu Bielika? Tekst nie będzie parafrazowany.")) return;
-    setParagraphizing(true);
-    setParagraphMessage("");
-    try {
-      const response = await axios.post(
-        `${apiUrl}/document/${id}/paragraphize_transcript`,
-        {},
-        {
-          headers: { "Content-Type": "application/json", "x-api-key": `${apiKey}` },
-          timeout: 240000,
-        },
-      );
-      await handleGetLinkByID(id);
-      setParagraphMessage(`Gotowe: ${response.data.paragraph_count} akapitów w ${response.data.chapter_count} rozdziałach (${response.data.model_calls} wywołań Bielika).`);
-    } catch (error: any) {
-      const detail = error.response?.data?.message || error.message;
-      setParagraphMessage(`Nie udało się podzielić transkrypcji: ${detail}`);
-    } finally {
-      setParagraphizing(false);
-    }
-  };
-
-  const applyOutlineChapters = async () => {
-    if (!id || hasMarkdownChapters) return;
-    if (!window.confirm("Zastosować spis treści jako rozdziały? Do transkrypcji zostaną dodane nagłówki, tekst się nie zmieni.")) return;
-    setApplyingOutline(true);
-    setOutlineChaptersMessage("");
-    try {
-      const response = await axios.post(
-        `${apiUrl}/document/${id}/apply_outline_chapters`,
-        {},
-        { headers: { "Content-Type": "application/json", "x-api-key": `${apiKey}` }, timeout: 60000 },
-      );
-      await handleGetLinkByID(id);
-      const dropped = response.data.dropped?.length ? `, pominięto: ${response.data.dropped.join(", ")}` : "";
-      const stale = response.data.has_analysis_runs ? ". Istniejące analizy chunków dotyczą starego podziału" : "";
-      setOutlineChaptersMessage(`Gotowe: ${response.data.chapter_count} rozdziałów${dropped}${stale}.`);
-    } catch (error: any) {
-      const detail = error.response?.data?.message || error.message;
-      setOutlineChaptersMessage(`Nie udało się dodać rozdziałów: ${detail}`);
-    } finally {
-      setApplyingOutline(false);
-    }
-  };
-
   return (
     <div>
       <h2 style={{ marginBottom: "10px" }}>
@@ -220,8 +157,8 @@ const Youtube = () => {
         </a>
       </div>
       {id && (
-        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id}
-          refreshKey={`${formik.values.text?.length ?? 0}|${formik.values.chapter_list?.length ?? 0}|${isLoading || chapterEditorBusy}`} />
+        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor"
+          refreshKey={`${formik.values.text?.length ?? 0}|${formik.values.chapter_list?.length ?? 0}|${isLoading}`} />
       )}
       <form onSubmit={formik.handleSubmit} style={{ maxWidth: "800px" }}>
         {id && (
@@ -282,46 +219,14 @@ const Youtube = () => {
             {captionMessage && <div style={{ marginTop: 8 }}>{captionMessage}</div>}
           </section>
         )}
-        {id && !transcriptMissing && !hasMarkdownChapters && (
-          <TranscriptChaptersSuggest key={id} docId={id} disabled={isLoading}
-            onBusyChange={setChapterEditorBusy} onSaved={async () => {
-            await handleGetLinkByID(id);
-            setParagraphMessage("Zapisano rozdziały.");
-          }} />
-        )}
         {id && !transcriptMissing && (
-          <CollapsibleSection key={String(hasMarkdownChapters)} title="Formatowanie transkrypcji" defaultOpen={!hasMarkdownChapters}>
-            <div style={{ marginTop: 6, color: "#475569" }}>
-              Bielik wskaże granice akapitów w obrębie istniejących rozdziałów. Zmieni wyłącznie odstępy między zdaniami{alreadyParagraphized ? ". Ponowne uruchomienie jest zwykle zbędne i zużywa wywołania modelu" : ""}.
-            </div>
-            {alreadyParagraphized && (
-              <div style={{ marginTop: 6, color: "#166534" }}>
-                ✓ Transkrypcja jest już podzielona na akapity ({paragraphBlocks} akapitów w {headingBlocks} rozdziałach)
-              </div>
-            )}
-            {!hasMarkdownChapters && (
-              <div role="status" style={{ marginTop: 8, color: "#92400e" }}>
-                Nie można jeszcze podzielić transkrypcji na akapity: nie ma w niej rozdziałów. Użyj sekcji „Podział na rozdziały (AI)” powyżej albo zaimportuj rozdziały z ręcznie podanej listy czasowej, z co najmniej dwóch znaczników czasu w opisie filmu YouTube albo ze spisu treści (AI) z zatwierdzonymi kotwicami (skill <code>/lenie-youtube-outline</code>).
-              </div>
-            )}
-            {!hasMarkdownChapters && hasOutline && (
-              <div style={{ marginTop: 8 }}>
-                <button type="button" className="button" onClick={applyOutlineChapters} disabled={applyingOutline || isLoading}>
-                  {applyingOutline ? "Dodaję rozdziały…" : "Zastosuj spis treści jako rozdziały"}
-                </button>
-              </div>
-            )}
-            {outlineChaptersMessage && <div style={{ marginTop: 8 }}>{outlineChaptersMessage}</div>}
-            <button type="button" className="button" style={{ marginTop: 10 }} onClick={paragraphizeTranscript} disabled={!hasMarkdownChapters || paragraphizing || isLoading}>
-              {paragraphizing ? "Dzielę na akapity…" : alreadyParagraphized ? "Podziel na akapity ponownie (Bielik)" : "Podziel transkrypcję na akapity (Bielik)"}
-            </button>
-            {paragraphMessage && <div style={{ marginTop: 8 }}>{paragraphMessage}</div>}
-          </CollapsibleSection>
-        )}
-        {id && showChapterEditor && (
-          <ChapterBoundariesPanel key={id} docId={id} defaultOpen disabled={isLoading || paragraphizing}
-            onBusyChange={setChapterEditorBusy}
-            onSaved={() => handleGetLinkByID(id)} />
+          <div style={{ marginBottom: 14, color: "#475569" }}>
+            Dalsze etapy mają osobne strony:{" "}
+            <NavLink to={`/chapters/${id}`}>Granice rozdziałów</NavLink>{" · "}
+            <NavLink to={`/formatting/${id}`}>Formatowanie transkrypcji</NavLink>{" · "}
+            <NavLink to={`/spellcheck/${id}`}>Błędy transkrypcji</NavLink>
+            {showChapterEditor && " — tekst rozdziałów edytujesz na stronie „Granice rozdziałów”."}
+          </div>
         )}
         <SharedInputs
           formik={formik}
@@ -341,7 +246,7 @@ const Youtube = () => {
           errorDetails={errorDetails}
           formik={formik}
           isError={isError}
-          isLoading={isLoading || chapterEditorBusy}
+          isLoading={isLoading}
           handleSaveWebsiteNext={handleSaveWebsiteNext}
           handleSaveWebsiteToCorrect={handleSaveWebsiteToCorrect}
         />

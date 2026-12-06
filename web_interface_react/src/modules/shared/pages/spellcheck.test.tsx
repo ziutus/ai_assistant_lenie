@@ -35,6 +35,6 @@ it("shows the stage bar and the spellcheck panel for a transcript", async () => 
 it("explains that other document types have no transcription errors", async () => {
   vi.mocked(axios.get).mockResolvedValue({ data: { title: "Artykuł", document_type: "webpage" } });
   open();
-  await screen.findByText(/dotyczy tylko filmów/);
+  await screen.findByText(/dotyczy tylko filmów i nagrań/);
   expect(screen.queryByTestId("panel")).toBeNull();
 });

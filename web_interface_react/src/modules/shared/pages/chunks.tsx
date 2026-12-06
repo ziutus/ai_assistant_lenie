@@ -2560,7 +2560,7 @@ const Chunks = () => {
       </div>
 
       {id && (docType === "youtube" || docType === "movie") &&
-        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={`/${docType}/${id}`} onChunksPage
+        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={`/${docType}/${id}`} page="chunks"
           refreshKey={`${selectedRun}|${chunks.length}|${chunks.filter(c => c.status === "approved").length}|${chunks.filter(c => c.has_embeddings).length}|${docProcessingStatus}|${jobStatus}|${enrichingStage}|${reanalyzingAll}`} />}
 
       <p style={{ margin: "0 0 12px", fontSize: "0.85em", color: "#64748b", maxWidth: 900 }}>
