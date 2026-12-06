@@ -82,10 +82,11 @@ The page's buttons go in through `EntitiesPanel`'s `actionGroups` prop, which on
 The panel has a page of its own (`pages/spellcheck.tsx`: header with links to the editor, `/ner/:id` and the reader, the
 stage bar, then the panel; for a non-transcript document it only explains that spellcheck concerns `youtube`/`movie`).
 It was moved out of `/ner/:id` so the NER review stays short: the "Błędy transkrypcji" stage of `AnalysisProgressBar` links
-here ("Przejdź do błędów transkrypcji →", `onSpellcheckPage` hides it on this page) and `/ner/:id` has a header link
+here: clicking it navigates at once (no detail opens; `onSpellcheckPage` restores the detail with "Oznacz jako zrobione" on the page itself), and `/ner/:id` has a header link
 "Błędy transkrypcji →" for `youtube`/`movie`. `onApplied` only refreshes the bar; the chapters of `/ner/:id` reload on open.
 
-`components/TranscriptSpellcheckPanel` (a collapsed `CollapsibleSection` "Błędy transkrypcji (słownik + model)", shown only for
+`components/TranscriptSpellcheckPanel` (a `CollapsibleSection` "Błędy transkrypcji (słownik + model)", collapsed by default but
+`defaultOpen` on this page — it is the page's only element — which loads the model list on mount; shown only for
 `youtube`/`movie` documents) finds speech-to-text slips such as "spóromyśliwiec" with the backend
 `POST /document/:id/transcript_spellcheck` (Morfeusz dictionary + a model, default Bielik; see `backend/library/CLAUDE.md`).
 Nothing calls the API until the section is opened (then `GET /transcript_spellcheck/model` loads the model list, shown

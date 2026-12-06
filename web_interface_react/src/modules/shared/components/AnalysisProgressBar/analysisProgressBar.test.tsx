@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import axios from "axios";
 import { afterEach, expect, test, vi } from "vitest";
 import AnalysisProgressBar from "./analysisProgressBar";
@@ -47,14 +47,23 @@ test("on the NER review it links to the editor and reloads after an analysis", a
   expect(mocked.get).toHaveBeenCalledTimes(2);
 });
 
-test("the spellcheck stage links to its own page, except on that page", async () => {
+test("clicking the spellcheck stage goes straight to its page; on that page it opens the detail", async () => {
   mocked.get.mockResolvedValue({ data: { stages: [stage("spellcheck", "Błędy transkrypcji", "todo")] } });
-  const view = render(<MemoryRouter><AnalysisProgressBar apiUrl="http://api" apiKey="k" docId="5" onNerPage /></MemoryRouter>);
+  const bar = (spellcheckPage: boolean) => (
+    <MemoryRouter initialEntries={["/ner/5"]}>
+      <Routes>
+        <Route path="/ner/:id" element={<AnalysisProgressBar apiUrl="http://api" apiKey="k" docId="5" onNerPage={!spellcheckPage} onSpellcheckPage={spellcheckPage} />} />
+        <Route path="/spellcheck/:id" element={<div>strona błędów transkrypcji</div>} />
+      </Routes>
+    </MemoryRouter>);
+  const view = render(bar(false));
   fireEvent.click(await screen.findByRole("button", { name: "Błędy transkrypcji: do zrobienia" }));
-  expect(screen.getByRole("link").getAttribute("href")).toBe("/spellcheck/5");
+  expect(await screen.findByText("strona błędów transkrypcji")).toBeTruthy();
+  view.unmount();
 
-  view.rerender(<MemoryRouter><AnalysisProgressBar apiUrl="http://api" apiKey="k" docId="5" onSpellcheckPage /></MemoryRouter>);
-  expect(screen.queryByRole("link")).toBeNull();
+  render(bar(true));
+  fireEvent.click(await screen.findByRole("button", { name: "Błędy transkrypcji: do zrobienia" }));
+  expect(screen.getByRole("button", { name: "Oznacz jako zrobione" })).toBeTruthy();
 });
 
 test("chunk stages link to the chunk review, except on that page", async () => {

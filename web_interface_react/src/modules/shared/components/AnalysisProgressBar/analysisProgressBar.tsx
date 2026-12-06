@@ -1,6 +1,6 @@
 import React from "react";
 import axios from "axios";
-import { NavLink } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
 import styles from "./analysisProgressBar.module.css";
 
@@ -37,6 +37,7 @@ const ON_CHUNKS_PAGE = new Set(["chunks", "chunk_review", "embeddings"]);
 
 /** Stages of the text analysis as a row of arrows; a click shows the detail and lets the reader mark the stage. */
 const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, onNerPage, onChunksPage, onSpellcheckPage }: Props) => {
+  const navigate = useNavigate();
   const [stages, setStages] = React.useState<ProgressStage[]>([]);
   const [selected, setSelected] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
@@ -103,7 +104,11 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, on
               aria-label={`${stage.label}: ${STATE_NAME[stage.state]}`}
               aria-expanded={stage.key === selected}
               aria-current={stage === current ? "step" : undefined}
-              onClick={() => setSelected(stage.key === selected ? null : stage.key)}
+              onClick={() => {
+                // This stage is worked on only on its own page: go there at once instead of opening the detail.
+                if (!onSpellcheckPage && ON_SPELLCHECK_PAGE.has(stage.key)) navigate(`/spellcheck/${docId}`);
+                else setSelected(stage.key === selected ? null : stage.key);
+              }}
             >
               <span aria-hidden="true">{STATE_ICON[stage.state]} </span>{stage.label}
             </button>
@@ -116,8 +121,6 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, on
           <span>{STATE_NAME[shown.state]} — {shown.detail}</span>
           {shown.marked_at && <span>oznaczone ręcznie {shown.marked_at.slice(0, 10)}</span>}
           {!onNerPage && ON_NER_PAGE.has(shown.key) && <NavLink to={`/ner/${docId}`}>Przejdź do przeglądu NER →</NavLink>}
-          {!onSpellcheckPage && ON_SPELLCHECK_PAGE.has(shown.key) &&
-            <NavLink to={`/spellcheck/${docId}`}>Przejdź do błędów transkrypcji →</NavLink>}
           {!onChunksPage && ON_CHUNKS_PAGE.has(shown.key) && <NavLink to={`/chunks/${docId}`}>Przejdź do chunków →</NavLink>}
           {editorPath && !ON_NER_PAGE.has(shown.key) && !ON_SPELLCHECK_PAGE.has(shown.key) && !ON_CHUNKS_PAGE.has(shown.key) &&
             <NavLink to={editorPath}>Przejdź do edytora →</NavLink>}

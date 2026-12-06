@@ -39,7 +39,7 @@ const Spellcheck = () => {
       {transcript && <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath}
         onSpellcheckPage refreshKey={String(version)} />}
       {transcript
-        ? <TranscriptSpellcheckPanel key={id} docId={id} onApplied={() => setVersion((current) => current + 1)} />
+        ? <TranscriptSpellcheckPanel key={id} docId={id} defaultOpen onApplied={() => setVersion((current) => current + 1)} />
         : doc && <p style={{ color: "#92400e" }}>Poprawa błędów transkrypcji dotyczy tylko filmów i nagrań YouTube.</p>}
     </div>
   );
