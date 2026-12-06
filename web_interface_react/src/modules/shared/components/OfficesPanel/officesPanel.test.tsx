@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import axios from "axios";
-import OfficesPanel, { type OfficeMention } from "./officesPanel";
+import OfficesPanel, { groupProposals, type OfficeMention } from "./officesPanel";
 import { AuthorizationContext } from "../../context/authorizationContext";
 
 vi.mock("axios");
@@ -52,6 +52,46 @@ describe("OfficesPanel", () => {
     expect(screen.getByRole("link", { name: "Jan Test" }).getAttribute("href")).toBe("/persons/3");
     fireEvent.click(screen.getByText("Odrzuć"));
     await waitFor(() => expect(mocked.request).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "rejected" } })));
+  });
+  it("groups mentions sharing a server group_key and decides them in one request", async () => {
+    mocked.post.mockResolvedValue({ data: {} });
+    const changed = mount([{ ...office, group_key: "g" },
+      { ...office, id: 8, phrase: "norweski premier", anchor_quote: "Norweski premier przemówił.", group_key: "g" }]);
+    expect(screen.getByText(/2 wystąpień/)).toBeTruthy();
+    expect(screen.getByText("premier Norwegii / norweski premier")).toBeTruthy();
+    fireEvent.click(screen.getByText("Zatwierdź wszystkie"));
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    expect(mocked.post).toHaveBeenCalledTimes(1);
+    expect(mocked.post).toHaveBeenCalledWith("http://api/document/1/offices/decide",
+      { ids: [7, 8], status: "confirmed" }, expect.anything());
+  });
+  it("rejects a whole group in one request", async () => {
+    mocked.post.mockResolvedValue({ data: {} });
+    mount([{ ...office, group_key: "g" }, { ...office, id: 8, group_key: "g" }]);
+    fireEvent.click(screen.getByText("Odrzuć wszystkie"));
+    await waitFor(() => expect(mocked.post).toHaveBeenCalledWith("http://api/document/1/offices/decide",
+      { ids: [7, 8], status: "rejected" }, expect.anything()));
+  });
+  it("shows the server error and leaves the group untouched when the bulk request fails", async () => {
+    mocked.post.mockRejectedValue({ config: { method: "post", url: "http://api/document/1/offices/decide" },
+      response: { status: 404, data: { message: "Nie znaleziono rekordu" } } });
+    const changed = mount([{ ...office, group_key: "g" }, { ...office, id: 8, group_key: "g" }]);
+    fireEvent.click(screen.getByText("Zatwierdź wszystkie"));
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    expect(mocked.post).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText(/Nie znaleziono rekordu/).length).toBeGreaterThan(0);
+  });
+  it("keeps mentions without a group_key separate and reviewed ones in collapsed sections", () => {
+    mount([office, { ...office, id: 8, evidence: "rok 1946 w zdaniu" }, { ...office, id: 9, status: "confirmed" }]);
+    expect(screen.queryByText(/wystąpień/)).toBeNull();
+    const summary = screen.getByText("Zatwierdziłem (1)");
+    expect(summary.parentElement?.hasAttribute("open")).toBe(false);
+    expect(screen.getAllByText("Zatwierdź")).toHaveLength(2);
+  });
+  it("groupProposals merges only equal keys and keeps order", () => {
+    const rows = [{ ...office, id: 1, group_key: "a" }, { ...office, id: 2, group_key: null },
+      { ...office, id: 3, group_key: "a" }, { ...office, id: 4, group_key: "b" }, { ...office, id: 5 }];
+    expect(groupProposals(rows).map(g => g.map(r => r.id))).toEqual([[1, 3], [2], [4], [5]]);
   });
   it("reports the failed operation with its URL", async () => {
     mocked.request.mockRejectedValue({ config: { method: "post", url: "http://api/document/1/chapter/0/offices/detect" },

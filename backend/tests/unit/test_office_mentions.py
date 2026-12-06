@@ -197,3 +197,45 @@ def test_routes(session, monkeypatch):
     assert client.patch(path, json={"status": "invalid"}).status_code == 400
     assert client.delete(path).status_code == 200
     assert client.get("/document/1/offices").json["items"] == []
+
+
+def test_group_key_and_bulk_decision(session, monkeypatch):
+    session.execute(text("UPDATE documents SET text = :t WHERE id = 1"),
+                    {"t": "W 1945 premier Norwegii przemawiał. W 1945 norweski premier odpowiedział. "
+                          "W 1950 premier Norwegii wyjechał."})
+    doc = session.get(Document, 1)
+    svc.detect(session, doc, 0)
+    session.commit()  # the routes roll back on an error, as they do in production
+    rows = session.scalars(select(DocumentOfficeMention).order_by(DocumentOfficeMention.id)).all()
+    assert len(rows) == 3
+    # The two 1945 mentions share a person and evidence; the 1950 one has other evidence.
+    keys = [svc.group_key(r) for r in rows]
+    assert keys[0] == keys[1] and keys[0] is not None and keys[2] not in (None, keys[0])
+    rows[1].candidates = [{"qid": "Q1"}, {"qid": "Q2"}]
+    assert svc.group_key(rows[1]) is None  # ambiguous mentions never merge
+    rows[1].candidates = []
+    rows[2].wikidata_qid = None
+    assert svc.group_key(rows[2]) is None  # unresolved mentions never merge
+    rows[2].status = "confirmed"
+    assert svc.group_key(rows[2]) is None
+    session.rollback()  # drop the in-memory edits above
+
+    monkeypatch.setattr(routes, "get_scoped_session", lambda: session)
+    app = flask.Flask(__name__)
+    app.register_blueprint(routes.bp)
+    client = app.test_client()
+    url = "/document/1/offices/decide"
+    ids = [rows[0].id, rows[1].id]
+    for bad in ({"ids": ids}, {"ids": ids, "status": "proposed"}, {"ids": [], "status": "confirmed"},
+                {"ids": [ids[0], ids[0]], "status": "confirmed"}, {"ids": ["1"], "status": "confirmed"},
+                {"ids": [True], "status": "confirmed"}, {"ids": ids, "status": "confirmed", "x": 1},
+                {"ids": list(range(1, 202)), "status": "confirmed"}):
+        assert client.post(url, json=bad).status_code == 400, bad
+    assert client.post("/document/999/offices/decide", json={"ids": ids, "status": "confirmed"}).status_code == 404
+    # One unknown id rejects the whole request: nothing is changed.
+    assert client.post(url, json={"ids": ids + [9999], "status": "confirmed"}).status_code == 404
+    assert {r.status for r in rows} == {"proposed"}
+    response = client.post(url, json={"ids": ids, "status": "rejected"})
+    assert response.status_code == 200
+    assert [i["status"] for i in response.json["items"]] == ["rejected", "rejected"]
+    assert {r.id: r.status for r in rows} == {ids[0]: "rejected", ids[1]: "rejected", rows[2].id: "proposed"}

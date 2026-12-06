@@ -5,10 +5,14 @@ import { AuthorizationContext } from "../../context/authorizationContext";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 import { probeBackend } from "../../utils/backendProbe";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
+import CollapsibleSection from "../CollapsibleSection/collapsibleSection";
 
 export interface OfficeMention {
   reader_chapter_position?: number | null;
   id: number; chapter_position: number; phrase: string; anchor_quote: string; office_code: string;
+  country_slug?: string | null;
+  /** Set by the server: proposals sharing it have the same office, person and time evidence. */
+  group_key?: string | null;
   person_id: number | null; person_name: string | null; wikidata_qid: string | null;
   evidence: string; manual_year: number | null; status: "proposed" | "confirmed" | "rejected";
   candidates: { qid: string; name: string; start: string | null; end: string | null; person_id: number | null }[];
@@ -89,6 +93,20 @@ function OfficeRow({ row, busy, action, search }: {
   </li>;
 }
 
+/** Proposals the server marked as one group are reviewed together; every other proposal stays alone. */
+export function groupProposals(proposals: OfficeMention[]): OfficeMention[][] {
+  const groups: OfficeMention[][] = [];
+  const byKey = new Map<string, OfficeMention[]>();
+  for (const row of proposals) {
+    const group = row.group_key ? byKey.get(row.group_key) : undefined;
+    if (group) { group.push(row); continue; }
+    const next = [row];
+    groups.push(next);
+    if (row.group_key) byKey.set(row.group_key, next);
+  }
+  return groups;
+}
+
 export default function OfficesPanel({ docId, currentChapter, items, onChanged, hideDetect }: {
   docId: string; currentChapter: number; items: OfficeMention[]; onChanged: () => void;
   /** The host keeps "Wykryj stanowiska" among its own chapter buttons. */
@@ -113,13 +131,44 @@ export default function OfficesPanel({ docId, currentChapter, items, onChanged, 
     try { return (await axios.get(`${apiUrl}/persons`, { params: { q }, headers })).data.persons ?? []; }
     catch (e) { setError(await officeError(e, apiUrl, docId, startedAt)); return []; }
   };
+  const chapterItems = items.filter(r => r.chapter_position === currentChapter);
+  const groups = React.useMemo(() => groupProposals(chapterItems.filter(r => r.status === "proposed")), [items, currentChapter]);
+  const decideGroup = async (group: OfficeMention[], status: "confirmed" | "rejected") => {
+    setBusy(true); setError(null); setWarnings([]);
+    const startedAt = Date.now();
+    try {
+      // One request: the server changes every occurrence or none.
+      await axios.post(`${apiUrl}/document/${docId}/offices/decide`, { ids: group.map(r => r.id), status }, { headers });
+    } catch (e) { setError(await officeError(e, apiUrl, docId, startedAt)); }
+    finally { onChanged(); setBusy(false); }
+  };
+  const reviewed = (status: "confirmed" | "rejected", label: string) => {
+    const rows = chapterItems.filter(row => row.status === status);
+    return rows.length > 0 && <CollapsibleSection title={`${label} (${rows.length})`}>
+      <ul>{rows.map(row => <OfficeRow key={row.id} row={row} busy={busy} action={action} search={search} />)}</ul>
+    </CollapsibleSection>;
+  };
   return <div role="group" aria-label="Stanowiska" style={{ marginTop: 8, fontSize: "0.9em" }}>
     <strong style={{ marginRight: 8 }}>Stanowiska</strong>
     {!hideDetect && <button disabled={busy} onClick={() => action("post", `/document/${docId}/chapter/${currentChapter}/offices/detect`)}>Wykryj stanowiska</button>}
     {busy && <span role="status"> Przetwarzanie stanowisk…</span>}
     <OfficeError error={error} />
     {warnings.map((w, i) => <p role="status" key={i}>{w}</p>)}
-    <ul>{items.filter(r => r.chapter_position === currentChapter).map(row =>
-      <OfficeRow key={row.id} row={row} busy={busy} action={action} search={search} />)}</ul>
+    {groups.length > 0 && <><div>Do zatwierdzenia</div><ul>{groups.map(group => group.length === 1
+      ? <OfficeRow key={group[0].id} row={group[0]} busy={busy} action={action} search={search} />
+      : <li key={group[0].id} style={{ marginBottom: 12 }}>
+        <strong>{[...new Set(group.map(r => r.phrase))].join(" / ")}</strong> — {group[0].person_name} ({group.length} wystąpień)
+        <div>{group[0].evidence}</div>
+        <button disabled={busy} onClick={() => void decideGroup(group, "confirmed")}>Zatwierdź wszystkie</button>{" "}
+        <button disabled={busy} onClick={() => void decideGroup(group, "rejected")}>Odrzuć wszystkie</button>
+        <CollapsibleSection title="Pokaż wystąpienia i edytuj osobno">
+          <ul>{group.map(row => <React.Fragment key={row.id}>
+            <OfficeRow row={row} busy={busy} action={action} search={search} />
+            <li aria-label={`Cytat: ${row.phrase}`}>{row.anchor_quote}</li>
+          </React.Fragment>)}</ul>
+        </CollapsibleSection>
+      </li>)}</ul></>}
+    {reviewed("confirmed", "Zatwierdziłem")}
+    {reviewed("rejected", "Odrzuciłem")}
   </div>;
 }
