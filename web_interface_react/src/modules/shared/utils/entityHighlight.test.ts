@@ -1,5 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { entityDescription, sentenceIndexesForQuote, splitByEntities, type HighlightEntry } from "./entityHighlight";
+import {
+  entityDescription, officePersonEntries, sentenceIndexesForQuote, splitByEntities, type HighlightEntry,
+} from "./entityHighlight";
+
+describe("officePersonEntries", () => {
+  const text = "Prezydent Francji Macron i premier Wielkiej Brytanii Burnham nie rozmawiali.";
+  const persons = [
+    { label: "Emmanuel Macron", variants: ["Macron"] },
+    { label: "Andy Burnham", variants: ["Burnham"] },
+  ];
+  const entries: HighlightEntry[] = [
+    ...officePersonEntries(["Prezydent Francji", "premier Wielkiej Brytanii"], persons),
+    { kind: "office", label: "Prezydent Francji", variants: ["Prezydent Francji"] },
+    { kind: "persName", label: "Emmanuel Macron", variants: ["Macron"] },
+  ];
+
+  it("marks an office phrase and the surname after it as one person mention", () => {
+    const marked = splitByEntities(text, entries).filter((segment) => segment.kind);
+    expect(marked.map((segment) => segment.text)).toEqual(["Prezydent Francji Macron", "premier Wielkiej Brytanii Burnham"]);
+    expect(marked.map((segment) => segment.kind)).toEqual(["persName", "persName"]);
+    expect(marked[0].label).toBe("Emmanuel Macron");
+  });
+
+  it("keeps the plain office mark when no surname follows", () => {
+    const marked = splitByEntities("Prezydent Francji przemawiał.", entries).filter((segment) => segment.kind);
+    expect(marked.map((segment) => segment.kind)).toEqual(["office"]);
+  });
+});
 
 describe("sentenceIndexesForQuote", () => {
   const sentences = ["Wstęp do tematu.", "W 1938 roku podpisano układ w Monachium.", "Potem  wybuchła wojna.", "Koniec."];
