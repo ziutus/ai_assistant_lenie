@@ -4088,6 +4088,10 @@ def document_organizations_merge(doc_id: int):
                 if value.casefold() != target_entity.entity_text.casefold():
                     combined_variants.setdefault(value)
             target_entity.variants = list(combined_variants)
+            # Quoted evidence ("(institution) (country)" rows have nothing else) moves with the mentions.
+            target_entity.scoped_mentions = [
+                *(target_entity.scoped_mentions or []), *(source_entity.scoped_mentions or []),
+            ] or None
             session.delete(source_entity)
             surviving_entity = target_entity
         else:
