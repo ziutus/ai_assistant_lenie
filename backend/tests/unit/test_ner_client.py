@@ -1121,6 +1121,21 @@ class TestCityGazetteerOverride:
         }
         assert aggregate_entities(entities) == {("placeName", "Luizjana"): 1}
 
+    @pytest.mark.parametrize("lemma", ["Kaliningradzie", "Kaliningrada"])
+    def test_kaliningrad_groups_merge_doc_11321(self, lemma):
+        # "Więc coś tam w tym, coś w tym Kaliningradzie jest na rzeczy, tak?"
+        entities = [
+            {"text": "Kaliningradzie", "label": "geogName", "lemma": lemma, "pos": "NOUN", "morph": "Case=Loc"},
+            {"text": "Kaliningrad", "label": "placeName", "lemma": "Kaliningrad", "pos": "NOUN", "morph": "Case=Nom"},
+        ]
+        assert aggregate_entities_detailed(entities) == {
+            ("geogName", "Kaliningrad"): {
+                "count": 2,
+                "variants": ["Kaliningradzie", "Kaliningrad"],
+                "raw_lemmas": [lemma, "Kaliningrad"],
+            },
+        }
+
     def test_gaza_accusative_resolves_to_canonical_name(self):
         """doc #9394: the only mention is accusative ``Gazę``."""
         entities = [{"text": "Gazę", "label": "placeName", "lemma": "Gazę",

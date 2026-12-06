@@ -49,6 +49,7 @@ _GEOPOLITICAL_REGION_DATA: list[tuple[str, tuple[str, ...], float, float]] = [
     ("Róg Afryki", ("rog* afryk*",), 8.0, 45.0),
     ("Europa Wschodnia", ("europ* wschodni*",), 50.0, 30.0),
     ("Europa Zachodnia", ("europ* zachodni*",), 48.0, 4.0),
+    ("Europa Północna", ("europ* polnocn*",), 62.0, 15.0),
     ("Afryka Subsaharyjska", ("afryk* subsaharyjsk*", "afryc* subsaharyjsk*"), 2.0, 20.0),
     ("Ameryka Łacińska", ("ameryk* lacinsk*", "ameryc* lacinsk*"), -10.0, -60.0),
     ("Azja Środkowa", ("azj* srodkow*",), 43.0, 65.0),

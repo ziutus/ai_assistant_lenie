@@ -156,6 +156,33 @@ class TestDominikanaRegression:
         assert "Dominikana" in {country.name_pl for country in found}
 
 
+class TestRussianFederationRegression:
+    """Doc #11321: full official name must normalize without double counting."""
+
+    @pytest.mark.parametrize("mention", ["Federacja Rosyjska", "Federacji Rosyjskiej"])
+    def test_nominative_genitive_dative_and_locative(self, mention):
+        assert country_gazetteer.canonical_country_name(mention) == "Rosja"
+        assert [c.name_pl for c in country_gazetteer.detect_countries(mention)] == ["Rosja"]
+        assert [(c.name_pl, n) for c, n in country_gazetteer.count_country_mentions(mention)] == [("Rosja", 1)]
+
+    def test_source_sentence(self):
+        text = (
+            "Działania te mają na celu wymuszenie na Federacji Rosyjskiej ustępstw korzystnych dla "
+            "Europejczyków w rozwiązaniu konfliktu ukraińskiego."
+        )
+        assert [c.name_pl for c in country_gazetteer.detect_countries(text)].count("Rosja") == 1
+        counts = {c.name_pl: n for c, n in country_gazetteer.count_country_mentions(text)}
+        assert counts["Rosja"] == 1
+
+    def test_separate_mentions_still_count(self):
+        text = "Federacja Rosyjska, Rosja, rosyjskie, Federacji Rosyjskiej"
+        assert [(c.name_pl, n) for c, n in country_gazetteer.count_country_mentions(text)] == [("Rosja", 4)]
+
+    def test_unrelated_federation_is_not_russia(self):
+        assert country_gazetteer.canonical_country_name("Federacja Bośni") is None
+        assert "Rosja" not in {c.name_pl for c in country_gazetteer.detect_countries("Federacja Bośni")}
+
+
 class TestStripCountryEdge:
     """doc #9394: NER merged "Al-Faszirze" (place) with "Emiraty" (country,
     start of the next glued-on clause) into one span because the source
