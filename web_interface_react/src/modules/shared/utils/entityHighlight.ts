@@ -71,6 +71,22 @@ export interface HighlightSegment {
   substitute?: string;
 }
 
+/**
+ * An office phrase directly followed by a person's surname ("prezydent Francji Macron") is one mention of that
+ * person, not an office mark plus a person mark. For every office phrase and every person of the chapter this
+ * yields a person entry whose surface forms are "<phrase> <person form>"; longest-first matching in
+ * `splitByEntities` then wins over the two shorter marks, and the combined mark keeps the person's menu.
+ */
+export function officePersonEntries(
+  phrases: string[], persons: { label: string; variants: string[]; hint?: string }[],
+): HighlightEntry[] {
+  const unique = [...new Set(phrases.map((phrase) => phrase.trim()).filter(Boolean))];
+  return persons.flatMap((person) => unique.map((phrase) => ({
+    kind: "persName" as const, label: person.label, variants: person.variants.filter(Boolean).map((form) => `${phrase} ${form}`),
+    hint: [person.hint, `stanowisko: ${phrase}`].filter(Boolean).join(" — "),
+  })));
+}
+
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export function splitByEntities(text: string, entries: HighlightEntry[]): HighlightSegment[] {

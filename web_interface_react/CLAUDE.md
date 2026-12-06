@@ -132,7 +132,7 @@ alias — `POST /geo_events` + the same link; an edition-specific title and an o
 (`POST /document/:id/chapter/:pos/offices/detect`, no LLM) and reviews the rows: Zatwierdź / Odrzuć / Przywróć, a
 year with "Przelicz", a candidate or another registry person, "Dodaj do rejestru osób", delete. Selected text has
 "To stanowisko…". Non-rejected phrases are highlighted ("Stanowiska") and, in the reader, get the dotted tooltip
-with the person and the reason; "(przypuszczenie)" marks a row nobody confirmed.
+with the person and the reason; "(przypuszczenie)" marks a row nobody confirmed. On `/ner/:id` an office phrase directly followed by a surname of a chapter person ("prezydent Francji Macron") is ONE person mark, not an office mark plus a person mark (`officePersonEntries` in `utils/entityHighlight.ts`: "phrase + person form" variants win by longest-first matching; the click opens the person menu).
 
 ### Per-chapter analyses: model choice
 
