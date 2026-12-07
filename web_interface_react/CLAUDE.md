@@ -2,7 +2,7 @@
 
 React 18 single-page application for managing documents and running AI operations (text correction, embedding, similarity search). Built with **Vite** and **TypeScript**.
 
-**App version**: 0.3.17.12 | **Package version**: 0.3.17.12
+**App version**: 0.3.17.13 | **Package version**: 0.3.17.13
 
 2026-09-10 (0.3.17.2): added piggyback browse telemetry to Document List and Search, with per-tab sessions and criterion provenance.
 

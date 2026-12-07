@@ -307,7 +307,11 @@ const Layout = ({ children }: LayoutProps) => {
                 className={`${classes.scrim} ${isMenuOpen ? classes.scrimOpen : ""}`}
                 onClick={() => setIsMenuOpen(false)}
             />
-            <div className={classes.content}><DependencyWarning />{children}</div>
+            <div className={classes.content}>
+                <DependencyWarning />
+                {children}
+                <footer className={classes.footer}>Lenie · frontend v{lenie_version}</footer>
+            </div>
         </main>
     );
 };
