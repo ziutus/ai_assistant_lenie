@@ -27,7 +27,7 @@ function renderBar(page: AnalysisPage, editorPath?: string) {
     </MemoryRouter>);
 }
 
-test("shows the stages, highlights the first unfinished one and marks it by hand", async () => {
+test("shows the stages, highlights the stage of the page and marks it by hand", async () => {
   mocked.get.mockResolvedValue({ data: { stages: [
     stage("chapter_list", "Lista rozdziałów", "done"),
     stage("chapter_review", "Poprawienie rozdziałów", "todo"),
@@ -68,7 +68,25 @@ test("a stage of another page navigates to that page at once", async () => {
   }
 });
 
-test("a blocked stage is disabled with the reason, does not navigate and is never the highlighted one", async () => {
+test("highlights the stage of the page the reader is on, not the first unfinished one of the flow", async () => {
+  mocked.get.mockResolvedValue({ data: { stages: [
+    stage("chapter_review", "Poprawienie rozdziałów", "todo"),
+    stage("spellcheck", "Błędy transkrypcji", "done"),
+    stage("countries", "Państwa", "done"),
+    stage("ner", "NER", "todo"),
+  ] } });
+  const highlighted = () => screen.getAllByRole("button").filter((b) => b.getAttribute("aria-current") === "step")
+    .map((b) => b.getAttribute("aria-label"));
+  renderBar("spellcheck");
+  await screen.findByRole("button", { name: "NER: do zrobienia" });
+  expect(highlighted()).toEqual(["Błędy transkrypcji: zrobione"]);
+  cleanup();
+  renderBar("ner");
+  await screen.findByRole("button", { name: "NER: do zrobienia" });
+  expect(highlighted()).toEqual(["NER: do zrobienia"]);
+});
+
+test("a blocked stage is disabled with the reason and does not navigate", async () => {
   mocked.get.mockResolvedValue({ data: { stages: [
     stage("chapter_list", "Lista rozdziałów", "done"),
     { ...stage("formatting", "Formatowanie transkrypcji", "todo"), blocked_reason: "Najpierw ustal rozdziały." },
@@ -81,7 +99,6 @@ test("a blocked stage is disabled with the reason, does not navigate and is neve
   expect(blocked.getAttribute("aria-current")).toBeNull();
   fireEvent.click(blocked);
   expect(screen.getByTestId("where").textContent).toBe("/start");
-  expect(screen.getByRole("button", { name: "Błędy transkrypcji: do zrobienia" }).getAttribute("aria-current")).toBe("step");
 });
 
 test("the editor path of a movie is used for the first stage", async () => {

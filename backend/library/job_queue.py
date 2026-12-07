@@ -13,6 +13,7 @@ JOB_TYPES = {
     "content_group_suggest",
     "document_prepare",
     "entity_enrichment",
+    "channel_auto_analysis",
     "legacy_aws_pull",
     "obsidian_reimport",
     "tool_candidate_detect",

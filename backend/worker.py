@@ -73,6 +73,10 @@ def execute(session, job: Job, *, storage=None, work_dir: str = "/app/work") -> 
         from library.entity_enrichment_service import execute_entity_enrichment
 
         return execute_entity_enrichment(session, job)
+    if job.type == "channel_auto_analysis":
+        from library.channel_auto_analysis import execute_channel_auto_analysis
+
+        return execute_channel_auto_analysis(session, job)
     if job.type == "obsidian_reimport":
         from library.obsidian_reimport_service import execute_obsidian_reimport
 
@@ -207,7 +211,7 @@ def main() -> int:
     parser.add_argument("--healthcheck", action="store_true")
     parser.add_argument(
         "--types",
-        default="feed_check,feed_check_all,feed_auto_import,feed_daily,content_group_suggest,entity_enrichment,obsidian_reimport,tool_candidate_detect,retention_sweep,whatsapp_sync,whatsapp_groups_sync",
+        default="feed_check,feed_check_all,feed_auto_import,feed_daily,content_group_suggest,entity_enrichment,channel_auto_analysis,obsidian_reimport,tool_candidate_detect,retention_sweep,whatsapp_sync,whatsapp_groups_sync",
         help="comma-separated job types handled by this worker",
     )
     parser.add_argument("--scheduler", action="store_true")

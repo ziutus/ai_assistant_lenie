@@ -65,7 +65,7 @@ describe("Feeds", () => {
       body: JSON.stringify({
         name: "News", type: "rss", url: "https://example.com/feed", channel_id: null,
         language: "pl", tags: [], author_name: null, default_topic_group_ids: [],
-        auto_import: false, auto_detect_countries: false, auto_import_after: null, disabled: false, default_state: "URL_ADDED",
+        auto_import: false, auto_detect_countries: false, auto_analysis: [], auto_import_after: null, disabled: false, default_state: "URL_ADDED",
       }),
     });
     expect(fetchMock).toHaveBeenCalledTimes(5);
@@ -252,4 +252,18 @@ it("loads the channel switch for editing and shows its list badge", async () => 
   await waitFor(() => expect(fetchMock.mock.calls.some(call => call[1]?.method === "PATCH")).toBe(true));
   const call = fetchMock.mock.calls.find(call => call[1]?.method === "PATCH");
   expect(JSON.parse(call![1].body).auto_detect_countries).toBe(false);
+});
+
+it("saves the automatic analysis stages chosen for a YouTube channel", async () => {
+  const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(json({ feed_sources: [], content_groups: [] })));
+  vi.stubGlobal("fetch", fetchMock);
+  await openAdd();
+  fireEvent.change(screen.getByLabelText("Typ"), { target: { value: "youtube_channel" } });
+  fireEvent.click(screen.getByLabelText("Ton rozdziałów"));
+  fireEvent.click(screen.getByLabelText("Encje (NER, miejsca, osoby)"));
+  fireEvent.change(screen.getByLabelText("Nazwa"), { target: { value: "Channel" } });
+  fireEvent.change(screen.getByLabelText("ID kanału"), { target: { value: "UC123" } });
+  fireEvent.click(screen.getByRole("button", { name: "Dodaj" }));
+  await screen.findByText("Dodano feed.");
+  expect(JSON.parse(fetchMock.mock.calls[2][1].body).auto_analysis).toEqual(["tones", "ner"]);
 });

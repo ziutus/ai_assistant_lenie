@@ -248,6 +248,8 @@ class FeedSource(Base):
     tags: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'::jsonb"))
     default_topic_group_ids: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'::jsonb"))
     auto_detect_countries: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+    # Stages (ner, periods, events, tones) run by the worker right after captions; see channel_auto_analysis.py.
+    auto_analysis: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'::jsonb"))
     auto_import: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     disabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     auto_import_after: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))

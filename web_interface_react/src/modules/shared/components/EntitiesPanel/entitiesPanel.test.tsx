@@ -1204,8 +1204,8 @@ it("puts its own and the page's document actions into one row without group labe
   await screen.findByRole("button", { name: place.text });
   const row = screen.getByRole("group", { name: "Akcje dla całego dokumentu" });
   expect(Array.from(row.querySelectorAll("button")).map((button) => button.textContent)).toEqual([
-    "Wykryj osoby, miejsca i obiekty", "Wykryj państwa", "Wykrycie strony", "Analiza strony",
-    "Zaproponuj relacje geopolityczne", "Tekst strony", "Edytuj",
+    "Tekst strony", "Wykryj państwa", "Wykryj osoby, miejsca i obiekty", "Analiza strony",
+    "Wykrycie strony", "Zaproponuj relacje geopolityczne", "Edytuj",
   ]);
   expect(screen.queryByText("Wykrywanie:")).toBeNull();
 });

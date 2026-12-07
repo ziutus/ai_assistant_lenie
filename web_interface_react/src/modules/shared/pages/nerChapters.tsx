@@ -945,7 +945,7 @@ const NerChapters = () => {
             onBusyChange={setPanelBusy}
             actionGroups={noText || sections.length === 0 ? undefined : {
               detection: documentAnalysisButtons(["offices"]),
-              analysis: documentAnalysisButtons(["events", "tone", "period"]),
+              analysis: documentAnalysisButtons(["period", "events", "tone"]),
               text: sections.some((section) => section.position >= 1) && (
               <button className="button" type="button" disabled={merging || paragraphizing !== null || detectionBusy}
                 title={detectionBusy ? "Poczekaj, aż skończy się wykrywanie w tym dokumencie"

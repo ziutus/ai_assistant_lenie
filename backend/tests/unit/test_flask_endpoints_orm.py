@@ -524,6 +524,7 @@ def _feed_row(name, **extra):
         "type": "rss", "url": "https://example.com/feed", "language": "pl", "tags": [],
         "default_topic_group_ids": [], "field_mapping": {}, "skip_url_patterns": [], "skip_title_patterns": [],
         "default_state": "URL_ADDED", "auto_import": False, "auto_detect_countries": False, "disabled": False,
+        "auto_analysis": [],
     }
     values.update(extra)
     return FeedSource(name=name, **values)
