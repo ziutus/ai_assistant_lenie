@@ -79,7 +79,10 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, page, refreshKey, editorPa
     }
   };
 
-  const current = stages.find((stage) => stage.state !== "done" && !stage.blocked_reason);
+  // "You are here": a stage of this page, not the first unfinished one of the whole flow (chapter review is only ever
+  // marked by hand and would keep the highlight). A page with several stages points at its first unfinished one.
+  const own = stages.filter((stage) => STAGE_PAGE[stage.key] === page);
+  const current = own.find((stage) => stage.state !== "done") ?? own[0];
   const shown = stages.find((stage) => stage.key === selected);
 
   return (
