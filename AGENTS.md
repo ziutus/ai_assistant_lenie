@@ -44,25 +44,6 @@ poprawkę kodu i drugie wdrożenie; wcześniejszy PR oszczędza ten drugi obieg.
   `-Reason`, `-ListDeploys`, `-MarkDone`. Użytkownik, host i ścieżka Dockera są
   na górze skryptu; szczegóły w [NAS_Deployment.md](docs/CICD/NAS_Deployment.md).
 
-## Skrypty bash i PowerShell mają te same funkcje
-
-Każdy skrypt operacyjny w `infra/docker/` (`nas-deploy`, `nas-health`) ma wersję
-`.sh` i `.ps1`, a funkcje obu wersji muszą być **identyczne**. Gwarantuje to
-jedna zasada: **logika jest tylko w `.sh`, `.ps1` jest cienkim opakowaniem** —
-znajduje Git Bash przez `nas-common.ps1` (`Invoke-NasBashScript`), zamienia
-parametry na flagi i oddaje kod wyjścia. W `.ps1` nie wolno pisać własnej logiki
-wdrożenia (`docker`, `ssh`, `scp`, `curl`, blokada, preflight, rejestr).
-
-- Nowa funkcja albo flaga: dopisz ją do `.sh`, a w `.ps1` dodaj nazwany parametr
-  (`-Nazwa` → `--nazwa`). Nieznane argumenty `.ps1` i tak przekazuje do `.sh`
-  bez zmian, więc nic się nie gubi.
-- Nowy skrypt `.sh` w `infra/docker/` dostaje opakowanie `.ps1` w tym samym
-  commicie.
-- Wołanie `bash` z PowerShella trafia na launcher WSL (`System32\bash.exe`) i
-  kończy się `execvpe(/bin/bash) failed`: dlatego opakowanie szuka Git Bash.
-- Po zmianie któregokolwiek z tych plików uruchom
-  `bash infra/docker/test-nas-powershell-parity.sh` (sprawdza, że `.ps1` deleguje
-  do `.sh`, nie ma własnej logiki i wysyła tylko istniejące flagi).
 - **Deploy tylko z domowej sieci LAN, nigdy przez VPN.** NAS (`192.168.200.7`)
   wdrażamy wyłącznie wtedy, gdy użytkownik jest w domu, w tej samej sieci co
   NAS. Gdy jest poza domem (VPN włączony albo nie), nie wdrażaj na NAS
@@ -90,6 +71,26 @@ wdrożenia (`docker`, `ssh`, `scp`, `curl`, blokada, preflight, rejestr).
   na adapterze VPN (WireGuard, OpenVPN, TAP, `tun`) = poza domem, nie wdrażaj.
   Gdy użytkownik napisze, że jest w domu, a sprawdzenie temu przeczy, zapytaj,
   zamiast wdrażać. Wynik sprawdzenia zapisz w raporcie jednym zdaniem.
+
+## Skrypty bash i PowerShell mają te same funkcje
+
+Każdy skrypt operacyjny w `infra/docker/` (`nas-deploy`, `nas-health`) ma wersję
+`.sh` i `.ps1`, a funkcje obu wersji muszą być **identyczne**. Gwarantuje to
+jedna zasada: **logika jest tylko w `.sh`, `.ps1` jest cienkim opakowaniem** —
+znajduje Git Bash przez `nas-common.ps1` (`Invoke-NasBashScript`), zamienia
+parametry na flagi i oddaje kod wyjścia. W `.ps1` nie wolno pisać własnej logiki
+wdrożenia (`docker`, `ssh`, `scp`, `curl`, blokada, preflight, rejestr).
+
+- Nowa funkcja albo flaga: dopisz ją do `.sh`, a w `.ps1` dodaj nazwany parametr
+  (`-Nazwa` → `--nazwa`). Nieznane argumenty `.ps1` i tak przekazuje do `.sh`
+  bez zmian, więc nic się nie gubi.
+- Nowy skrypt `.sh` w `infra/docker/` dostaje opakowanie `.ps1` w tym samym
+  commicie.
+- Wołanie `bash` z PowerShella trafia na launcher WSL (`System32\bash.exe`) i
+  kończy się `execvpe(/bin/bash) failed`: dlatego opakowanie szuka Git Bash.
+- Po zmianie któregokolwiek z tych plików uruchom
+  `bash infra/docker/test-nas-powershell-parity.sh` (sprawdza, że `.ps1` deleguje
+  do `.sh`, nie ma własnej logiki i wysyła tylko istniejące flagi).
 
 ## Kilku agentów wdraża na jeden NAS
 
