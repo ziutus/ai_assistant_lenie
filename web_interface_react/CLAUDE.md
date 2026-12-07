@@ -2,7 +2,7 @@
 
 React 18 single-page application for managing documents and running AI operations (text correction, embedding, similarity search). Built with **Vite** and **TypeScript**.
 
-**App version**: 0.3.17.13 | **Package version**: 0.3.17.13
+**App version**: 0.3.17.14 | **Package version**: 0.3.17.14
 
 2026-09-10 (0.3.17.2): added piggyback browse telemetry to Document List and Search, with per-tab sessions and criterion provenance.
 
@@ -74,7 +74,8 @@ noise/ad and restore buttons are disabled; finished runs reload the panels (`ref
 gets `hideDetect`, so "Wykryj stanowiska" lives only in the bar.
 
 On `/ner/:id` all document actions sit in the panel's ONE wrapping header row, without group labels (to save space):
-detection (with offices), the analyses (events, tone, period, geopolitics), then the paragraph split and "Edytuj".
+the stage actions follow the stage bar (paragraph split, countries, NER, historical period, events, tone),
+then the actions without a stage (offices, geopolitics) and "Edytuj".
 The page's buttons go in through `EntitiesPanel`'s `actionGroups` prop, which only decides their position.
 
 ### Pages of the text-analysis flow (stage bar)

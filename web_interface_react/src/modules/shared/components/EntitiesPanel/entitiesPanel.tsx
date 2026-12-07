@@ -2235,13 +2235,13 @@ const EntitiesPanel = ({
       {(() => {
         const detectButtons = (
           <>
-        <button className={"button"} type="button" disabled={isRefreshing || isDetectingCountries || isProposingGeopolitics || enrichmentActive || externalDisabled} onClick={handleRefresh}>
-          {isRefreshing ? "Wykrywam..." : "Wykryj osoby, miejsca i obiekty"}
-        </button>
         <button className={"button"} type="button"
           disabled={isRefreshing || isDetectingCountries || isProposingGeopolitics || enrichmentActive || externalDisabled}
           onClick={handleDetectCountries}>
           {isDetectingCountries ? "Wykrywam państwa..." : "Wykryj państwa"}
+        </button>
+        <button className={"button"} type="button" disabled={isRefreshing || isDetectingCountries || isProposingGeopolitics || enrichmentActive || externalDisabled} onClick={handleRefresh}>
+          {isRefreshing ? "Wykrywam..." : "Wykryj osoby, miejsca i obiekty"}
         </button>
           </>
         );
@@ -2263,11 +2263,11 @@ const EntitiesPanel = ({
             <div role="group" aria-label="Akcje dla całego dokumentu"
               style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
               <strong>Osoby, miejsca i obiekty (NER)</strong>
-              {detectButtons}
-              {actionGroups?.detection}
-              {actionGroups?.analysis}
-              {geopoliticsButton}
               {actionGroups?.text}
+              {detectButtons}
+              {actionGroups?.analysis}
+              {actionGroups?.detection}
+              {geopoliticsButton}
               {editButton}
               {headerExtra}
             </div>
