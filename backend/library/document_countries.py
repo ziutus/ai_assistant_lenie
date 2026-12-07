@@ -60,10 +60,8 @@ def auto_detect_document_countries(session, doc, text: str, trigger: str = "enti
 
 
 
-def detect_channel_countries(session, doc) -> None:
-    """Detect for an opted-in channel; caller owns commit/rollback after saving captions."""
-    if countries_from_tags(doc.tags):
-        return
+def channel_feeds(session, doc) -> list[FeedSource]:
+    """Feeds the document came from: by its feed item, else a YouTube channel matching the byline."""
     feeds = session.scalars(
         select(FeedSource).join(FeedItem, FeedItem.feed_source_id == FeedSource.id)
         .where(FeedItem.document_id == doc.id)
@@ -74,6 +72,14 @@ def detect_channel_countries(session, doc) -> None:
             or_(func.lower(FeedSource.author_name) == doc.byline.lower(),
                 func.lower(FeedSource.name) == doc.byline.lower()),
         )).all()
+    return feeds
+
+
+def detect_channel_countries(session, doc) -> None:
+    """Detect for an opted-in channel; caller owns commit/rollback after saving captions."""
+    if countries_from_tags(doc.tags):
+        return
+    feeds = channel_feeds(session, doc)
     if not any(feed.auto_detect_countries for feed in feeds):
         return
     from library.entity_text import document_ner_text

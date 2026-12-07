@@ -7,12 +7,18 @@ from library.safe_http import validate_public_url
 
 ALLOWED_TYPES = {"rss", "wordpress", "youtube_channel", "json_api"}
 ALLOWED_STATES = {"URL_ADDED", "READY_FOR_EMBEDDING"}
+AUTO_ANALYSIS_STAGES = ("ner", "periods", "events", "tones")
 
 
 def validate_feed_values(values: dict) -> dict:
     result = dict(values)
     if "auto_detect_countries" in result and not isinstance(result["auto_detect_countries"], bool):
         raise ValueError("auto_detect_countries must be a boolean")
+    if "auto_analysis" in result:
+        stages = result["auto_analysis"]
+        if (not isinstance(stages, list) or any(stage not in AUTO_ANALYSIS_STAGES for stage in stages)):
+            raise ValueError("auto_analysis must be a list of: " + ", ".join(AUTO_ANALYSIS_STAGES))
+        result["auto_analysis"] = [stage for stage in AUTO_ANALYSIS_STAGES if stage in stages]
     if result.get("type") not in ALLOWED_TYPES:
         raise ValueError("type must be rss, wordpress, youtube_channel or json_api")
     if result["type"] == "youtube_channel":
@@ -70,6 +76,7 @@ def feed_to_dict(feed: FeedSource) -> dict:
         "default_topic_group_ids": feed.default_topic_group_ids or [],
         "auto_import": feed.auto_import,
         "auto_detect_countries": feed.auto_detect_countries,
+        "auto_analysis": feed.auto_analysis or [],
         "disabled": feed.disabled,
         "auto_import_after": feed.auto_import_after.isoformat() if feed.auto_import_after else None,
         "discovery_source_id": feed.discovery_source_id,

@@ -323,6 +323,13 @@ def process_youtube_url(
             except Exception:
                 session.rollback()
                 logger.exception("Channel country detection failed; saved captions are preserved")
+            try:
+                from library.channel_auto_analysis import enqueue_channel_auto_analysis
+
+                enqueue_channel_auto_analysis(session, web_document)
+            except Exception:
+                session.rollback()
+                logger.exception("Queueing the channel's automatic analysis failed; saved captions are preserved")
 
         logger.info(f"YouTube captions step: {time.time() - t0:.2f}s")
 

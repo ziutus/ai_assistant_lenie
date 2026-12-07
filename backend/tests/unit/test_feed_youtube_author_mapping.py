@@ -19,7 +19,7 @@ def test_feed_source_exposes_explicit_youtube_author_name():
     feed = SimpleNamespace(
         id=1, name="Kanał", type="youtube_channel", url=None, channel_id="UC123",
         author_name="Good Times Bad Times", language="pl", collection_id=None, tags=[],
-        default_topic_group_ids=[], auto_import=False, auto_detect_countries=False, disabled=False, auto_import_after=None,
+        default_topic_group_ids=[], auto_import=False, auto_detect_countries=False, auto_analysis=[], disabled=False, auto_import_after=None,
         discovery_source_id=None, default_state="URL_ADDED", field_mapping={},
         skip_url_patterns=[], skip_title_patterns=[], last_checked_at=None,
         last_successful_import_at=None, last_error_at=None, last_error=None,
