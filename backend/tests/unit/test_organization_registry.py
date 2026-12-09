@@ -309,6 +309,7 @@ class TestMerge:
             _execute_result(all_=[link]),        # source_links
             _execute_result(first=None),         # no existing target link for this document
             _execute_result(), _execute_result(),  # absorb_organization: target/source country ties
+            _execute_result(), _execute_result(),  # target/source event roles
             _execute_result(scalar=0),           # remaining links count (orphan check)
         ]
 
@@ -339,6 +340,7 @@ class TestMerge:
             _execute_result(first=None),   # alias loop: not already on target
             _execute_result(all_=[]),      # source_links
             _execute_result(), _execute_result(),  # absorb_organization: target/source country ties
+            _execute_result(), _execute_result(),  # target/source event roles
             _execute_result(scalar=0),     # orphan check
         ]
 
@@ -361,6 +363,7 @@ class TestMerge:
             _execute_result(all_=[source_link]),                 # source_links
             _execute_result(first=target_link_already_exists),   # target already linked for this doc
             _execute_result(), _execute_result(),                # absorb_organization: country ties
+            _execute_result(), _execute_result(),  # target/source event roles
             _execute_result(scalar=1),                           # remaining links count -> not orphaned
         ]
 

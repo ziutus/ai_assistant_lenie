@@ -227,7 +227,9 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T55 | Człowiek jako organizacja utrwalona pustym wpisem rejestru | spaCy losowo nadaje obcemu, przekręconemu przez STT nazwisku typ `orgName`, a rejestr zakłada organizację bez typu i opisu, która przy kolejnych odświeżeniach potwierdza błąd | „Gidi Eisencot” jako organizacja | E085 |
 | T56 | Znana osoba nie trafia na listę kandydatów | Odmienione nazwisko przymiotnikowe idzie do Wikidata bez zmiany, a ranking trafności przy częstym nazwisku pomija najbardziej znaną osobę; LLM nie jest wtedy pytany albo nie ma kogo wybrać | „Czajkowskiego” bez osoby | E087 |
 
-Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T53,
+| T57 | Scalenie organizacji blokowane przez tabelę z kluczem RESTRICT | `merge()` przepinał dokumenty, aliasy, kraje i identyfikatory, ale nie `geo_event_organizations` (FK `ON DELETE RESTRICT`), więc organizacja będąca uczestnikiem wydarzenia z rejestru nie dawała się scalić (HTTP 500 „DB error”); podgląd scalenia też o tym nie mówił | organizacja 1074 „Partii Demokratycznej” (organizator wydarzenia 68) do 1816 „Partia Demokratyczna” | E089 |
+
+Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T58,
 ...) zamiast naciągać istniejącą.
 
 ## Szablon wpisu
@@ -1231,3 +1233,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** oba — `country_gazetteer.py` (`federacj* rosyjsk*`, bez podwójnego zliczania wzmianki), `city_gazetteer.py` (zamknięte formy Kaliningradu, bez przymiotników), `geopolitical_region_gazetteer.py` (Europa Północna); dane: `POST /website_entities/48085/to_organization` (decyzja `place_to_organization` jest odtwarzana po odświeżeniu NER).
 - **Test regresyjny:** `backend/tests/unit/test_country_gazetteer.py`, `test_city_gazetteer.py`, `test_geopolitical_region_gazetteer.py`, `test_ner_client.py`.
 - **Status:** żywy bug naprawiony w kodzie (stare dokumenty wymagają odświeżenia NER); „Nowy Kaliningrad” tylko dane.
+
+### E089 — „Demokrata” jako osobna organizacja obok Partii Demokratycznej; scalenie blokowane przez rejestr wydarzeń (dok. #11326, 2026-12-09)
+
+- **Typ encji:** orgName (oraz fałszywe `geogName` „Demokratę”).
+- **Kategoria:** T39 (każda odmiana to osobny wpis rejestru) oraz nowa T57 — scalenie organizacji blokowane przez tabelę z kluczem RESTRICT.
+- **Zdanie źródłowe:** „No więc jest to istotne w kontekście żądań demokratów, którzy próbują wykorzystać negocjacje budżetowe właśnie do ograniczenia amerykańskich działań wojennych przeciwko Iranowi.” Podobnie w 16 dokumentach: „Jamie Raskin, najwyższej rangą demokrata w Komisji Sądownictwa Izby Reprezentantów”, „Kongresmen Hakim Jeffries, lider Demokratów”.
+- **Objaw:** w `/ner/11326` organizacja „Demokrata” (5 wzmianek: Demokrat, Demokraci, Demokratami, Demokratów) osobno od „Partii Demokratycznej”; ta sama amerykańska partia była czterema wpisami rejestru (149 „demokrata” w 16 dokumentach, 1074 „Partii Demokratycznej” w 8, 1614 „Partię Demokratyczną”, 1816 „Partia Demokratyczna”) plus piąty z zepsutym znakiem nowej linii (246); bez opisu, typu dla 149 i linku do Wikipedii. Osobno: „Demokratę” („popierał Demokratę w wyścigu”) jako miejsce, odrzucone `not_place/high`.
+- **Przyczyna źródłowa:** rejestr organizacji dopasowuje tylko dokładnie po aliasie lub nazwie (ADR-038), więc zbiorcza forma „demokraci” i nazwa partii nie łączą się same. Przy scalaniu 1074 → 1816 `organization_registry.merge()` zgłosił `IntegrityError`: `geo_event_organizations.organization_id` (RESTRICT) wskazywał 1074 (organizator wydarzenia 68), a `absorb_organization()` tej tabeli nie przepinał. Po scaleniu w dokumentach, które miały już link do celu, link źródła był usuwany, a wiersz encji zostawał bez linku (6 dokumentów).
+- **Poprawka:** oba. Dane (za zgodą): `UPDATE geo_event_organizations` wiersza 2 na 1816; scalenie 149, 1074, 1614 i 246 do 1816 (opis i `wikipedia_url` z pl.wikipedia, aliasy Democratic Party i „Partia Demokratyczna USA”, kraj USA `based_in`); 7 osieroconych wierszy encji (dok. 11234, 11237 ×2, 11238, 11274, 11287, 11326) złożonych SQL-em w jednej transakcji do wiersza „Partia Demokratyczna” danego dokumentu (trasa `POST /document/<id>/organizations/merge` odmawia wierszom bez linku, 409); `DELETE /website_entities/48665`. Kod: `organization_location.absorb_organization()` przepina `geo_event_organizations` (duplikaty po wydarzeniu i roli odpadają), `organization_source_sync.merge_preview()` zwraca `event_roles_moved` i `event_roles_in_both`.
+- **Test regresyjny:** `backend/tests/unit/test_organization_location.py` — `test_merge_partii_demokratycznej_event_68_into_partia_demokratyczna` (SQLite z włączonym `PRAGMA foreign_keys`, pada na kodzie sprzed poprawki), warianty tej samej roli i różnych ról oraz liczniki podglądu.
+- **Status:** żywy bug naprawiony w kodzie (merge z uczestnictwem w wydarzeniu); dane naprawione ręcznie. Znana, nienaprawiona wada: gdy dokument ma już link do celu, `merge()` zostawia wiersz encji źródła bez linku (do osobnej poprawki).

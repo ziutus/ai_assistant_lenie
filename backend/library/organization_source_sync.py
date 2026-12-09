@@ -22,6 +22,7 @@ from library.db.models import (
     DocumentEntity,
     DocumentInformationSource,
     DocumentOrganization,
+    GeoEventOrganization,
     InformationSource,
     InformationSourceAlias,
     Organization,
@@ -346,6 +347,17 @@ def merge_preview(session, source_id: int, target_id: int) -> dict:
         .where(DocumentOrganization.organization_id == source_id, DocumentEntity.entity_type == "orgName")
     ).all()
 
+    source_event_roles = {
+        (row.event_id, row.role) for row in session.scalars(
+            select(GeoEventOrganization).where(GeoEventOrganization.organization_id == source_id)
+        ).all()
+    }
+    target_event_roles = {
+        (row.event_id, row.role) for row in session.scalars(
+            select(GeoEventOrganization).where(GeoEventOrganization.organization_id == target_id)
+        ).all()
+    }
+
     source_data, target_data = source_summary["information_source"], target_summary["information_source"]
     dropped_fields: list[str] = []
     if source_data and target_data:
@@ -367,6 +379,8 @@ def merge_preview(session, source_id: int, target_id: int) -> dict:
             "aliases_moved": [alias.alias for alias in source_org.aliases if alias.alias.casefold() not in target_names],
             "documents_moved": len(source_documents - target_documents),
             "documents_in_both": len(source_documents & target_documents),
+            "event_roles_moved": len(source_event_roles - target_event_roles),
+            "event_roles_in_both": len(source_event_roles & target_event_roles),
             "entities_renamed": sum(1 for text in entity_texts if text.casefold() != target_org.canonical_name.casefold()),
             "source_action": source_action,
             "source_fields_dropped": dropped_fields,

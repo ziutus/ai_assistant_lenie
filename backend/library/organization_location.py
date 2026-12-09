@@ -14,6 +14,7 @@ from library.db.models import (
     DocumentOrganization,
     DocumentPerson,
     GeocodeCache,
+    GeoEventOrganization,
     Organization,
     OrganizationCountry,
     Person,
@@ -307,6 +308,21 @@ def absorb_organization(session, source: Organization, target: Organization) -> 
         else:
             row.organization_id = target.id
             existing.add((row.country_slug, row.relation))
+
+    existing_event_roles = {
+        (row.event_id, row.role)
+        for row in session.execute(
+            select(GeoEventOrganization).where(GeoEventOrganization.organization_id == target.id)
+        ).scalars()
+    }
+    for row in session.execute(
+        select(GeoEventOrganization).where(GeoEventOrganization.organization_id == source.id)
+    ).scalars().all():
+        if (row.event_id, row.role) in existing_event_roles:
+            session.delete(row)
+        else:
+            row.organization_id = target.id
+            existing_event_roles.add((row.event_id, row.role))
 
     if target.headquarters_address is None and target.latitude is None and target.longitude is None:
         target.headquarters_address = source.headquarters_address
