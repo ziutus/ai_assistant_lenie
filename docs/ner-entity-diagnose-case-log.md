@@ -1330,6 +1330,6 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Zdanie źródłowe:** „…No więc Zygmunt może liczyć na 39 głosów AfD. Oczywiście państwo, że nawet jeżeli nie znamy je…”; „…poparli Zygmunda…”; „…wyborem swojego kandydata na premiera Ulricha Sigmunda…”
 - **Objaw:** trzy osobne `persName` (49112 „Ulrich Sigmund”, 5 wzmianek; 49122 „Zygmunda”; 48963 „Zygmunt”), choć prowadzący mówi o tym samym polityku AfD; tylko „Ulrich Sigmund” ma link do rejestru (osoba 1807, `manual_review`, bez Wikidata).
 - **Przyczyna źródłowa:** formy „Zygmunt” i „Sigmund” nie dzielą nazwiska w rozumieniu `find_document_person()` (porównuje ostatnie tokeny z tolerancją końcówki do 3 liter), a polskie „Zygmunt” to egzonim, którego nie wolno sprowadzać regułą globalną (Zygmunt Solorz, osoba 223).
-- **Poprawka:** dane — `POST /document/11326/persons/merge` (obie formy do „Ulrich Sigmund”), tylko w tym dokumencie; pisownię osoby 1807 sprawdzić względem Wikidata.
+- **Poprawka:** dane — `POST /document/11326/persons/merge` (obie formy do „Ulrich Sigmund”), tylko w tym dokumencie. Poprawna pisownia osoby 1807 to „Ulrich Siegmund” („Sigmund” to transkrypcja STT): [biografia na stronie Landtagu Saksonii-Anhalt](https://www.landtag.sachsen-anhalt.de/landtag/abgeordnete/abgeordnetensuche/biografien/abgeordneter/ulrich-siegmund) — poprawka rejestru: `PATCH /persons/1807`.
 - **Test regresyjny:** brak (bez zmiany kodu).
 - **Status:** diagnoza gotowa, propozycja czeka na zgodę użytkownika.
