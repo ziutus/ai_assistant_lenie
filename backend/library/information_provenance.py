@@ -426,6 +426,50 @@ def _get_or_create_source(session, item: dict) -> InformationSource:
     return source
 
 
+def _source_names(session, doc_id: int, link: DocumentInformationSource) -> list[str]:
+    """Every spelling under which the document may name a source: registry name, mention, aliases, NER variants."""
+    source = link.source
+    names = [source.canonical_name, link.raw_mention, *(alias.alias for alias in source.aliases)]
+    if source.organization_id is not None:
+        rows = session.execute(
+            select(DocumentEntity).join(
+                DocumentOrganization, DocumentOrganization.document_entity_id == DocumentEntity.id,
+            ).where(
+                DocumentOrganization.document_id == doc_id,
+                DocumentOrganization.organization_id == source.organization_id,
+            )
+        ).scalars().all()
+        for row in rows:
+            names.extend([row.entity_text, *(row.variants or [])])
+    return list(dict.fromkeys(name.strip() for name in names if name and name.strip()))
+
+
+def apply_source_attribution(session, doc, text: str, model: str | None = None) -> dict:
+    """Set how the text attributes each cited source of the document (anonymous / official / leaked / unspecified).
+
+    Rules always run; ``model`` adds one LLM call per source for the sentences the rules could not decide. A value
+    a reviewer set (``attribution_method == "manual"``) is left alone. Returns ``{"updated": [...]}``.
+    """
+    from library.source_attribution import ATTRIBUTABLE_ROLES, compute_attribution
+
+    session.flush()
+    links = session.execute(select(DocumentInformationSource).where(
+        DocumentInformationSource.document_id == doc.id,
+        DocumentInformationSource.role.in_(ATTRIBUTABLE_ROLES),
+        DocumentInformationSource.review_status != "rejected",
+    )).scalars().all()
+    updated = []
+    for link in links:
+        if link.attribution_method == "manual":
+            continue
+        result = compute_attribution(text, _source_names(session, doc.id, link), model)
+        link.attribution = result["attribution"]
+        link.attribution_counts = result["counts"]
+        link.attribution_method = result["method"]
+        updated.append({"source": link.source.canonical_name, **result})
+    return {"updated": updated}
+
+
 def refresh_document_information_sources(session, doc, text: str, model: str) -> dict:
     """Refresh automatic provenance links without deleting human review decisions."""
     from library.relationship_audit import audit_removals
@@ -516,6 +560,7 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
             review_status="auto_accepted" if item["confidence"] >= 80 else "needs_review",
         ))
         created.append((source.canonical_name, item["role"]))
+    apply_source_attribution(session, doc, text, model)
     return {"sources": created}
 
 
@@ -601,4 +646,6 @@ def refresh_ner_cited_sources(session, doc, text: str, organizations: list[dict]
             review_status="auto_accepted",
         ))
         created.append(source.canonical_name)
+    # The cheap path: rules only, no model (a row found earlier by another extractor gets its attribution too).
+    apply_source_attribution(session, doc, text)
     return {"sources": created}

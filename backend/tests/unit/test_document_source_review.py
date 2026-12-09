@@ -131,6 +131,19 @@ def test_a_source_used_only_here_is_renamed_in_place_and_approved(session):  # n
     assert len(session.scalars(select(InformationSource)).all()) == 1
 
 
+def test_the_reviewer_sets_how_the_source_is_attributed_and_it_stays_manual(session):  # noqa: F811
+    link = _link(session)
+
+    entry = review.update_document_source_link(session, 1, link.id, {"attribution": "anonymous"})
+    session.commit()
+
+    assert entry["attribution"] == "anonymous" and entry["attribution_method"] == "manual"
+    assert entry["review_status"] == "approved"  # a decision, not an unreviewed guess
+    with pytest.raises(GeopoliticsError):
+        review.update_document_source_link(session, 1, link.id, {"attribution": "secret"})
+    assert session.get(DocumentInformationSource, link.id).attribution == "anonymous"
+
+
 def test_a_shared_source_is_not_renamed_under_the_other_document(session):  # noqa: F811
     first = _link(session, document_id=1)
     second = DocumentInformationSource(

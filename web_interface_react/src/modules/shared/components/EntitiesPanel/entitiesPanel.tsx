@@ -7,6 +7,7 @@ import { AuthorizationContext } from "../../context/authorizationContext";
 import { copyText } from "../../utils/copyText";
 import { describeRequestError } from "../../utils/requestError";
 import { probeBackend } from "../../utils/backendProbe";
+import { attributionBadge, type AttributionCounts } from "../../utils/sourceAttribution";
 import { isModelUnavailable, modelOptionText, type ModelOption } from "../../utils/modelDetails";
 import type { CountryTag } from "../CountryMap/countryMap";
 import InfoTip from "../InfoTip";
@@ -147,6 +148,10 @@ export interface EntityItem {
   information_source_type?: string | null;
   information_source_domain?: string | null;
   information_source_description?: string | null;
+  // How the text attributes the source: anonymous / official / leaked_document / unspecified (null = not evaluated).
+  source_attribution?: string | null;
+  source_attribution_counts?: AttributionCounts;
+  source_attribution_method?: string | null;
   // Global organization registry (orgName only) — present once resolved
   // (library/organization_registry.py). Lets the editor offer "Połącz z…".
   organization_id?: number;
@@ -430,6 +435,18 @@ export const EntityChips = ({
             {item.registry_concept && (
               <span style={{ color: "#2e7d43" }} title={`W rejestrze pojęć: #${item.registry_concept.id} ${item.registry_concept.name}`}> 🔗</span>
             )}
+            {(() => {
+              const badge = item.information_source_id != null
+                ? attributionBadge(item.source_attribution, item.source_attribution_counts, item.source_attribution_method)
+                : null;
+              return badge && (
+                <span title={badge.title} data-testid="source-attribution"
+                  style={{ marginLeft: 4, padding: "0 5px", borderRadius: 3, fontSize: "0.85em",
+                    background: badge.background, color: badge.color }}>
+                  {badge.text}
+                </span>
+              );
+            })()}
             {item.count > 1 && <span style={{ color: "#667" }}> ×{item.count}</span>}
             {actions && actions(item)}
           </>
