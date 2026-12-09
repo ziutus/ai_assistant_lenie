@@ -183,6 +183,40 @@ class TestRussianFederationRegression:
         assert "Rosja" not in {c.name_pl for c in country_gazetteer.detect_countries("Federacja Bośni")}
 
 
+class TestUnitedStatesFullNameRegression:
+    """Doc #11326: full official name must normalize without double counting."""
+
+    @pytest.mark.parametrize(
+        "mention",
+        [
+            "Stany Zjednoczone Ameryki",
+            "Stanów Zjednoczonych Ameryki",
+            "Stanom Zjednoczonym Ameryki",
+            "Stanami Zjednoczonymi Ameryki",
+            "Stanach Zjednoczonych Ameryki",
+        ],
+    )
+    def test_inflected_full_name(self, mention):
+        assert country_gazetteer.canonical_country_name(mention) == "Stany Zjednoczone"
+        assert [c.name_pl for c in country_gazetteer.detect_countries(mention)] == ["Stany Zjednoczone"]
+        assert [(c.name_pl, n) for c, n in country_gazetteer.count_country_mentions(mention)] == [("Stany Zjednoczone", 1)]
+
+    def test_source_sentence(self):
+        text = "…nie chcą udzielić pieniędzy i wsparcia niezbędnego Stanom Zjednoczonym Ameryki."
+        # spaCy returns this complete span as orgName; it must normalize in full.
+        assert country_gazetteer.canonical_country_name("Stanom Zjednoczonym Ameryki") == "Stany Zjednoczone"
+        assert [c.name_pl for c in country_gazetteer.detect_countries(text)] == ["Stany Zjednoczone"]
+        assert [(c.name_pl, n) for c, n in country_gazetteer.count_country_mentions(text)] == [("Stany Zjednoczone", 1)]
+
+    def test_separate_mentions_still_count(self):
+        text = "Stany Zjednoczone Ameryki, USA, Stanach Zjednoczonych"
+        assert [(c.name_pl, n) for c, n in country_gazetteer.count_country_mentions(text)] == [("Stany Zjednoczone", 3)]
+
+    @pytest.mark.parametrize("mention", ["Ameryki", "Ameryka", "Stany Ameryki"])
+    def test_incomplete_name_is_not_a_country(self, mention):
+        assert country_gazetteer.canonical_country_name(mention) is None
+
+
 class TestStripCountryEdge:
     """doc #9394: NER merged "Al-Faszirze" (place) with "Emiraty" (country,
     start of the next glued-on clause) into one span because the source
