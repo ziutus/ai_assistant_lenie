@@ -2,7 +2,8 @@
 
 Every stage is derived from data the stage itself leaves behind (headings, rows, LLM usage log). Some work leaves no
 trace (moving sentences between chapters) or may legitimately find nothing (events, periods), so the reader can also
-mark any stage as done; the mark is stored in ``documents.analysis_progress_marks`` (``{stage: ISO time}``).
+mark any stage as done; the mark is stored in ``documents.analysis_progress_marks`` (``{stage: ISO time}``). The same
+column keeps ``offices_checked`` (chapter positions): office detection uses no model, so it leaves no other trace.
 """
 
 import re
@@ -13,8 +14,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from library.db.models import (
     CountryDetectionRun, Document, DocumentAnalysisJob, DocumentAnalysisRun, DocumentChunk, DocumentEmbedding,
-    DocumentEvent, DocumentTimePeriod, DocumentTone, LlmUsageLog, TranscriptCorrectionApplication,
-    TranscriptSpellcheckMemory,
+    DocumentEvent, DocumentOfficeMention, DocumentTimePeriod, DocumentTone, GeoEventSource, LlmUsageLog,
+    TranscriptCorrectionApplication, TranscriptSpellcheckMemory,
 )
 from library.transcript_chapter_boundaries import describe_sections, parse_sections
 
@@ -30,11 +31,15 @@ STAGES = (
     ("time_periods", "Okresy historyczne"),
     ("events", "Wydarzenia"),
     ("tones", "Ton rozdziału"),
+    ("offices", "Stanowiska"),
+    ("geopolitics", "Relacje geopolityczne"),
     ("chunks", "Chunki"),
     ("chunk_review", "Przegląd chunków"),
     ("embeddings", "Embeddingi"),
 )
 STAGE_KEYS = tuple(key for key, _ in STAGES)
+
+_OFFICES_CHECKED = "offices_checked"
 
 # Same list as the reader's readiness checklist (chunk_review_routes._READINESS_OPEN_CHUNK_STATUSES).
 _OPEN_CHUNK_STATUSES = ("pending", "needs_reanalysis", "split_requested", "split")
@@ -131,6 +136,36 @@ def _chapter_stage_state(session, doc_id: int, stage: str, content: set[int]) ->
     return "todo", "nie uruchomiono"
 
 
+def _offices_state(session, doc: Document, content: set[int]) -> tuple[str, str]:
+    found = set(session.scalars(
+        select(DocumentOfficeMention.chapter_position).where(DocumentOfficeMention.document_id == doc.id).distinct()
+    ))
+    positions = found | set((doc.analysis_progress_marks or {}).get(_OFFICES_CHECKED, []))
+    if not positions:
+        return "todo", "nie wykrywano"
+    if not content:
+        return "done", "sprawdzony cały tekst"
+    covered = len(positions & content)
+    return "done" if covered == len(content) else "partial", f"sprawdzone rozdziały: {covered} z {len(content)}"
+
+
+def _geopolitics_state(session, doc_id: int) -> tuple[str, str]:
+    sources = session.scalar(
+        select(func.count()).select_from(GeoEventSource).where(GeoEventSource.document_id == doc_id)
+    )
+    if sources:
+        return "done", f"fragmentów przy wydarzeniach: {sources}"
+    ran = session.scalar(
+        select(LlmUsageLog.id)
+        .where(LlmUsageLog.document_id == doc_id, LlmUsageLog.operation == "geopolitics_event_extraction",
+               LlmUsageLog.success.is_(True))
+        .limit(1)
+    )
+    if ran is not None:
+        return "done", "sprawdzone, brak wydarzeń"
+    return "todo", "nie uruchomiono"
+
+
 def _chunk_stages(session, doc_id: int) -> dict[str, tuple[str, str]]:
     """Chunks, their review and embeddings, all judged on the newest run that was not superseded."""
     run = session.scalars(
@@ -205,6 +240,8 @@ def analysis_progress(session, doc: Document) -> list[dict]:
         "countries": _countries_state(session, doc),
         "ner": _ner_state(doc),
         **{stage: _chapter_stage_state(session, doc.id, stage, content) for stage in _CHAPTER_STAGES},
+        "offices": _offices_state(session, doc, content),
+        "geopolitics": _geopolitics_state(session, doc.id),
         **_chunk_stages(session, doc.id),
     }
     marks = doc.analysis_progress_marks or {}
@@ -231,6 +268,13 @@ def _blocked_reasons(text: str) -> dict[str, str]:
     if any(section.heading for section in parse_sections(text)):
         return {}
     return {"formatting": "Najpierw ustal rozdziały (Lista rozdziałów)."}
+
+
+def record_offices_check(doc: Document, position: int) -> None:
+    """Remember that offices were looked for in a chapter, also when none were found."""
+    marks = dict(doc.analysis_progress_marks or {})
+    marks[_OFFICES_CHECKED] = sorted({*marks.get(_OFFICES_CHECKED, []), position})
+    doc.analysis_progress_marks = marks
 
 
 def set_stage_mark(doc: Document, stage: str, done: bool) -> None:

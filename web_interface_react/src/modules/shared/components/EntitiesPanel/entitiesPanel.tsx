@@ -16,6 +16,7 @@ import RejectedPlaces from "./rejectedPlaces";
 import EntityResearchDialog from "./entityResearchDialog";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import OrganizationMergePreview, { type MergePreviewData } from "./organizationMergePreview";
+import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
 
 type CountryMode = "none" | "local" | "remote";
 type CountryModeStatus = { global_mode: CountryMode; document_mode: CountryMode | null; local_available: boolean };
@@ -954,6 +955,7 @@ const EntitiesPanel = ({
       const response = await axios.post(
         `${apiUrl}/document/${docId}/geopolitics/detect`, {}, { headers: jsonHeaders, timeout: 180000 },
       );
+      window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
       const d = response.data;
       const rejected = Object.values((d.rejected ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0);
       const cost = d.usage?.llm_cost_amount != null

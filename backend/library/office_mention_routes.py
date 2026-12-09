@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import HTTPException
 
 from library import office_mentions_service as service
+from library.analysis_progress import record_offices_check
 from library.db.engine import get_scoped_session
 from library.db.models import Document, DocumentOfficeMention, Person
 from library.office_vocabulary import VOCABULARY
@@ -70,7 +71,9 @@ def listing(doc_id):
 @bp.post("/document/<int:doc_id>/chapter/<int:pos>/offices/detect")
 def detect(doc_id, pos):
     session = get_scoped_session()
-    warnings = service.detect(session, require(Document, doc_id), pos)
+    doc = require(Document, doc_id)
+    warnings = service.detect(session, doc, pos)
+    record_offices_check(doc, pos)
     session.commit()
     return jsonify(status="success", items=items(doc_id, pos), warnings=warnings)
 

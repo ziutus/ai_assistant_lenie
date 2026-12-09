@@ -14,6 +14,8 @@ export const STAGE_PAGE: Record<string, AnalysisPage> = {
   time_periods: "ner",
   events: "ner",
   tones: "ner",
+  offices: "ner",
+  geopolitics: "ner",
   chunks: "chunks",
   chunk_review: "chunks",
   embeddings: "chunks",
