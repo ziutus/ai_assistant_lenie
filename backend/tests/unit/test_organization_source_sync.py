@@ -324,7 +324,7 @@ def test_merging_validates_its_arguments(fake_registry_merge):
 
 
 def _preview_session(*, source_source, target_source, source_docs, target_docs, entity_texts, objects):
-    scalar, scalars = [], [source_docs, target_docs, entity_texts]
+    scalar, scalars = [], [source_docs, target_docs, entity_texts, [], []]
     scalar += [source_source] + ([2] if source_source else []) + [target_source] + ([5] if target_source else [])
     return FakeSession(scalar=scalar, scalars=scalars, objects=objects)
 
@@ -351,6 +351,7 @@ def test_preview_lists_both_sides_and_what_a_merge_would_do():
     assert preview["target"]["information_source"]["domain"] == "government.ae"
     assert preview["effects"] == {
         "alias_added": "Emiraty", "aliases_moved": ["ZEA"], "documents_moved": 2, "documents_in_both": 1,
+        "event_roles_moved": 0, "event_roles_in_both": 0,
         "entities_renamed": 2, "source_action": "merge_sources", "source_fields_dropped": ["source_type"],
     }
 
