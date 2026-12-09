@@ -1266,3 +1266,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** tylko dane, bez zmian w kodzie. `POST /organizations/<id>/merge` 145, 2173, 2236, 2250 → 200 (źródła informacji scalone automatycznie), `PATCH /organizations/200` (nazwa „Partia Republikańska”, typ `political`, opis, `wikipedia_url`), 9 aliasów (odmiany, GOP, Republican Party), kraj `stany-zjednoczone` (`based_in`), `POST /website_entities` dla dok. #11326 (bez embeddingów), `POST /website_entities/<id>/split_organization` dla „Republikanów Izba Reprezentantów” (→ org 200 + org 191 „Izba Reprezentantów”), `POST /website_entities/<id>/to_organization` dla „Republikanom”, które spaCy po odświeżeniu otypowało jako `placeName`. Wynik: jeden wiersz „Partia Republikańska”, 25 wzmianek, 23 dokumenty. `persName` „Republikanin” (opis Ricka Scotta) zostawiony bez zmian.
 - **Test regresyjny:** brak — kod bez zmian.
 - **Status:** stare dane w rejestrze, naprawione ręcznie; „Republikanom” jako `placeName` po odświeżeniu NER wymaga decyzji `to_organization` (jest odtwarzana).
+
+### E092 — „Stanom Zjednoczonym Ameryki” jako organizacja zamiast kraju (dok. #11326, 2026-12-09)
+
+- **Typ encji:** orgName (powinien być `placeName` — kraj).
+- **Kategoria:** luka w zamkniętym gazetteerze krajów (pełna oficjalna nazwa państwa).
+- **Zdanie źródłowe:** „…nie chcą udzielić pieniędzy i wsparcia niezbędnego Stanom Zjednoczonym Ameryki.”
+- **Objaw:** encja 49022 `orgName` „Stanom Zjednoczonym Ameryki” (1 wzmianka) z własnym wpisem rejestru organizacji (id 2219, `canonical_matched`) obok poprawnego `placeName` „Stany Zjednoczone” (26 wzmianek).
+- **Przyczyna źródłowa:** spaCy zwrócił trzy słowa jako jeden span `orgName`; `ner_client` zamienia taki span w kraj tylko, gdy `canonical_country_name()` dopasuje całą frazę, a wzorce USA (`stan* zjednoczon*`, `amerykansk*`, `usa`) nie obejmowały „Ameryki” (`canonical_country_name("Stanom Zjednoczonym Ameryki")` → `None`). Żywy bug kodu, nie stare dane (gazetteer ostatnio zmieniony 2026-12-06, bez tej formy).
+- **Poprawka:** oba — kod: wariant `stan* zjednoczon* ameryk*` we wpisie „Stany Zjednoczone” w `country_gazetteer.py` (nakładające się wzmianki liczone raz; samo „Ameryka”/„Ameryki” nadal nie jest krajem, „Ameryki Północnej” celowo bez wpisu); dane: `POST /website_entities/49022/to_place` (`text` = „Stany Zjednoczone”) i `DELETE /organizations/2219`.
+- **Test regresyjny:** `backend/tests/unit/test_country_gazetteer.py::TestUnitedStatesFullNameRegression` (zdanie z dok. #11326; oblewa na niezmienionym kodzie).
+- **Status:** żywy bug naprawiony w kodzie (wdrożone na NAS z brancha spoza `main`, PR #1146; stare dokumenty wymagają odświeżenia NER); dane dok. #11326 naprawione 2026-12-09: wzmianka dołączona do `placeName` „Stany Zjednoczone” (26 → 27 wzmianek, nowy wariant), organizacja 2219 usunięta bez zależności.
