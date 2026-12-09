@@ -67,7 +67,7 @@ def test_formatting_is_blocked_until_the_text_has_chapters():
 def test_stage_order_settles_chapter_boundaries_before_formatting():
     keys = list(ap.STAGE_KEYS)
     assert keys[:4] == ["chapter_list", "chapter_review", "formatting", "spellcheck"]
-    assert len(keys) == 12
+    assert len(keys) == 14
 
 
 def test_derived_stages_and_chapter_coverage_skip_advertisements():
@@ -81,8 +81,24 @@ def test_derived_stages_and_chapter_coverage_skip_advertisements():
         "chapter_list": "done", "formatting": "done", "chapter_review": "todo", "spellcheck": "todo",
         "countries": "done",
         "ner": "done", "time_periods": "partial", "events": "todo", "tones": "done",
+        "offices": "todo", "geopolitics": "todo",
         "chunks": "todo", "chunk_review": "todo", "embeddings": "todo",
     }
+
+
+def test_offices_count_checked_chapters_without_any_office():
+    doc = _doc(text=CHAPTERED, chapter_types=["TEMAT", "TEMAT", "REKLAMA"])
+    ap.record_offices_check(doc, 1)
+    assert _states(_session(), doc)["offices"] == "partial"
+
+    ap.record_offices_check(doc, 2)
+    ap.set_stage_mark(doc, "chapter_review", True)
+    ap.set_stage_mark(doc, "chapter_review", False)
+    assert _states(_session(), doc)["offices"] == "done"
+
+
+def test_geopolitics_run_that_found_nothing_is_done():
+    assert _states(_session(scalar=1), _doc(text=""))["geopolitics"] == "done"
 
 
 @pytest.mark.parametrize("answers,expected", [
