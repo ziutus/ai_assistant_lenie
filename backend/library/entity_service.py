@@ -1553,6 +1553,9 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
                 item["information_source_type"] = source_link.source.source_type
                 item["information_source_domain"] = source_link.source.domain
                 item["information_source_description"] = source_link.source.description
+                item["source_attribution"] = source_link.attribution
+                item["source_attribution_counts"] = source_link.attribution_counts or {}
+                item["source_attribution_method"] = source_link.attribution_method
             organization_link = organization_links_by_entity.get(row.id)
             if organization_link is not None:
                 item["organization_id"] = organization_link.organization_id

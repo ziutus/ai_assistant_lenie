@@ -17,6 +17,7 @@ from library.db.models import DocumentInformationSource, InformationSource
 from library.document_event_sources import MAX_NAME_LENGTH, SOURCE_TYPES
 from library.geopolitics_service import GeopoliticsError, normalize_text
 from library.information_provenance import ALLOWED_ROLES, _find_source
+from library.source_attribution import ATTRIBUTIONS
 
 REVIEW_STATUSES = ("approved", "needs_review", "rejected")
 
@@ -37,6 +38,9 @@ def link_to_entry(link: DocumentInformationSource) -> dict:
         "confidence": link.confidence,
         "extraction_method": link.extraction_method,
         "review_status": link.review_status,
+        "attribution": link.attribution,
+        "attribution_counts": link.attribution_counts or {},
+        "attribution_method": link.attribution_method,
     }
 
 
@@ -87,6 +91,9 @@ def update_document_source_link(session, document_id: int, link_id: int, data: d
     role = data.get("role")
     if role is not None and role not in ALLOWED_ROLES:
         raise GeopoliticsError(f"Nieznana rola źródła: {role}", 400)
+    attribution = data.get("attribution")
+    if attribution is not None and attribution not in ATTRIBUTIONS:
+        raise GeopoliticsError(f"Nieznany sposób przypisania źródła: {attribution}", 400)
     name = normalize_text(data["name"]) if data.get("name") is not None else None
     if name is not None and (not name or len(name) > MAX_NAME_LENGTH):
         raise GeopoliticsError(f"Nazwa źródła ma mieć od 1 do {MAX_NAME_LENGTH} znaków", 400)
@@ -117,9 +124,13 @@ def update_document_source_link(session, document_id: int, link_id: int, data: d
         link.source_id = target.id
         link.source = target
     link.role = new_role
+    if attribution is not None:
+        # The reviewer's word: a later refresh must not recompute it.
+        link.attribution = attribution
+        link.attribution_method = "manual"
     if status is not None:
         link.review_status = status
-    elif name is not None or source_type is not None or role is not None:
+    elif name is not None or source_type is not None or role is not None or attribution is not None:
         # An edit is a decision: the link is no longer an unreviewed guess, and no refresh may wipe it.
         link.review_status = "approved"
     session.flush()

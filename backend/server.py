@@ -1411,6 +1411,9 @@ def document_information_sources(doc_id: int):
         "confidence": link.confidence,
         "extraction_method": link.extraction_method,
         "review_status": link.review_status,
+        "attribution": link.attribution,
+        "attribution_counts": link.attribution_counts or {},
+        "attribution_method": link.attribution_method,
     } for link in links]
     return {"status": "success", "count": len(entries), "entries": entries}, 200
 
