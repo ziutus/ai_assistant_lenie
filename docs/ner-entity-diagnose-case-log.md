@@ -1289,3 +1289,47 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** oba — kod: `person_registry.label_matches_mention()` wymaga dopasowania ostatniego tokenu wzmianki wieloczłonowej; `wikidata_client.search_persons()` zwraca `birth_year`/`death_year` (P569/P570, ta sama prośba `wbgetentities`); `article_tagging.confirm_person_with_llm(reference_date=…)` dopisuje rok dokumentu i lata życia kandydatów jako miękką wskazówkę (bez twardego filtra zmarłych — kanały historyczne wspominają zmarłych); `resolve_document_persons()` przekazuje `published_on`, a w razie braku `ingested_at`. Dane: `PATCH /persons/1621` (→ „John Thune”, Q462981, alias „John Tun”, bez aliasu Hammertona), `POST /ner_channel_glossary` (wpis 89, bez fuzzy), odrzucenie linku 1960 („repub Tun”, osoba 1386 usunięta).
 - **Test regresyjny:** `backend/tests/unit/test_person_registry.py::TestPersonContextGuard` (cytat #11287, wybór Hammertona nie tworzy linku ani aliasu), `test_article_tagging.py`, `test_wikidata_client.py`, `test_wikidata_person_search_merge.py`.
 - **Status:** żywy bug naprawiony w kodzie (PR #1147, wdrożone na NAS 2026-12-09, przetestowane przez użytkownika) oraz stare dane naprawione ręcznie. Ograniczenie: wiersz encji „repub Tun” w #11238 został (wymaga `ner_exclusions` albo `DELETE /website_entities`), a Wikidata nadal nie znajduje Thune'a po „John Tun”, więc kolejne odcinki tego kanału zależą od aliasu i glosariusza.
+
+### E094 — „Republiki Federalnej Niemiec” jako organizacja zamiast kraju Niemcy (dok. #11326, 2026-12-09)
+
+- **Typ encji:** orgName (powinien być `placeName` — kraj Niemcy).
+- **Kategoria:** luka w zamkniętym gazetteerze krajów (pełna oficjalna nazwa państwa), jak E047 i E092.
+- **Zdanie źródłowe:** „…osłabiły poparcie dla partii rządzących Niemcami od momentu powstania Republiki Federalnej Niemiec. Trzeba pamiętać…”
+- **Objaw:** encja 49018 `orgName` „Republiki Federalnej Niemiec” (1 wzmianka) z własnym wpisem rejestru organizacji (id 2233, utworzonym 2026-12-09 przez nocny przebieg) obok `placeName` „Niemcy” (id 48976). Klasyfikator kontekstu trzykrotnie ocenił frazę jako `place/high`, ale encja zostawała `orgName`.
+- **Przyczyna źródłowa:** wpis „Niemcy” miał tylko wzorce jednowyrazowe (`niemc*`, `niemiec*`), więc `canonical_country_name("Republiki Federalnej Niemiec")` zwracało `None` i span nie przechodził ścieżki krajów w `ner_client`. Żywy bug kodu, nie stare dane.
+- **Poprawka:** oba — kod: warianty `republik* federaln* niemiec*`, `federaln* republik* niemiec*` i `republice federaln* niemiec*` we wpisie „Niemcy” (stem `republik*` nie obejmuje celownika „Republice”); dane: odświeżenie NER dok. #11326 i `DELETE /organizations/2233` (tylko ten dokument do niej linkuje).
+- **Test regresyjny:** `backend/tests/unit/test_country_gazetteer_germany_full_name.py` (zdanie z dok. #11326, scalenie z grupą „Niemcy”, brak podwójnego zliczania; oblewa na niezmienionym gazetteerze: 5 niepowodzeń).
+- **Status:** kod gotowy w PR (draft); dane dok. #11326 do naprawy po wdrożeniu.
+
+### E095 — „Bundestagu” jako nazwa kanoniczna organizacji (dok. #11326, 2026-12-09)
+
+- **Typ encji:** orgName.
+- **Kategoria:** nazwa kanoniczna w formie zależnej (rejestr, nazwa jednowyrazowa); dane, nie kod.
+- **Zdanie źródłowe:** „…przewodniczący klubu parlamentarnego w CDU w berlińskim Bundestagu wyraził przekonanie, że żaden z partyjnych kolegów nie prz…”
+- **Objaw:** encja 48997 `orgName` „Bundestagu” z organizacją 2101 o `canonical_name` „Bundestagu” (bez aliasów, 2 dokumenty), utworzoną 2026-12-01.
+- **Przyczyna źródłowa:** spaCy nie lematyzuje obcych nazw własnych, a `NOMINATIVE_PREFERENCE_TYPES` w `ner_client.py` działa tylko dla nazw wielowyrazowych (`len(surface.split()) >= 2`), więc nic nie sprowadza jednowyrazowego „Bundestagu” do mianownika. Brak nowego mechanizmu do dopisania: pojedyncza nazwa, bez heurystyki.
+- **Poprawka:** dane — `PATCH /organizations/2101` (`canonical_name` „Bundestag”, stara forma zostaje aliasem; zmiana nazwy przepisuje encje w obu dokumentach) i aliasy odmian.
+- **Test regresyjny:** brak (bez zmiany kodu); przypadek opisany tu.
+- **Status:** diagnoza gotowa, dane do naprawy na NAS (wymagają klucza serwisowego).
+
+### E096 — „Saksonii Anhalt” rozbite na „Saksonia” i „Anhalt” (dok. #11326, 2026-12-09)
+
+- **Typ encji:** placeName.
+- **Kategoria:** luka w zamkniętym gazetteerze (nazwa dwuczłonowa, land Niemiec); brak wpisu `ner_gazetteer_entries`.
+- **Zdanie źródłowe:** „Otóż AfD idzie po władzę w Saksonii Anhalt.” oraz „…po zwycięstwie w Saksonii-Anhalt AfD ogłosiła głosowanie…”
+- **Objaw:** encja 48920 `placeName` „Saksonia” (6 wzmianek, geokodowana na Saksonię, Sachsen) i 48964 „Anhalt” (2 wzmianki, `resolved=false` w `geocode_cache`) zamiast jednego miejsca Saksonia-Anhalt. Klasyfikator kontekstu: oba `place/high`.
+- **Przyczyna źródłowa:** ani `city_gazetteer`, ani `region_gazetteer` nie mają niemieckich landów, więc każdy człon jest geokodowany osobno. Wzorzec `sakson* anhalt*` sprawdzony lokalnie: dopasowuje „Saksonii Anhalt”, „Saksonii-Anhalt” i „Saksonia-Anhalt”, ale nie same człony.
+- **Poprawka:** dane — wpis `POST /ner_gazetteer` (`kind=city`, `name_pl` „Saksonia-Anhalt”, `patterns` `sakson* anhalt*`, `source_document_id` 11326), odświeżenie NER; kod dopiero, jeśli spaCy poda człony jako osobne spany i wpis nie scali ich bez zmian.
+- **Test regresyjny:** brak na tym etapie (poprawka danych); zostanie dodany, jeśli potrzebna będzie zmiana kodu.
+- **Status:** diagnoza gotowa, dane do naprawy na NAS (wymagają klucza serwisowego); wynik odświeżenia NER niezweryfikowany.
+
+### E097 — „Zygmunt” / „Zygmunda” jako osobne osoby obok „Ulrich Sigmund” (dok. #11326, 2026-12-09)
+
+- **Typ encji:** persName.
+- **Kategoria:** polska forma imienia obcej osoby (egzonim) jako osobna encja; dane, nie kod.
+- **Zdanie źródłowe:** „…No więc Zygmunt może liczyć na 39 głosów AfD. Oczywiście państwo, że nawet jeżeli nie znamy je…”; „…poparli Zygmunda…”; „…wyborem swojego kandydata na premiera Ulricha Sigmunda…”
+- **Objaw:** trzy osobne `persName` (49112 „Ulrich Sigmund”, 5 wzmianek; 49122 „Zygmunda”; 48963 „Zygmunt”), choć prowadzący mówi o tym samym polityku AfD; tylko „Ulrich Sigmund” ma link do rejestru (osoba 1807, `manual_review`, bez Wikidata).
+- **Przyczyna źródłowa:** formy „Zygmunt” i „Sigmund” nie dzielą nazwiska w rozumieniu `find_document_person()` (porównuje ostatnie tokeny z tolerancją końcówki do 3 liter), a polskie „Zygmunt” to egzonim, którego nie wolno sprowadzać regułą globalną (Zygmunt Solorz, osoba 223).
+- **Poprawka:** dane — `POST /document/11326/persons/merge` (obie formy do „Ulrich Sigmund”), tylko w tym dokumencie; pisownię osoby 1807 sprawdzić względem Wikidata.
+- **Test regresyjny:** brak (bez zmiany kodu).
+- **Status:** diagnoza gotowa, propozycja czeka na zgodę użytkownika.
