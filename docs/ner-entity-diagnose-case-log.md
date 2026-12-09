@@ -227,7 +227,7 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T55 | Człowiek jako organizacja utrwalona pustym wpisem rejestru | spaCy losowo nadaje obcemu, przekręconemu przez STT nazwisku typ `orgName`, a rejestr zakłada organizację bez typu i opisu, która przy kolejnych odświeżeniach potwierdza błąd | „Gidi Eisencot” jako organizacja | E085 |
 | T56 | Znana osoba nie trafia na listę kandydatów | Odmienione nazwisko przymiotnikowe idzie do Wikidata bez zmiany, a ranking trafności przy częstym nazwisku pomija najbardziej znaną osobę; LLM nie jest wtedy pytany albo nie ma kogo wybrać | „Czajkowskiego” bez osoby | E087 |
 
-| T57 | Scalenie organizacji blokowane przez tabelę z kluczem RESTRICT | `merge()` przepinał dokumenty, aliasy, kraje i identyfikatory, ale nie `geo_event_organizations` (FK `ON DELETE RESTRICT`), więc organizacja będąca uczestnikiem wydarzenia z rejestru nie dawała się scalić (HTTP 500 „DB error”); podgląd scalenia też o tym nie mówił | organizacja 1074 „Partii Demokratycznej” (organizator wydarzenia 68) do 1816 „Partia Demokratyczna” | E089 |
+| T57 | Scalenie organizacji blokowane przez tabelę z kluczem RESTRICT | `merge()` przepinał dokumenty, aliasy, kraje i identyfikatory, ale nie `geo_event_organizations` (FK `ON DELETE RESTRICT`), więc organizacja będąca uczestnikiem wydarzenia z rejestru nie dawała się scalić (HTTP 500 „DB error”); podgląd scalenia też o tym nie mówił | organizacja 1074 „Partii Demokratycznej” (organizator wydarzenia 68) do 1816 „Partia Demokratyczna” | E090 |
 
 Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T58,
 ...) zamiast naciągać istniejącą.
@@ -1234,7 +1234,18 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_country_gazetteer.py`, `test_city_gazetteer.py`, `test_geopolitical_region_gazetteer.py`, `test_ner_client.py`.
 - **Status:** żywy bug naprawiony w kodzie (stare dokumenty wymagają odświeżenia NER); „Nowy Kaliningrad” tylko dane.
 
-### E089 — „Demokrata” jako osobna organizacja obok Partii Demokratycznej; scalenie blokowane przez rejestr wydarzeń (dok. #11326, 2026-12-09)
+### E089 — „Kosiniak-Kamysz” rozbity na dwie osoby (dok. #11326, 2026-12-09)
+
+- **Typ encji:** persName.
+- **Kategoria:** rozcięcie dwuczłonowego nazwiska na łączniku.
+- **Zdanie źródłowe:** „W poniedziałek zresztą no jest cytowany Kosiniak-Kamysz w amerykańskich mediach, który powiedział, że nie stać Stanów Zjednoczonych na wycofanie wojsk”.
+- **Objaw:** samodzielny „Kosiniak” tworzy osobną grupę i trafia do niewłaściwej osoby w Wikidata (Bronisława Kosiniak).
+- **Przyczyna źródłowa:** spaCy zwraca osobne spany „Kosiniak” i „Kamysz”, ale późniejsze „Kosiniaka-Kamysza” jako jeden surowy span `persName` z lematem „Kosiniak-Kamysza”.
+- **Poprawka:** kod — `ner_client._join_hyphenated_person_spans()` łączy sąsiednie spany `persName` tylko przez pojedynczy `-` bez spacji i tylko przy potwierdzeniu obu członów pojedynczym surowym spanem z całego dokumentu (casefold, unidecode, do 3 dodatkowych liter odmiany na człon). Potwierdzenia zbierane ze wszystkich okien przed scalaniem; awaria dalszego okna zachowuje częściowy wynik, tryb strict zgłasza błąd. Bez zmian danych ani aliasów.
+- **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestHyphenatedPersons` — cytat #11326 (potwierdzona porażka na niezmienionym kodzie), „Trump-Putin” bez potwierdzenia, inne separatory i potwierdzenie z późniejszego okna.
+- **Status:** poprawka lokalna, bez wdrożenia; stary dokument wymaga odświeżenia NER po wdrożeniu.
+
+### E090 — „Demokrata” jako osobna organizacja obok Partii Demokratycznej; scalenie blokowane przez rejestr wydarzeń (dok. #11326, 2026-12-09)
 
 - **Typ encji:** orgName (oraz fałszywe `geogName` „Demokratę”).
 - **Kategoria:** T39 (każda odmiana to osobny wpis rejestru) oraz nowa T57 — scalenie organizacji blokowane przez tabelę z kluczem RESTRICT.
