@@ -39,7 +39,16 @@ from unidecode import unidecode
 _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     # --- Europa ---
     ("Polska", ("polsk*", "polsc*")),
-    ("Niemcy", ("niemc*", "niemiec*")),
+    (
+        "Niemcy",
+        (
+            "niemc*",
+            "niemiec*",
+            "republik* federaln* niemiec*",
+            "federaln* republik* niemiec*",
+            "republice federaln* niemiec*",
+        ),
+    ),
     ("Francja", ("franc*",)),
     ("Wielka Brytania", ("wielk* brytani*", "brytyj*", "zjednoczon* krolestw*")),
     ("Włochy", ("wloch*", "wlos*")),
