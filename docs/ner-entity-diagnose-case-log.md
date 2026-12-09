@@ -1231,3 +1231,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** oba — `country_gazetteer.py` (`federacj* rosyjsk*`, bez podwójnego zliczania wzmianki), `city_gazetteer.py` (zamknięte formy Kaliningradu, bez przymiotników), `geopolitical_region_gazetteer.py` (Europa Północna); dane: `POST /website_entities/48085/to_organization` (decyzja `place_to_organization` jest odtwarzana po odświeżeniu NER).
 - **Test regresyjny:** `backend/tests/unit/test_country_gazetteer.py`, `test_city_gazetteer.py`, `test_geopolitical_region_gazetteer.py`, `test_ner_client.py`.
 - **Status:** żywy bug naprawiony w kodzie (stare dokumenty wymagają odświeżenia NER); „Nowy Kaliningrad” tylko dane.
+
+### E089 — „Kosiniak-Kamysz” rozbity na dwie osoby (dok. #11326, 2026-12-09)
+
+- **Typ encji:** persName.
+- **Kategoria:** rozcięcie dwuczłonowego nazwiska na łączniku.
+- **Zdanie źródłowe:** „W poniedziałek zresztą no jest cytowany Kosiniak-Kamysz w amerykańskich mediach, który powiedział, że nie stać Stanów Zjednoczonych na wycofanie wojsk”.
+- **Objaw:** samodzielny „Kosiniak” tworzy osobną grupę i trafia do niewłaściwej osoby w Wikidata (Bronisława Kosiniak).
+- **Przyczyna źródłowa:** spaCy zwraca osobne spany „Kosiniak” i „Kamysz”, ale późniejsze „Kosiniaka-Kamysza” jako jeden surowy span `persName` z lematem „Kosiniak-Kamysza”.
+- **Poprawka:** kod — `ner_client._join_hyphenated_person_spans()` łączy sąsiednie spany `persName` tylko przez pojedynczy `-` bez spacji i tylko przy potwierdzeniu obu członów pojedynczym surowym spanem z całego dokumentu (casefold, unidecode, do 3 dodatkowych liter odmiany na człon). Potwierdzenia zbierane ze wszystkich okien przed scalaniem; awaria dalszego okna zachowuje częściowy wynik, tryb strict zgłasza błąd. Bez zmian danych ani aliasów.
+- **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestHyphenatedPersons` — cytat #11326 (potwierdzona porażka na niezmienionym kodzie), „Trump-Putin” bez potwierdzenia, inne separatory i potwierdzenie z późniejszego okna.
+- **Status:** poprawka lokalna, bez wdrożenia; stary dokument wymaga odświeżenia NER po wdrożeniu.

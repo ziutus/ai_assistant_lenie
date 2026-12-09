@@ -109,6 +109,51 @@ def _extend_hyphenated_span(entity: dict, window: str) -> dict:
     return {**entity, "text": surface + tail.group(0), "lemma": extended_lemma, "end": tail.end()}
 
 
+def _hyphenated_person_parts(surface: str) -> tuple[str, ...]:
+    parts = tuple(unidecode(surface).casefold().split("-"))
+    return parts if len(parts) == 2 and all(part.isalpha() for part in parts) else ()
+
+
+def _person_part_matches(first: str, second: str) -> bool:
+    shorter, longer = sorted((first, second), key=len)
+    return longer.startswith(shorter) and len(longer) - len(shorter) <= 3
+
+
+def _join_hyphenated_person_spans(
+    entities: list[dict], window: str, corroborating: set[tuple[str, ...]],
+) -> list[dict]:
+    """Join adjacent person spans only with independent raw-span evidence."""
+    joined: list[dict] = []
+    index = 0
+    while index < len(entities):
+        first = entities[index]
+        if index + 1 < len(entities):
+            second = entities[index + 1]
+            start, end = first.get("start"), first.get("end")
+            next_start, next_end = second.get("start"), second.get("end")
+            if (
+                first.get("label") == second.get("label") == "persName"
+                and all(isinstance(offset, int) for offset in (start, end, next_start, next_end))
+                and 0 <= start < end < next_start < next_end <= len(window)
+                and window[end:next_start] == "-"
+            ):
+                parts = _hyphenated_person_parts(window[start:next_end])
+                if parts and any(
+                    all(_person_part_matches(part, evidence) for part, evidence in zip(parts, candidate))
+                    for candidate in corroborating
+                ):
+                    joined.append({
+                        **first, "text": window[start:next_end],
+                        "lemma": (first.get("lemma") or "") + "-" + (second.get("lemma") or ""),
+                        "end": next_end,
+                    })
+                    index += 2
+                    continue
+        joined.append(first)
+        index += 1
+    return joined
+
+
 def _service_url() -> str:
     from library.config_loader import load_config
     return (load_config().get("NER_SERVICE_URL") or DEFAULT_NER_SERVICE_URL).rstrip("/")
@@ -175,7 +220,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
         return []
     text = strip_markdown_emphasis(text)
     text = strip_content_markers(text)
-    collected: list[dict] = []
+    raw_windows: list[tuple[str, list[dict]]] = []
     for window_index, window in enumerate(_iter_windows(text), start=1):
         try:
             resp = requests.post(
@@ -187,16 +232,25 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
             entities = resp.json().get("entities", [])
             if not isinstance(entities, list):
                 raise ValueError("NER service returned unexpected payload shape")
-            collected.extend(
-                _extend_country_span(_extend_hyphenated_span(entity, window), window) for entity in entities
-            )
+            raw_windows.append((window, entities))
         except (requests.RequestException, ValueError) as exc:
             message = f"NER extraction failed in window {window_index}: {exc}"
             if strict:
                 raise NERExtractionError(message) from exc
             logger.warning(message)
             break
-    return collected
+    corroborating = {
+        parts
+        for _, entities in raw_windows
+        for entity in entities
+        if entity.get("label") == "persName"
+        if (parts := _hyphenated_person_parts(entity.get("text") or ""))
+    }
+    return [
+        _extend_country_span(_extend_hyphenated_span(entity, window), window)
+        for window, entities in raw_windows
+        for entity in _join_hyphenated_person_spans(entities, window, corroborating)
+    ]
 
 
 def extract_entities(text: str) -> list[dict]:

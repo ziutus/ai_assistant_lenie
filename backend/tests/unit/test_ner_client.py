@@ -29,6 +29,63 @@ def _response(entities):
     return resp
 
 
+class TestHyphenatedPersons:
+    @staticmethod
+    def spans(text, names):
+        return [
+            {"text": name, "lemma": lemma, "label": "persName",
+             "start": text.index(name), "end": text.index(name) + len(name)}
+            for name, lemma in names
+        ]
+
+    def test_document_11326_regression(self):
+        text = (
+            "W poniedziałek zresztą no jest cytowany Kosiniak-Kamysz w amerykańskich mediach, "
+            "który powiedział, że nie stać Stanów Zjednoczonych na wycofanie wojsk"
+            ". przedstawiane przez Kosiniaka-Kamysza jako element wewnętrznego sporu politycznego w USA"
+        )
+        raw = self.spans(text, [("Kosiniak", "Kosiniak"), ("Kamysz", "Kamysz"),
+                                ("Kosiniaka-Kamysza", "Kosiniak-Kamysza")])
+        with patch("library.ner_client.requests.post", return_value=_response(raw)), \
+                patch("library.ner_client._service_url", return_value="http://ner:8090"):
+            result = extract_entities(text)
+        assert result == [
+            {"text": "Kosiniak-Kamysz", "lemma": "Kosiniak-Kamysz", "label": "persName",
+             "start": raw[0]["start"], "end": raw[1]["end"]},
+            raw[2],
+        ]
+        assert not {"Kosiniak", "Kamysz"}.intersection(entity["text"] for entity in result)
+
+    def test_trump_putin_without_corroboration(self):
+        text = "Spotkali się Trump-Putin w Helsinkach."
+        raw = self.spans(text, [("Trump", "Trump"), ("Putin", "Putin")])
+        with patch("library.ner_client.requests.post", return_value=_response(raw)), \
+                patch("library.ner_client._service_url", return_value="http://ner:8090"):
+            assert extract_entities(text) == raw
+
+    @pytest.mark.parametrize("separator", [" ", " - ", "--", "–", ", "])
+    def test_requires_exact_single_hyphen(self, separator):
+        text = f"Kosiniak{separator}Kamysz. Kosiniaka-Kamysza."
+        raw = self.spans(text, [("Kosiniak", "Kosiniak"), ("Kamysz", "Kamysz"),
+                                ("Kosiniaka-Kamysza", "Kosiniak-Kamysza")])
+        with patch("library.ner_client.requests.post", return_value=_response(raw)), \
+                patch("library.ner_client._service_url", return_value="http://ner:8090"):
+            assert extract_entities(text) == raw
+
+    def test_corroboration_from_later_window(self):
+        windows = ["Kosiniak-Kamysz mówi. ", "Słowa Kosiniaka-Kamysza."]
+        first = self.spans(windows[0], [("Kosiniak", "Kosiniak"), ("Kamysz", "Kamysz")])
+        second = self.spans(windows[1], [("Kosiniaka-Kamysza", "Kosiniak-Kamysza")])
+        with patch("library.ner_client._iter_windows", return_value=iter(windows)), \
+                patch("library.ner_client.requests.post", side_effect=[_response(first), _response(second)]), \
+                patch("library.ner_client._service_url", return_value="http://ner:8090"):
+            result = extract_entities("".join(windows))
+        assert result == [
+            {"text": "Kosiniak-Kamysz", "lemma": "Kosiniak-Kamysz", "label": "persName", "start": 0, "end": 15},
+            second[0],
+        ]
+
+
 class TestDocument11299ForeignMedia:
     """Chapter 4: preserve the foreign media organization through aggregation."""
 
