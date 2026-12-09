@@ -115,6 +115,18 @@ def _text_in_language(values: dict, language: str) -> str:
     return ""
 
 
+def _person_claim_year(entity: dict, property_id: str) -> int | None:
+    """Read the first time claim; absent, malformed and BCE dates stay unknown."""
+    try:
+        value = entity["claims"][property_id][0]["mainsnak"]["datavalue"]["value"]["time"]
+        if not isinstance(value, str) or not re.fullmatch(r"\+\d{4,}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", value):
+            return None
+        year = int(value[1:].split("-", 1)[0])
+        return year if year > 0 else None
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
 def search_persons(name: str, language: str = "pl") -> list[dict]:
     """Search Wikidata for HUMAN entities matching a name.
 
@@ -129,7 +141,8 @@ def search_persons(name: str, language: str = "pl") -> list[dict]:
     first, then fetches all entities in one wbgetentities call. Either search
     may fail independently without losing the other search's hits.
 
-    Returns up to 2 * MAX_CANDIDATES dicts: {"qid", "label", "description", "wikipedia_url"} —
+    Returns up to 2 * MAX_CANDIDATES dicts with qid, label, description,
+    wikipedia_url and birth_year/death_year (int or None) —
     description (occupation/known-for) is the context the LLM uses to pick
     the right person. Empty list if both searches miss/fail or enrichment fails.
     """
@@ -155,7 +168,7 @@ def search_persons(name: str, language: str = "pl") -> list[dict]:
     entities = _get({
         "action": "wbgetentities",
         "ids": "|".join(qids),
-        "props": "labels|descriptions|sitelinks/urls",
+        "props": "labels|descriptions|sitelinks/urls|claims",
         "sitefilter": "|".join(WIKIPEDIA_SITES),
         "languages": f"{language}|en",
     })
@@ -169,5 +182,7 @@ def search_persons(name: str, language: str = "pl") -> list[dict]:
         label = _text_in_language(entity.get("labels", {}), language) or name
         description = _text_in_language(entity.get("descriptions", {}), language)
         results.append({"qid": qid, "label": label, "description": description,
-                        "wikipedia_url": _wikipedia_url_from_entity(entity)})
+                        "wikipedia_url": _wikipedia_url_from_entity(entity),
+                        "birth_year": _person_claim_year(entity, "P569"),
+                        "death_year": _person_claim_year(entity, "P570")})
     return results

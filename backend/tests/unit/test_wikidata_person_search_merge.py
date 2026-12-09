@@ -57,3 +57,24 @@ def test_territory_picker_checks_supplemental_candidates_and_ambiguity():
     candidates = [{"qid": f"Q{i}"} for i in range(1, MAX_CANDIDATES + 1)] + [{"qid": "Q7315"}]
     assert pick_wikidata_by_territory(candidates, [{"wikidata_qid": "Q7315"}]) == "Q7315"
     assert pick_wikidata_by_territory(candidates, [{"wikidata_qid": "Q7315"}, {"wikidata_qid": "Q1"}]) is None
+
+
+@pytest.mark.parametrize("claim,expected", [
+    ({"P569": [{"mainsnak": {"datavalue": {"value": {"time": "+1871-02-27T00:00:00Z"}}}}],
+      "P570": [{"mainsnak": {"datavalue": {"value": {"time": "+1949-04-12T00:00:00Z"}}}}]}, (1871, 1949)),
+    ({}, (None, None)),
+    ({"P569": [{"mainsnak": {"datavalue": {"value": {"time": "-0044-01-01T00:00:00Z"}}}}]}, (None, None)),
+    ({"P569": [], "P570": [{"mainsnak": {"snaktype": "novalue"}}]}, (None, None)),
+    ({"P569": [{"mainsnak": {"datavalue": {"value": {"time": "bad-date"}}}}]}, (None, None)),
+    ({"P569": [{"mainsnak": {"datavalue": {"value": {"time": None}}}}]}, (None, None)),
+])
+def test_person_life_years_use_existing_entity_request(claim, expected):
+    hits = {"query": {"search": [{"title": "Q6218580"}]}}
+    entity = {"labels": {"en": {"value": "John Alexander Hammerton"}}, "claims": claim}
+    with patch("library.wikidata_client._get", side_effect=[hits, hits, {"entities": {"Q6218580": entity}}]) as get:
+        result = search_persons("John Tun")
+    assert len(result) == 1
+    assert (result[0]["birth_year"], result[0]["death_year"]) == expected
+    assert get.call_count == 3
+    assert get.call_args.args[0]["action"] == "wbgetentities"
+    assert "claims" in get.call_args.args[0]["props"].split("|")

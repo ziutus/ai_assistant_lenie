@@ -228,8 +228,9 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T56 | Znana osoba nie trafia na listę kandydatów | Odmienione nazwisko przymiotnikowe idzie do Wikidata bez zmiany, a ranking trafności przy częstym nazwisku pomija najbardziej znaną osobę; LLM nie jest wtedy pytany albo nie ma kogo wybrać | „Czajkowskiego” bez osoby | E087 |
 
 | T57 | Scalenie organizacji blokowane przez tabelę z kluczem RESTRICT | `merge()` przepinał dokumenty, aliasy, kraje i identyfikatory, ale nie `geo_event_organizations` (FK `ON DELETE RESTRICT`), więc organizacja będąca uczestnikiem wydarzenia z rejestru nie dawała się scalić (HTTP 500 „DB error”); podgląd scalenia też o tym nie mówił | organizacja 1074 „Partii Demokratycznej” (organizator wydarzenia 68) do 1816 „Partia Demokratyczna” | E090 |
+| T58 | Przekręcone przez STT nazwisko dopasowane do nieżyjącej osoby z Wikidata | strażnik nazwiska przepuszczał wzmiankę, gdy pasowało samo imię, a LLM nie widział daty dokumentu ani lat życia kandydata; zły wybór utrwalał się jako globalny alias | „John Tun” → John Alexander Hammerton (zm. 1949) zamiast Johna Thune'a (doc #11287, #11326, E092) |
 
-Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T58,
+Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T59,
 ...) zamiast naciągać istniejącą.
 
 ## Szablon wpisu
@@ -1266,3 +1267,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** tylko dane, bez zmian w kodzie. `POST /organizations/<id>/merge` 145, 2173, 2236, 2250 → 200 (źródła informacji scalone automatycznie), `PATCH /organizations/200` (nazwa „Partia Republikańska”, typ `political`, opis, `wikipedia_url`), 9 aliasów (odmiany, GOP, Republican Party), kraj `stany-zjednoczone` (`based_in`), `POST /website_entities` dla dok. #11326 (bez embeddingów), `POST /website_entities/<id>/split_organization` dla „Republikanów Izba Reprezentantów” (→ org 200 + org 191 „Izba Reprezentantów”), `POST /website_entities/<id>/to_organization` dla „Republikanom”, które spaCy po odświeżeniu otypowało jako `placeName`. Wynik: jeden wiersz „Partia Republikańska”, 25 wzmianek, 23 dokumenty. `persName` „Republikanin” (opis Ricka Scotta) zostawiony bez zmian.
 - **Test regresyjny:** brak — kod bez zmian.
 - **Status:** stare dane w rejestrze, naprawione ręcznie; „Republikanom” jako `placeName` po odświeżeniu NER wymaga decyzji `to_organization` (jest odtwarzana).
+
+### E092 — „John Tun” (STT dla John Thune) podpięty do Johna Alexandra Hammertona (dok. #11287, #11326, 2026-12-09)
+
+- **Typ encji:** persName.
+- **Kategoria:** T58 — przekręcone przez STT nazwisko dopasowane do nieżyjącej osoby z Wikidata.
+- **Zdanie źródłowe:** „Jeśli chodzi o Republikanów, no oni szukają kompromisu, czyli John Tun przed przywódca republikańskiej większości w Senacie potwierdził, że trwają negocjacje dotyczące ograniczenia finansowania wojny z Iranem do operacji defensywnych” (#11326); „Lider większości w senacie John Tun z Dakoty Południowej również zasygnalizował gotowość do negocjacji w tej sprawie.” (#11287).
+- **Objaw:** osoba z `/ner/11326` była linkiem do „John Alexander Hammerton” (brytyjski dziennikarz 1871–1949, Q6218580), choć zdanie mówi o liderze większości w Senacie USA.
+- **Przyczyna źródłowa:** w #11287 `label_matches_mention()` przepuszczało wybór LLM, bo wystarczało dopasowanie samego imienia („John”), a `confirm_person_with_llm()` widział tylko opis kandydata, bez daty dokumentu i lat życia. Wybór zapisał globalny alias „John Tun” → Hammerton, który w #11326 zadziałał jako `alias_matched`. Dodatkowo w dokumencie #11238 powstała osoba-śmieć „repub Tun” (`manual_review`).
+- **Poprawka:** oba — kod: `person_registry.label_matches_mention()` wymaga dopasowania ostatniego tokenu wzmianki wieloczłonowej; `wikidata_client.search_persons()` zwraca `birth_year`/`death_year` (P569/P570, ta sama prośba `wbgetentities`); `article_tagging.confirm_person_with_llm(reference_date=…)` dopisuje rok dokumentu i lata życia kandydatów jako miękką wskazówkę (bez twardego filtra zmarłych — kanały historyczne wspominają zmarłych); `resolve_document_persons()` przekazuje `published_on`, a w razie braku `ingested_at`. Dane: `PATCH /persons/1621` (→ „John Thune”, Q462981, alias „John Tun”, bez aliasu Hammertona), `POST /ner_channel_glossary` (wpis 89, bez fuzzy), odrzucenie linku 1960 („repub Tun”, osoba 1386 usunięta).
+- **Test regresyjny:** `backend/tests/unit/test_person_registry.py::TestPersonContextGuard` (cytat #11287, wybór Hammertona nie tworzy linku ani aliasu), `test_article_tagging.py`, `test_wikidata_client.py`, `test_wikidata_person_search_merge.py`.
+- **Status:** żywy bug naprawiony w kodzie (PR #TBD, niewdrożone w chwili wpisu) oraz stare dane naprawione ręcznie. Ograniczenie: wiersz encji „repub Tun” w #11238 został (wymaga `ner_exclusions` albo `DELETE /website_entities`), a Wikidata nadal nie znajduje Thune'a po „John Tun”, więc kolejne odcinki tego kanału zależą od aliasu i glosariusza.

@@ -57,9 +57,9 @@ class TestSearchPersons:
 
         assert results == [
             {"qid": "Q22686", "label": "Donald Trump", "description": "45. i 47. prezydent USA",
-             "wikipedia_url": "https://pl.wikipedia.org/wiki/Donald_Trump"},
+             "wikipedia_url": "https://pl.wikipedia.org/wiki/Donald_Trump", "birth_year": None, "death_year": None},
             {"qid": "Q16973370", "label": "Trump", "description": "American professional video game player",
-             "wikipedia_url": None},
+             "wikipedia_url": None, "birth_year": None, "death_year": None},
         ]
         # Wyszukiwanie pełnotekstowe z filtrem tylko-ludzie (regresja: goły
         # "Trump" w wbsearchentities nie znajdował Donalda Trumpa)

@@ -60,7 +60,7 @@ def label_matches_mention(mention: str, label: str) -> bool:
 
     The LLM over-confirms on STT-garbled single mentions (live E2E 2026-07-10,
     doc 9216: "demokratas" -> the writer Žemaitė, "Talibanu" -> a Taliban
-    commander with an unrelated name). A pick only counts when some token of
+    commander with an unrelated name). A pick only counts when the last token of
     the mention (>=3 chars, accents stripped) prefixes a token of the label or
     vice versa — "Lepen" matches "Marine Le Pen", "Macrona" matches "Emmanuel
     Macron", "demokratas" does not match "Žemaitė".
@@ -68,7 +68,7 @@ def label_matches_mention(mention: str, label: str) -> bool:
     mention_tokens = [t for t in _strip_accents(adjectival_surname_nominative(mention).lower()).split() if len(t) >= 3]
     label_tokens = [t for t in _strip_accents(label.lower()).replace("-", " ").split() if len(t) >= 2]
     label_joined = "".join(label_tokens)
-    for m in mention_tokens:
+    for m in mention_tokens[-1:]:
         if any(lt.startswith(m) or m.startswith(lt) for lt in label_tokens):
             return True
         if m in label_joined:  # "Lepen" vs "Le Pen"
@@ -486,7 +486,13 @@ def resolve_document_persons(
 
                     qid = pick_wikidata_by_territory(candidates, territory_people)
                 if not qid:
-                    qid = confirm_person_with_llm(text, doc.title or "", name, candidates)
+                    reference_date = getattr(doc, "published_on", None)
+                    ingested_at = getattr(doc, "ingested_at", None)
+                    if not reference_date and ingested_at:
+                        reference_date = ingested_at.date()
+                    qid = confirm_person_with_llm(
+                        text, doc.title or "", name, candidates, reference_date=reference_date,
+                    )
                 if qid:
                     chosen = next(c for c in candidates if c["qid"] == qid)
                     if not label_matches_mention(name, chosen["label"]):

@@ -54,6 +54,50 @@ def _session(entities):
     return session
 
 
+class TestPersonContextGuard:
+    @pytest.mark.parametrize("date_source", ["published", "ingested", "missing"])
+    def test_document_date_passed_to_llm(self, date_source):
+        from datetime import date, datetime
+        from types import SimpleNamespace
+
+        doc = SimpleNamespace(id=42, title="Tytuł")
+        if date_source != "missing":
+            doc.published_on = date(2026, 12, 1) if date_source == "published" else None
+            doc.ingested_at = datetime(2026, 12, 9, 12, 0)
+        expected = {"published": date(2026, 12, 1), "ingested": date(2026, 12, 9), "missing": None}
+        with patch("library.wikidata_client.search_persons", return_value=TUSK_CANDIDATES), \
+                patch("library.article_tagging.confirm_person_with_llm", return_value=None) as llm:
+            resolve_document_persons(_session([_entity("Donald Tusk")]), doc, "tekst")
+        llm.assert_called_once_with("tekst", "Tytuł", "Donald Tusk", TUSK_CANDIDATES,
+                                    reference_date=expected[date_source])
+
+    @pytest.mark.parametrize("mention,label,expected", [
+        ("John Tun", "John Alexander Hammerton", False),
+        ("John Tun", "John Thune", False),  # Tun is not a prefix of Thune.
+        ("Elon muskiem", "Elon Musk", True),
+        ("Macrona", "Emmanuel Macron", True),
+        ("Lepen", "Marine Le Pen", True),
+        ("Le Pen", "Marine Le Pen", True),
+        ("demokratas", "Žemaitė", False),
+    ])
+    def test_surname_required(self, mention, label, expected):
+        # Doc #11287: "Lider większości w senacie John Tun z Dakoty Południowej
+        # również zasygnalizował gotowość do negocjacji w tej sprawie."
+        assert label_matches_mention(mention, label) is expected
+
+    def test_hammerton_pick_does_not_create_link_or_alias(self):
+        session = _session([_entity("John Tun")])
+        candidates = [{"qid": "Q6218580", "label": "John Alexander Hammerton", "description": "dziennikarz"}]
+        with patch("library.wikidata_client.search_persons", return_value=candidates), \
+                patch("library.article_tagging.confirm_person_with_llm", return_value="Q6218580") as llm:
+            result = resolve_document_persons(session, _doc(), "Lider większości w senacie John Tun")
+        llm.assert_called_once()
+        assert result["linked"] == [("John Tun", "John Tun", CONFIDENCE_MANUAL_REVIEW)]
+        added = [call.args[0] for call in session.add.call_args_list]
+        assert all(p.wikidata_qid != "Q6218580" for p in added if isinstance(p, Person))
+        assert not any(isinstance(p, PersonAlias) and p.alias == "John Tun" for p in added)
+
+
 class TestLabelMatchesMention:
     @pytest.mark.parametrize("mention,label", [
         ("Lepen", "Marine Le Pen"),
