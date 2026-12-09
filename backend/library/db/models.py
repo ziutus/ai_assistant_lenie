@@ -2665,6 +2665,12 @@ class DocumentInformationSource(Base):
     review_status: Mapped[str] = mapped_column(
         String(30), nullable=False, server_default="auto_accepted",
     )
+    # How the document attributes this source: anonymous / official / leaked_document / unspecified
+    # (library/source_attribution.py). NULL = not evaluated yet. ``attribution_counts`` is the number of
+    # mentions per label, ``attribution_method`` is rule / llm / manual (a manual value is never recomputed).
+    attribution: Mapped[str | None] = mapped_column(String(20))
+    attribution_counts: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    attribution_method: Mapped[str | None] = mapped_column(String(10))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )

@@ -3,6 +3,7 @@ import axios from "axios";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 import { SOURCE_ROLES, SOURCE_TYPES, sourceRoleLabel, sourceTypeLabel } from "./sourceOptions";
+import { attributionBadge, type AttributionCounts } from "../../utils/sourceAttribution";
 
 /** One link between the document and an information source (`GET /document/:id/information_sources`). */
 export interface DocumentSourceEntry {
@@ -15,6 +16,9 @@ export interface DocumentSourceEntry {
   evidence_excerpt: string | null;
   review_status: string;
   extraction_method: string;
+  attribution?: string | null;
+  attribution_counts?: AttributionCounts;
+  attribution_method?: string | null;
 }
 
 /** Letters and digits only, so a quote matches its chapter whatever the quotation marks, dashes and spacing. */
@@ -46,7 +50,7 @@ interface Props {
 interface EditFormProps {
   entry: DocumentSourceEntry;
   busy: boolean;
-  onSave: (body: { name: string; source_type: string; role: string }) => void;
+  onSave: (body: { name: string; source_type: string; role: string; attribution?: string }) => void;
   onCancel: () => void;
 }
 
@@ -54,6 +58,7 @@ const EditForm = ({ entry, busy, onSave, onCancel }: EditFormProps) => {
   const [name, setName] = React.useState(entry.canonical_name);
   const [sourceType, setSourceType] = React.useState(entry.source_type ?? "other");
   const [role, setRole] = React.useState(entry.role);
+  const [attribution, setAttribution] = React.useState(entry.attribution ?? "unspecified");
   return (
     <div style={{ margin: "4px 0 8px", padding: 8, border: "1px solid #e2e8f0", borderRadius: 6, background: "#f8fafc" }}>
       <label style={{ display: "block", marginBottom: 6 }}>
@@ -73,9 +78,22 @@ const EditForm = ({ entry, busy, onSave, onCancel }: EditFormProps) => {
           {SOURCE_ROLES.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
         </select>
       </label>
+      <label style={{ display: "block", marginBottom: 6 }}>
+        Jak przypisano źródło{" "}
+        <select value={attribution} onChange={(event) => setAttribution(event.target.value)}>
+          <option value="unspecified">nie ustalono</option>
+          <option value="anonymous">anonimowe</option>
+          <option value="official">oficjalne</option>
+          <option value="leaked_document">przeciek / zdobyty dokument</option>
+        </select>
+      </label>
       <div style={{ display: "flex", gap: 8 }}>
         <button type="button" disabled={busy || name.trim() === ""}
-          onClick={() => onSave({ name: name.trim(), source_type: sourceType, role })}>
+          onClick={() => onSave({
+            name: name.trim(), source_type: sourceType, role,
+            // Only a changed value is sent: a reviewer's word is stored as manual and never recomputed.
+            ...(attribution !== (entry.attribution ?? "unspecified") ? { attribution } : {}),
+          })}>
           {busy ? "⏳ Zapisuję…" : "Zapisz"}
         </button>
         <button type="button" disabled={busy} onClick={onCancel}>Anuluj</button>
@@ -153,6 +171,16 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
               <small style={{ color: "#64748b" }}>
                 {" "}({sourceTypeLabel(entry.source_type)}, {sourceRoleLabel(entry.role)})
               </small>
+              {(() => {
+                const badge = attributionBadge(entry.attribution, entry.attribution_counts, entry.attribution_method);
+                return badge && (
+                  <span title={badge.title} data-testid="source-attribution"
+                    style={{ marginLeft: 6, padding: "0 6px", borderRadius: 3, fontSize: "0.85em",
+                      background: badge.background, color: badge.color }}>
+                    {badge.text}
+                  </span>
+                );
+              })()}
               {entry.review_status === "needs_review" && (
                 <span title="Źródło wykryte automatycznie; zatwierdź je albo odrzuć"
                   style={{ marginLeft: 6, padding: "0 6px", borderRadius: 3, background: "#fef3c7", fontSize: "0.85em" }}>
