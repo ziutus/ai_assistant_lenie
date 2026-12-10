@@ -181,6 +181,15 @@ class TestMatchesPersonName:
 
 
 class TestFindDocumentPerson:
+    @pytest.mark.parametrize("mention", ["Sigmund", "Sigmunda", "Ulrich Sigmunda"])
+    def test_multiword_alias_matches_surname_and_inflection(self, mention):
+        person = Person(id=1, canonical_name="Ulrich Siegmund", aliases=[PersonAlias(alias="Ulrich Sigmund")])
+        assert find_document_person(mention, [person]) is person
+        assert find_document_person("Ulrich", [person]) is None
+        other = Person(id=2, canonical_name="Stanislav Siegmund",
+                       aliases=[PersonAlias(alias="Stanislav Sigmund")])
+        assert find_document_person("Sigmunda", [person, other]) is None
+
     def test_exact_alias_and_ambiguity(self):
         person = Person(id=1, canonical_name="Andrij Osipow", aliases=[PersonAlias(alias="Kryminał")])
         other = Person(id=2, canonical_name="Jan Nowak", aliases=[PersonAlias(alias="Kryminał")])
@@ -208,6 +217,15 @@ class TestFindDocumentPerson:
 
 
 class TestPersonLinkForMention:
+    @pytest.mark.parametrize("mention", ["Sigmund", "Sigmunda", "Ulrich Sigmunda"])
+    def test_multiword_alias_matches_text_and_variants(self, mention):
+        link = {**self._link(1, "Ulrich Siegmund"), "aliases": ["Ulrich Sigmund"]}
+        assert person_link_for_mention(mention, [], [link]) is link
+        assert person_link_for_mention("unknown", [mention], [link]) is link
+        assert person_link_for_mention("Ulrich", [], [link]) is None
+        other = {**self._link(2, "Stanislav Siegmund"), "aliases": ["Stanislav Sigmund"]}
+        assert person_link_for_mention("Sigmunda", [], [link, other]) is None
+
     def test_document_links_include_alias_texts(self):
         from library.person_registry import get_document_persons
 
@@ -418,6 +436,20 @@ class TestMergeReviewLink:
 
 
 class TestResolveDocumentPersons:
+    @pytest.mark.parametrize("mention", ["Sigmund", "Sigmunda"])
+    def test_alias_surname_resolves_without_network(self, mention):
+        person = Person(id=1, canonical_name="Ulrich Siegmund", aliases=[PersonAlias(alias="Ulrich Sigmund")])
+        session = _session([_entity(mention)])
+        self._with_document_people(session, [person])
+        with patch("library.wikidata_client.search_persons", return_value=[]) as wd, \
+                patch("library.article_tagging.confirm_person_with_llm") as llm:
+            result = resolve_document_persons(session, _doc(doc_id=11326), "Ulrich Sigmund. Sigmunda.")
+        wd.assert_not_called()
+        llm.assert_not_called()
+        assert result["linked"] == [(mention, "Ulrich Siegmund", CONFIDENCE_ALIAS)]
+        links = [c.args[0] for c in session.add.call_args_list if isinstance(c.args[0], DocumentPerson)]
+        assert [(link.person_id, link.raw_mention) for link in links] == [(1, mention)]
+
     @pytest.mark.parametrize("explicit", [True, False])
     def test_pseudonym_resolves_without_network(self, explicit):
         person = Person(id=1, canonical_name="Andrij Osipow",
