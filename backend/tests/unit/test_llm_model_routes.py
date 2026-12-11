@@ -161,3 +161,45 @@ class TestDelete:
 
     def test_unknown_model_is_a_404(self, api):
         assert api[0].delete("/llm_models/99").status_code == 404
+
+
+class TestCatalog:
+    def test_alerts_are_readable_by_user(self, api, monkeypatch):
+        from library import llm_catalog_monitor
+        monkeypatch.setattr(llm_catalog_monitor, "alerts", lambda session: [{"kind": "missing"}])
+        response = api[0].get("/llm_models/alerts", headers={"X-Kind": "user"})
+        assert response.status_code == 200
+        assert response.get_json()["alerts"] == [{"kind": "missing"}]
+
+    def test_check_runs_now(self, api, monkeypatch):
+        from library import llm_catalog_monitor
+        check = MagicMock(return_value={"cloudferro": {"models": 2}})
+        monkeypatch.setattr(llm_catalog_monitor, "check_catalogs", check)
+        monkeypatch.setattr(llm_catalog_monitor, "alerts", lambda session: [])
+        assert api[0].post("/llm_models/catalog/check").status_code == 200
+        check.assert_called_once_with(api[1])
+
+    def test_household_key_may_acknowledge_a_new_model(self, api):
+        from library.db.models import LlmCatalogModel
+        client, session, _ = api
+        session.get.return_value = LlmCatalogModel(id=7)
+        assert client.post("/llm_models/alerts/7/ack", headers={"X-Kind": "user"}).status_code == 200
+        session.commit.assert_called_once()
+
+    def test_ack_and_missing_id(self, api):
+        from library.db.models import LlmCatalogModel
+        client, session, _ = api
+        assert client.post("/llm_models/alerts/7/ack").status_code == 404
+        row = LlmCatalogModel(id=7)
+        session.get.return_value = row
+        assert client.post("/llm_models/alerts/7/ack").status_code == 200
+        assert row.acknowledged_at is not None
+        session.commit.assert_called_once()
+
+    def test_ack_rolls_back(self, api):
+        from library.db.models import LlmCatalogModel
+        api[1].get.return_value = LlmCatalogModel(id=7)
+        api[1].commit.side_effect = RuntimeError("write failed")
+        with pytest.raises(RuntimeError):
+            api[0].post("/llm_models/alerts/7/ack")
+        api[1].rollback.assert_called_once()

@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from library import llm_model_store
 from library.db.engine import get_scoped_session
-from library.db.models import LlmModel, LlmPricing
+from library.db.models import LlmCatalogModel, LlmModel, LlmPricing
 from library.llm_model_store import check_model, invalidate_cache
 
 bp = Blueprint("llm_models", __name__)
@@ -141,3 +141,36 @@ def delete_model(model_pk: int):
         raise
     invalidate_cache()
     return jsonify({"status": "success", "deleted_model_id": model_pk})
+
+
+@bp.get("/llm_models/alerts")
+def model_alerts():
+    from library.llm_catalog_monitor import alerts
+
+    return jsonify({"status": "success", "alerts": alerts(get_scoped_session())})
+
+
+@bp.post("/llm_models/catalog/check")
+def check_model_catalog():
+    """Open to household keys: it only refreshes the observed catalog (the button on /llm-models)."""
+    from library.llm_catalog_monitor import alerts, check_catalogs
+
+    session = get_scoped_session()
+    result = check_catalogs(session)
+    return jsonify({"status": "success", "result": result, "alerts": alerts(session)})
+
+
+@bp.post("/llm_models/alerts/<int:catalog_id>/ack")
+def acknowledge_model(catalog_id: int):
+    """Open to household keys: hides one "new model" notice."""
+    session = get_scoped_session()
+    model = session.get(LlmCatalogModel, catalog_id)
+    if model is None:
+        abort(404, "Nie znaleziono modelu w katalogu")
+    try:
+        model.acknowledged_at = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return jsonify({"status": "success"})

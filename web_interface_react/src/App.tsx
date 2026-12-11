@@ -53,6 +53,7 @@ import ContactEventDetail from "./modules/shared/pages/contactEventDetail";
 import ContactEvents from "./modules/shared/pages/contactEvents";
 import ContactBirthdays from "./modules/shared/pages/contactBirthdays";
 import InformationSources from "./modules/shared/pages/informationSources";
+import LlmModels from "./modules/shared/pages/llmModels";
 import LlmCosts from "./modules/shared/pages/llmCosts";
 import ServiceStatus from "./modules/shared/pages/serviceStatus";
 import Stats from "./modules/shared/pages/stats";
@@ -150,6 +151,7 @@ function App() {
                   <Route path="/contact-groups" element={<ContactGroups />} />
                   <Route path="/contact_groups/:id" element={<ContactGroupDetail />} />
                   <Route path="/information-sources" element={<InformationSources />} />
+                  <Route path="/llm-models" element={<LlmModels />} />
                   <Route path="/llm-costs" element={<LlmCosts />} />
                   <Route path="/service-status" element={<ServiceStatus />} />
                   <Route path="/stats" element={<Stats />} />
