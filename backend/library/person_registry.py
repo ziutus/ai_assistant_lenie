@@ -125,6 +125,15 @@ def matches_person_name(mention: str, label: str) -> bool:
     return all(_tokens_compatible(m, t) for m, t in zip(mention_tokens, tail))
 
 
+def _matches_person_names(mention: str, canonical_name: str, aliases) -> bool:
+    """Match full names by surname/inflection, but one-word aliases only exactly."""
+    return matches_person_name(mention, canonical_name) or any(
+        matches_person_name(mention, alias) if len(alias.split()) >= 2
+        else mention.casefold() == alias.casefold()
+        for alias in aliases
+    )
+
+
 def find_document_person(name: str, people) -> Person | None:
     """The ONE person among those already linked to the document that this mention names.
 
@@ -133,9 +142,7 @@ def find_document_person(name: str, people) -> Person | None:
     """
     matches: dict[int, Person] = {}
     for person in people:
-        if matches_person_name(name, person.canonical_name) or (
-            len(name.split()) == 1 and any(name.casefold() == alias.alias.casefold() for alias in person.aliases)
-        ):
+        if _matches_person_names(name, person.canonical_name, (alias.alias for alias in person.aliases)):
             matches[person.id if person.id is not None else id(person)] = person
     return next(iter(matches.values())) if len(matches) == 1 else None
 
@@ -150,9 +157,8 @@ def person_link_for_mention(entity_text: str, variants, links: list[dict]) -> di
     """
     people: dict[int, dict] = {}
     for link in links:
-        if any(matches_person_name(form, link["canonical_name"]) or (
-            len(form.split()) == 1 and any(form.casefold() == alias.casefold() for alias in link.get("aliases", []))
-        ) for form in (entity_text, *(variants or []))):
+        if any(_matches_person_names(form, link["canonical_name"], link.get("aliases", []))
+               for form in (entity_text, *(variants or []))):
             people[link["person_id"]] = link
     return next(iter(people.values())) if len(people) == 1 else None
 

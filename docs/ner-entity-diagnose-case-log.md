@@ -1321,7 +1321,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** ani `city_gazetteer`, ani `region_gazetteer` nie mają niemieckich landów, więc każdy człon jest geokodowany osobno. Wzorzec `sakson* anhalt*` sprawdzony lokalnie: dopasowuje „Saksonii Anhalt”, „Saksonii-Anhalt” i „Saksonia-Anhalt”, ale nie same człony.
 - **Poprawka:** dane — wpis `POST /ner_gazetteer` (`kind=city`, `name_pl` „Saksonia-Anhalt”, `patterns` `sakson* anhalt*`, `source_document_id` 11326). Po odświeżeniu NER miejsca nadal były rozbite: przy pisowni ze spacją spaCy daje dwa spany, przy pisowni z myślnikiem tylko „Saksonii”. Kod — `ner_client._extend_multiword_city_spans()`: wieloczłonowa nazwa z gazetteera znaleziona w tekście wokół spanu miejsca (do 5 słów) tworzy jedną encję.
 - **Test regresyjny:** `tests/unit/test_ner_client_multiword_city_span.py` (zdania z dokumentu).
-- **Status:** kod gotowy; po wdrożeniu wymaga odświeżenia NER dokumentu 11326.
+- **Status:** wdrożone na NAS i zweryfikowane 2026-12-10: jedno miejsce „Saksonia-Anhalt” (5 wzmianek). Osobna „Saksonia” (1) pochodziła z uciętego tytułu rozdziału „Saksonii-A” w samym tekście.
 
 ### E097 — „Zygmunt” / „Zygmunda” jako osobne osoby obok „Ulrich Sigmund” (dok. #11326, 2026-12-09)
 
@@ -1333,3 +1333,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** dane — `POST /document/11326/persons/merge` (obie formy do „Ulrich Sigmund”), tylko w tym dokumencie. Poprawna pisownia osoby 1807 to „Ulrich Siegmund” („Sigmund” to transkrypcja STT): [biografia na stronie Landtagu Saksonii-Anhalt](https://www.landtag.sachsen-anhalt.de/landtag/abgeordnete/abgeordnetensuche/biografien/abgeordneter/ulrich-siegmund) — poprawka rejestru: `PATCH /persons/1807`.
 - **Test regresyjny:** brak (bez zmiany kodu).
 - **Status:** na NAS scalono formy „Zygmunt”/„Zygmunda” do „Ulrich Sigmund” i poprawiono nazwę osoby 1807 na „Ulrich Siegmund”; formy „Sigmund”/„Sigmunda” do scalenia po odświeżeniu NER.
+
+### E098 — „Sigmunda” podpięta do „Stanislava Sigmunda” z Wikidata (dok. #11326, 2026-12-10)
+
+- **Typ encji:** persName.
+- **Kategoria:** dopasowanie wewnątrz dokumentu nie obejmowało wieloczłonowych aliasów.
+- **Zdanie źródłowe:** „…wyborem swojego kandydata na premiera Ulricha Sigmunda…” oraz „Sigmund” / „Sigmunda” w dalszej części.
+- **Objaw:** po zmianie nazwy osoby 1807 na „Ulrich Siegmund” i odświeżeniu NER samo „Sigmunda” trafiło do nowej osoby 1824 „Stanislav Sigmund” (`wikidata_matched`).
+- **Przyczyna źródłowa:** `find_document_person()` porównywał nazwisko z `canonical_name` („Siegmund”), a alias „Ulrich Sigmund” tylko przez identyczność, więc wzmianka przeszła do Wikidata.
+- **Poprawka:** kod — aliasy z 2+ słowami dopasowywane jak nazwa kanoniczna (`_matches_person_names()`, także w `person_link_for_mention()`); dane — scalenie wiersza i odrzucenie błędnego linku.
+- **Test regresyjny:** `tests/unit/test_person_registry.py` (`test_multiword_alias_*`, `test_alias_surname_resolves_without_network`).
+- **Status:** kod gotowy do wdrożenia.
