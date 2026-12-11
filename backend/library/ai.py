@@ -85,6 +85,10 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
            image_base64: str | None = None, image_media_type: str = "image/jpeg",
            store_payload: bool = True) -> AiResponse:
 
+    # Stored analysis runs and old saved choices still name v3.0, which is retired: they continue on its successor.
+    if model == BIELIK_PREVIOUS_MODEL:
+        model = BIELIK_MODEL
+
     registry_provider = _registry_provider(model)
 
     if image_base64 is not None:

@@ -18,7 +18,7 @@ from library.models.ai_response import AiResponse  # noqa: E402
 
 
 def sherlock_response(prompt_tokens=100, completion_tokens=20) -> AiResponse:
-    response = AiResponse(query="q", model="Bielik-11B-v3.0-Instruct")
+    response = AiResponse(query="q", model="Bielik-11B-v3.2-Instruct")
     response.id = "chatcmpl-123"
     response.response_text = "odpowiedź"
     response.prompt_tokens = prompt_tokens
@@ -54,14 +54,14 @@ class TestParameterPropagation:
         with patched_sherlock() as mock_completion, patched_recorder():
             ai_ask(
                 "Extract timeline events",
-                model="Bielik-11B-v3.0-Instruct",
+                model="Bielik-11B-v3.2-Instruct",
                 temperature=0.1,
                 max_token_count=4000,
             )
 
         mock_completion.assert_called_once_with(
             "Extract timeline events",
-            model="Bielik-11B-v3.0-Instruct",
+            model="Bielik-11B-v3.2-Instruct",
             temperature=0.1,
             max_tokens=4000,
             system_prompt=None,
@@ -70,7 +70,7 @@ class TestParameterPropagation:
 
     def test_temperature_zero_is_propagated(self):
         with patched_sherlock() as mock_completion, patched_recorder():
-            ai_ask("q", model="Bielik-11B-v3.0-Instruct", temperature=0.0)
+            ai_ask("q", model="Bielik-11B-v3.2-Instruct", temperature=0.0)
         assert mock_completion.call_args.kwargs["temperature"] == 0.0
 
 
@@ -79,7 +79,7 @@ class TestSystemPrompt:
         with patched_sherlock() as mock_completion, patched_recorder():
             ai_ask(
                 "tekst użytkownika",
-                model="Bielik-11B-v3.0-Instruct",
+                model="Bielik-11B-v3.2-Instruct",
                 system_prompt="Jesteś parserem zapytań.",
             )
         args, kwargs = mock_completion.call_args
@@ -107,7 +107,7 @@ class TestResponseFormat:
     def test_response_format_forwarded_to_sherlock(self):
         schema = {"type": "json_schema", "json_schema": {"name": "x", "schema": {"type": "object"}}}
         with patched_sherlock() as mock_completion, patched_recorder():
-            ai_ask("q", model="Bielik-11B-v3.0-Instruct", response_format=schema)
+            ai_ask("q", model="Bielik-11B-v3.2-Instruct", response_format=schema)
         assert mock_completion.call_args.kwargs["response_format"] is schema
 
     def test_response_format_rejected_for_unsupported_provider(self):
@@ -120,7 +120,7 @@ class TestUsageRecording:
         with patched_sherlock(), patched_recorder(return_value="usage-record") as mock_record:
             response = ai_ask(
                 "q",
-                model="Bielik-11B-v3.0-Instruct",
+                model="Bielik-11B-v3.2-Instruct",
                 operation="search_query_parse",
                 search_interpretation_log_id=7,
             )
@@ -128,7 +128,7 @@ class TestUsageRecording:
         kwargs = mock_record.call_args.kwargs
         assert kwargs["operation"] == "search_query_parse"
         assert kwargs["provider"] == "cloudferro"
-        assert kwargs["model"] == "Bielik-11B-v3.0-Instruct"
+        assert kwargs["model"] == "Bielik-11B-v3.2-Instruct"
         assert kwargs["prompt_tokens"] == 100
         assert kwargs["completion_tokens"] == 20
         assert kwargs["total_tokens"] == 120
@@ -139,13 +139,13 @@ class TestUsageRecording:
 
     def test_default_operation_is_ai_ask(self):
         with patched_sherlock(), patched_recorder() as mock_record:
-            ai_ask("q", model="Bielik-11B-v3.0-Instruct")
+            ai_ask("q", model="Bielik-11B-v3.2-Instruct")
         assert mock_record.call_args.kwargs["operation"] == "ai_ask"
 
     def test_exception_records_failed_usage_and_reraises(self):
         with patched_sherlock(side_effect=RuntimeError("timeout")), patched_recorder() as mock_record:
             with pytest.raises(RuntimeError, match="timeout"):
-                ai_ask("q", model="Bielik-11B-v3.0-Instruct", operation="search_query_parse")
+                ai_ask("q", model="Bielik-11B-v3.2-Instruct", operation="search_query_parse")
         mock_record.assert_called_once()
         kwargs = mock_record.call_args.kwargs
         assert kwargs["success"] is False
@@ -169,13 +169,13 @@ class TestUsageRecording:
 
     def test_recorder_failure_does_not_break_the_call(self):
         with patched_sherlock(), patched_recorder(side_effect=RuntimeError("db down")):
-            response = ai_ask("q", model="Bielik-11B-v3.0-Instruct")
+            response = ai_ask("q", model="Bielik-11B-v3.2-Instruct")
         assert response.response_text == "odpowiedź"
         assert response.usage is None
 
     def test_recorder_systemexit_does_not_kill_the_call(self):
         with patched_sherlock(), patched_recorder(side_effect=SystemExit(1)):
-            response = ai_ask("q", model="Bielik-11B-v3.0-Instruct")
+            response = ai_ask("q", model="Bielik-11B-v3.2-Instruct")
         assert response.usage is None
 
 
@@ -311,16 +311,23 @@ class TestRoutingByAllowlist:
 
         monkeypatch.setattr(llm_model_store, "provider_of", MagicMock(side_effect=AssertionError("table consulted")))
         with patched_sherlock(), patched_recorder():
-            ai_ask("q", model="Bielik-11B-v3.0-Instruct")
+            ai_ask("q", model="Bielik-11B-v3.2-Instruct")
 
 
 @pytest.mark.parametrize("model,operation,expected", [
     ("Bielik-11B-v3.2-Instruct", "relation_extraction", 0.2),
     ("Bielik-11B-v3.2-Instruct", "ai_ask", None),
-    ("Bielik-11B-v3.0-Instruct", "relation_extraction", None),
+    ("Bielik-11B-v3.0-Instruct", "relation_extraction", 0.2),
 ])
 def test_repetition_penalty_only_for_v32_relation_extraction(model, operation, expected):
     response = AiResponse(query="q", model=model)
     with patch("library.api.cloudferro.sherlock.sherlock.sherlock_get_completion", return_value=response) as call:
         ai_ask("q", model=model, operation=operation)
     assert call.call_args.kwargs.get("frequency_penalty") == expected
+
+
+def test_calls_naming_the_retired_bielik_run_on_its_successor():
+    response = AiResponse(query="q", model="Bielik-11B-v3.2-Instruct")
+    with patch("library.api.cloudferro.sherlock.sherlock.sherlock_get_completion", return_value=response) as call:
+        ai_ask("q", model="Bielik-11B-v3.0-Instruct")
+    assert call.call_args.kwargs["model"] == "Bielik-11B-v3.2-Instruct"
