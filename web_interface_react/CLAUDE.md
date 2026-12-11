@@ -309,6 +309,8 @@ Reviews `DocumentAnalysisRun` / `DocumentChunk` / `DocumentTopicSection` data (`
 
 ### Entity chip menus
 
+Person chips with `person_id != null`, a nonempty `canonical_name` and confidence other than `manual_review` use the registry name for visible labels, accessibility labels, mention-menu headers, copy/search actions and alphabetical sorting; all other chips keep `text`, and callbacks, API payloads, highlighting, keys and entity matching retain the original text/variants.
+
 All NER chips are rendered by `EntityChips` and take their actions from a `MenuEntry` dropdown built in
 `EntitiesPanel` (`menuActions`); the first two entries, "Kopiuj nazwę" and "Szukaj w Google" (new tab), are added by `baseMenuEntries`; every entry with `to` opens in a new browser tab. **No page draws
 its own chip row with inline buttons** (the rule is also in [AGENTS.md](AGENTS.md)). The product and event chips were
