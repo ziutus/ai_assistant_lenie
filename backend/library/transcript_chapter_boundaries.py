@@ -162,6 +162,36 @@ def _render_edit(original: list[Section], updated: list[Section]) -> str:
     return result
 
 
+def _validate_title(title: str) -> str:
+    if not isinstance(title, str) or re.search(r"[\r\n\v\f\x85\u2028\u2029]", title):
+        raise ValueError("Tytuł musi być tekstem w jednym wierszu.")
+    title = title.strip()
+    if not title or title.startswith("#") or len(title) > 200:
+        raise ValueError("Podaj tytuł o długości 1–200 znaków, bez znaku # na początku.")
+    return title
+
+
+def rename_chapter(text: str, position: int, title: str) -> str:
+    """Replace only the selected H2 line, preserving every body byte."""
+    sections = parse_sections(text)
+    index = _section_index(sections, position)
+    updated = sections.copy()
+    updated[index] = Section("## " + _validate_title(title), sections[index].body)
+    return _render_edit(sections, updated)
+
+
+def rename_chapter_list(chapter_list: str | None, old_title: str, title: str) -> tuple[str | None, bool]:
+    """Update a unique timestamped title without changing surrounding bytes."""
+    if not chapter_list:
+        return chapter_list, False
+    pattern = re.compile(r"^(?:[0-9]+:)?[0-9]+:[0-9]{2}[ \t]+([^\r\n]*)", re.MULTILINE)
+    matches = [match for match in pattern.finditer(chapter_list) if match[1] == old_title]
+    if len(matches) != 1:
+        return chapter_list, False
+    match = matches[0]
+    return chapter_list[:match.start(1)] + title + chapter_list[match.end(1):], True
+
+
 def split_chapter(text: str, position: int, sentence_index: int, title: str) -> str:
     """Insert an H2 before a sentence, without rewriting either half."""
     sections = parse_sections(text)
@@ -170,11 +200,7 @@ def split_chapter(text: str, position: int, sentence_index: int, title: str) -> 
     spans = _sentence_spans(section.body)
     if type(sentence_index) is not int or not 2 <= sentence_index <= len(spans):
         raise ValueError("Nowy rozdział musi zaczynać się od drugiego lub późniejszego zdania.")
-    if not isinstance(title, str) or re.search(r"[\r\n\v\f\x85\u2028\u2029]", title):
-        raise ValueError("Tytuł musi być tekstem w jednym wierszu.")
-    title = title.strip()
-    if not title or title.startswith("#") or len(title) > 200:
-        raise ValueError("Podaj tytuł o długości 1–200 znaków, bez znaku # na początku.")
+    title = _validate_title(title)
     newline = "\r\n" if "\r\n" in section.body else "\n"
     boundary = spans[sentence_index - 2][1]
     updated = sections.copy()
@@ -241,7 +267,7 @@ def edit_chapter_types(text: str, stored, operation: str, position: int, chapter
         if not isinstance(chapter_type, str) or chapter_type not in CHAPTER_TYPES:
             raise ValueError("Typ rozdziału musi być jednym z: TEMAT, REKLAMA, SZUM, ZRODLA.")
         types[position - 1] = chapter_type
-    elif operation != "move_boundary":
+    elif operation not in ("move_boundary", "rename_chapter"):
         raise ValueError("Nieznana operacja na rozdziałach.")
     return types, conflict
 

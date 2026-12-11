@@ -1048,6 +1048,48 @@ const mockClipboard = (writeText = vi.fn().mockResolvedValue(undefined)) => {
   return writeText;
 };
 
+it.each([
+  ["wikidata_matched", "Adam Kowalski"],
+  ["manual_review", "Zdam Kowalski"],
+])("uses the appropriate person label for %s without changing the action item", async (confidence, expectedLabel) => {
+  const writeText = mockClipboard();
+  const person = { text: "Zdam Kowalski", canonical_name: "Adam Kowalski", person_id: 42,
+    count: 1, confidence, variants: ["Zdamem Kowalskim"], wikipedia_url: "https://pl.wikipedia.org/wiki/Adam_Kowalski" };
+  const menuActions = vi.fn(() => []);
+  render(<EntityChips label="Osoby" items={[person, { text: "Maria", count: 1 }]} menuActions={menuActions} />);
+  expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(
+    confidence === "manual_review" ? ["Maria", expectedLabel] : [expectedLabel, "Maria"]);
+  expect(screen.getByRole("link", { name: `Wikipedia: ${expectedLabel}` }).getAttribute("href")).toBe(person.wikipedia_url);
+  expect(menuActions).toHaveBeenCalledWith(person);
+  fireEvent.click(screen.getByRole("button", { name: expectedLabel }));
+  const menu = screen.getByRole("menu", { name: `Działania: ${expectedLabel}` });
+  expect(within(menu).getByRole("menuitem", { name: "Szukaj w Google" }).getAttribute("href"))
+    .toBe(`https://www.google.com/search?q=${encodeURIComponent(expectedLabel)}`);
+  await act(async () => { fireEvent.click(within(menu).getByRole("menuitem", { name: "Kopiuj nazwę" })); });
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(expectedLabel);
+});
+
+it.each(["alias_matched", "manual_review"])("uses the appropriate person label in the mention menu for %s", async confidence => {
+  const writeText = mockClipboard();
+  const person = { id: 20, text: "Zdam Kowalski", canonical_name: "Adam Kowalski", person_id: 42, count: 1, confidence };
+  const expectedLabel = confidence === "manual_review" ? person.text : person.canonical_name;
+  renderInRouter(<EntitiesPanel docId={42} mentionMenu={{ item: person, kind: "persName", x: 100, y: 100 }} />);
+  const menu = screen.getByRole("menu", { name: `Działania: ${expectedLabel}` });
+  expect(within(menu).getByText(expectedLabel)).toBeTruthy();
+  expect(within(menu).getByRole("menuitem", { name: "Szukaj w Google" }).getAttribute("href"))
+    .toBe(`https://www.google.com/search?q=${encodeURIComponent(expectedLabel)}`);
+  await act(async () => { fireEvent.click(within(menu).getByRole("menuitem", { name: "Kopiuj nazwę" })); });
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(expectedLabel);
+});
+
+it("keeps the original person item when highlighting a registry-labelled chip", () => {
+  const person = { text: "Zdam Kowalski", canonical_name: "Adam Kowalski", person_id: 42, count: 1 };
+  const highlight = vi.fn();
+  render(<EntityChips label="Osoby" items={[person]} highlightMode onHighlight={highlight} />);
+  fireEvent.click(screen.getByRole("button", { name: "Adam Kowalski ✓" }));
+  expect(highlight).toHaveBeenCalledExactlyOnceWith(person);
+});
+
 it("copies the exact place name from the first menu entry and closes the menu", async () => {
   const writeText = mockClipboard();
   const { container } = render(<EntityChips label="Miejsca"

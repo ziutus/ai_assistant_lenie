@@ -398,7 +398,8 @@ class DocumentService:
         """Look up or create a document, apply attribute updates, and commit.
 
         Accepted keyword attrs: text, text_md, title, language, tags, search_terms,
-        summary, outline_md, outline_anchors, source, byline, email_sender, note.
+        summary, outline_md, outline_anchors, source, byline, email_sender, note,
+        chapter_list (youtube/movie only, non-empty).
 
         For webpages ``text_md`` is the canonical editable article body.
         ``text`` is maintained as a derived plain-text compatibility/search
@@ -435,6 +436,12 @@ class DocumentService:
 
         if "outline_anchors" in attrs:
             doc.outline_anchors = attrs["outline_anchors"]
+
+        # Only transcripts have a chapter list; other editors post the field empty,
+        # and an empty value never erases a stored list.
+        chapter_list = attrs.get("chapter_list")
+        if (document_type or doc.document_type) in ("youtube", "movie") and (chapter_list or "").strip():
+            doc.chapter_list = chapter_list.replace("\r\n", "\n")
 
         # "source" arrives as a NAME (wire format) and resolves to the
         # discovery_sources FK, auto-creating unknown names (stage 11d).

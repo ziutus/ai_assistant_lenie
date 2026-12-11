@@ -268,6 +268,10 @@ interface MenuEntry {
 const retypeSubmenu = (children: MenuEntry[]): MenuEntry[] =>
   children.length ? [{ label: "Zmień na…", children }] : [];
 
+const entityLabel = (item: EntityItem): string =>
+  item.person_id != null && item.canonical_name && item.confidence !== "manual_review"
+    ? item.canonical_name : item.text;
+
 // First two entries of every entity menu: copy the name, then search it on Google (new tab).
 const baseMenuEntries = (text: string): MenuEntry[] => [
   { label: "Kopiuj nazwę", action: () => void copyText(text) },
@@ -373,14 +377,15 @@ export const EntityChips = ({
   if (!items.length) {
     return null;
   }
-  const alphabeticalItems = [...items].sort((a, b) => a.text.localeCompare(b.text, "pl"));
+  const alphabeticalItems = [...items].sort((a, b) => entityLabel(a).localeCompare(entityLabel(b), "pl"));
   return (
     <div style={{ marginTop: "6px" }}>
       <strong>{label}:</strong>{" "}
       {alphabeticalItems.map((item) => {
+        const displayLabel = entityLabel(item);
         const key = `${item.entity_type ?? ""}:${item.id ?? item.text}`;
         const entries = menuActions
-          ? [...baseMenuEntries(item.text), ...menuActions(item)]
+          ? [...baseMenuEntries(displayLabel), ...menuActions(item)]
           : [];
         const menuOpen = openMenu === key;
         const isResolvedPerson = item.person_id != null;
@@ -401,15 +406,15 @@ export const EntityChips = ({
         const chipContent = (
           <>
             {entries.length ? (
-              <button type="button" aria-label={item.text} aria-haspopup="menu" aria-expanded={menuOpen}
+              <button type="button" aria-label={displayLabel} aria-haspopup="menu" aria-expanded={menuOpen}
                 style={{ border: 0, background: "transparent", padding: 0, color: "inherit", font: "inherit", cursor: "pointer" }}
                 onClick={(event) => { triggerRef.current = event.currentTarget; setOpenMenu(menuOpen ? null : key); }}>
-                {item.text}
+                {displayLabel}
               </button>
-            ) : item.text}
+            ) : displayLabel}
             {item.wikipedia_url && (
               <a href={item.wikipedia_url} target="_blank" rel="noopener noreferrer" title="Artykuł w Wikipedii"
-                aria-label={`Wikipedia: ${item.text}`} style={{ textDecoration: "none" }}> 📖</a>
+                aria-label={`Wikipedia: ${displayLabel}`} style={{ textDecoration: "none" }}> 📖</a>
             )}
             {item.pipeline && <span title={`Rurociąg (${item.pipeline.substance ?? "?"}) — dane © OpenStreetMap`}> 🛢️</span>}
             {(item.organization_description || item.information_source_description) && (
@@ -482,7 +487,7 @@ export const EntityChips = ({
           >
             {isDimmed ? <span style={{ opacity: 0.55 }}>{chipContent}</span> : chipContent}
             {menuOpen && entries.length > 0 && (
-              <span role="menu" ref={panelRef} aria-label={`Działania: ${item.text}`}
+              <span role="menu" ref={panelRef} aria-label={`Działania: ${displayLabel}`}
                 style={{ position: "absolute", ...(placement.up ? { bottom: "100%" } : { top: "100%" }),
                   ...(placement.right ? { right: 0 } : { left: 0 }), zIndex: 10, padding: 4,
                   background: "white", border: "1px solid #b9c8de", borderRadius: 6, minWidth: 230,
@@ -2199,7 +2204,7 @@ const EntitiesPanel = ({
   };
 
   const mentionEntries: MenuEntry[] = !mentionMenu ? [] : [
-    ...baseMenuEntries(mentionMenu.item.text),
+    ...baseMenuEntries(entityLabel(mentionMenu.item)),
     ...(mentionMenu.kind === "persName" ? personMenuActions(mentionMenu.item, mentionMenu.chapterPersons)
       : mentionMenu.kind === "orgName" ? organizationMenuActions(mentionMenu.item)
         : placeMenuActions(mentionMenu.item)),
@@ -2213,13 +2218,13 @@ const EntitiesPanel = ({
         onClose={() => setResearchFor(null)}
         onSaved={() => { setResearchFor(null); setMessage("Zapisano uzupełnienie w rejestrze."); fetchEntities(); }} />}
       {mentionMenu && mentionEntries.length > 0 && (
-        <div role="menu" ref={mentionMenuRef} aria-label={`Działania: ${mentionMenu.item.text}`}
+        <div role="menu" ref={mentionMenuRef} aria-label={`Działania: ${entityLabel(mentionMenu.item)}`}
           style={{ position: "fixed", zIndex: 30, minWidth: 230, maxWidth: "calc(100vw - 16px)", maxHeight: mentionPlace?.maxHeight ?? "70vh",
             overflowY: "auto", padding: 4, background: "white", border: "1px solid #b9c8de", borderRadius: 6,
             boxShadow: "0 2px 8px #0003",
             left: Math.max(8, Math.min(mentionMenu.x, window.innerWidth - 250)),
             top: mentionPlace?.top ?? Math.max(8, mentionMenu.y) }}>
-          <div style={{ padding: "2px 8px", fontSize: "0.8em", color: "#667" }}>{mentionMenu.item.text}</div>
+          <div style={{ padding: "2px 8px", fontSize: "0.8em", color: "#667" }}>{entityLabel(mentionMenu.item)}</div>
           {mentionEntries.map((entry) => {
             if (entry.to) {
               return (

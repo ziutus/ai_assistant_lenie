@@ -1019,14 +1019,23 @@ def _edit_transcript_chapters(doc_id: int, operation, fields: dict[str, type]):
     except ValueError as exc:
         return jsonify({"status": "error", "message": str(exc)}), 400
     stale_runs = 0 if note_edit else _chapter_boundary_run_count(session, doc_id)
+    rename_result = {}
+    if operation_name == "rename_chapter":
+        from library.transcript_chapter_boundaries import chapter_sentences, rename_chapter_list
+
+        old_title = chapter_sentences(doc.text, payload["position"])["title"]
+        doc.chapter_list, list_updated = rename_chapter_list(doc.chapter_list, old_title, payload["title"].strip())
+        rename_result["chapter_list_updated"] = list_updated
     if operation:
         doc.text = updated
-    doc.chapter_types = types
-    doc.chapter_notes = notes
+    if operation_name != "rename_chapter":
+        doc.chapter_types = types
+        doc.chapter_notes = notes
     session.commit()
     return jsonify({
         "status": "success", "doc_id": doc_id, "sections": describe_sections(updated, stored_types=types, stored_notes=notes),
         **({"type_conflict": conflict} if conflict else {}),
+        **rename_result,
         "has_embeddings": False, "has_analysis_runs": bool(stale_runs), "stale_analysis_runs": stale_runs,
     })
 
@@ -1053,6 +1062,13 @@ def split_document_chapter(doc_id: int):
     from library.transcript_chapter_boundaries import split_chapter
 
     return _edit_transcript_chapters(doc_id, split_chapter, {"position": int, "sentence_index": int, "title": str})
+
+
+@bp.route("/document/<int:doc_id>/rename_chapter", methods=["POST"])
+def rename_document_chapter(doc_id: int):
+    from library.transcript_chapter_boundaries import rename_chapter
+
+    return _edit_transcript_chapters(doc_id, rename_chapter, {"position": int, "title": str})
 
 
 @bp.route("/document/<int:doc_id>/merge_chapter", methods=["POST"])

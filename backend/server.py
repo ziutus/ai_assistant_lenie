@@ -5262,7 +5262,7 @@ def website_save():
     attrs = {}
     for attr in (
         'text', 'text_md', 'title', 'language', 'tags', 'search_terms', 'summary',
-        'outline_md', 'source', 'byline', 'email_sender', 'note',
+        'outline_md', 'source', 'byline', 'email_sender', 'note', 'chapter_list',
     ):
         value = request.form.get(attr)
         if value is not None:
