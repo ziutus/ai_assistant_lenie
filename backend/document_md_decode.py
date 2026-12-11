@@ -16,6 +16,7 @@ from library.db.engine import get_session
 from library.db.models import Document
 from library.document_repository import DocumentRepository
 from library.config_loader import load_config
+from library.default_models import BIELIK_MODEL
 
 logging.basicConfig(level=logging.DEBUG)
 logger = logging.getLogger(__name__)
@@ -224,7 +225,7 @@ if __name__ == '__main__':
                         help="Skip documents already marked with REGEX_ERROR")
     parser.add_argument("--no-llm-fallback", action="store_true",
                         help="Disable LLM fallback when regex rules do not match")
-    parser.add_argument("--llm-model", default="speakleash/Bielik-11B-v3.0-Instruct",
+    parser.add_argument("--llm-model", default=f"speakleash/{BIELIK_MODEL}",
                         help="LLM model for fallback extraction")
     args = parser.parse_args()
 

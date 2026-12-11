@@ -39,10 +39,11 @@ from library.search.types import (
     normalize_datetime_range,
     normalize_year_range,
 )
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_PARSER_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_PARSER_MODEL = DEFAULT_LLM_MODEL
 PARSER_VERSION = "1"
 PROMPT_VERSION = "1"
 PARSE_OPERATION = "search_query_parse"

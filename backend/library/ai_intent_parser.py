@@ -7,6 +7,7 @@ with command, args, and confidence score.
 
 import json
 import logging
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +55,7 @@ def parse_intent(text: str, model: str | None = None) -> dict:
     if model is None:
         from library.config_loader import load_config
         cfg = load_config()
-        model = cfg.get("INTENT_PARSER_MODEL", "Bielik-11B-v3.0-Instruct")
+        model = cfg.get("INTENT_PARSER_MODEL", DEFAULT_LLM_MODEL)
 
     # NOTE: ai_ask() accepts a single string, so system prompt and user text
     # are concatenated. Ideally these should be separate system/user messages

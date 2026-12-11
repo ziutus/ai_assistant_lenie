@@ -26,12 +26,13 @@ from library.geopolitics_service import (
     normalize_text,
     parse_event_date,
 )
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
 TASK = "geopolitics"  # model allowlist of library/llm_model_registry.py
 SETTING_KEY = "geopolitics_model"  # household default in app_settings
-DEFAULT_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_MODEL = DEFAULT_LLM_MODEL
 VARIANT = "event_extraction"  # (task, variant) of the prompt in library/prompt_templates.py
 MAX_FRAGMENT_CHARS = 10_000
 MAX_FRAGMENTS = 4

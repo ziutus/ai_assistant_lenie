@@ -34,12 +34,13 @@ from library import app_settings, llm_model_registry
 from library import transcript_spellcheck_memory as memory
 from library.db.models import NerChannelGlossaryEntry
 from library.transcript_chapter_boundaries import parse_sections, resolve_chapter_types
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
 TASK = "transcript_spellcheck"
 SETTING_KEY = "transcript_spellcheck_model"
-PREFERRED_MODEL = "Bielik-11B-v3.0-Instruct"
+PREFERRED_MODEL = DEFAULT_LLM_MODEL
 # Context (characters on each side of the word) of successive re-analyses: the reviewer usually needs more
 # text than the first pass shows to understand what the speaker meant.
 REANALYSIS_CONTEXT_STEPS = (400, 900, 1800)

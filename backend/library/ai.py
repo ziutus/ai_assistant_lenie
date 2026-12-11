@@ -15,15 +15,20 @@ with the user text; for other providers passing one raises ValueError.
 import logging
 import time
 
+from library.default_models import BIELIK_MODEL, BIELIK_PREVIOUS_MODEL
 from library.models.ai_response import AiResponse
 
 logger = logging.getLogger(__name__)
 
 OPENAI_MODELS = ("gpt-3.5-turbo", "gpt-3.5-turbo-16k", "gpt-4", "gpt-4o", "gpt-4o-2024-05-13", "gpt-4o-mini")
 BEDROCK_MODELS = ("amazon.titan-tg1-large", "amazon.nova-micro", "amazon.nova-pro", "aws")
-SHERLOCK_MODELS = ("Bielik-11B-v3.0-Instruct",)
+SHERLOCK_MODELS = (BIELIK_MODEL, BIELIK_PREVIOUS_MODEL)
 SHERLOCK_VISION_MODELS = ("google/gemma-4-31B-it", "mistralai/Mistral-Small-4-119B-2603")
 GOOGLE_MODELS = ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite")
+
+# Bielik v3.2 repeats list items until the token limit on long extraction answers (9 of 15 stored relation
+# prompts were cut, none with this penalty; measured 2026-12-11). Per (model, operation), CloudFerro only.
+_FREQUENCY_PENALTY = {(BIELIK_MODEL, "relation_extraction"): 0.2, (BIELIK_MODEL, "relation_extraction_trial"): 0.2}
 
 # Providers whose API accepts a separate system-role message.
 _SYSTEM_PROMPT_PROVIDERS = ("cloudferro", "arklabs", "openrouter", "google-vertexai")
@@ -132,13 +137,15 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
 
     elif model in SHERLOCK_MODELS or registry_provider == "cloudferro":
         provider = "cloudferro"
+        penalty = ({"frequency_penalty": _FREQUENCY_PENALTY[(model, operation)]}
+                   if (model, operation) in _FREQUENCY_PENALTY else {})
 
         def call():
             from library.api.cloudferro.sherlock.sherlock import sherlock_get_completion
 
             return sherlock_get_completion(query, model=model, temperature=temperature,
                                            max_tokens=max_token_count, system_prompt=system_prompt,
-                                           response_format=response_format)
+                                           response_format=response_format, **penalty)
 
     elif model.startswith("arklabs/"):
         provider = "arklabs"

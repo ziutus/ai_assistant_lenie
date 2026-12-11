@@ -6,8 +6,9 @@ domyślnie Bielik.
 
 import datetime
 import re
+from library.default_models import DEFAULT_LLM_MODEL
 
-DEFAULT_TAGGING_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_TAGGING_MODEL = DEFAULT_LLM_MODEL
 
 THEMATIC_TAGS = [
     "wojsko", "gospodarka", "geopolityka", "ideologia",

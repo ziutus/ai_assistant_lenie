@@ -10,6 +10,9 @@ import logging
 import re
 from difflib import SequenceMatcher
 
+from library import llm_model_store
+from library.default_models import BIELIK_MODEL, BIELIK_PREVIOUS_MODEL
+
 logger = logging.getLogger(__name__)
 
 REWRITE_MAX_TOKENS = 2_500
@@ -19,7 +22,7 @@ SUMMARY_MAX_TOKENS = 400
 SECTION_HEADER_RE = re.compile(r"^### (REKLAMA|TEMAT|ZRODLA|SZUM): ?(.+)$", re.MULTILINE)
 
 _ARKLABS_PREFIX = "arklabs/"
-_SHERLOCK_MODELS = {"Bielik-11B-v3.0-Instruct"}
+_SHERLOCK_MODELS = {BIELIK_MODEL, BIELIK_PREVIOUS_MODEL}
 
 # Sherlock supports strict JSON Schema.  Keeping the corrected transcript in
 # this object means a malformed header cannot be mistaken for transcript text.
@@ -521,7 +524,7 @@ def analyze_chunk(original_text: str, model: str,
     # stronger fidelity requirement than the schema can express, therefore an
     # exhausted combined retry falls back per chunk to the proven two-pass
     # path instead of aborting a whole document analysis.
-    if model in _SHERLOCK_MODELS:
+    if model in _SHERLOCK_MODELS or llm_model_store.provider_of(model) == "cloudferro":
         try:
             return analyze_combined_transcript_chunk(
                 original_text, model, position, total, speakers=speakers,

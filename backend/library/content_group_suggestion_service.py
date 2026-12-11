@@ -27,6 +27,7 @@ from library.db.models import (
 from library.content_group_service import render_catalog_tree, topic_ancestors
 from library.job_queue import enqueue
 from library import prompt_templates
+from library.default_models import DEFAULT_LLM_MODEL
 
 PROMPT_VERSION = "content-groups-v1"
 FEED_PROMPT_VERSION = "content-groups-v2"
@@ -53,7 +54,7 @@ def _config(name: str, fallback: str | None = None):
 
 
 def suggestion_model() -> str:
-    return _config("CONTENT_GROUP_SUGGESTION_MODEL") or _config("TAGGING_MODEL") or "Bielik-11B-v3.0-Instruct"
+    return _config("CONTENT_GROUP_SUGGESTION_MODEL") or _config("TAGGING_MODEL") or DEFAULT_LLM_MODEL
 
 
 def active_topic_catalog(session) -> list[dict]:

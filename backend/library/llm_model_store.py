@@ -54,7 +54,7 @@ class ModelEntry:
 # ``verified`` False = id/price/quality not yet checked by a human.
 SEED_MODELS: tuple[ModelEntry, ...] = (
     ModelEntry("Bielik-11B-v3.0-Instruct", "Bielik 11B v3.0 (CloudFerro)", "cloudferro", verified=True,
-               context_length=32768),
+               status="deprecated", retires_on=datetime.date(2026, 12, 31), context_length=32768),
     # Direct OpenAI and Google Vertex models are hidden (migration f6b1a9c4d7e2): spending is kept to OpenRouter and
     # CloudFerro for now. ``PATCH /llm_models/<id>`` with ``status: active`` brings one back.
     ModelEntry("gpt-4o-mini", "GPT-4o mini (OpenAI)", "openai", verified=True, status="retired",
@@ -74,6 +74,9 @@ SEED_MODELS: tuple[ModelEntry, ...] = (
     ModelEntry("openrouter/anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5 (OpenRouter)", "openrouter", external=True),
     ModelEntry("openrouter/anthropic/claude-fable-5.2", "Claude Fable 5.2 (OpenRouter)", "openrouter", external=True),
     ModelEntry("openrouter/google/gemma-4-31b-it", "Gemma 4 31B (OpenRouter)", "openrouter", external=True),
+    # Successor of Bielik v3.0 (migration e7a3c9d15b24); last, because the database orders rows by id.
+    ModelEntry("Bielik-11B-v3.2-Instruct", "Bielik 11B v3.2 (CloudFerro)", "cloudferro", verified=True,
+               context_length=32768),
 )
 
 

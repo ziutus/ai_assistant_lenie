@@ -257,8 +257,7 @@ interface SegGroup {
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 const MODELS = [
-  "Bielik-11B-v3.0-Instruct",
-  "Bielik-4.5B-v3.0-Instruct",
+  "Bielik-11B-v3.2-Instruct",
   "gpt-4o-mini",
   "gpt-4o",
 ];

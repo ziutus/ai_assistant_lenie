@@ -56,9 +56,10 @@ from library.config_loader import load_config
 from library.db.engine import get_session
 from library.references import save_chapter_references
 from library.text_functions import detect_chapters
+from library.default_models import DEFAULT_LLM_MODEL
 
 BASE_URL = "https://twierdza.sekurak.pl"
-DEFAULT_MARKER_LLM_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_MARKER_LLM_MODEL = DEFAULT_LLM_MODEL
 # Safety cap on LLM calls per chapter (a chapter with this many *unresolved*
 # gaps has bigger problems than this script can respect blindly — abort and
 # report rather than keep spending calls).
