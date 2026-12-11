@@ -77,6 +77,9 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
   const [isOpen, setIsOpen] = React.useState(defaultOpen || !collapsible);
   const [split, setSplit] = React.useState<{ position: number; index: number; title: string; chapterType: ChapterType } | null>(null);
   const splitTrigger = React.useRef<HTMLButtonElement | null>(null);
+  const [rename, setRename] = React.useState<{ position: number; title: string } | null>(null);
+  const renameTrigger = React.useRef<HTMLButtonElement | null>(null);
+  const [chapterListUnchanged, setChapterListUnchanged] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const pending = React.useRef(false);
   const [error, setError] = React.useState("");
@@ -131,6 +134,7 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
     setEntityError(entities === null);
     setSections(data.sections);
     setHasEmbeddings(data.has_embeddings);
+    setRename(null);
     setSplit(null);
     setOpenChapters(current => new Set(data.sections.filter(section => section.position > 0).filter(section => {
       const { position } = section;
@@ -151,6 +155,7 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
       const position = Number(payload.position);
       const moving = operation === "move_chapter_boundary";
       const changingType = operation === "chapter_type";
+      const renaming = operation === "rename_chapter";
       const count = Number(payload.sentences);
       const anchorPosition = moving && count < 0 ? position - 1 : position;
       const anchorChapter = chapters.find(chapter => chapter.position === anchorPosition);
@@ -169,15 +174,21 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
         ...(changingType ? { chapterPosition: position } : {}) } : null;
       const { data } = await axios.post(base + "/" + operation, payload, { headers });
       if (changingType) setTypeChanged(true);
+      if (renaming) setChapterListUnchanged(data.chapter_list_updated === false);
       if (data.stale_analysis_runs > 0) setStale(true);
       if (data.type_conflict) setTypeConflict(data.type_conflict);
       setSplit(null);
+      setRename(null);
       await onSaved();
-      await loadSections(!moving && !changingType, moving ? [position - 1, position] : [], scrollAnchor,
+      await loadSections(!moving && !changingType && !renaming, moving ? [position - 1, position] : [], scrollAnchor,
         changingType ? { position, type: String(payload.type) } : undefined);
     });
   };
   const cancelSplit = () => { setSplit(null); splitTrigger.current?.focus(); };
+  const cancelRename = () => { setRename(null); renameTrigger.current?.focus(); };
+  const submitRename = () => {
+    if (rename && rename.title.trim()) void edit("rename_chapter", rename);
+  };
   const submitSplit = () => {
     if (split && split.title.trim()) void edit("split_chapter", {
       position: split.position, sentence_index: split.index, title: split.title, chapter_type: split.chapterType,
@@ -196,6 +207,7 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
       </p>}
       {typeChanged && <p role="status" style={{ color: "#92400e" }}>Zmieniono typ rozdziału — odśwież encje przyciskiem „Wykryj osoby, miejsca i obiekty”.</p>}
       {entityError && <small>Nie udało się pobrać encji</small>}
+      {chapterListUnchanged && <p role="status">Nie zmieniono „Chapter list” — brak jednoznacznego dopasowania tytułu.</p>}
       {error && <p role="alert">{error} <button type="button" onClick={load} disabled={busy}>Odśwież</button></p>}
       <p role="status" style={{ minHeight: "1.5em" }}>{busy ? "Przetwarzam…" : ""}</p>
       {chapters.map(section => {
@@ -208,12 +220,19 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
             const opened = event.currentTarget.open;
             setOpenChapters(current => { const next = new Set(current); if (opened) next.add(section.position); else next.delete(section.position); return next; });
             if (!opened && split?.position === section.position) setSplit(null);
+            if (!opened && rename?.position === section.position) setRename(null);
           }}
           title={<strong>#{section.position} {section.title} · {section.sentence_count} zdań</strong>}
           summaryExtra={section.type && section.type !== "TEMAT" && <span aria-label={"Typ: " + typeLabels[section.type]}
             style={{ background: typeColors[section.type], color: "#334155", borderRadius: 4, padding: "2px 6px" }}>{typeLabels[section.type]}</span>} data-chapter-position={section.position} aria-label={"Rozdział " + section.position + ": " + section.title}
           style={{ marginTop: 12, padding: 10, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <button type="button" style={cardButtonStyle} disabled={blocked}
+              onClick={event => {
+                renameTrigger.current = event.currentTarget;
+                setSplit(null);
+                setRename({ position: section.position, title: section.title });
+              }}>✎ Zmień tytuł</button>
             <select aria-label={"Typ rozdziału " + section.position} value={section.type || "TEMAT"} disabled={blocked}
               onChange={event => void edit("chapter_type", { position: section.position, type: event.target.value })}>
               {Object.entries(typeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -233,6 +252,18 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
                 }
               }}>⇣ Scal z następnym</button>}
           </div>
+          {rename?.position === section.position && <div role="group" aria-label="Zmiana tytułu rozdziału"
+            onKeyDown={event => {
+              if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (!busy) cancelRename(); }
+              if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+                event.preventDefault(); event.stopPropagation(); if (!blocked) submitRename();
+              }
+            }}>
+            <label>Tytuł rozdziału <input autoFocus maxLength={200} value={rename.title} disabled={blocked}
+              onChange={event => setRename({ ...rename, title: event.target.value })} /></label>
+            <button type="button" disabled={blocked || !rename.title.trim()} onClick={submitRename}>Zapisz</button>
+            <button type="button" disabled={busy} onClick={cancelRename}>Anuluj</button>
+          </div>}
           <details>
             <summary style={{ cursor: "pointer", fontSize: "0.85em" }}>Encje ({entityCount})</summary>
             {skipped ? <p>Rozdział pominięty w NER (typ: {typeLabels[section.type]})</p>
@@ -255,6 +286,7 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
                   {sentence.index > 1 && <SentenceButton symbol="✂" title="Podziel tutaj — to zdanie zacznie nowy rozdział"
                     label={"Podziel tutaj" + label} disabled={blocked} onClick={event => {
                       splitTrigger.current = event.currentTarget;
+                      setRename(null);
                       setSplit({ position: section.position, index: sentence.index, title: (section.title + " (cd.)").slice(0, 200), chapterType: section.type || "TEMAT" });
                     }} />}
                   {section.position >= 2 && sentence.index < section.sentence_count && <SentenceButton symbol="↑"
