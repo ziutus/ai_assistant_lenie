@@ -10,6 +10,7 @@ Integration plan: docs/ner-integration-plan.md.
 
 import logging
 import re
+from bisect import bisect_left, bisect_right
 from collections import Counter
 
 import requests
@@ -107,6 +108,62 @@ def _extend_hyphenated_span(entity: dict, window: str) -> dict:
     # The lemma keeps the same cut ("... Azji Południowo"): continue it with the hyphenated word.
     extended_lemma = lemma + tail.group(0) if lemma.casefold().endswith(words[-1].casefold()) else lemma
     return {**entity, "text": surface + tail.group(0), "lemma": extended_lemma, "end": tail.end()}
+
+
+_CITY_WORD = re.compile(r"\b[^\W\d_]+\b")
+_CITY_WORD_RUN = re.compile(r"\b[^\W\d_]+(?:[ \u00a0-][^\W\d_]+)+\b")
+_MAX_CITY_SPAN_WORDS = 5
+
+
+def _extend_multiword_city_spans(entities: list[dict], window: str) -> list[dict]:
+    """Recover whole gazetteer fragments and emit each occurrence only once."""
+    valid = {
+        index: (entity["start"], entity["end"])
+        for index, entity in enumerate(entities)
+        if isinstance(entity.get("start"), int) and isinstance(entity.get("end"), int)
+        and 0 <= entity["start"] < entity["end"] <= len(window)
+    }
+    places = {index: bounds for index, bounds in valid.items() if entities[index].get("label") in PLACE_TYPES}
+    if not places:
+        return entities
+    # Tokenize once per window; locate each span without rescanning long runs.
+    words = list(_CITY_WORD.finditer(window))
+    starts = [word.start() for word in words]
+    ends = [word.end() for word in words]
+    candidates = {}
+    checked = set()
+    for source, (span_start, span_end) in places.items():
+        first = bisect_right(starts, span_start) - 1
+        last = bisect_left(ends, span_end)
+        if first < 0 or last >= len(words) or ends[first] <= span_start or starts[last] >= span_end:
+            continue
+        # At most 14 multiword candidates for a one-word span, regardless of
+        # transcript length. Longer spans leave less room for extension.
+        for left in range(max(0, last - _MAX_CITY_SPAN_WORDS + 1), first + 1):
+            for right in range(max(last, left + 1), min(len(words), left + _MAX_CITY_SPAN_WORDS)):
+                start, end = starts[left], ends[right]
+                if (start, end) in checked:
+                    continue
+                checked.add((start, end))
+                surface = window[start:end]
+                if _CITY_WORD_RUN.fullmatch(surface) and (canonical := canonical_city_name(surface)):
+                    candidates[start, end] = (source, canonical)
+    replacements = {}
+    dropped = set()
+    selected = []
+    for (start, end), (source, canonical) in sorted(
+        candidates.items(), key=lambda item: item[0][1] - item[0][0], reverse=True,
+    ):
+        if any(start < b and a < end for a, b in selected):
+            continue
+        selected.append((start, end))
+        entity = entities[source]
+        # A complete span already has the desired extent; preserve its metadata.
+        replacements[source] = entity if valid[source] == (start, end) else {
+            **entity, "text": window[start:end], "start": start, "end": end, "lemma": canonical,
+        }
+        dropped.update(index for index, (a, b) in valid.items() if start <= a < b <= end and index != source)
+    return [replacements.get(index, entity) for index, entity in enumerate(entities) if index not in dropped]
 
 
 def _hyphenated_person_parts(surface: str) -> tuple[str, ...]:
@@ -249,7 +306,9 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
     return [
         _extend_country_span(_extend_hyphenated_span(entity, window), window)
         for window, entities in raw_windows
-        for entity in _join_hyphenated_person_spans(entities, window, corroborating)
+        for entity in _extend_multiword_city_spans(
+            _join_hyphenated_person_spans(entities, window, corroborating), window,
+        )
     ]
 
 

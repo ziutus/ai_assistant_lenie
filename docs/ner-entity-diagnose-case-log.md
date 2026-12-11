@@ -1310,7 +1310,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** spaCy nie lematyzuje obcych nazw własnych, a `NOMINATIVE_PREFERENCE_TYPES` w `ner_client.py` działa tylko dla nazw wielowyrazowych (`len(surface.split()) >= 2`), więc nic nie sprowadza jednowyrazowego „Bundestagu” do mianownika. Brak nowego mechanizmu do dopisania: pojedyncza nazwa, bez heurystyki.
 - **Poprawka:** dane — `PATCH /organizations/2101` (`canonical_name` „Bundestag”, stara forma zostaje aliasem; zmiana nazwy przepisuje encje w obu dokumentach) i aliasy odmian.
 - **Test regresyjny:** brak (bez zmiany kodu); przypadek opisany tu.
-- **Status:** diagnoza gotowa, dane do naprawy na NAS (wymagają klucza serwisowego).
+- **Status:** naprawione na NAS (organizacja 2101 → „Bundestag” z aliasami), zweryfikowane 2026-12-09.
 
 ### E096 — „Saksonii Anhalt” rozbite na „Saksonia” i „Anhalt” (dok. #11326, 2026-12-09)
 
@@ -1319,9 +1319,9 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Zdanie źródłowe:** „Otóż AfD idzie po władzę w Saksonii Anhalt.” oraz „…po zwycięstwie w Saksonii-Anhalt AfD ogłosiła głosowanie…”
 - **Objaw:** encja 48920 `placeName` „Saksonia” (6 wzmianek, geokodowana na Saksonię, Sachsen) i 48964 „Anhalt” (2 wzmianki, `resolved=false` w `geocode_cache`) zamiast jednego miejsca Saksonia-Anhalt. Klasyfikator kontekstu: oba `place/high`.
 - **Przyczyna źródłowa:** ani `city_gazetteer`, ani `region_gazetteer` nie mają niemieckich landów, więc każdy człon jest geokodowany osobno. Wzorzec `sakson* anhalt*` sprawdzony lokalnie: dopasowuje „Saksonii Anhalt”, „Saksonii-Anhalt” i „Saksonia-Anhalt”, ale nie same człony.
-- **Poprawka:** dane — wpis `POST /ner_gazetteer` (`kind=city`, `name_pl` „Saksonia-Anhalt”, `patterns` `sakson* anhalt*`, `source_document_id` 11326), odświeżenie NER; kod dopiero, jeśli spaCy poda człony jako osobne spany i wpis nie scali ich bez zmian.
-- **Test regresyjny:** brak na tym etapie (poprawka danych); zostanie dodany, jeśli potrzebna będzie zmiana kodu.
-- **Status:** diagnoza gotowa, dane do naprawy na NAS (wymagają klucza serwisowego); wynik odświeżenia NER niezweryfikowany.
+- **Poprawka:** dane — wpis `POST /ner_gazetteer` (`kind=city`, `name_pl` „Saksonia-Anhalt”, `patterns` `sakson* anhalt*`, `source_document_id` 11326). Po odświeżeniu NER miejsca nadal były rozbite: przy pisowni ze spacją spaCy daje dwa spany, przy pisowni z myślnikiem tylko „Saksonii”. Kod — `ner_client._extend_multiword_city_spans()`: wieloczłonowa nazwa z gazetteera znaleziona w tekście wokół spanu miejsca (do 5 słów) tworzy jedną encję.
+- **Test regresyjny:** `tests/unit/test_ner_client_multiword_city_span.py` (zdania z dokumentu).
+- **Status:** kod gotowy; po wdrożeniu wymaga odświeżenia NER dokumentu 11326.
 
 ### E097 — „Zygmunt” / „Zygmunda” jako osobne osoby obok „Ulrich Sigmund” (dok. #11326, 2026-12-09)
 
@@ -1332,4 +1332,4 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** formy „Zygmunt” i „Sigmund” nie dzielą nazwiska w rozumieniu `find_document_person()` (porównuje ostatnie tokeny z tolerancją końcówki do 3 liter), a polskie „Zygmunt” to egzonim, którego nie wolno sprowadzać regułą globalną (Zygmunt Solorz, osoba 223).
 - **Poprawka:** dane — `POST /document/11326/persons/merge` (obie formy do „Ulrich Sigmund”), tylko w tym dokumencie. Poprawna pisownia osoby 1807 to „Ulrich Siegmund” („Sigmund” to transkrypcja STT): [biografia na stronie Landtagu Saksonii-Anhalt](https://www.landtag.sachsen-anhalt.de/landtag/abgeordnete/abgeordnetensuche/biografien/abgeordneter/ulrich-siegmund) — poprawka rejestru: `PATCH /persons/1807`.
 - **Test regresyjny:** brak (bez zmiany kodu).
-- **Status:** diagnoza gotowa, propozycja czeka na zgodę użytkownika.
+- **Status:** na NAS scalono formy „Zygmunt”/„Zygmunda” do „Ulrich Sigmund” i poprawiono nazwę osoby 1807 na „Ulrich Siegmund”; formy „Sigmund”/„Sigmunda” do scalenia po odświeżeniu NER.
