@@ -1344,3 +1344,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** kod — aliasy z 2+ słowami dopasowywane jak nazwa kanoniczna (`_matches_person_names()`, także w `person_link_for_mention()`); dane — scalenie wiersza i odrzucenie błędnego linku.
 - **Test regresyjny:** `tests/unit/test_person_registry.py` (`test_multiword_alias_*`, `test_alias_surname_resolves_without_network`).
 - **Status:** kod gotowy do wdrożenia.
+
+### E099 — „Meklemburgii-Pomorzu Przednim” jako dwa miejsca (dok. #11326, 2026-12-11)
+
+- **Typ encji:** placeName / geogName.
+- **Kategoria:** wieloczłonowa nazwa spoza słownika miast.
+- **Zdanie źródłowe:** „…mieliśmy dwa tygodnie później porażkę też w Meklemburgii-Pomorzu Przednim…”.
+- **Objaw:** dwa miejsca, „Meklemburgia” i nieodmienione „Pomorzu Przednim” (bez geokodu).
+- **Przyczyna źródłowa:** NER dzieli nazwę na łączniku; `_extend_multiword_city_spans()` scala tylko nazwy z gazetteera, a tej nie było.
+- **Poprawka:** dane — wpisy `kind=city` (`POST /ner_gazetteer`) dla Meklemburgii-Pomorza Przedniego, Nadrenii Północnej-Westfalii, Nadrenii-Palatynatu i Badenii-Wirtembergii; odświeżenie NER.
+- **Test regresyjny:** mechanizm pokryty w `tests/unit/test_ner_client_multiword_city_span.py` (E096).
+- **Status:** zweryfikowane na NAS — jedno miejsce „Meklemburgia-Pomorze Przednie”.
