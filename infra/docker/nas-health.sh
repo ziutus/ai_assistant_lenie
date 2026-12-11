@@ -421,6 +421,26 @@ else
     fi
 fi
 
+# Query the configured PostgreSQL database through the backend container; never fetch provider catalogs here.
+hdr "Modele LLM"
+MODEL_WARNINGS=$(nas_ssh "D='${NAS_DOCKER}'; [ -x \"\$D\" ] || D=docker; \$D exec lenie-ai-server /app/.venv/bin/python -c '
+from library.db.engine import get_session
+from library.llm_catalog_monitor import alerts
+with get_session() as session:
+    for alert in alerts(session):
+        if alert[\"kind\"] in (\"retiring\", \"missing\"):
+            print(alert[\"kind\"], alert[\"provider\"], alert[\"model_id\"], alert.get(\"deprecation_date\", \"\"))
+'" 2>/dev/null)
+if [ "$?" -ne 0 ]; then
+    warn "Nie udało się sprawdzić modeli LLM w bazie"
+elif [ -n "$MODEL_WARNINGS" ]; then
+    while IFS= read -r model_warning; do
+        warn "Model LLM wymaga uwagi: ${model_warning}"
+    done <<<"$MODEL_WARNINGS"
+else
+    ok "Brak wycofywanych lub brakujących modeli LLM"
+fi
+
 # --- Logi backendu (opcjonalnie) ---
 if [ "$DO_LOGS" = true ] && nas_ssh 'echo ok' >/dev/null 2>&1; then
     hdr "Ostatnie logi backendu"

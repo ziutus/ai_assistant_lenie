@@ -21,6 +21,10 @@ HEARTBEAT_PATH = "/tmp/lenie-worker-heartbeat"
 
 
 def execute(session, job: Job, *, storage=None, work_dir: str = "/app/work") -> dict:
+    if job.type == "model_catalog_check":
+        from library.llm_catalog_monitor import check_catalogs
+
+        return check_catalogs(session)
     if job.type == "retention_sweep":
         from library.llm_usage.payloads import delete_expired_llm_payloads
         from library.browse_events import delete_expired_browse_events
@@ -124,7 +128,7 @@ def scheduler(session, now: dt.datetime) -> None:
     for task in session.scalars(select(ScheduledTask)).all():
         if not task.enabled or not _is_due(task, now):
             continue
-        if task.id in {"feed_daily", "retention_sweep"}:
+        if task.id in {"feed_daily", "retention_sweep", "model_catalog_check"}:
             local = now.astimezone(ZoneInfo(task.timezone))
             enqueue(session, task.id, idempotency_key=f"{task.id}:{local.date().isoformat()}")
         elif task.id == "legacy_aws_pull":
@@ -211,7 +215,7 @@ def main() -> int:
     parser.add_argument("--healthcheck", action="store_true")
     parser.add_argument(
         "--types",
-        default="feed_check,feed_check_all,feed_auto_import,feed_daily,content_group_suggest,entity_enrichment,channel_auto_analysis,obsidian_reimport,tool_candidate_detect,retention_sweep,whatsapp_sync,whatsapp_groups_sync",
+        default="feed_check,feed_check_all,feed_auto_import,feed_daily,content_group_suggest,entity_enrichment,channel_auto_analysis,obsidian_reimport,tool_candidate_detect,retention_sweep,model_catalog_check,whatsapp_sync,whatsapp_groups_sync",
         help="comma-separated job types handled by this worker",
     )
     parser.add_argument("--scheduler", action="store_true")

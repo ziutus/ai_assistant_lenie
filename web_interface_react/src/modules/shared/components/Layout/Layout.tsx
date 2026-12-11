@@ -1,3 +1,4 @@
+import { ModelCatalogWarning } from "../../pages/llmModels";
 import React from "react";
 import classes from "./layout.module.css";
 import { lenie_version } from "../../constants/variables";
@@ -205,6 +206,9 @@ const SideNavigation = ({ isMenuOpen, closeMenuOnMobile }: SideNavigationProps) 
         >
           Information Sources
         </NavLink>
+        <NavLink to="/llm-models" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
+          Modele LLM
+        </NavLink>
         <NavLink
           to="/llm-costs"
           className={({ isActive }) => isActive ? classes.activeLink : classes.link}
@@ -309,6 +313,7 @@ const Layout = ({ children }: LayoutProps) => {
             />
             <div className={classes.content}>
                 <DependencyWarning />
+                <ModelCatalogWarning />
                 {children}
                 <footer className={classes.footer}>Lenie · frontend v{lenie_version}</footer>
             </div>

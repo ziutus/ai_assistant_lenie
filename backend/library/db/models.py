@@ -466,7 +466,7 @@ class Job(Base):
     initiated_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     idempotency_key: Mapped[str | None] = mapped_column(String(255), unique=True)
     __table_args__ = (
-        CheckConstraint("type IN ('feed_check','feed_check_all','feed_auto_import','feed_daily','content_group_suggest','document_prepare','entity_enrichment','legacy_aws_pull','obsidian_reimport','tool_candidate_detect','retention_sweep','whatsapp_sync','whatsapp_groups_sync')", name="ck_jobs_type"),
+        CheckConstraint("type IN ('feed_check','feed_check_all','feed_auto_import','feed_daily','content_group_suggest','document_prepare','entity_enrichment','legacy_aws_pull','obsidian_reimport','tool_candidate_detect','retention_sweep','model_catalog_check','whatsapp_sync','whatsapp_groups_sync')", name="ck_jobs_type"),
     )
 
 
@@ -5392,3 +5392,33 @@ class DocumentOfficeMention(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     updated_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class LlmCatalogProvider(Base):
+    """Successful baseline and latest check outcome, independent for each provider."""
+
+    __tablename__ = "llm_catalog_providers"
+    provider: Mapped[str] = mapped_column(String(50), primary_key=True)
+    baseline_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
+    last_checked_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
+    last_success_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class LlmCatalogModel(Base):
+    """Observed provider catalog; prices are per million tokens."""
+
+    __tablename__ = "llm_catalog_models"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(String(50), nullable=False)
+    model_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    first_seen_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
+    last_seen_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
+    missing_since: Mapped[datetime.datetime | None] = mapped_column(DateTime)
+    deprecation_date: Mapped[datetime.date | None] = mapped_column(Date)
+    input_price_per_million: Mapped[decimal.Decimal | None] = mapped_column(Numeric(12, 6))
+    output_price_per_million: Mapped[decimal.Decimal | None] = mapped_column(Numeric(12, 6))
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    context_length: Mapped[int | None] = mapped_column(Integer)
+    acknowledged_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
+    __table_args__ = (UniqueConstraint("provider", "model_id", name="uq_llm_catalog_provider_model"),)

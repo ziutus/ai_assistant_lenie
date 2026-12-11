@@ -75,3 +75,5 @@ What stays in code, on purpose:
   - *Rows are not in git.* Back them up with the database; `GET /llm_models` is the export.
 - **Not in this change:** the React page that lists the models and warns about `retires_on` (the REST API is
   enough for a skill or curl), and moving adapter capabilities into the table.
+
+The catalog-monitor follow-up is complete: daily CloudFerro/OpenRouter snapshots detect retirement, disappearance and price changes, with a React model page, shared warning banner and NAS health warnings.

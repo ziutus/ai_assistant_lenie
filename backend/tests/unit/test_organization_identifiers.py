@@ -106,7 +106,7 @@ def test_migration_head_and_model():
     from alembic.script import ScriptDirectory
     from sqlalchemy import UniqueConstraint
     script = ScriptDirectory(str(Path(__file__).parents[2] / "alembic"))
-    assert script.get_heads() == ["e7a3c9d15b24"]
+    assert script.get_heads() == ["f8b2d6a4c901"]
     assert script.get_revision("e4b8c2a79061").down_revision == "d91f7a6b203e"
     assert script.get_revision("c82e6f904ab1").down_revision == "a7d3c5e9b214"
     table = OrganizationIdentifier.__table__
