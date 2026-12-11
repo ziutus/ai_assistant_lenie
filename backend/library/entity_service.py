@@ -237,6 +237,13 @@ def _add_country_waters(groups: dict[tuple[str, str], dict], text: str, raw: lis
     _merge_place_mentions(groups, detect_country_waters(text, raw))
 
 
+def _add_person_mentions(groups: dict[tuple[str, str], dict], text: str, raw: list[dict]) -> None:
+    """Supplement missing full person names and absorb overlapping NER fragments."""
+    from library.person_mention_gazetteer import merge_person_mentions
+
+    merge_person_mentions(groups, text, raw)
+
+
 def _merge_place_mentions(groups: dict[tuple[str, str], dict], mentions: dict) -> None:
     """Merge supplemental counts and surface variants into existing or new places."""
     for name, surfaces in mentions.items():
@@ -837,6 +844,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # "obwód kaliningradzki", "przesmyk suwalski"): a closed, text-grounded list.
         _add_place_mentions(groups, text, raw)
         _add_country_waters(groups, text, raw)
+        _add_person_mentions(groups, text, raw)
         _extend_places_to_registry_names(session, groups, text, raw)
         _add_named_events(session, groups, text)
         _add_named_vessels(groups, text)

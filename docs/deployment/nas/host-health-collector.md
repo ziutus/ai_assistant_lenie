@@ -77,7 +77,7 @@ healthcheck stays green.
 | `host_health_stale` | `collected_at` older than `HOST_HEALTH_MAX_AGE_SECONDS` (collector stopped) |
 | `load_1_high` | `load_1 > WORKER_LOAD_1_MAX` |
 | `memory_low` | `mem_available_bytes < WORKER_MEM_AVAILABLE_MIN_BYTES` |
-| `swap_high` | `swap_used_bytes > WORKER_SWAP_USED_MAX_BYTES` |
+| `swap_high` | `swap_used_bytes > WORKER_SWAP_USED_MAX_BYTES` AND `mem_available_bytes < WORKER_SWAP_IGNORE_MEM_AVAILABLE_BYTES` |
 | `iowait_high` | `iowait_percent > WORKER_IOWAIT_MAX_PERCENT` |
 | `disk_temperature_high` | any value in `disk_temperatures_c > WORKER_DISK_TEMP_MAX_C` |
 
@@ -184,6 +184,7 @@ these in Vault (`secret/lenie/dev`) with
 | `WORKER_LOAD_1_MAX` | `2.5` | TS-453Be has 4 cores. Observed idle baseline is load ~1.8–2.2 with brief spikes past 2.5 (QTS services, Drive Analyzer, QuFirewall), so the `2.5` default is borderline — watch a few snapshots and set this to ~`3.5` so only real contention defers a claim. |
 | `WORKER_MEM_AVAILABLE_MIN_BYTES` | `2147483648` | 2 GiB |
 | `WORKER_SWAP_USED_MAX_BYTES` | `268435456` | 256 MiB |
+| `WORKER_SWAP_IGNORE_MEM_AVAILABLE_BYTES` | `3758096384` | 3.5 GiB; przy co najmniej tylu bajtach dostępnej RAM swap nie blokuje zadań |
 | `WORKER_IOWAIT_MAX_PERCENT` | `15` | |
 | `WORKER_DISK_TEMP_MAX_C` | `55` | |
 | `HOST_ADMISSION_THROTTLE_SECONDS` | `60` | sleep between deferred claim attempts |

@@ -1355,3 +1355,47 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** dane — wpisy `kind=city` (`POST /ner_gazetteer`) dla Meklemburgii-Pomorza Przedniego, Nadrenii Północnej-Westfalii, Nadrenii-Palatynatu i Badenii-Wirtembergii; odświeżenie NER.
 - **Test regresyjny:** mechanizm pokryty w `tests/unit/test_ner_client_multiword_city_span.py` (E096).
 - **Status:** zweryfikowane na NAS — jedno miejsce „Meklemburgia-Pomorze Przednie”.
+
+### E100 — „Xi Jinpingiem” niewykryty jako osoba (dok. #11329, 2026-12-11)
+
+- **Typ encji:** persName.
+- **Kategoria:** nazwa pominięta przez spaCy (nowa w taksonomii dla osób).
+- **Zdanie źródłowe:** „…trzy tygodnie po spotkaniu Trumpa z prezydentem Rosji Putinem podczas trójstronnego szczytu z Xi Jinpingiem w Shenzhen…”
+- **Objaw:** brak Xi Jinpinga na liście osób.
+- **Przyczyna źródłowa:** `pl_core_news_lg` oznacza „Xi” jako przymiotnik i w tym zdaniu nie zwraca żadnej encji (w krótszych tylko „Jinpingiem”).
+- **Poprawka:** kod — zamknięta lista form w `library/person_mention_gazetteer.py`, scalana w `entity_service._add_person_mentions()`.
+- **Test regresyjny:** `tests/unit/test_person_mention_gazetteer.py`, `TestPersonMentionSupplement` w `test_entity_service.py`.
+- **Status:** kod gotowy do wdrożenia.
+
+### E101 — portal „Axios” jako osoba i bez przypisania źródła (dok. #11329, 2026-12-11)
+
+- **Typ encji:** persName → orgName.
+- **Kategoria:** nazwa medium jako osoba; wzorzec cytowania źródła.
+- **Zdanie źródłowe:** „O niedawnej wizycie Patela donosił wcześniej portal Axios.” oraz „…Axios, zresztą powołując się na cztery źródła, informuje o wizycie…”
+- **Objaw:** brak „Axios” wśród organizacji i cytowanych źródeł.
+- **Przyczyna źródłowa:** spaCy taguje `persName`, klasyfikator kontekstu usuwa jako „nie osobę”; `extract_ner_cited_sources()` nie znał wzorców „donosił … portal X” ani „X, zresztą powołując się na”.
+- **Poprawka:** oba — `POST /ner_corrections` (persName „Axios” → orgName, globalnie); dwie reguły w `library/information_provenance.py`.
+- **Test regresyjny:** `tests/unit/test_information_provenance.py`.
+- **Status:** dane poprawione na NAS, kod gotowy do wdrożenia.
+
+### E102 — „OSINT” jako organizacja, błąd STT w nazwie konferencji (dok. #11329, 2026-12-11)
+
+- **Typ encji:** orgName / placeName; eventName.
+- **Kategoria:** skrót pojęcia jako encja; dane, nie kod.
+- **Zdanie źródłowe:** zdania z „OSINT” (metoda wywiadu) i „Regan National Defense Forum” (transkrypcja).
+- **Objaw:** „OSINT” wśród organizacji i miejsc; konferencja niewykryta.
+- **Przyczyna źródłowa:** błędy spaCy i transkrypcji.
+- **Poprawka:** dane — `POST /ner_exclusions` (OSINT orgName i placeName), usunięcie wierszy i pustej organizacji; `POST /transcript_corrections/apply` (Reagan); `add_mention` jako `eventName`.
+- **Test regresyjny:** brak (czysto danowa poprawka).
+- **Status:** naprawione na NAS.
+
+### E103 — „Patel” i „Kash Patel” jako dwie osoby (dok. #11329, 2026-12-11)
+
+- **Typ encji:** persName.
+- **Kategoria:** stan operacyjny, nie błąd NER: zadanie wzbogacania nie wystartowało.
+- **Zdanie źródłowe:** „O niedawnej wizycie Patela donosił wcześniej portal Axios.”
+- **Objaw:** dwa wiersze „Patel” (12) i „Kash Patel” (3), bez powiązania z rejestrem.
+- **Przyczyna źródłowa:** admission gate przez 3 h odrzucał wszystkie zadania z powodem `swap_high` (810 MB nieaktywnych stron przy ~4 GB wolnej RAM; ~735 MB należało do `lenie-ner-service`), więc `merge_entities_of_same_person()` nie ruszyło.
+- **Poprawka:** restart `lenie-ner-service`; kod — `swap_high` blokuje tylko przy `mem_available` < `WORKER_SWAP_IGNORE_MEM_AVAILABLE_BYTES` (`library/host_admission.py`); potem odświeżenie NER.
+- **Test regresyjny:** `tests/unit/test_host_admission.py`.
+- **Status:** kod gotowy do wdrożenia.

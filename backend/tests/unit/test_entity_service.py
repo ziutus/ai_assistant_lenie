@@ -845,6 +845,22 @@ class TestPlaceMentionSupplement:
         assert groups == {("placeName", "Warszawa"): {"count": 1, "variants": ["Warszawie"]}}
 
 
+class TestPersonMentionSupplement:
+    @pytest.mark.parametrize("raw", [[], [{"text": "Jinpingiem", "label": "persName", "lemma": "Jinping"}]])
+    def test_refresh_includes_missed_person(self, raw):
+        text = (
+            "Nastąpiło to, warto odnotować, trzy tygodnie po spotkaniu Trumpa z prezydentem Rosji Putinem podczas "
+            "trójstronnego szczytu z Xi Jinpingiem w Shenzhen"
+        )
+        session = _session_with_exclusions([])
+        raw = [*raw, {"text": "Shenzhen", "label": "placeName", "lemma": "Shenzhen"}]
+        with patch("library.entity_service.extract_entities", return_value=raw):
+            rows = refresh_document_entities(session, 11329, text)
+        persons = [row for row in rows if row.entity_type == "persName"]
+        assert [(row.entity_text, row.mention_count) for row in persons] == [("Xi Jinping", 1)]
+        assert "Xi Jinpingiem" in persons[0].variants
+
+
 class TestOrganizationMerging:
     """docs/adr/adr-038-organization-registry-global-aliases.md reference case: doc 9267, Interia/Interii."""
 

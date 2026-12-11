@@ -38,6 +38,7 @@ class HostAdmissionGate:
         self.load_max = float(config.get("WORKER_LOAD_1_MAX", 2.5))
         self.mem_min = int(config.get("WORKER_MEM_AVAILABLE_MIN_BYTES", 2 * GiB))
         self.swap_max = int(config.get("WORKER_SWAP_USED_MAX_BYTES", 256 * MiB))
+        self.swap_ignore_mem = int(config.get("WORKER_SWAP_IGNORE_MEM_AVAILABLE_BYTES", 7 * GiB // 2))
         self.iowait_max = float(config.get("WORKER_IOWAIT_MAX_PERCENT", 15))
         self.temp_max = float(config.get("WORKER_DISK_TEMP_MAX_C", 55))
         self.throttle_seconds = int(config.get("HOST_ADMISSION_THROTTLE_SECONDS", 60))
@@ -59,7 +60,11 @@ class HostAdmissionGate:
             checks = (
                 (float(data.get("load_1", 0)) > self.load_max, "load_1_high"),
                 (int(float(data.get("mem_available_bytes", 0))) < self.mem_min, "memory_low"),
-                (int(float(data.get("swap_used_bytes", 0))) > self.swap_max, "swap_high"),
+                (
+                    int(float(data.get("swap_used_bytes", 0))) > self.swap_max
+                    and int(float(data.get("mem_available_bytes", 0))) < self.swap_ignore_mem,
+                    "swap_high",
+                ),
                 (float(data.get("iowait_percent", 0)) > self.iowait_max, "iowait_high"),
                 (
                     max((float(value) for value in data.get("disk_temperatures_c") or []), default=0.0) > self.temp_max,

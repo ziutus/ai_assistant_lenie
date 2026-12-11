@@ -350,8 +350,9 @@ else
             [ "$HH_MEM_MB" -lt 2048 ] && warn "mem_available ${HH_MEM_MB} MB (<2048) - admission gate blokuje claim (memory_low)" \
                                       || info "mem_available ${HH_MEM_MB} MB"
         fi
-        [ -n "${HH_SWAP:-}" ] && [ "$(( HH_SWAP / 1048576 ))" -gt 256 ] && \
-            warn "swap ${HH_SWAP} B wg snapshotu (>256 MB) - admission gate blokuje claim (swap_high)"
+        [ -n "${HH_SWAP:-}" ] && [ "$(( HH_SWAP / 1048576 ))" -gt 256 ] && [ -n "${HH_MEM:-}" ] && \
+            [ "$(( HH_MEM / 1048576 ))" -lt 3584 ] && \
+            warn "swap ${HH_SWAP} B (>256 MB) przy mem_available <3584 MB - admission gate blokuje claim (swap_high)"
         [ -n "${HH_TEMPS:-}" ] && { [ "$HH_TEMPS" -gt 55 ] && warn "temp. dysku ${HH_TEMPS}C (>55)" || ok "temp. dysku max ${HH_TEMPS}C"; }
     fi
 
