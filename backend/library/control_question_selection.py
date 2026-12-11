@@ -21,10 +21,11 @@ from library.config_loader import load_config
 from library.db.models import ControlQuestion, DocumentControlAnswer
 from library.llm_usage.report import usage_report
 from library.timeline_events import _chapters_for_document, _complete_array_prefix
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_CONTROL_QUESTIONS_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_CONTROL_QUESTIONS_MODEL = DEFAULT_LLM_MODEL
 MAX_FRAGMENT_CHARS = 8_000
 # Keeps the router prompt small even when a document carries many geopolitical tags.
 MAX_QUESTIONS_PER_CALL = 40

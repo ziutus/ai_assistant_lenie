@@ -312,3 +312,15 @@ class TestRoutingByAllowlist:
         monkeypatch.setattr(llm_model_store, "provider_of", MagicMock(side_effect=AssertionError("table consulted")))
         with patched_sherlock(), patched_recorder():
             ai_ask("q", model="Bielik-11B-v3.0-Instruct")
+
+
+@pytest.mark.parametrize("model,operation,expected", [
+    ("Bielik-11B-v3.2-Instruct", "relation_extraction", 0.2),
+    ("Bielik-11B-v3.2-Instruct", "ai_ask", None),
+    ("Bielik-11B-v3.0-Instruct", "relation_extraction", None),
+])
+def test_repetition_penalty_only_for_v32_relation_extraction(model, operation, expected):
+    response = AiResponse(query="q", model=model)
+    with patch("library.api.cloudferro.sherlock.sherlock.sherlock_get_completion", return_value=response) as call:
+        ai_ask("q", model=model, operation=operation)
+    assert call.call_args.kwargs.get("frequency_penalty") == expected

@@ -180,19 +180,26 @@ groups:
         default: "false"
         example: "false"
         used_by: [docker, local]
+      LLM_DEFAULT_MODEL:
+        description: "Default LLM of every text task without its own key (library/default_models.py); needs its llm_models and llm_pricing rows; restart backend and workers after a change"
+        type: config
+        required: false
+        default: "Bielik-11B-v3.2-Instruct"
+        example: "Bielik-11B-v3.2-Instruct"
+        used_by: [docker, local]
       INTENT_PARSER_MODEL:
         description: "LLM model for intent classification (Bielik default, fallback: gpt-4o-mini)"
         type: config
         required: false
-        default: "Bielik-11B-v3.0-Instruct"
-        example: "Bielik-11B-v3.0-Instruct"
+        default: "Bielik-11B-v3.2-Instruct"
+        example: "Bielik-11B-v3.2-Instruct"
         used_by: [docker, local]
       TAGGING_MODEL:
         description: "LLM model for article thematic tagging and country extraction (library/article_tagging.py)"
         type: config
         required: false
-        default: "Bielik-11B-v3.0-Instruct"
-        example: "Bielik-11B-v3.0-Instruct"
+        default: "Bielik-11B-v3.2-Instruct"
+        example: "Bielik-11B-v3.2-Instruct"
         used_by: [local]
       NER_SERVICE_URL:
         description: "Internal NER microservice base URL (ner_service/, spaCy pl_core_news_lg; library/ner_client.py)"

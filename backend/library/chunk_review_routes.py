@@ -44,6 +44,7 @@ from library.db.models import (
     DocumentRemovedLine, DocumentTopicSection,
     Document, DocumentEmbedding,
 )
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -528,7 +529,7 @@ def analyze_document_chunks(doc_id: int):
     """Start an async chunk analysis run for an existing document.
 
     Body (JSON, all optional):
-        model        — LLM model name (default: Bielik-11B-v3.0-Instruct)
+        model        — LLM model name (default: library.default_models.DEFAULT_LLM_MODEL)
         chunk_size   — max chars per chunk (default: 5000)
         no_synthesis — skip final synthesis step (default: false)
         mode         — "transcript" (default) or "article"
@@ -543,7 +544,7 @@ def analyze_document_chunks(doc_id: int):
     from library.document_analysis_service import ANALYSIS_MODES
 
     data = request.get_json(silent=True) or {}
-    model = data.get("model", "Bielik-11B-v3.0-Instruct")
+    model = data.get("model", DEFAULT_LLM_MODEL)
     chunk_size = int(data.get("chunk_size", 5000))
     no_synthesis = bool(data.get("no_synthesis", False))
     mode = data.get("mode", "transcript")
@@ -2987,7 +2988,7 @@ def enrich_document_stage(doc_id: int):
         return jsonify({"status": "error", "message": "model must be a string"}), 400
     if not model:
         run = _latest_run_for_document(session, doc_id)
-        model = run.model if run else "Bielik-11B-v3.0-Instruct"
+        model = run.model if run else DEFAULT_LLM_MODEL
 
     try:
         if stage == "events":

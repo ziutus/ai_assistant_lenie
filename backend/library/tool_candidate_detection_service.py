@@ -33,11 +33,12 @@ from library.ai import ai_ask
 from library.config_loader import load_config
 from library.db.models import Document, Job, Tool, ToolCandidate, ToolRecommendation, ToolRecommendationEvidence
 from library.job_queue import heartbeat
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
 TOOL_CANDIDATE_DETECT = "tool_candidate_detect"
-DEFAULT_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_MODEL = DEFAULT_LLM_MODEL
 DEFAULT_BATCH_LIMIT = 20
 # Candidate pool fetched before the Python-side priority sort -- bounded so
 # a huge mailing archive never turns one job invocation into a full-table scan.

@@ -7,10 +7,11 @@ pick another one per request, or save a different household default.
 """
 
 from library import app_settings
+from library.default_models import DEFAULT_LLM_MODEL
 
 TASK = "chapter_analysis"  # model allowlist of library/llm_model_registry.py
 SETTING_KEY = "chapter_analysis_model"  # household default in app_settings
-DEFAULT_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_MODEL = DEFAULT_LLM_MODEL
 
 
 def default_model(session) -> str | None:

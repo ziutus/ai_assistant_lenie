@@ -15,10 +15,11 @@ from library.config_loader import load_config
 from library.db.models import DocumentEvent, NerTemporalCandidate
 from library.llm_usage.report import combine_usage_reports, usage_report
 from library.text_functions import detect_chapters
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TIMELINE_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_TIMELINE_MODEL = DEFAULT_LLM_MODEL
 MAX_FRAGMENT_CHARS = 10_000
 
 # Genitive/locative forms come from the article text ("w lutym 2024 r."); the

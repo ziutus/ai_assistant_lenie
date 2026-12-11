@@ -1,6 +1,7 @@
 from openai import OpenAI
 from library.config_loader import load_config
 from library.models.ai_response import AiResponse
+from library.default_models import BIELIK_MODEL
 
 
 # The SDK default can wait roughly 15 minutes after a lost upstream connection.
@@ -9,12 +10,13 @@ from library.models.ai_response import AiResponse
 REQUEST_TIMEOUT_S = 90.0
 
 
-def sherlock_get_completion(prompt: str, model: str = "Bielik-11B-v3.0-Instruct",
+def sherlock_get_completion(prompt: str, model: str = BIELIK_MODEL,
                             max_tokens=1000, temperature: float = 0.1,
                             system_prompt: str | None = None,
                             response_format: dict | None = None,
                             image_base64: str | None = None,
-                            image_media_type: str = "image/jpeg") -> AiResponse:
+                            image_media_type: str = "image/jpeg",
+                            frequency_penalty: float | None = None) -> AiResponse:
     """One chat completion against CloudFerro Sherlock.
 
     system_prompt is sent as a separate system-role message, never
@@ -50,6 +52,8 @@ def sherlock_get_completion(prompt: str, model: str = "Bielik-11B-v3.0-Instruct"
     extra_args = {}
     if response_format is not None:
         extra_args["response_format"] = response_format
+    if frequency_penalty is not None:
+        extra_args["frequency_penalty"] = frequency_penalty
 
     chat_response = client.chat.completions.create(
         model=model,

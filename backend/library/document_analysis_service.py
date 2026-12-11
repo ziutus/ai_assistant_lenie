@@ -18,11 +18,12 @@ from typing import Callable
 from library.db.models import (
     DocumentAnalysisRun, DocumentChunk, DocumentTopicSection, Document,
 )
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
 CHUNK_CHARS = 5_000
-DEFAULT_ANALYSIS_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_ANALYSIS_MODEL = DEFAULT_LLM_MODEL
 ANALYSIS_MODELS = [DEFAULT_ANALYSIS_MODEL, f"arklabs/{DEFAULT_ANALYSIS_MODEL}"]
 # mode: transcript (YouTube STT — speakers, fillers, verbatim rewrite)
 #       article    (clean markdown/text — header-based split, classify+summarize only)

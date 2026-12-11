@@ -73,10 +73,11 @@ from library.whatsapp_parser import (  # noqa: E402
     parse_meta_timestamp as _parse_meta_timestamp,
     resolve_phone_sender,
 )
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger("whatsapp_neighbor_profiles")
 
-DEFAULT_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_MODEL = DEFAULT_LLM_MODEL
 
 _PROFILE_SHAPE = """{
   "zawod_lub_branza": {"wartosc": "...", "zrodlo": "DD.MM.RRRR, GG:MM"} albo null,

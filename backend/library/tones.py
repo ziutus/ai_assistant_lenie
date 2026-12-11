@@ -20,10 +20,11 @@ from library.config_loader import load_config
 from library.db.models import DocumentTone
 from library.llm_usage.report import usage_report
 from library.timeline_events import _chapters_for_document
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TONE_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_TONE_MODEL = DEFAULT_LLM_MODEL
 MAX_FRAGMENT_CHARS = 8_000  # one model call; a longer chapter is split (``chapter_fragments``), never cut
 DOMINANT_SENTIMENT_SHARE = 0.7  # share of the text one sentiment needs, else the chapter is "mieszane"
 MAX_SECONDARY_EMOTIONS = 2
