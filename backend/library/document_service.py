@@ -15,7 +15,6 @@ import uuid
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from library.config_loader import load_config
@@ -143,7 +142,7 @@ class DocumentService:
         doc.note = note
         doc.title = title
         doc.language = language
-        doc.paywall = paywall or self._is_paywalled_spotify_show(url, byline)
+        doc.paywall = paywall
         doc.requires_login = (
             url_type in {"social_media_post", "email"} if requires_login is None else bool(requires_login)
         )
@@ -190,21 +189,6 @@ class DocumentService:
 
         logger.info("Successfully saved document to database with ID: %s", doc.id)
         return doc
-
-    def _is_paywalled_spotify_show(self, url: str, byline: str) -> bool:
-        """A Spotify podcast is paid once any of its stored episodes is marked so.
-
-        Keyed by show AND Spotify on purpose: the same creator may publish free
-        material elsewhere (e.g. on YouTube) under the same name.
-        """
-        if not byline or urlparse(url).hostname != "open.spotify.com":
-            return False
-        marked = select(Document.id).where(
-            Document.byline == byline,
-            Document.url.like("https://open.spotify.com/%"),
-            Document.paywall.is_(True),
-        ).limit(1)
-        return self.session.execute(marked).first() is not None
 
     @staticmethod
     def _store_captured_transcript(doc: Document, text: str) -> None:
