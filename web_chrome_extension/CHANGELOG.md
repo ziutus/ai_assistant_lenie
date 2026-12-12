@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [1.0.64] - 2026-12-12
+### Zmienione
+- Transkrypcja Spotify: „Wymaga zalogowania do źródła” zaznacza się automatycznie.
+
 ## [1.0.63] - 2026-12-12
 ### Zmienione
 - Odcinek Spotify: pod transkrypcją widać liczbę pobranych rozdziałów, a „Lista rozdziałów” pokazuje je wszystkie (do 15 wierszy).
