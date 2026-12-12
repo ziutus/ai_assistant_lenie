@@ -1409,7 +1409,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** trafienie dla dopełniacza było wiarygodne tekstowo, a zmiana na nazwę kanoniczną nie ponawiała geokodowania.
 - **Poprawka:** oba — `resolve_geocode()` pyta też o nazwę kanoniczną; przepięcie wpisów w `geocode_cache`.
 - **Test regresyjny:** `tests/unit/test_place_verification.py::TestCanonicalGeocodeRetry`.
-- **Status:** do wdrożenia.
+- **Status:** wdrożone na NAS 2026-12-12 (PR #1164), dane poprawione.
 
 ### E105 — „Darfur” w Minnesocie (dok. #11334, 2026-12-12)
 
@@ -1420,7 +1420,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** LocationIQ zwraca miejscowość o tej samej nazwie.
 - **Poprawka:** oba — region „Darfur” w `geopolitical_region_gazetteer.py`; poprawa wpisu w cache.
 - **Test regresyjny:** `tests/unit/test_geopolitical_region_gazetteer.py`.
-- **Status:** do wdrożenia.
+- **Status:** wdrożone na NAS 2026-12-12 (PR #1164), dane poprawione.
 
 ### E106 — „Putinem Gierasimow” jako jedna osoba (dok. #11334, 2026-12-12)
 
@@ -1431,4 +1431,4 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** spaCy łączy dwie nazwy bez przecinka w jeden `persName`.
 - **Poprawka:** oba — `_split_glued_person_spans()` i `tokens` w `ner_service`; usunięcie sklejonych wariantów.
 - **Test regresyjny:** `tests/unit/test_ner_client.py`, `ner_service/tests/test_main.py`.
-- **Status:** do wdrożenia.
+- **Status:** wdrożone na NAS 2026-12-12 (PR #1164), dane poprawione.
