@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [1.0.65] - 2026-12-12
+### Dodane
+- Transkrypcja Spotify przekazuje identyfikator audycji, aby dopasować kanał źródła wiedzy i automatycznie oznaczyć płatne materiały.
+
 ## [1.0.64] - 2026-12-12
 ### Zmienione
 - Transkrypcja Spotify: „Wymaga zalogowania do źródła” zaznacza się automatycznie.

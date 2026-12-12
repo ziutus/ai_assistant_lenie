@@ -391,6 +391,7 @@ def url_add():
                 ai_summary=url_data.get("ai_summary", False),
                 chapter_list=url_data.get("chapter_list", False),
                 byline=url_data.get("byline", ""),
+                channel_external_id=url_data.get("channel_external_id"),
                 email_sender=url_data.get("email_sender"),
                 images=url_data.get("images"),
                 original_id=url_data.get("original_id"),

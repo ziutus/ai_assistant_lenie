@@ -1169,6 +1169,7 @@ document.addEventListener('DOMContentLoaded', function () {
           const data = {
             note: note,
             url: isEmail ? `gmail://${emailIdentity}` : (isTranscript ? spotifyEpisode.url : pageUrl),
+            channel_external_id: isTranscript ? spotifyEpisode.showId : undefined,
             type: type,
             text: (isSocialPost || isEmail || isTranscript) ? capturedText : text,
             html: (isSocialPost || isEmail || isTranscript) ? '' : html,
