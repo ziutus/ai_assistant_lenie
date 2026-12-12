@@ -102,3 +102,19 @@ def test_thresholds_are_configurable(tmp_path):
     )
     decision = strict.evaluate(NOW)
     assert (decision.allowed, decision.reason, decision.sleep_seconds) == (False, "load_1_high", 30)
+
+
+def test_idle_swap_with_four_gib_available_does_not_block(tmp_path):
+    gate = _gate(tmp_path, mem_available_bytes=4 * 1024**3, swap_used_bytes=810 * 1024**2)
+    decision = gate.evaluate(NOW)
+    assert (decision.allowed, decision.reason, decision.sleep_seconds) == (True, "healthy", 0)
+    gate = HostAdmissionGate({
+        "HOST_ADMISSION_ENABLED": "true", "HOST_HEALTH_PATH": str(gate.path),
+        "WORKER_SWAP_IGNORE_MEM_AVAILABLE_BYTES": str(5 * 1024**3),
+    })
+    assert gate.evaluate(NOW).reason == "swap_high"
+
+
+def test_swap_memory_threshold_is_inclusive(tmp_path):
+    gate = _gate(tmp_path, mem_available_bytes=7 * 1024**3 // 2, swap_used_bytes=810 * 1024**2)
+    assert gate.evaluate(NOW).allowed

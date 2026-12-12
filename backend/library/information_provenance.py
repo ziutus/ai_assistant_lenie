@@ -143,7 +143,13 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
             )
             if not (prefix_attribution
                     or re.search(
-                        r"^\s*,\s*(?:[^,.;:!?\n]{1,40},\s*){0,2}powołując\s+się\s+na\b",
+                        r"\b(?:donosi(?:ła?)?|informowała?|podawała?|pisała?)\s+"
+                        r"(?:\w+\s+){0,2}(?:portal|serwis|dziennik|gazeta|agencja|telewizja|stacja|tygodnik)\s+$",
+                        prefix_clause, re.IGNORECASE,
+                    )
+                    or re.search(
+                        r"^\s*,\s*(?:[^,.;:!?\n]{1,40},\s*){0,2}"
+                        r"(?:(?:zresztą|również|także|też)\s+){0,2}powołując\s+się\s+na\b",
                         suffix, re.IGNORECASE,
                     )
                     or (SOURCE_SUFFIX.search(suffix) and not later_reporting_attribution)):

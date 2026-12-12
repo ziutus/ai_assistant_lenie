@@ -195,6 +195,37 @@ def test_ner_non_temporal_za_still_attributes_source(phrase):
     assert extract_ner_cited_sources(f"Podano {phrase} najnowsze dane.", ["X"])
 
 
+@pytest.mark.parametrize("text", [
+    "O niedawnej wizycie Patela donosił wcześniej portal Axios.",
+    "Otóż w tej chwili Axios, zresztą powołując się na cztery źródła, informuje o wizycie.",
+])
+def test_document_11329_axios_is_a_cited_source(text):
+    result = extract_ner_cited_sources(text, ["Axios"])
+    assert [(item["canonical_name"], item["role"]) for item in result] == [("Axios", "cited")]
+    assert result[0]["evidence_excerpt"] == text
+
+
+@pytest.mark.parametrize("phrase", ["donosi portal", "informowała wcześniej agencja", "pisał już wcześniej tygodnik"])
+def test_reporting_verb_with_media_noun(phrase):
+    assert extract_ner_cited_sources(f"O wizycie {phrase} Axios.", ["Axios"])
+
+
+@pytest.mark.parametrize("text", [
+    "Rzecznik donosił wcześniej na Axios.",
+    "O wizycie donosił już bardzo dawno portal Axios.",
+    "O wizycie donosił portal znany Axios.",
+    "Axios, zapewne powołując się na źródła, opisuje wizytę.",
+    "Axios, zresztą również też powołując się na źródła, opisuje wizytę.",
+])
+def test_document_11329_attribution_bounds(text):
+    assert extract_ner_cited_sources(text, ["Axios"]) == []
+
+
+@pytest.mark.parametrize("interjection", ["zresztą", "również", "także", "też", "zresztą również"])
+def test_citing_suffix_accepts_closed_interjections(interjection):
+    assert extract_ner_cited_sources(f"Axios, {interjection} powołując się na źródła.", ["Axios"])
+
+
 def test_ner_bare_organization_mention_is_not_a_source():
     assert extract_ner_cited_sources("Bloomberg otworzył nowe biuro.", ["Bloomberg"]) == []
 
