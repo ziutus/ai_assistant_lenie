@@ -20,9 +20,15 @@ try:
     _mock_conn.cursor.return_value = _mock_cursor
     _mock_conn.__enter__ = MagicMock(return_value=_mock_conn)
     _mock_conn.__exit__ = MagicMock(return_value=False)
-    sys.modules.setdefault('psycopg2', _mock_psycopg2)
-    sys.modules.setdefault('psycopg2.sql', MagicMock())
-    sys.modules.setdefault('psycopg2.extras', MagicMock())
+    # Only where the driver is missing: a stub left in sys.modules replaces psycopg2 for every
+    # test collected after this file (SQLAlchemy then fails with "catching classes that do not
+    # inherit from BaseException").
+    try:
+        import psycopg2  # noqa: F401
+    except ImportError:
+        sys.modules['psycopg2'] = _mock_psycopg2
+        sys.modules['psycopg2.sql'] = MagicMock()
+        sys.modules['psycopg2.extras'] = MagicMock()
 
     # Set required environment variables for server module initialization
     _env_defaults = {

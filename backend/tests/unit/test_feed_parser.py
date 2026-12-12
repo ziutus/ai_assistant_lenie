@@ -236,7 +236,7 @@ def test_dns_rebinding_cannot_change_connected_address(monkeypatch):
     monkeypatch.setattr(safe_http.socket, "getaddrinfo", resolver)
     sock = MagicMock()
     monkeypatch.setattr(safe_http.socket, "socket", MagicMock(return_value=sock))
-    tls = MagicMock(return_value=MagicMock(socket=sock, is_verified=True))
+    tls = MagicMock(return_value=(sock, True))  # urllib3 returns (socket, is_verified)
     monkeypatch.setattr(urllib3.connection, "_ssl_wrap_socket_and_match_hostname", tls)
     parsed = safe_http.validate_public_url("https://example.com/feed")
     addresses = safe_http._resolve_target(parsed)
