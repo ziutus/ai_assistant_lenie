@@ -206,6 +206,22 @@ class TestCreateDocument:
         assert doc.chapter_list == "0:10 Wstęp"
         mock_store.assert_not_called()
 
+    @pytest.mark.parametrize(("url", "marked_episode", "expected"), [
+        ("https://open.spotify.com/episode/abc", (11334,), True),
+        ("https://open.spotify.com/episode/abc", None, False),
+        ("https://www.youtube.com/watch?v=abc", (11334,), False),
+    ])
+    @patch("library.document_service.load_config")
+    def test_spotify_episode_inherits_paywall_of_its_show(self, mock_config, url, marked_episode, expected):
+        mock_config.return_value = MagicMock()
+        session = _make_session()
+        session.execute.return_value.first.return_value = marked_episode
+
+        DocumentService(session).create_document(
+            url=url, url_type="movie", text="Tekst.", byline="Na Wschód od Bliskiego Wschodu")
+
+        assert session.add.call_args.args[0].paywall is expected
+
     @patch("library.document_service.load_config")
     def test_create_email_keeps_plain_text_without_html_storage(self, mock_config):
         """Email content is captured by the browser and must not be treated as a webpage."""
