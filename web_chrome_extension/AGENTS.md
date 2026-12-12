@@ -13,7 +13,7 @@ shipped files:
 
 - Copy every runtime file: `manifest.json`, `popup.html`, `popup.js`,
   `bootstrap.min.css`, `icon16.png`, `icon48.png`, `icon128.png`,
-  `linkedin-comments.js`, `facebook-group-members.js`, `README.md`,
+  `linkedin-comments.js`, `facebook-group-members.js`, `spotify-transcript.js`, `README.md`,
   `CHANGELOG.md`. Add any new runtime file the manifest/popup starts using.
   Never copy `tests/` or `.idea/`.
 - Rebuild `lenie_ai_chrome.zip` in the same folder from exactly those files,

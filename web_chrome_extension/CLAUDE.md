@@ -2,7 +2,7 @@
 
 Chrome/Kiwi browser extension for capturing webpages and sending them to the Lenie AI backend. No build step — load unpacked directly from this folder.
 
-**Version**: 1.0.61 | **Manifest**: v3
+**Version**: 1.0.62 | **Manifest**: v3
 
 Operational rules (phone distribution folder on Google Drive — always upload the latest version there) live in [AGENTS.md](AGENTS.md); they are imported here:
 
@@ -14,6 +14,7 @@ Operational rules (phone distribution folder on Google Drive — always upload t
 web_chrome_extension/
 ├── manifest.json          # Extension manifest (permissions, icons, popup)
 ├── popup.html             # Popup UI (2 tabs: Add + Settings)
+├── spotify-transcript.js  # Spotify episode transcript extractor
 ├── popup.js               # All extension logic (extraction, API calls, storage)
 ├── bootstrap.min.css      # Bootstrap styling (local, no CDN)
 ├── icon16.png             # Toolbar icon 16x16
@@ -39,6 +40,8 @@ web_chrome_extension/
 8. **Paywall flag** — boolean Yes/No radio buttons
 9. **Notes & chapters** — free-text note field, chapter list (visible for YouTube only)
 10. **Facebook group members capture** — on a `facebook.com/groups/<id>/members/` tab, an extra "Pobierz listę członków grupy" section appears (independent of `type`, no submission to the backend). `facebook-group-members.js` splits into a pure `parseFacebookGroupMembers(groupId, root)` (only `a[href*="/groups/<id>/user/<numeric_id>/"]` rows count as members — a name mentioned only as a mutual-friend caption inside another row's description has no such link of its own and is never picked up; dedup by numeric id across repeated sections) and an async `collectFacebookGroupMembers()` driver, injected into the tab via `chrome.scripting.executeScript` (popup.js first loads the file with `files:` so the driver can call the sibling parser from the same isolated world, then invokes `func: collectFacebookGroupMembers`). The driver scrolls in real steps with a delay between them — not a single jump — because FB's virtualized member list does not reliably lazy-load under an outside-driven (CDP/automation) scroll or a one-shot `scrollTo`, only under repeated in-page scroll events; it stops after 5 steps with no new members/height growth, or once the bottom is reached, and reports live progress to the popup via `chrome.runtime.sendMessage`. Result (`name`, `fb_id`, `profile_url`) can be copied as JSON or downloaded as `.json`/`.csv` — purely local, for manual review/import, nothing is sent over the network. Tests: `node --test web_chrome_extension/tests/*.test.cjs` (only the pure parser is unit-tested; the scroll loop needs manual QA on a real group page).
+
+11. **Spotify episode transcript** — on `open.spotify.com/episode/<id>` the type switches to `movie` and `spotify-transcript.js` is injected (`files:`, then `func: collectSpotifyTranscript`): it opens the Transcript tab, waits for the rows to stop arriving and returns `## chapter` sections (one paragraph per time marker, no timestamps), the `m:ss Title` chapter list, show name (sent as `byline`) and the release date (read from the same-origin `/embed/episode/<id>` page). The rows outside the viewport use `content-visibility`, so only `textContent` returns the whole transcript — never `innerText`. Sent with the canonical episode URL, without HTML, NAS only. The DOM is Spotify's, so a redesign breaks it first in `parseSpotifyTranscript()`; tests `tests/spotify-transcript.test.cjs`.
 
 ## Popup UI
 

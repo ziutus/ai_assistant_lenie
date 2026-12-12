@@ -193,7 +193,10 @@ document.addEventListener('DOMContentLoaded', function () {
   let detectedEmailId = '';
   let detectedEmailPublishedOn = '';
   let detectedEmailImages = [];
-  const debugState = { version: '1.0.61' };
+  // Set once a Spotify episode transcript was read into the preview.
+  let spotifyEpisode = null;
+  let isSpotifyEpisodePage = false;
+  const debugState = { version: '1.0.62' };
 
   const DEFAULT_LOCAL_SERVER_URL = 'http://192.168.200.7:5055/url_add';
   const DEFAULT_AWS_SERVER_URL = 'https://1bkc3kz7c9.execute-api.us-east-1.amazonaws.com/v1/url_add';
@@ -425,7 +428,8 @@ document.addEventListener('DOMContentLoaded', function () {
   function toggleCapturedContentVisibility() {
     const isSocialPost = typeSelect.value === 'social_media_post';
     const isEmail = typeSelect.value === 'email';
-    const needsCapturedContent = isSocialPost || isEmail;
+    const isTranscript = isSpotifyEpisodePage && typeSelect.value === 'movie';
+    const needsCapturedContent = isSocialPost || isEmail || isTranscript;
     capturedContentContainer.style.display = needsCapturedContent ? 'block' : 'none';
     commentsContainer.style.display = isSocialPost && detectedSocialPlatform === 'linkedin' ? 'block' : 'none';
     capturedContentLabel.textContent = isEmail ? 'Treść e-maila' : 'Treść posta';
@@ -438,7 +442,14 @@ document.addEventListener('DOMContentLoaded', function () {
     refreshExistingContainer.hidden = needsCapturedContent;
     refreshExisting.disabled = needsCapturedContent;
     if (needsCapturedContent) refreshExisting.checked = false;
-    requiresLoginInput.checked = needsCapturedContent;
+    requiresLoginInput.checked = isSocialPost || isEmail;
+    if (isTranscript) {
+      capturedContentLabel.textContent = 'Transkrypcja odcinka';
+      capturedContentHelp.textContent = spotifyEpisode
+        ? `Pobrano ${spotifyEpisode.sentenceCount} zdań. Transkrypcja Spotify jest generowana automatycznie.`
+        : 'Pobieranie transkrypcji…';
+    }
+    chapterListContainer.style.display = (typeSelect.value === 'youtube' || isTranscript) ? 'block' : 'none';
   }
 
   toggleChapterListVisibility();
@@ -525,6 +536,44 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   }
 
+  function isSpotifyEpisodeUrl(url) {
+    try {
+      const parsed = new URL(url);
+      return parsed.hostname === 'open.spotify.com' && /\/episode\/[A-Za-z0-9]+/.test(parsed.pathname);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function loadSpotifyTranscript(tabId) {
+    sendButton.disabled = true;
+    try {
+      // Same two-step injection as the Facebook members list: the driver needs
+      // the sibling parser in the same isolated world.
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['spotify-transcript.js'] });
+      const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func: collectSpotifyTranscript });
+      const result = injection?.result;
+      if (!result || result.error) throw new Error(result?.error || 'Nie udało się odczytać transkrypcji.');
+      spotifyEpisode = result;
+      capturedContentTextInput.value = result.text;
+      chapter_list.value = result.chapterList;
+      pageTitleInput.value = result.title || pageTitleInput.value;
+      if (result.show) pageDescriptionInput.value = `Podcast: ${result.show}`;
+      setLanguageValue(result.language);
+      toggleCapturedContentVisibility();
+      updateDebug({
+        spotify_sentences: result.sentenceCount,
+        spotify_published_on: result.publishedOn || null,
+        spotify_show: result.show || null
+      });
+    } catch (error) {
+      capturedContentHelp.textContent = error.message;
+      updateDebug({ spotify_error: error.message });
+    } finally {
+      sendButton.disabled = false;
+    }
+  }
+
   // Auto set type for YouTube/social posts and fetch metadata.
   chrome.tabs.query({ currentWindow: true, active: true }, function (tabs) {
     const pageUrl = tabs[0]?.url || '';
@@ -549,6 +598,11 @@ document.addEventListener('DOMContentLoaded', function () {
       toggleCapturedContentVisibility();
     } else if (isGmailMessage) {
       typeSelect.value = 'email';
+      toggleCapturedContentVisibility();
+    }
+    isSpotifyEpisodePage = isSpotifyEpisodeUrl(pageUrl);
+    if (isSpotifyEpisodePage) {
+      typeSelect.value = 'movie';
       toggleCapturedContentVisibility();
     }
     updateDebug({ type_after_detection: typeSelect.value });
@@ -988,14 +1042,14 @@ document.addEventListener('DOMContentLoaded', function () {
             extracted_text_preview: (results[0].result.postText || results[0].result.emailText || '').slice(0, 500)
             ,page_dom_debug: results[0].result.pageDebug || {}
           });
-          pageTitleInput.value = results[0].result.title || '';
+          if (!isSpotifyEpisodePage) pageTitleInput.value = results[0].result.title || '';
           // For social posts, the page language is often the LinkedIn/Facebook
           // UI language rather than the language of the post itself. Keep the
           // user's selected value instead of copying document.documentElement.lang.
-          if (typeSelect.value !== 'social_media_post' && typeSelect.value !== 'email') {
+          if (!isSpotifyEpisodePage && typeSelect.value !== 'social_media_post' && typeSelect.value !== 'email') {
             setLanguageValue(results[0].result.language || '');
           }
-          pageDescriptionInput.value = results[0].result.description || '';
+          if (!isSpotifyEpisodePage) pageDescriptionInput.value = results[0].result.description || '';
           if (typeSelect.value === 'social_media_post') {
             capturedContentTextInput.value = results[0].result.postText || '';
             detectedSocialAuthor = results[0].result.author || '';
@@ -1018,6 +1072,8 @@ document.addEventListener('DOMContentLoaded', function () {
             }
           }
         }
+        // Started after the generic extraction so its values are the final ones.
+        if (isSpotifyEpisodePage) loadSpotifyTranscript(tabs[0].id);
       }
     );
   });
@@ -1092,6 +1148,8 @@ document.addEventListener('DOMContentLoaded', function () {
           const { text, html } = result[0].result;
           const isSocialPost = type === 'social_media_post';
           const isEmail = type === 'email';
+          const isTranscript = isSpotifyEpisodePage && type === 'movie';
+          if (isTranscript && !spotifyEpisode) throw new Error('Brak transkrypcji. Poczekaj na jej pobranie albo otwórz wtyczkę ponownie.');
           const withComments = isSocialPost && detectedSocialPlatform === 'linkedin' && includeComments.checked;
           if (commentsLoading) throw new Error('Poczekaj na pobranie komentarzy.');
           if (withComments && !commentsText.value.trim()) throw new Error('Brak komentarzy. Rozwiń dyskusję i otwórz wtyczkę ponownie albo odznacz dołączanie komentarzy.');
@@ -1104,10 +1162,10 @@ document.addEventListener('DOMContentLoaded', function () {
           })();
           const data = {
             note: note,
-            url: isEmail ? `gmail://${emailIdentity}` : pageUrl,
+            url: isEmail ? `gmail://${emailIdentity}` : (isTranscript ? spotifyEpisode.url : pageUrl),
             type: type,
-            text: (isSocialPost || isEmail) ? capturedText : text,
-            html: (isSocialPost || isEmail) ? '' : html,
+            text: (isSocialPost || isEmail || isTranscript) ? capturedText : text,
+            html: (isSocialPost || isEmail || isTranscript) ? '' : html,
             title: title,
             language: language,
             paywall: paywall,
@@ -1115,10 +1173,12 @@ document.addEventListener('DOMContentLoaded', function () {
             social_platform: isSocialPost ? detectedSocialPlatform || socialPlatformForUrl(pageUrl) : '',
             source: sourceSelect.value,
             chapter_list: chapter_list.value,
-            byline: isSocialPost ? detectedSocialAuthor : (isEmail ? detectedEmailAuthor : ''),
+            byline: isSocialPost ? detectedSocialAuthor
+              : (isEmail ? detectedEmailAuthor : (isTranscript ? spotifyEpisode.show : '')),
             email_sender: isEmail ? detectedEmailSender : undefined,
             original_id: isEmail ? emailIdentity : undefined,
-            published_on: isEmail ? detectedEmailPublishedOn || undefined : undefined,
+            published_on: isEmail ? detectedEmailPublishedOn || undefined
+              : (isTranscript ? spotifyEpisode.publishedOn || undefined : undefined),
             images: isEmail ? detectedEmailImages : undefined,
           };
           data.external_uuid = createExternalUuid();
@@ -1132,6 +1192,7 @@ document.addEventListener('DOMContentLoaded', function () {
             payload_requires_login: data.requires_login,
             payload_published_on: data.published_on || null
           });
+          if (isTranscript && !postText) throw new Error('Pole transkrypcji jest puste.');
           if ((isSocialPost || isEmail) && !postText) {
             throw new Error(isEmail
               ? 'Nie znaleziono treści e-maila. Wklej ją do pola Treść e-maila.'
@@ -1157,6 +1218,10 @@ document.addEventListener('DOMContentLoaded', function () {
             const localAvailable = Boolean(localProbe?.ok);
             const config = localAvailable ? localConfig : awsConfig;
             if (!config) throw new Error('NAS i AWS są niedostępne');
+            // Only the NAS backend stores a transcript sent by the extension.
+            if (isTranscript && config.role !== 'nas') {
+              throw new Error('Zapis transkrypcji wymaga dostępnego NAS. Spróbuj ponownie po połączeniu z NAS.');
+            }
             if (data.operation === 'replace_social_post' && config.role !== 'nas') {
               throw new Error('Zastąpienie istniejącego wpisu wymaga dostępnego NAS. Spróbuj ponownie po połączeniu z NAS.');
             }
