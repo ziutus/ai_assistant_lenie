@@ -38,7 +38,7 @@ place/person verification plans this service is the first step of.
 Labels come directly from `pl_core_news_lg`: `persName`, `geogName`,
 `placeName`, `orgName`, `date`, `time`, etc. `lemma` is the base form of the
 mention (spaCy lemmatizer) — callers use it to group inflected Polish variants
-of the same name ("Tuska" → "Tusk"). `pos` and `morph` describe the root token
+of the same name ("Tuska" → "Tusk"). `persName` entities also carry `tokens` (`[{"text", "morph"}]`, one per token), used to split two glued names. `pos` and `morph` describe the root token
 of the entity span (`ent.root`); they let callers reject false positives whose
 syntactic head is not nominal. They are additive fields, so existing clients
 that only consume the original fields remain compatible.

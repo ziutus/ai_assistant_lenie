@@ -43,6 +43,8 @@ def ner():
             "end": ent.end_char,
             "pos": ent.root.pos_,
             "morph": str(ent.root.morph),
+            **({"tokens": [{"text": token.text, "morph": str(token.morph)} for token in ent]}
+               if ent.label_ == "persName" else {}),
         }
         for ent in doc.ents
     ]

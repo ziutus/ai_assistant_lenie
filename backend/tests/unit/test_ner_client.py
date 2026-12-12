@@ -86,6 +86,66 @@ class TestHyphenatedPersons:
         ]
 
 
+class TestGluedPersons:
+    @staticmethod
+    def extract(windows, responses):
+        with patch("library.ner_client._iter_windows", return_value=iter(windows)), \
+                patch("library.ner_client.requests.post", side_effect=[_response(raw) for raw in responses]), \
+                patch("library.ner_client._service_url", return_value="http://ner:8090"):
+            return extract_entities("".join(windows))
+
+    @staticmethod
+    def span(text, name, lemma, morphs=None):
+        entity = {"text": name, "lemma": lemma, "label": "persName", "pos": "PROPN",
+                  "start": text.index(name), "end": text.index(name) + len(name)}
+        if morphs is not None:
+            entity["tokens"] = [{"text": word, "morph": morph} for word, morph in zip(name.split(), morphs)]
+        return entity
+
+    @pytest.mark.parametrize("quote,name,lemma,case,other", [
+        ("No w każdym razie podczas spotkania z Putinem Gierasimow powiedział, że Rosja jest coraz bliżej",
+         "Putinem Gierasimow", "Putin Gierasimow", "Ins", "Gierasimow"),
+        ("po konferencji Putina Zełenski powołał się na informacje",
+         "Putina Zełenski", "Putin Zełenski", "Gen", "Zełenski"),
+    ])
+    def test_splits_with_inflected_evidence_in_later_window(self, quote, name, lemma, case, other):
+        later = f"Putina i {other}."
+        glued = self.span(quote, name, lemma, [f"Case={case}|Gender=Masc", "Case=Nom|Gender=Masc"])
+        singles = [self.span(later, "Putina", "Putin"), self.span(later, other, other)]
+        result = self.extract([quote, later], [[glued], singles])
+        assert [entity["text"] for entity in result] == name.split() + ["Putina", other]
+        for entity, token in zip(result, glued["tokens"]):
+            assert quote[entity["start"]:entity["end"]] == token["text"]
+            assert entity["morph"] == token["morph"]
+            assert entity["tokens"] == [token]
+        assert aggregate_entities(result) == {("persName", "Putin"): 2, ("persName", other): 2}
+
+    @pytest.mark.parametrize("name,morphs", [
+        ("Władimira Putina", ["Case=Acc|Gender=Masc", "Case=Acc|Gender=Masc"]),
+        ("Donalda Trumpa", ["Case=Gen|Gender=Masc", "Case=Gen|Gender=Masc"]),
+        ("Putinem Gierasimowem", ["Case=Ins|Gender=Masc", "Case=Ins|Gender=Masc"]),
+        ("Angelą Merkel", ["Case=Ins|Gender=Fem", "Case=Gen|Gender=Fem"]),
+        ("Giorgią Meloni", ["Case=Ins|Gender=Fem", "Case=Nom|Gender=Masc"]),
+        ("Kają Kallas", ["Gender=Fem", "Case=Nom|Gender=Fem"]),
+        ("Putin Gierasimow", ["Case=Nom|Gender=Masc", "Case=Nom|Gender=Masc"]),
+        ("Putinem Gierasimow", ["Case=Ins", "Case=Nom"]),
+        ("Putinem Gierasimow", None),
+    ])
+    def test_preserves_span_despite_singleton_evidence(self, name, morphs):
+        later = " i ".join(name.split())
+        glued = self.span(name, name, name, morphs)
+        singles = [self.span(later, word, word) for word in name.split()]
+        assert self.extract([name, later], [[glued], singles]) == [glued, *singles]
+
+    @pytest.mark.parametrize("evidence", [[], ["Putin"], ["Gierasimow"]])
+    def test_requires_both_standalone_persons(self, evidence):
+        name = "Putinem Gierasimow"
+        glued = self.span(name, name, "Putin Gierasimow", ["Case=Ins|Gender=Masc", "Case=Nom|Gender=Masc"])
+        later = " i ".join(evidence)
+        singles = [self.span(later, word, word) for word in evidence]
+        assert self.extract([name, later], [[glued], singles]) == [glued, *singles]
+
+
 class TestDocument11299ForeignMedia:
     """Chapter 4: preserve the foreign media organization through aggregation."""
 
