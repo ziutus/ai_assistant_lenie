@@ -383,12 +383,14 @@ const SharedInputs = ({
       />
       <Input
         disabled={isLoading}
-        value={formik.values.summary}
+        value={formik.values.summary ?? ""}
         label={"Summary"}
         onChange={formik.handleChange}
         id={"summary"}
         name={"summary"}
-        type={"text"}
+        multiline
+        rows={5}
+        style={{ minHeight: 100 }}
       />
       <TagsInput
         disabled={isLoading}

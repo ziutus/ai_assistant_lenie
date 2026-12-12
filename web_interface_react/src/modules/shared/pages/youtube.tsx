@@ -219,15 +219,6 @@ const Youtube = () => {
             {captionMessage && <div style={{ marginTop: 8 }}>{captionMessage}</div>}
           </section>
         )}
-        {id && !transcriptMissing && (
-          <div style={{ marginBottom: 14, color: "#475569" }}>
-            Dalsze etapy mają osobne strony:{" "}
-            <NavLink to={`/chapters/${id}`}>Granice rozdziałów</NavLink>{" · "}
-            <NavLink to={`/formatting/${id}`}>Formatowanie transkrypcji</NavLink>{" · "}
-            <NavLink to={`/spellcheck/${id}`}>Błędy transkrypcji</NavLink>
-            {showChapterEditor && " — tekst rozdziałów edytujesz na stronie „Granice rozdziałów”."}
-          </div>
-        )}
         <SharedInputs
           formik={formik}
           isLoading={isLoading}
