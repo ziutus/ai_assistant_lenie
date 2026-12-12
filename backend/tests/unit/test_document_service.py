@@ -184,6 +184,29 @@ class TestCreateDocument:
         mock_store.assert_not_called()
 
     @patch("library.document_service.load_config")
+    def test_create_movie_with_captured_transcript_goes_to_review(self, mock_config):
+        """A Spotify transcript sent by the extension is stored like YouTube captions."""
+        mock_config.return_value = MagicMock()
+        session = _make_session()
+        service = DocumentService(session)
+
+        with patch.object(service, "_store_file") as mock_store:
+            service.create_document(
+                url="https://open.spotify.com/episode/3S9TY2QwtIdQEEsSwymkl2",
+                url_type="movie",
+                text="## Wstęp\n\nDzień dobry.",
+                byline="Na Wschód od Bliskiego Wschodu",
+                chapter_list="0:10 Wstęp",
+            )
+
+        doc = session.add.call_args.args[0]
+        assert doc.text == "## Wstęp\n\nDzień dobry."
+        assert doc.text_raw == "## Wstęp\n\nDzień dobry."
+        assert doc.processing_status == "NEED_MANUAL_REVIEW"
+        assert doc.chapter_list == "0:10 Wstęp"
+        mock_store.assert_not_called()
+
+    @patch("library.document_service.load_config")
     def test_create_email_keeps_plain_text_without_html_storage(self, mock_config):
         """Email content is captured by the browser and must not be treated as a webpage."""
         mock_config.return_value = MagicMock()

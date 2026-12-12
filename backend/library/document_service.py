@@ -178,6 +178,8 @@ class DocumentService:
         if url_type == "webpage":
             doc.text_raw = html or None
         doc.set_processing_status("URL_ADDED")
+        if url_type == "movie" and text:
+            self._store_captured_transcript(doc, text)
 
         self.session.add(doc)
         self.session.commit()
@@ -187,6 +189,21 @@ class DocumentService:
 
         logger.info("Successfully saved document to database with ID: %s", doc.id)
         return doc
+
+    @staticmethod
+    def _store_captured_transcript(doc: Document, text: str) -> None:
+        """Keep a transcript captured by the client (e.g. a Spotify episode).
+
+        Same shape and state as YouTube captions: corrections learned for the
+        author are applied to ``text``, ``text_raw`` keeps what was captured,
+        and the document goes to manual review.
+        """
+        from library.transcript_corrections import apply_transcript_corrections
+
+        doc.text_raw = text
+        doc.text, _ = apply_transcript_corrections(text, author=doc.byline)
+        doc.document_length = len(doc.text)
+        doc.set_processing_status("NEED_MANUAL_REVIEW")
 
     def replace_social_post(self, url: str, text: str) -> Document:
         """Replace an explicitly selected existing LinkedIn capture atomically.

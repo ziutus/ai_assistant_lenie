@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [1.0.62] - 2026-12-12
+### Dodane
+- Transkrypcja odcinka podcastu ze Spotify (`open.spotify.com/episode/…`): wtyczka otwiera zakładkę „Transcript”, czyta całą transkrypcję z rozdziałami i wysyła ją jako dokument `movie` (autor = nazwa podcastu, data publikacji, lista rozdziałów). Wymaga NAS.
+
 ## [1.0.61] - 2026-10-13
 ### Naprawione
 - Wynik wysyłki (sukces i błąd, np. HTTP 401 „NAS odrzucił autoryzację") jest pokazywany w popupie pod przyciskiem zamiast przez `alert()`. Na telefonie (Kiwi) `alert()` się nie wyświetlał i blokował reset przycisku, przez co wtyczka wisiała na „Wysyłam...". Przycisk wraca do „Wyślij" przed pokazaniem wyniku.
