@@ -91,7 +91,7 @@ own page. `/formatting/:id` (`pages/formatting.tsx`: "Podziel transkrypcję na a
 `POST /document/:id/apply_outline_chapters`) and `/chapters/:id` (`pages/chapters.tsx`: `TranscriptChaptersSuggest` while the
 text has no `##` chapters, then `ChapterBoundariesPanel` with `collapsible={false}`: a plain always-open frame, because it is the
 page's only element; elsewhere the panel stays a collapsible section) were moved out of `/youtube/:id`; the editor keeps the description,
-the raw fields and a line of links to these pages (the raw text textarea stays hidden once chapters exist — the text is edited
+and the raw fields; the stage bar leads to these pages (the raw text textarea stays hidden once chapters exist — the text is edited
 per chapter on `/chapters/:id`). `/formatting`, `/chapters` and `/spellcheck` share `components/TranscriptPageShell` (title,
 links to the editor / reader — deliberately NO link to `/ner/:id` (nor in `ChapterBoundariesPanel`): the flow goes through the stage bar —, the stage bar, "only for YouTube and movies" notice) and `useTranscriptDoc`
 (`GET /website_get`, `reload()` after a change). The shell also ends with `components/NextStageButton` ("Dalej: <stage> →"
