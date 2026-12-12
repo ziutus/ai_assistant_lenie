@@ -40,6 +40,7 @@ class IngestRequest:
     operation: str = "create"
     external_uuid: str | None = None
     ingested_at: object | None = None
+    channel_external_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,7 @@ class DocumentIngestService:
                 ai_summary=request.ai_summary,
                 chapter_list=request.chapter_list,
                 byline=request.byline,
+                channel_external_id=request.channel_external_id,
                 email_sender=request.email_sender,
                 images=request.images,
                 original_id=request.original_id,

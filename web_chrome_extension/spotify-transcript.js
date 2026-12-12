@@ -86,6 +86,7 @@ async function collectSpotifyTranscript() {
     // The document title follows the player, so read the page heading instead.
     title: document.querySelector('main h1')?.textContent.trim() || '',
     show: document.querySelector('main a[href*="/show/"]')?.textContent.trim() || '',
+    showId: document.querySelector('main a[href*="/show/"]')?.getAttribute('href')?.match(/\/show\/([A-Za-z0-9]+)(?:[/?#]|$)/)?.[1] || '',
     // The <html lang> is the interface language, not the episode's.
     language: (parsed.text.match(/[ąćęłńśźż]/gi)?.length || 0) > parsed.text.length * 0.01 ? 'pl' : 'en',
   };

@@ -184,6 +184,9 @@ def process_youtube_url(
             web_document.byline = channel
             session.commit()
 
+    from library.source_channels import apply_channel_paywall
+
+    apply_channel_paywall(session, web_document)
     logger.info(f"Video ID: {youtube_file.video_id}")
 
     # Set status to NEED_TRANSCRIPTION

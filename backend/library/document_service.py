@@ -102,6 +102,7 @@ class DocumentService:
         published_on=None,
         external_uuid: str | None = None,
         ingested_at=None,
+        channel_external_id: str | None = None,
     ) -> Document:
         """Create a new document, optionally storing text/html to S3 or local disk.
 
@@ -163,6 +164,9 @@ class DocumentService:
             doc.text_raw = text or None
             doc.document_length = len(doc.text) if doc.text else None
         doc.byline = byline or None
+        from library.source_channels import apply_channel_paywall
+
+        apply_channel_paywall(self.session, doc, channel_external_id)
         doc.original_id = original_id
         if published_on:
             doc.published_on = published_on

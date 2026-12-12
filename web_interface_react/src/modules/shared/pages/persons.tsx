@@ -5,6 +5,7 @@ import { NavLink, useNavigate, useParams, useSearchParams } from "react-router-d
 import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination } from "../components/Pagination/pagination";
 import PersonTerritories from "../components/PersonTerritories/personTerritories";
+import SourceChannels from "../components/SourceChannels/sourceChannels";
 
 // Person registry browser (NER stage 4): fuzzy search over persons/aliases
 // (GET /persons?q=) and the person -> documents view (GET /person_documents).
@@ -452,6 +453,7 @@ const Persons = () => {
           )}
           {!editing && <RegistryRelations key={id} entity={{ type: "person", id: Number(id) }} wikidataQid={person.wikidata_qid} apiUrl={apiUrl} apiKey={apiKey ?? ""} />}
           {!editing && <PersonTerritories personId={Number(id)} apiUrl={apiUrl} apiKey={apiKey ?? ""} />}
+          {!editing && <SourceChannels personId={Number(id)} apiUrl={apiUrl} apiKey={apiKey ?? ""} />}
           <h3 style={{ margin: "12px 0 6px" }}>Artykuły autora ({authoredDocuments.length})</h3>
           {!authoredDocuments.length && <div style={{ color: "#667" }}>Brak dokumentów oznaczonych jako autorstwa tej osoby.</div>}
           <ul style={{ listStyle: "none", padding: 0 }}>

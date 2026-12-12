@@ -3832,6 +3832,30 @@ class ToolSource(Base):
     )
 
 
+class SourceChannel(Base):
+    """A platform-specific channel belonging to a knowledge source."""
+
+    __tablename__ = "source_channels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("discovery_sources.id", ondelete="CASCADE"), nullable=False)
+    platform: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    external_id: Mapped[str | None] = mapped_column(String(200))
+    url: Mapped[str | None] = mapped_column(Text)
+    is_paid: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=sa_text("false"))
+    subscribed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=sa_text("false"))
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("platform IN ('youtube', 'spotify', 'patronite', 'website', 'other')",
+                        name="ck_source_channels_platform"),
+        CheckConstraint("url IS NULL OR url ~* '^https?://'", name="ck_source_channels_url"),
+        UniqueConstraint("platform", "external_id", name="uq_source_channels_platform_external_id"),
+        UniqueConstraint("platform", "name", name="uq_source_channels_platform_name"),
+    )
+
+
 class SourcePerson(Base):
     """Who stands behind a knowledge source (the host of a channel, the author of a course): source <-> person, M:N."""
 
