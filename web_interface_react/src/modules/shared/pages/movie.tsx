@@ -1,4 +1,5 @@
 import React from "react";
+import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
 import { useFormik } from "formik";
 import { useManageLLM } from "../hooks/useManageLLM";
 import SharedInputs from "../components/SharedInputs/sharedInputs";
@@ -9,7 +10,7 @@ import { AuthorizationContext } from '../context/authorizationContext';
 
 const Movie = () => {
   const { id } = useParams();
-  const { selectedDocumentType, selectedDocumentState} = React.useContext(AuthorizationContext);
+  const { selectedDocumentType, selectedDocumentState, apiKey, apiUrl } = React.useContext(AuthorizationContext);
 
   React.useEffect(() => {
     if (id) {
@@ -56,9 +57,16 @@ const Movie = () => {
     formik, selectedDocumentType, selectedDocumentState
   });
 
+  // With chapters the text is edited chapter by chapter (/chapters/:id), as for YouTube.
+  const hasMarkdownChapters = Boolean(id) && /^## /m.test(String(formik.values.text || ""));
+
   return (
     <div>
       <h2 style={{ marginBottom: "10px" }}>Movie</h2>
+      {id && (
+        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor"
+          refreshKey={`${formik.values.text?.length ?? 0}|${formik.values.chapter_list?.length ?? 0}|${isLoading}`} />
+      )}
       <form onSubmit={formik.handleSubmit} style={{ maxWidth: "800px" }}>
         <SharedInputs
           formik={formik}
@@ -68,6 +76,7 @@ const Movie = () => {
           handleGetPageByUrl={handleGetPageByUrl}
         />
         <InputsForAllExceptLink
+          hideText={hasMarkdownChapters}
           formik={formik}
           isLoading={isLoading}
           handleRemoveNotNeededText={handleRemoveNotNeededText}

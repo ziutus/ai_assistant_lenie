@@ -425,6 +425,10 @@ document.addEventListener('DOMContentLoaded', function () {
     chapterListContainer.style.display = (typeSelect.value === 'youtube') ? 'block' : 'none';
   }
 
+  function chapterCount(list) {
+    return String(list || '').split('\n').filter((line) => line.trim()).length;
+  }
+
   function toggleCapturedContentVisibility() {
     const isSocialPost = typeSelect.value === 'social_media_post';
     const isEmail = typeSelect.value === 'email';
@@ -446,10 +450,12 @@ document.addEventListener('DOMContentLoaded', function () {
     if (isTranscript) {
       capturedContentLabel.textContent = 'Transkrypcja odcinka';
       capturedContentHelp.textContent = spotifyEpisode
-        ? `Pobrano ${spotifyEpisode.sentenceCount} zdań. Transkrypcja Spotify jest generowana automatycznie.`
+        ? `Pobrano ${spotifyEpisode.sentenceCount} zdań, rozdziałów: ${chapterCount(spotifyEpisode.chapterList)} (lista niżej). Transkrypcja Spotify jest generowana automatycznie.`
         : 'Pobieranie transkrypcji…';
     }
     chapterListContainer.style.display = (typeSelect.value === 'youtube' || isTranscript) ? 'block' : 'none';
+    // Show a Spotify episode's chapters without scrolling inside a 4-row box.
+    chapter_list.rows = isTranscript ? Math.min(Math.max(chapterCount(chapter_list.value), 4), 15) : 4;
   }
 
   toggleChapterListVisibility();

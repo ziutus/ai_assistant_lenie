@@ -4,6 +4,7 @@ import { AuthorizationContext } from "../context/authorizationContext";
 import { useNavigate } from "react-router-dom";
 import { describeRequestError } from "../utils/requestError";
 import { probeBackend } from "../utils/backendProbe";
+import { isTranscriptType } from "../utils/transcriptTypes";
 
 /** Size of what is about to be sent, in units a person can judge ("812 KB"). Never the content itself. */
 const payloadSize = (payload: unknown): string => {
@@ -268,7 +269,7 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
           // it in manual review until that analysis has been completed.
           processing_status: website.document_type === "webpage"
             ? "MD_SIMPLIFIED"
-            : website.document_type === "youtube"
+            : isTranscriptType(website.document_type)
               ? "NEED_MANUAL_REVIEW"
             : "READY_FOR_EMBEDDING",
           chapter_list: website.chapter_list,
@@ -341,7 +342,7 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
         return;
       }
 
-      if (website.document_type === "youtube") {
+      if (isTranscriptType(website.document_type)) {
         setMessage(response.data.message);
         setIsLoading(false);
         setIsError(false);
