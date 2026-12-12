@@ -1,5 +1,6 @@
 import React from "react";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
+import { isTranscriptType } from "../../utils/transcriptTypes";
 
 interface FormButtonsProps {
   message: string;
@@ -38,14 +39,14 @@ const FormButtons = ({
       </button>
       <button
         type="button"
-        disabled={isLoading || (formik.values.document_type === "youtube" && !String(formik.values.text || "").trim())}
+        disabled={isLoading || (isTranscriptType(formik.values.document_type) && !String(formik.values.text || "").trim())}
         style={{ marginRight: "15px" }}
         className={"button"}
-        onClick={() => handleSaveWebsiteNext(formik.values, formik.values.document_type === "youtube" ? "chapters" : "ner")}
+        onClick={() => handleSaveWebsiteNext(formik.values, isTranscriptType(formik.values.document_type) ? "chapters" : "ner")}
       >
         {formik.values.document_type === "webpage"
           ? "Zatwierdź Markdown i przejdź do chunków"
-          : formik.values.document_type === "youtube"
+          : isTranscriptType(formik.values.document_type)
             ? "Zapisz i przejdź dalej: poprawienie rozdziałów →"
             : "Zapisz jako gotowy i przejdź dalej"}
       </button>
