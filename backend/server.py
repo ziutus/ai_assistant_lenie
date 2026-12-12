@@ -2136,9 +2136,8 @@ def website_entities_to_organization(entity_id: int):
     form of "X"); the mention stays a surface form. A person's document link is dropped like on a
     deletion and the decision is audited as ``person_to_organization`` and replayed after refreshes.
     """
-    from sqlalchemy import func as sa_func, select as sa_select
     from library import person_registry
-    from library.db.models import DocumentEntity, DocumentPerson
+    from library.db.models import DocumentEntity
     from library.entity_overrides import convert_place_to_organization
     from library.entity_review_audit import record_entity_decision
     from library.place_verification import PLACE_ENTITY_TYPES, remove_orphaned_tag
@@ -2159,12 +2158,7 @@ def website_entities_to_organization(entity_id: int):
         old_text, old_type, old_variants = entity.entity_text, entity.entity_type, list(entity.variants or [])
         removed_tag = None
         if from_person:
-            link = session.execute(sa_select(DocumentPerson).where(
-                DocumentPerson.document_id == entity.document_id,
-                sa_func.lower(DocumentPerson.raw_mention) == old_text.lower(),
-            )).scalars().first()
-            if link is not None:
-                person_registry.reject_review_link(session, link)
+            person_registry.reject_entity_links(session, entity)
         elif document is not None:
             removed_tag = remove_orphaned_tag(session, document, entity)
         record_entity_decision(
@@ -2195,10 +2189,9 @@ def website_entities_to_place(entity_id: int):
     instead) and the decision is audited as ``person_to_place`` / ``organization_to_place`` and replayed
     after entity refreshes (library/entity_overrides.py).
     """
-    from sqlalchemy import func as sa_func, select as sa_select
     from library import person_registry
     from library.country_gazetteer import country_tag_for
-    from library.db.models import DocumentEntity, DocumentPerson
+    from library.db.models import DocumentEntity
     from library.entity_overrides import convert_person_to_place
     from library.entity_review_audit import record_entity_decision
     from library.place_verification import geocode_single_place
@@ -2222,11 +2215,10 @@ def website_entities_to_place(entity_id: int):
             link = link_result = None
             drop_organization_links(session, entity)
         else:
-            link = session.execute(sa_select(DocumentPerson).where(
-                DocumentPerson.document_id == entity.document_id,
-                sa_func.lower(DocumentPerson.raw_mention) == old_text.lower(),
-            )).scalars().first()
-            link_result = person_registry.reject_review_link(session, link) if link is not None else None
+            links = person_registry.document_links_of_entity(session, entity)
+            link = links[0] if links else None
+            results = [person_registry.reject_review_link(session, row) for row in links]
+            link_result = results[0] if results else None
         place = convert_person_to_place(session, entity, new_text)
         tag = country_tag_for(place.entity_text)
         if tag is not None and document is not None:
@@ -2319,9 +2311,8 @@ def website_entities_to_product(entity_id: int):
     like on a deletion; the row becomes a ``source='manual'`` productName. Audited as ``entity_to_product``
     and replayed after entity refreshes (library/entity_overrides.py).
     """
-    from sqlalchemy import func as sa_func, select as sa_select
     from library import person_registry
-    from library.db.models import DocumentEntity, DocumentPerson
+    from library.db.models import DocumentEntity
     from library.entity_overrides import convert_entity_to_product, drop_organization_links
     from library.entity_review_audit import record_entity_decision
     from library.place_verification import PLACE_ENTITY_TYPES, remove_orphaned_tag
@@ -2344,12 +2335,7 @@ def website_entities_to_product(entity_id: int):
         old_text, old_type, old_variants = entity.entity_text, entity.entity_type, list(entity.variants or [])
         removed_tag = None
         if old_type == "persName":
-            link = session.execute(sa_select(DocumentPerson).where(
-                DocumentPerson.document_id == entity.document_id,
-                sa_func.lower(DocumentPerson.raw_mention) == old_text.lower(),
-            )).scalars().first()
-            if link is not None:
-                person_registry.reject_review_link(session, link)
+            person_registry.reject_entity_links(session, entity)
         elif old_type == "orgName":
             drop_organization_links(session, entity)
         elif document is not None:
@@ -2465,7 +2451,7 @@ def website_entities_transcription_error(entity_id: int):
     """
     from sqlalchemy import func as sa_func, select as sa_select
     from library import person_registry
-    from library.db.models import DocumentEntity, DocumentPerson, NerChannelGlossaryEntry
+    from library.db.models import DocumentEntity, NerChannelGlossaryEntry
     from library.entity_overrides import drop_organization_links
     from library.entity_review_audit import record_entity_decision
     from library.entity_service import PLACE_TYPES, merge_document_entities
@@ -2494,12 +2480,7 @@ def website_entities_transcription_error(entity_id: int):
     try:
         document = session.get(Document, entity.document_id)
         if wrong_type == "persName":
-            link = session.execute(sa_select(DocumentPerson).where(
-                DocumentPerson.document_id == entity.document_id,
-                sa_func.lower(DocumentPerson.raw_mention) == wrong.lower(),
-            )).scalars().first()
-            if link is not None:
-                person_registry.reject_review_link(session, link)
+            person_registry.reject_entity_links(session, entity)
         elif wrong_type == "orgName":
             drop_organization_links(session, entity)
         elif document is not None:
@@ -2536,7 +2517,7 @@ def website_entities_transcription_error(entity_id: int):
 
 @app.route('/website_entities/<int:entity_id>/real_name', methods=['POST'])
 def website_entities_real_name(entity_id: int):
-    """Give a person mention its real name (a nickname such as "Łacha Piachu" for Icchak Herzog).
+    """Give a person mention its real name (a nickname such as "Łacha Piachu" for Binjamin Netanjahu).
 
     Body {"name": "Icchak Herzog"}. The name is looked up in the person registry (canonical name or alias);
     a missing person is created. The mention (and its surface forms) become aliases of that person, so later
@@ -3241,9 +3222,9 @@ def website_entities_delete(entity_id: int):
     if request.method == 'OPTIONS':
         return {"status": "OK"}, 200
 
-    from sqlalchemy import func as sa_func, select as sa_select
+    from sqlalchemy import select as sa_select
     from library import person_registry
-    from library.db.models import DocumentEntity, DocumentOrganization, DocumentPerson
+    from library.db.models import DocumentEntity, DocumentOrganization
     from library.entity_review_audit import record_entity_decision
     from library.place_verification import PLACE_ENTITY_TYPES, remove_orphaned_tag
     from library.relationship_audit import audit_removals
@@ -3271,14 +3252,10 @@ def website_entities_delete(entity_id: int):
     link_result = None
     try:
         if entity.entity_type == "persName":
-            link = session.execute(
-                sa_select(DocumentPerson).where(
-                    DocumentPerson.document_id == entity.document_id,
-                    sa_func.lower(DocumentPerson.raw_mention) == entity.entity_text.lower(),
-                )
-            ).scalars().first()
-            if link is not None:
-                link_result = person_registry.reject_review_link(session, link)
+            links = person_registry.document_links_of_entity(session, entity)
+            link = links[0] if links else None
+            results = [person_registry.reject_review_link(session, row) for row in links]
+            link_result = results[0] if results else None
         record_entity_decision(
             session,
             document_id=entity.document_id,
@@ -4269,9 +4246,8 @@ def document_persons_merge(doc_id: int):
     if request.method == 'OPTIONS':
         return {"status": "OK"}, 200
 
-    from sqlalchemy import func as sa_func, select as sa_select
     from library import person_registry
-    from library.db.models import DocumentEntity, DocumentPerson, Person
+    from library.db.models import DocumentEntity
     from library.entity_review_audit import record_entity_decision
     from library.entity_service import merge_document_entities
 
@@ -4296,21 +4272,8 @@ def document_persons_merge(doc_id: int):
 
     source_text, source_variants = source.entity_text, list(source.variants or [])
 
-    def link_of(entity):
-        return session.execute(sa_select(DocumentPerson).where(
-            DocumentPerson.document_id == doc_id,
-            sa_func.lower(DocumentPerson.raw_mention) == entity.entity_text.lower(),
-        )).scalars().first()
-
     try:
-        source_link, target_link = link_of(source), link_of(target)
-        if source_link is not None:
-            if target_link is None:
-                person_registry.reject_review_link(session, source_link)
-            elif source_link.person_id == target_link.person_id:
-                session.delete(source_link)
-            else:
-                person_registry.merge_review_link(session, source_link, session.get(Person, target_link.person_id))
+        person_registry.merge_entity_links(session, source, target)
         merge_document_entities(source, target)
         session.delete(source)
         session.flush()
