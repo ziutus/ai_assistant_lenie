@@ -446,7 +446,7 @@ document.addEventListener('DOMContentLoaded', function () {
     refreshExistingContainer.hidden = needsCapturedContent;
     refreshExisting.disabled = needsCapturedContent;
     if (needsCapturedContent) refreshExisting.checked = false;
-    requiresLoginInput.checked = isSocialPost || isEmail;
+    requiresLoginInput.checked = isSocialPost || isEmail || isTranscript;
     if (isTranscript) {
       capturedContentLabel.textContent = 'Transkrypcja odcinka';
       capturedContentHelp.textContent = spotifyEpisode
