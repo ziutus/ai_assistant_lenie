@@ -1399,3 +1399,36 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** restart `lenie-ner-service`; kod — `swap_high` blokuje tylko przy `mem_available` < `WORKER_SWAP_IGNORE_MEM_AVAILABLE_BYTES` (`library/host_admission.py`); potem odświeżenie NER.
 - **Test regresyjny:** `tests/unit/test_host_admission.py`.
 - **Status:** kod gotowy do wdrożenia.
+
+### E104 — „Moskwy” geokodowana na polską wieś (dok. #11334, 2026-12-12)
+
+- **Typ encji:** placeName.
+- **Kategoria:** geokodowanie formy odmienionej.
+- **Zdanie źródłowe:** forma „Moskwy” w transkrypcji dok. #11334 (encja „Moskwa”).
+- **Objaw:** „Moskwa” z punktem we wsi w gminie Płoty; ten sam wzorzec dla „Kijowa”, „Nowego Jorku”, „Kłajpedy”.
+- **Przyczyna źródłowa:** trafienie dla dopełniacza było wiarygodne tekstowo, a zmiana na nazwę kanoniczną nie ponawiała geokodowania.
+- **Poprawka:** oba — `resolve_geocode()` pyta też o nazwę kanoniczną; przepięcie wpisów w `geocode_cache`.
+- **Test regresyjny:** `tests/unit/test_place_verification.py::TestCanonicalGeocodeRetry`.
+- **Status:** do wdrożenia.
+
+### E105 — „Darfur” w Minnesocie (dok. #11334, 2026-12-12)
+
+- **Typ encji:** geogName.
+- **Kategoria:** region bez wiarygodnego obiektu w geokoderze.
+- **Zdanie źródłowe:** „związanych z konfliktem w Darfurze.”
+- **Objaw:** punkt „Darfur, Watonwan County, Minnesota”.
+- **Przyczyna źródłowa:** LocationIQ zwraca miejscowość o tej samej nazwie.
+- **Poprawka:** oba — region „Darfur” w `geopolitical_region_gazetteer.py`; poprawa wpisu w cache.
+- **Test regresyjny:** `tests/unit/test_geopolitical_region_gazetteer.py`.
+- **Status:** do wdrożenia.
+
+### E106 — „Putinem Gierasimow” jako jedna osoba (dok. #11334, 2026-12-12)
+
+- **Typ encji:** persName.
+- **Kategoria:** sklejony span dwóch osób.
+- **Zdanie źródłowe:** „podczas spotkania z Putinem Gierasimow powiedział” oraz „po konferencji Putina Zełenski powołał się”.
+- **Objaw:** sklejone warianty przy Gierasimowie i Zełenskim (też dok. #11263).
+- **Przyczyna źródłowa:** spaCy łączy dwie nazwy bez przecinka w jeden `persName`.
+- **Poprawka:** oba — `_split_glued_person_spans()` i `tokens` w `ner_service`; usunięcie sklejonych wariantów.
+- **Test regresyjny:** `tests/unit/test_ner_client.py`, `ner_service/tests/test_main.py`.
+- **Status:** do wdrożenia.
