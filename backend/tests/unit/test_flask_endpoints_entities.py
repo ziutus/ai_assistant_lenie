@@ -16,6 +16,16 @@ def research_default():
 API_HEADERS = {"x-api-key": "test-api-key"}
 
 
+def _mock_person_rows(session, links=(), rows=()):
+    """Answer session.scalars(...).all() for the person-link lookup: links of the document and its other rows."""
+    def scalars(statement):
+        entity = statement.column_descriptions[0]["entity"].__name__
+        result = MagicMock()
+        result.all.return_value = list(links if entity == "DocumentPerson" else rows)
+        return result
+    session.scalars.side_effect = scalars
+
+
 @pytest.mark.parametrize("kind", ["conceptName", "eventName", "productName"])
 @pytest.mark.parametrize("name,variants", [(" New ", ["Old", "Surface"]), ("OLD", ["Surface", "New"])])
 def test_manual_entity_rename(client, kind, name, variants):
@@ -208,6 +218,7 @@ def test_person_to_organization(client, case, expected):
     session.get.side_effect = lambda model, key: entity if model is DocumentEntity else Document(id=11137, tags="")
     session.execute.return_value.scalars.return_value.first.return_value = link
     session.scalar.return_value = None
+    _mock_person_rows(session, [link])
     organization = Organization(id=7, canonical_name="X")
     with patch("server.get_scoped_session", return_value=session), patch(
         "library.person_registry.reject_review_link", return_value={"person_deleted": True}
@@ -246,9 +257,10 @@ def test_transcription_error(client, case, expected):
     session = MagicMock()
     session.get.side_effect = lambda model, key: entity if model is DocumentEntity else Document(
         id=11137, byline="Kanał Testowy")
-    # lookups in order: target entity, person link, glossary row
+    # lookups in order: target entity, glossary row
     session.execute.return_value.scalars.return_value.first.side_effect = [
-        None if case == "no_target" else target, link, None]
+        None if case == "no_target" else target, None]
+    _mock_person_rows(session, [link])
     with patch("server.get_scoped_session", return_value=session), patch(
         "library.person_registry.reject_review_link") as reject, patch(
         "library.person_registry.add_person_alias") as alias:
@@ -309,7 +321,7 @@ def test_person_real_name(client, case, expected):
     link = DocumentPerson(id=4, document_id=11137, person_id=9, raw_mention="Łacha Piachu")
     session = MagicMock()
     session.get.return_value = None if case == "missing" else entity
-    session.execute.return_value.scalars.return_value.first.return_value = link
+    _mock_person_rows(session, [link])
     with patch("server.get_scoped_session", return_value=session), patch(
         "library.person_registry.find_by_alias", return_value=known if case == "known_person" else None
     ), patch("library.person_registry.add_person_alias") as alias, patch(
@@ -507,7 +519,7 @@ def test_merge_document_persons(client, case, expected):
     session.get.side_effect = lambda model, key: (
         Document(id=11137) if model is Document else Person(id=key, canonical_name="Andy Stone") if model is Person
         else rows.get(key))
-    session.execute.return_value.scalars.return_value.first.side_effect = [source_link, target_link]
+    _mock_person_rows(session, [source_link, target_link])
     if case == "rollback":
         session.commit.side_effect = RuntimeError("test failure")
     with patch("server.get_scoped_session", return_value=session), patch(
@@ -655,8 +667,7 @@ def test_person_to_place(client, case, expected):
     session = MagicMock()
     session.get.side_effect = lambda model, key: (
         (None if case == "missing" else entity) if model is DocumentEntity else Document(id=10753, tags=""))
-    session.execute.return_value.scalars.return_value.first.return_value = link
-    session.scalars.return_value.all.return_value = []
+    _mock_person_rows(session, [link])
     if case == "rollback":
         session.commit.side_effect = RuntimeError("test failure")
     with patch("server.get_scoped_session", return_value=session), patch(
@@ -1303,11 +1314,11 @@ class TestWebsiteEntitiesDelete:
         )
         link = MagicMock(
             id=11, person_id=5, confidence="wikidata_matched",
-            source_excerpt="Starling powiedział...",
+            source_excerpt="Starling powiedział...", raw_mention="Starling",
         )
         session = MagicMock()
         session.get.return_value = entity
-        session.execute.return_value.scalars.return_value.first.return_value = link
+        _mock_person_rows(session, [link])
         with patch("server.get_scoped_session", return_value=session), patch(
             "library.entity_review_audit.record_entity_decision"
         ) as audit:
@@ -2030,3 +2041,46 @@ class TestWikipediaUrl:
             client, {"description": "Sojusz"}, wikipedia_url="https://pl.wikipedia.org/wiki/NATO")
         assert resp.status_code == 200
         assert organization.wikipedia_url == "https://pl.wikipedia.org/wiki/NATO"
+
+
+def _person_row(row_id, text, variants=()):
+    from library.db.models import DocumentEntity
+    return DocumentEntity(id=row_id, document_id=11334, entity_type="persName", entity_text=text,
+                          mention_count=1, variants=list(variants), source="ner")
+
+
+def _person_link(link_id, person_id, raw_mention):
+    from library.db.models import DocumentPerson
+    return DocumentPerson(id=link_id, document_id=11334, person_id=person_id, raw_mention=raw_mention)
+
+
+def test_document_links_of_entity_uses_variants_not_claimed_by_other_rows():
+    # doc #11334: the link of the row "Gadi Eisenkot" was stored as "Gadiy Eisenkot".
+    from library.person_registry import document_links_of_entity
+    entity = _person_row(1, "Gadi Eisenkot", ["Gadiy Eisenkot", "Eisenkot"])
+    other = _person_row(2, "Eisenkot")
+    own, shared = _person_link(1, 7, "Gadiy Eisenkot"), _person_link(2, 8, "Eisenkot")
+    session = MagicMock()
+    _mock_person_rows(session, [shared, own], [other])
+    assert document_links_of_entity(session, entity) == [own]
+
+
+@pytest.mark.parametrize("target_variants", [["Gadiy Eisenkot"], []])
+def test_merge_entity_links_finds_target_link_stored_under_another_spelling(target_variants):
+    from library.db.models import Person
+    from library.person_registry import merge_entity_links
+    source = _person_row(1, "Żelazny Blachson", ["Sam Żelazny Blachson"])
+    target = _person_row(2, "Gadi Eisenkot", target_variants)
+    source_link, target_link = _person_link(1, 9, "Sam Żelazny Blachson"), _person_link(2, 7, "Gadiy Eisenkot")
+    session = MagicMock()
+    _mock_person_rows(session, [source_link, target_link])
+    session.get.side_effect = lambda model, key: Person(id=key, canonical_name="Gadi Eisenkot")
+    # without the variant the target is found by the same name match the entity view uses
+    name_match = [{"link_id": 2, "person_id": 7, "canonical_name": "Gadi Eisenkot", "aliases": []}]
+    with patch("library.person_registry.get_document_persons", return_value=name_match), patch(
+        "library.person_registry.merge_review_link"
+    ) as merge, patch("library.person_registry.reject_review_link") as reject:
+        merge_entity_links(session, source, target)
+    reject.assert_not_called()
+    assert merge.call_args.args[1] is source_link
+    assert merge.call_args.args[2].id == 7

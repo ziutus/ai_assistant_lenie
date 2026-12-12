@@ -172,6 +172,26 @@ def _persons_linked_to_document(session, document_id: int) -> list[Person]:
     )
 
 
+def document_links_of_entity(session, entity: DocumentEntity) -> list[DocumentPerson]:
+    """The person links of one persName row; the link stored under the row's own text comes first.
+
+    A link keeps only the FIRST mention as ``raw_mention``, which may be another spelling than the row's text
+    ("Gadiy Eisenkot" for the row "Gadi Eisenkot"), so the row's variants count too — except a spelling that
+    another persName row of the document also carries, whose link may be that row's.
+    """
+    own = entity.entity_text.casefold()
+    forms = {form.casefold() for form in (entity.variants or [])} - {own}
+    if forms:
+        for row in session.scalars(select(DocumentEntity).where(
+            DocumentEntity.document_id == entity.document_id, DocumentEntity.entity_type == "persName",
+            DocumentEntity.id != entity.id,
+        )).all():
+            forms -= {form.casefold() for form in (row.entity_text, *(row.variants or []))}
+    links = session.scalars(select(DocumentPerson).where(DocumentPerson.document_id == entity.document_id)).all()
+    return sorted((link for link in links if link.raw_mention.casefold() in forms | {own}),
+                  key=lambda link: link.raw_mention.casefold() != own)
+
+
 class AmbiguousPersonNameError(ValueError):
     """A name or alias matches more than one person."""
 
@@ -250,16 +270,14 @@ def assign_mention_real_name(
         session.flush()
     for form in dict.fromkeys([entity.entity_text, *(entity.variants or [])]):
         add_person_alias(session, person, form)
-    link = session.execute(select(DocumentPerson).where(
-        DocumentPerson.document_id == entity.document_id,
-        func.lower(DocumentPerson.raw_mention) == entity.entity_text.lower(),
-    )).scalars().first()
-    if link is None:
+    links = document_links_of_entity(session, entity)
+    if not links:
         _link(session, entity.document_id, person, entity.entity_text, CONFIDENCE_MANUAL_CONFIRMED)
-    elif link.person_id != person.id:
-        merge_review_link(session, link, person)
-    else:
-        link.confidence = CONFIDENCE_MANUAL_CONFIRMED
+    for link in links:
+        if link.person_id != person.id:
+            merge_review_link(session, link, person)
+        else:
+            link.confidence = CONFIDENCE_MANUAL_CONFIRMED
     return person, created
 
 
@@ -657,6 +675,38 @@ def reject_review_link(session, link: DocumentPerson) -> dict:
     person_deleted = _delete_person_if_orphaned(session, person_id)
     return {"action": "reject", "link_id": link_id, "person_id": person_id,
             "person_deleted": person_deleted}
+
+
+def reject_entity_links(session, entity: DocumentEntity) -> list[dict]:
+    """Drop every person link of a persName row that is removed or changes its type."""
+    return [reject_review_link(session, link) for link in document_links_of_entity(session, entity)]
+
+
+def merge_entity_links(session, source: DocumentEntity, target: DocumentEntity) -> None:
+    """Re-point the links of a person row folded into another row of the same document.
+
+    The target's person comes from its own links, else from the unambiguous name match the entity view uses.
+    Without one the source links are dropped, as there is nobody to re-point them at.
+    """
+    target_links = document_links_of_entity(session, target)
+    target_ids = {link.id for link in target_links}
+    source_links = [link for link in document_links_of_entity(session, source) if link.id not in target_ids]
+    if not source_links:
+        return
+    person_id = target_links[0].person_id if target_links else None
+    if person_id is None:
+        source_ids = {link.id for link in source_links}
+        others = [link for link in get_document_persons(session, target.document_id)
+                  if link["link_id"] not in source_ids]
+        match = person_link_for_mention(target.entity_text, target.variants, others)
+        person_id = match["person_id"] if match else None
+    for link in source_links:
+        if person_id is None:
+            reject_review_link(session, link)
+        elif link.person_id == person_id:
+            session.delete(link)
+        else:
+            merge_review_link(session, link, session.get(Person, person_id))
 
 
 def merge_review_link(session, link: DocumentPerson, target: Person) -> dict:

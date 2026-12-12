@@ -64,7 +64,7 @@ Sort each row into exactly one bucket. Decide from the document, not from the na
    "Andy Stone". Typical signs: one-letter or transliteration differences (v/w, y/j, ó/u),
    one form is a surname-only or first-name-only version of a fuller row, the same
    `person_id`. -> **merge** (Step 5a).
-3. **Nickname or mishearing of a known person** ("Łacha Piachu" = Icchak Herzog). -> **real
+3. **Nickname or mishearing of a known person** ("Łacha Piachu" = Binjamin Netanjahu). -> **real
    name** (5b); a speech-to-text slip of another entity of the document -> **transcription
    error** (5c).
 4. **Not a person** (organization, place, product, event, noise). -> retype (5d) or the
