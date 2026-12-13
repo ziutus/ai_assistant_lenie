@@ -772,7 +772,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
     transaction) and returns the new DocumentEntity rows. When the raw
     extraction comes back empty, a cheap /healthz probe (ner_client.is_available)
     tells apart two cases — genuinely no entities (probe OK: clears any stale
-    doc.ner_unavailable_at, returns []) vs. the service being down (probe
+    doc.ner_unavailable_at, supplements registry concepts) vs. the service being down (probe
     fails: sets doc.ner_unavailable_at and raises NERServiceUnavailable). Both
     of those writes commit immediately, independent of the caller's
     transaction, so the flag survives even when the caller rolls back on the
@@ -806,6 +806,18 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         if not raw:
             if is_available():
                 _record_ner_availability(session, document_id, unavailable=False)
+                # Registry concepts need no spaCy label. Preserve the existing empty-NER
+                # behavior for other entities, but still supplement missing concepts.
+                try:
+                    from library.concept_detection import apply_concept_mentions
+                    from library.entity_overrides import replay_manual_added_entities
+
+                    with session.begin_nested():
+                        replay_manual_added_entities(session, document_id, session.get(Document, document_id))
+                        concept_rows = apply_concept_mentions(session, document_id, scoped_text)
+                    return concept_rows
+                except (Exception, SystemExit):
+                    logger.warning("Concept detection failed for document %s", document_id, exc_info=True)
                 return []
             _record_ner_availability(session, document_id, unavailable=True)
             raise NERServiceUnavailable(f"NER service unreachable while refreshing entities for document {document_id}")
@@ -1310,6 +1322,14 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         replay_manual_added_entities(session, document_id, doc)
         replay_product_merges(session, document_id)
         replay_entity_relevance_decisions(session, document_id, doc)
+        try:
+            from library.concept_detection import apply_concept_mentions
+
+            with session.begin_nested():
+                concept_rows = apply_concept_mentions(session, document_id, scoped_text)
+            rows.extend(concept_rows)
+        except (Exception, SystemExit):
+            logger.warning("Concept detection failed for document %s", document_id, exc_info=True)
         # Named facilities are semantic entities assembled from a recognised object
         # type and a NER place ("elektrownia jądrowa Gravelines"), not an extra
         # spaCy label.  Flush first so their links can safely refer to new place rows.

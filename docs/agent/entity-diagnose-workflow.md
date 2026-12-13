@@ -214,6 +214,13 @@ SELECT * FROM organization_ambiguous_aliases WHERE alias ILIKE '%fragment%';
 | Nazwisko („Trump”) jako `orgName` obok `persName` i organizacja w rejestrze z aliasami odmian | rejestr sprowadza odmienione formy aliasami do „Trump” już po wykluczeniu, więc samo wykluczenie „Trump” nie wystarcza (E041) | `ner_exclusions` `orgName` dla każdej formy (Trump, Trumpa, Trumpowi, …); dokumenty bez embeddingów odśwież (`POST /website_entities`), w tych z embeddingami usuń sam wiersz (`DELETE /website_entities/<id>`, nigdy „reopen”, który kasuje chunki i embeddingi); organizację usuń przez `DELETE /organizations/<id>` dopiero gdy nic do niej nie linkuje, **także źródło informacji** (`information_sources.organization_id`) — odpięcie jest tylko w SQL |
 | `canonical_name` to bezsensowna, małymi literami, niezgramatyczna fraza (np. "europejski rada sprawa zagraniczny" dla "Europejskiej Rady Spraw Zagranicznych") | Surowy, mangled lemat spaCy (`Span.lemma_` konkatenuje lematy per-token i gubi odmianę przymiotnika) trafił wprost do `canonical_name` przy tworzeniu organizacji | Sprawdź NAJPIERW Etap 2b — `NOMINATIVE_PREFERENCE_TYPES` w `ner_client.py` (Faza 1/5, PR #517) już to naprawia dla nowych/odświeżanych wpisów; jeśli organizacja jest starsza niż wdrożenie tej poprawki, to stara dana, nie żywy bug — napraw przez `PATCH /organizations/<id>` (ustawia nową `canonical_name`, stara zostaje aliasem) + `POST /website_entities` (żeby przepisać `document_entities.entity_text`, bo to on jest wyświetlany w `/read`, nie `organizations.canonical_name`) |
 
+### Pojęcia (`conceptName`)
+
+`library/concept_detection.py`: odświeżenie NER szuka w tekście nazw i aliasów z rejestru pojęć (z polską odmianą,
+bez LLM). Brak chipa: sprawdź alias w `concept_aliases`, wcześniejszą decyzję czytelnika w
+`entity_review_decisions`, odrzucone powiązanie i `ner_exclusions`. Stare dokumenty:
+`imports/backfill_concept_mentions.py` (domyślnie dry-run).
+
 ## Etap 2b: to żywy bug, czy stare dane pod już naprawionym mechanizmem?
 
 Zanim zaproponujesz jakąkolwiek poprawkę, sprawdź, czy nie trafiłeś na

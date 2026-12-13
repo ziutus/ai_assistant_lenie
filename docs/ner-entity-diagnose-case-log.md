@@ -1433,6 +1433,17 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `tests/unit/test_ner_client.py`, `ner_service/tests/test_main.py`.
 - **Status:** wdrożone na NAS 2026-12-12 (PR #1164), dane poprawione.
 
+### E107 — „koalangu” bez pojęcia „Koalang” (dok. #11334, 2026-12-13)
+
+- **Typ encji:** conceptName.
+- **Kategoria:** brak mechanizmu (pojęcia były wyłącznie ręczne).
+- **Zdanie źródłowe:** „Tutaj ze względu na cenzurę nie da się go rozbudować bardziej i będziemy używali też koalangu.”
+- **Objaw:** brak chipa, mimo że pojęcie jest w rejestrze; słowo w tekstach 80 dokumentów, oznaczony jeden.
+- **Przyczyna źródłowa:** odświeżenie NER nie szukało w tekście nazw z rejestru pojęć.
+- **Poprawka:** kod — `library/concept_detection.py`; stare dokumenty: `imports/backfill_concept_mentions.py`.
+- **Test regresyjny:** `tests/unit/test_concept_detection.py`.
+- **Status:** wdrożone na NAS 2026-12-13 (PR #1168); uzupełnienie starych dokumentów nieuruchomione.
+
 ### E108 — „rozmów Moskwy z Waszyngtonem”: stolica jako władze państwa (dok. #11334, 2026-12-13)
 
 - **Typ encji:** placeName / orgName.

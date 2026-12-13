@@ -62,6 +62,10 @@ right-hand column, above the chips: "Uzupełnij brakujące opisy", "Wykryj wydar
 whole chapter width. A skipped (ad/noise/source) chapter has no right-hand column, so it keeps only its merge buttons
 in the header row. A new chapter-level button goes into `renderChapterBar`, not into the header.
 
+Next to each chapter heading (not the preamble) `components/ChapterTitleEditor` has "✎ Zmień tytuł": the heading turns into a
+field with the whole title plus "Wyczyść", "Zapisz" and "Anuluj" (`POST /document/:id/rename_chapter`). A skipped chapter keeps
+its text folded away until "Pokaż treść".
+
 ### Analyses of a chapter and of the whole document (`/ner/:id`)
 
 `components/ChapterAnalyses` (`useChapterAnalyses`) runs events, tone, historical period and office detection from the
