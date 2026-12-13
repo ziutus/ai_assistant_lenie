@@ -148,7 +148,7 @@ const Youtube = () => {
   return (
     <div>
       <h2 style={{ marginBottom: "10px" }}>
-        Youtube<ChannelBadge channel={formik.values.byline} style={{ marginLeft: 8, verticalAlign: "middle" }} />
+        Youtube<ChannelBadge channel={formik.values.byline} documentId={id} style={{ marginLeft: 8, verticalAlign: "middle" }} />
       </h2>
       <div style={{ marginBottom: 10, fontSize: "0.9em", display: "flex", flexWrap: "wrap", gap: "4px 16px" }}>
         {id && <NavLink to={`/llm-costs?document_id=${id}`} style={{ color: "#0369a1" }}>💰 Koszty i etapy LLM</NavLink>}

@@ -53,7 +53,7 @@ export default function TranscriptPageShell({ id, doc, heading, page, refreshKey
       <h2 style={{ marginBottom: 4 }}>{heading}</h2>
       <div style={{ color: "#475569", marginBottom: 8 }}>
         {doc?.title ? <strong>{doc.title}</strong> : `Dokument ${id}`}
-        {doc?.byline?.trim() && <>{" "}<ChannelBadge channel={doc.byline} /></>}
+        {doc?.byline?.trim() && <>{" "}<ChannelBadge channel={doc.byline} documentId={id} /></>}
         {" · "}<Link to={editorPath}>← Edytor</Link>
         {" · "}<Link to={`/read/${id}`}>Czytnik</Link>
       </div>

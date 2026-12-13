@@ -829,7 +829,7 @@ const NerChapters = () => {
       <h2 style={{ marginBottom: 4 }}>{chaptered ? "NER per rozdział" : "Przegląd NER"}</h2>
       <div style={{ color: "#475569", marginBottom: 8 }}>
         {doc?.title ? <strong>{doc.title}</strong> : `Dokument ${id}`}
-        {doc?.byline?.trim() && <>{" "}<ChannelBadge channel={doc.byline} /></>}
+        {doc?.byline?.trim() && <>{" "}<ChannelBadge channel={doc.byline} documentId={id} /></>}
         {" · "}<Link to={editorPath}>← Edytor</Link>
         {doc && !hasAnalysisBar(doc.document_type) && <>{" · "}<Link to={`/chunks/${id}`}>Chunki →</Link></>}
         {" · "}<Link to={`/read/${id}`}>Czytnik</Link>

@@ -2090,7 +2090,7 @@ const Read: React.FC = () => {
         <h2 style={{ margin: 0 }} title={docTitle ?? undefined}>
           {docTitle ? docTitle : `Czytelnik — dokument #${id}`}
         </h2>
-        <ChannelBadge channel={docChannel} />
+        <ChannelBadge channel={docChannel} documentId={id} />
         {glossary && glossarySwaps(glossary).length > 0 && (
           <label style={{ fontSize: "0.85em", color: "#475569" }}
             title="Tekst pokazuje nazwy ze słownika w miejscu słów autora. Do zaznaczania cytatów w notatkach włącz oryginał.">

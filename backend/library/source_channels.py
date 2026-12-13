@@ -4,7 +4,8 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import func, select
 
-from library.db.models import DiscoverySource, Document, SourceChannel, SourcePerson
+from library.author_service import get_document_authors
+from library.db.models import DiscoverySource, Document, Person, SourceChannel, SourcePerson
 
 PLATFORMS = {"youtube", "spotify", "patronite", "website", "other"}
 HOSTS = {
@@ -79,6 +80,29 @@ def sources_for_person(session, person_id):
             select(SourceChannel).where(SourceChannel.source_id == source.id).order_by(SourceChannel.id)
         ).all()
     ]} for source, role in rows]
+
+
+CREATOR_ROLES = ("author", "host", "instructor")
+
+
+def creators_for_document(session, document):
+    """People to credit on a document page: its own authors, then those behind the channel named in the byline.
+
+    Returns ``[{id, name, role}]``, each person once; a guest of a source is not its creator.
+    """
+    creators = {row["person_id"]: {"id": row["person_id"], "name": row["name"], "role": "author"}
+                for row in get_document_authors(session, document.id)}
+    byline = (document.byline or "").strip()
+    if byline:
+        source_ids = select(SourceChannel.source_id).where(func.lower(SourceChannel.name) == byline.lower())
+        rows = session.execute(select(Person, SourcePerson.role).join(
+            SourcePerson, SourcePerson.person_id == Person.id,
+        ).where(
+            SourcePerson.source_id.in_(source_ids), SourcePerson.role.in_(CREATOR_ROLES),
+        ).order_by(SourcePerson.id)).all()
+        for person, role in rows:
+            creators.setdefault(person.id, {"id": person.id, "name": person.canonical_name, "role": role})
+    return list(creators.values())
 
 
 def match_channel(session, url, byline, external_id=None):
