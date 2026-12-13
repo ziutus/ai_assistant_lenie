@@ -1442,4 +1442,4 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** odświeżenie NER nie szukało w tekście nazw z rejestru pojęć.
 - **Poprawka:** kod — `library/concept_detection.py`; stare dokumenty: `imports/backfill_concept_mentions.py`.
 - **Test regresyjny:** `tests/unit/test_concept_detection.py`.
-- **Status:** w przeglądzie.
+- **Status:** wdrożone na NAS 2026-12-13 (PR #1168); uzupełnienie starych dokumentów nieuruchomione.
