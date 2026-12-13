@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from library import knowledge_sources, source_channels
 from library.db.engine import get_scoped_session
-from library.db.models import DiscoverySource, Person, SourceChannel
+from library.db.models import DiscoverySource, Document, Person, SourceChannel
 from library.wikidata_client import normalize_wikipedia_url
 
 bp = Blueprint("public_persons", __name__)
@@ -24,6 +24,15 @@ def person_channels(person_id):
     if session.get(Person, person_id) is None:
         abort(404, "Person not found")
     return jsonify(sources=source_channels.sources_for_person(session, person_id))
+
+
+@bp.get("/document/<int:document_id>/creators")
+def document_creators(document_id):
+    session = get_scoped_session()
+    document = session.get(Document, document_id)
+    if document is None:
+        abort(404, "Document not found")
+    return jsonify(creators=source_channels.creators_for_document(session, document))
 
 
 def _save_channel(session, channel, *, created=False):

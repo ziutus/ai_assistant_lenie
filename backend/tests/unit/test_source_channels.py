@@ -204,3 +204,24 @@ def test_person_channels_response(api):
     client, session, _ = api
     session.execute.return_value.all.return_value = []
     assert client.get("/persons/1/channels").json == {"sources": []}
+
+
+def test_creators_merge_authors_and_channel_hosts_once():
+    session = MagicMock()
+    session.execute.return_value.all.return_value = [
+        (SimpleNamespace(id=1, canonical_name="Anna"), "host"),
+        (SimpleNamespace(id=2, canonical_name="Jan"), "host"),
+    ]
+    with patch.object(channels, "get_document_authors", return_value=[{"person_id": 1, "name": "Anna"}]):
+        result = channels.creators_for_document(session, SimpleNamespace(id=5, byline=" Podcast "))
+    assert result == [{"id": 1, "name": "Anna", "role": "author"}, {"id": 2, "name": "Jan", "role": "host"}]
+    query = str(session.execute.call_args.args[0].compile(compile_kwargs={"literal_binds": True}))
+    assert "lower(source_channels.name) = 'podcast'" in query
+    assert "'guest'" not in query
+
+
+def test_creators_without_byline_skip_channel_lookup():
+    session = MagicMock()
+    with patch.object(channels, "get_document_authors", return_value=[]):
+        assert channels.creators_for_document(session, SimpleNamespace(id=5, byline=None)) == []
+    session.execute.assert_not_called()
