@@ -1052,3 +1052,33 @@ it("detects offices of one chapter from the chapter button bar", async () => {
   await screen.findByText(/Wykrywanie stanowisk: gotowe rozdziały 1 z 1/);
   expect(axios.post).toHaveBeenCalledWith("/document/42/chapter/1/offices/detect", {}, expect.anything());
 });
+
+it("renames a chapter in place with a clear button and reloads the sections", async () => {
+  mockApi();
+  vi.mocked(axios.post).mockResolvedValue({ data: { chapter_list_updated: true } });
+  await open();
+  const sectionCalls = () => vi.mocked(axios.get).mock.calls.filter(([url]) => String(url).endsWith("/chapter_sections")).length;
+  const before = sectionCalls();
+  fireEvent.click(screen.getByRole("button", { name: "Zmień tytuł rozdziału 2" }));
+  const input = screen.getByRole("textbox", { name: "Tytuł rozdziału 2" });
+  expect((input as HTMLInputElement).value).toBe("Sponsor");
+  fireEvent.click(screen.getByRole("button", { name: "Wyczyść" }));
+  expect((input as HTMLInputElement).value).toBe("");
+  expect((screen.getByRole("button", { name: "Zapisz" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(input, { target: { value: "Reklama banku" } });
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+  await waitFor(() => expect(axios.post).toHaveBeenCalledWith(expect.stringMatching(/\/document\/42\/rename_chapter$/),
+    { position: 2, title: "Reklama banku" }, expect.anything()));
+  await waitFor(() => expect(sectionCalls()).toBe(before + 1));
+  expect(screen.queryByRole("textbox", { name: "Tytuł rozdziału 2" })).toBeNull();
+});
+
+it("shows the text of a skipped chapter only on request", async () => {
+  mockApi();
+  await open();
+  expect(screen.queryByText("Kup teraz.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Pokaż treść rozdziału 2" }));
+  expect(screen.getByText("Kup teraz.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Ukryj treść rozdziału 2" }));
+  expect(screen.queryByText("Kup teraz.")).toBeNull();
+});
