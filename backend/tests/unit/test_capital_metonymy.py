@@ -24,7 +24,11 @@ TEXT = (
     ("Moskwa", "Spotkanie odbyło się w ", "Moskwie", "miejsce"),
     ("Moskwa", "drony pojawiły się nad ", "Moskwą", "miejsce"),
     ("Moskwa", "rozmowy w ", "Moskwie", "miejsce"),
-    ("Moskwa", "przedmieścia ", "Moskwy", None),
+    ("Moskwa", "przedmieścia ", "Moskwy", "miejsce"),
+    ("Kijów", "Władze ", "Kijowa", "miejsce"),
+    ("Londyn", "negocjacje z Paryżem i ", "Londynem", "wladze"),
+    ("Paryż", "negocjacje z ", "Paryżem", "wladze"),
+    ("Kijów", "i o odpowiedź teraz ", "Kijowa", None),
     ("Waszyngton", "zarzucił ", "Waszyngtonowi", None),
     ("Moskwa", "presja na ", "Moskwę", None),
 ])
