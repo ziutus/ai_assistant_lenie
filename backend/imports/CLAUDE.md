@@ -4,6 +4,13 @@ Standalone CLI scripts that add or manage documents in the Lenie database, bypas
 
 ## Scripts
 
+### `backfill_concept_mentions.py`
+
+Detect existing registry concept names/aliases in `document_ner_text(doc)` (the same input as NER refresh).
+Print document id/title, concept, count, surfaces and skip reasons. Dry-run performs no writes; `--apply` adds
+only concept rows/confirmed links and commits per document. No NER, LLM or registry creation.
+From `backend/`: `PYTHONPATH=. python imports/backfill_concept_mentions.py [--document-id 11334] [--apply]`.
+
 | Script | Purpose | DB Access |
 |--------|---------|-----------|
 | `wikidata_relations.py` | Existing persons ordered by document count; Wikidata relation proposals, `--limit`, `--person-id`, `--delay` | ORM; dry-run by default, `--apply` writes proposals only |

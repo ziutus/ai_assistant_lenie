@@ -1,6 +1,6 @@
 """Registry of concepts: ideologies, currents and terms worth remembering ("Ciemne oświecenie").
 
-A ``conceptName`` mention is a manual ``document_entities`` row marked on ``/ner/:id`` (plain, document-scoped).
+A ``conceptName`` mention is a manual or automatically detected ``document_entities`` row marked on ``/ner/:id`` (plain, document-scoped).
 This module adds the canonical side:
 
 * ``concepts`` + ``concept_aliases``: one entry per concept with a description and every name it is known by;
@@ -8,8 +8,9 @@ This module adds the canonical side:
   (document, normalized name) because the mention rows are rebuilt on every NER refresh;
 * the queue of mentions not linked yet, with suggestions (exact alias, then trigram similarity).
 
-Like event names (ADR-034), a name only SUGGESTS a concept: nothing is linked until the reader says so, with one
-convenience - ``auto_link_mention`` links a fresh mention at once when exactly one concept owns that exact name.
+Reader-selected names can be linked explicitly; ``auto_link_mention`` links an unambiguous exact registry name.
+``concept_detection`` also confirms registry names and bounded Polish inflections found in the original transcript,
+while respecting manual mentions, reader decisions, rejected links and NER exclusions.
 """
 
 from sqlalchemy import func, select
