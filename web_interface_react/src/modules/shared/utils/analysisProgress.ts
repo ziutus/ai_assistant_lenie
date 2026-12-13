@@ -5,6 +5,7 @@ export const ANALYSIS_CHANGED_EVENT = "lenie:analysis-changed";
 export type AnalysisPage = "editor" | "formatting" | "chapters" | "spellcheck" | "ner" | "chunks";
 
 export const STAGE_PAGE: Record<string, AnalysisPage> = {
+  cleanup: "editor",
   chapter_list: "editor",
   formatting: "formatting",
   chapter_review: "chapters",
@@ -20,6 +21,10 @@ export const STAGE_PAGE: Record<string, AnalysisPage> = {
   chunk_review: "chunks",
   embeddings: "chunks",
 };
+
+/** Document types that show the stage bar; the server lists the stages that apply to each. */
+export const hasAnalysisBar = (documentType: string | null | undefined): boolean =>
+  documentType === "youtube" || documentType === "movie" || documentType === "webpage";
 
 /** Address of a page for one document; the editor depends on the document type (`/youtube/:id`, `/movie/:id`). */
 export function analysisPagePath(page: AnalysisPage, docId: string, editorPath?: string): string {

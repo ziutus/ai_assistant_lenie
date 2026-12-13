@@ -102,14 +102,15 @@ async function open() {
 beforeEach(() => { vi.resetAllMocks(); mockApi(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it("links to the transcription errors page for youtube and movie, but not webpage documents; the panel is not embedded", async () => {
-  for (const document_type of ["youtube", "movie", "webpage"]) {
+it("has no shortcut links past the stage bar; only types without the bar link to chunks", async () => {
+  for (const document_type of ["youtube", "movie", "webpage", "text"]) {
     mockApi({ "/website_get": { title: "Film testowy", document_type } });
     await open();
     await screen.findByText("Film testowy");
     expect(screen.queryByText("Błędy transkrypcji (słownik + model)")).toBeNull();
-    const link = screen.queryByRole("link", { name: "Błędy transkrypcji →" });
-    expect(link?.getAttribute("href") ?? null).toBe(document_type !== "webpage" ? "/spellcheck/42" : null);
+    expect(screen.queryByRole("link", { name: "Błędy transkrypcji →" })).toBeNull();
+    const chunks = screen.queryByRole("link", { name: "Chunki →" });
+    expect(chunks?.getAttribute("href") ?? null).toBe(document_type === "text" ? "/chunks/42" : null);
     expect(vi.mocked(axios.get).mock.calls.some(([url]) => url.endsWith("/transcript_spellcheck/model"))).toBe(false);
     cleanup();
   }
@@ -178,11 +179,10 @@ it("shows a loading note instead of zero entities until the entity request answe
   expect(await within(chapter).findByText("2 zdań · 2 encji")).toBeTruthy();
 });
 
-it("links to the editor, chunks and reader and names the document", async () => {
+it("links to the editor and reader and names the document", async () => {
   await open();
   await screen.findByText("Film testowy");
   expect(screen.getByRole("link", { name: "← Edytor" }).getAttribute("href")).toBe("/youtube/42");
-  expect(screen.getByRole("link", { name: "Chunki →" }).getAttribute("href")).toBe("/chunks/42");
   expect(screen.getByRole("link", { name: "Czytnik" }).getAttribute("href")).toBe("/read/42");
 });
 
