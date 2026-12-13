@@ -1433,7 +1433,7 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `tests/unit/test_ner_client.py`, `ner_service/tests/test_main.py`.
 - **Status:** wdrożone na NAS 2026-12-12 (PR #1164), dane poprawione.
 
-### E107 — „rozmów Moskwy z Waszyngtonem”: stolica jako władze państwa (dok. #11334, 2026-12-13)
+### E108 — „rozmów Moskwy z Waszyngtonem”: stolica jako władze państwa (dok. #11334, 2026-12-13)
 
 - **Typ encji:** placeName / orgName.
 - **Kategoria:** T28 — metonimia stolicy.
