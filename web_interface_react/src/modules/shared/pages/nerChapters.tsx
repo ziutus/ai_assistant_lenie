@@ -498,7 +498,7 @@ const NerChapters = () => {
   });
   const [titleNote, setTitleNote] = React.useState("");
   const chapterRenamed = (chapterListUpdated: boolean) => {
-    setTitleNote(chapterListUpdated ? "" : "Nie zmieniono „Chapter list” — brak jednoznacznego dopasowania tytułu.");
+    setTitleNote(chapterListUpdated ? "" : "Tytuł rozdziału zapisany. „Chapter list” (lista rozdziałów filmu ze znacznikami czasu) zostaje bez zmian, bo nie ma w niej jednego wpisu dla tego rozdziału.");
     setSectionsVersion((current) => current + 1);
   };
 
@@ -991,7 +991,7 @@ const NerChapters = () => {
                 )}
                 {mergeError && <p role="alert" style={{ color: "#a33" }}>{mergeError}</p>}
                 {paragraphNote && <p role="status" style={{ color: "#166534" }}>{paragraphNote}</p>}
-                {titleNote && <p role="status" style={{ color: "#92400e" }}>{titleNote}</p>}
+                {titleNote && <p role="status" style={{ color: "#166534" }}>{titleNote}</p>}
                 {paragraphError && (
                   <div role="alert" style={{ color: "#a33" }}>
                     <p>{paragraphError.summary}</p>
