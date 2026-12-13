@@ -1453,5 +1453,5 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** `place_context_classifier` daje jeden werdykt na nazwę i widzi tylko 2 fragmenty (tego zdania nie widział); spaCy dodatkowo dzieli formy odmiany między `orgName` i `placeName`.
 - **Poprawka:** `library/capital_metonymy.py` — dla zamkniętej listy stolic ocena każdej wzmianki (reguły składniowe, reszta Bielik `NER_CONTEXT_MODEL`); przy dwóch znaczeniach oba wiersze mają tylko własne `scoped_mentions` (`exclusive`). Stolice pominięte w klasyfikatorze grupowym.
 - **Test regresyjny:** `tests/unit/test_capital_metonymy.py`.
-- **Status:** wdrożone na NAS 2026-12-13 (PR #1169), NER dok. #11334 odświeżony; czeka na test.
+- **Status:** wdrożone na NAS 2026-12-13 (PR #1169), NER dok. #11334 odświeżony; przetestowane przez użytkownika 2026-12-13.
 - **Uwagi po odświeżeniu:** miejsce „Kijów” dostaje od geokodera pisownię „Kijow”; „Waszyngtonowi” zostaje też jako osobna `persName` (błąd NER, poza tą poprawką).
