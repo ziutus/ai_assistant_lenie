@@ -81,12 +81,14 @@ The page's buttons go in through `EntitiesPanel`'s `actionGroups` prop, which on
 ### Pages of the text-analysis flow (stage bar)
 
 Every stage of `AnalysisProgressBar` is worked on in exactly ONE page, mapped in `utils/analysisProgress.ts` (`STAGE_PAGE`,
-`analysisPagePath`): `chapter_list` → the editor (`/youtube/:id`, `/movie/:id`), `chapter_review` → `/chapters/:id`,
+`analysisPagePath`): `cleanup` (webpage only) → `/webpage/:id`, `chapter_list` → the editor (`/youtube/:id`, `/movie/:id`), `chapter_review` → `/chapters/:id`,
 `formatting` → `/formatting/:id` (in that order on the bar: boundaries are settled before paragraphs are laid out), `spellcheck` → `/spellcheck/:id`, `countries`/`ner`/`time_periods`/`events`/`tones`/`offices`/`geopolitics` →
 `/ner/:id`, `chunks`/`chunk_review`/`embeddings` → `/chunks/:id`. The bar takes `page` (where it sits): clicking a stage of
 ANOTHER page navigates there at once (the editor path comes from `editorPath`, default `/youtube/:id`); clicking a stage of
 its own page opens the detail with "Oznacz jako zrobione" / "Cofnij oznaczenie". So a stage can be marked by hand only on its
-own page. `/formatting/:id` (`pages/formatting.tsx`: "Podziel transkrypcję na akapity (Bielik)", `POST
+own page. The bar is shown for `youtube`, `movie` and `webpage` (`hasAnalysisBar`); the server lists the stages of
+the type. `/ner/:id` has no shortcut links to spellcheck or chunks next to the bar (`Chunki →` stays only for types
+without it). `/formatting/:id` (`pages/formatting.tsx`: "Podziel transkrypcję na akapity (Bielik)", `POST
 /document/:id/paragraphize_transcript` after a confirmation, and "Zastosuj spis treści jako rozdziały",
 `POST /document/:id/apply_outline_chapters`) and `/chapters/:id` (`pages/chapters.tsx`: `TranscriptChaptersSuggest` while the
 text has no `##` chapters, then `ChapterBoundariesPanel` with `collapsible={false}`: a plain always-open frame, because it is the
@@ -105,8 +107,7 @@ the backend needs no frontend change; none on the page holding the last stage. O
 
 The panel has a page of its own (`pages/spellcheck.tsx`: header with links to the editor and the reader, the
 stage bar, then the panel; for a non-transcript document it only explains that spellcheck concerns `youtube`/`movie`).
-It was moved out of `/ner/:id` so the NER review stays short; `/ner/:id` has a header link "Błędy transkrypcji →" for
-`youtube`/`movie`. `onApplied` only refreshes the bar; the chapters of `/ner/:id` reload on open. The page is built on
+It was moved out of `/ner/:id` so the NER review stays short; the stage bar leads to it. `onApplied` only refreshes the bar; the chapters of `/ner/:id` reload on open. The page is built on
 `components/TranscriptPageShell` (see "Pages of the text-analysis flow").
 
 `components/TranscriptSpellcheckPanel` (a `CollapsibleSection` "Błędy transkrypcji (słownik + model)", collapsed by default but
