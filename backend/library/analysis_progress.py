@@ -20,6 +20,7 @@ from library.db.models import (
 from library.transcript_chapter_boundaries import describe_sections, parse_sections
 
 STAGES = (
+    ("cleanup", "Czyszczenie tekstu"),  # articles only
     ("chapter_list", "Lista rozdziałów"),
     # Chapter boundaries are settled first: paragraphs are laid out inside the chapters, so moving sentences between
     # chapters afterwards would invalidate them.
@@ -38,6 +39,27 @@ STAGES = (
     ("embeddings", "Embeddingi"),
 )
 STAGE_KEYS = tuple(key for key, _ in STAGES)
+
+# A web article has no transcript work; its text is cleaned in the editor instead. Every other type keeps the
+# transcript list (only youtube, movie and webpage documents show the bar).
+_ARTICLE_TYPES = ("webpage",)
+_TRANSCRIPT_ONLY = ("chapter_list", "chapter_review", "formatting", "spellcheck")
+# Statuses the editor's "Zatwierdź Markdown" and the later embedding steps leave behind.
+_CLEANED_STATUSES = ("MD_SIMPLIFIED", "READY_FOR_EMBEDDING", "EMBEDDING_EXIST")
+
+
+def stage_keys(doc: Document) -> tuple[str, ...]:
+    """The stages that apply to this document's type, in order."""
+    skipped = _TRANSCRIPT_ONLY if doc.document_type in _ARTICLE_TYPES else ("cleanup",)
+    return tuple(key for key in STAGE_KEYS if key not in skipped)
+
+
+def _cleanup_state(doc: Document) -> tuple[str, str]:
+    if not (doc.text_md or doc.text or "").strip():
+        return "todo", "brak tekstu"
+    if doc.processing_status in _CLEANED_STATUSES:
+        return "done", "tekst zatwierdzony"
+    return "partial", "tekst pobrany, niezatwierdzony"
 
 _OFFICES_CHECKED = "offices_checked"
 
@@ -233,6 +255,7 @@ def analysis_progress(session, doc: Document) -> list[dict]:
     content = {s["position"] for s in sections if s["type"] == "TEMAT" and not s["is_preamble"]}
 
     computed = {
+        "cleanup": _cleanup_state(doc),
         "chapter_list": _chapter_list_state(doc, text),
         "formatting": _formatting_state(text),
         "chapter_review": ("todo", "oznacz ręcznie po sprawdzeniu granic rozdziałów, reklam i szumu"),
@@ -246,6 +269,7 @@ def analysis_progress(session, doc: Document) -> list[dict]:
     }
     marks = doc.analysis_progress_marks or {}
     blocked = _blocked_reasons(text)
+    applicable = stage_keys(doc)
     return [
         {
             "key": key,
@@ -256,6 +280,7 @@ def analysis_progress(session, doc: Document) -> list[dict]:
             "blocked_reason": blocked.get(key),
         }
         for key, label in STAGES
+        if key in applicable
     ]
 
 

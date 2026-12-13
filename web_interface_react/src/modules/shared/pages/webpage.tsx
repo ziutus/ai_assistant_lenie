@@ -7,6 +7,7 @@ import { useParams, NavLink } from "react-router-dom";
 import FormButtons from "../components/FormButtons/formButtons";
 import DocumentLinksPanel from "../components/DocumentLinksPanel/documentLinksPanel";
 import DocumentImagesPanel from "../components/DocumentImagesPanel/documentImagesPanel";
+import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
 import { AuthorizationContext } from '../context/authorizationContext';
 import axios from "axios";
 
@@ -180,6 +181,8 @@ const Webpage = () => {
           </button>
         )}
       </div>
+      {id && <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor"
+        refreshKey={`${isLoading}|${reopening}|${panelBusy}`} />}
       <form onSubmit={formik.handleSubmit} style={{ width: "min(1600px, calc(100vw - 48px))", maxWidth: "100%" }}>
         {contentLocked && (
           <div style={{

@@ -10,6 +10,7 @@ import { toOpenableSourceUrl } from "../utils/sourceUrl";
 import ChannelBadge from "../components/ChannelBadge";
 import SkillHint from "../components/SkillHint";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
+import { hasAnalysisBar } from "../utils/analysisProgress";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -2558,7 +2559,7 @@ const Chunks = () => {
         <div style={{ marginLeft: "auto" }}><ReaderIdentityBadge identity={identity} /></div>
       </div>
 
-      {id && (docType === "youtube" || docType === "movie") &&
+      {id && hasAnalysisBar(docType) &&
         <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={`/${docType}/${id}`} page="chunks"
           refreshKey={`${selectedRun}|${chunks.length}|${chunks.filter(c => c.status === "approved").length}|${chunks.filter(c => c.has_embeddings).length}|${docProcessingStatus}|${jobStatus}|${enrichingStage}|${reanalyzingAll}`} />}
 
