@@ -1197,7 +1197,11 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             DocumentEntity.document_id == document_id,
             DocumentEntity.source != "manual",
         )).scalars().all()
-        previous_scoped = {(row.entity_type, row.entity_text): row.scoped_mentions for row in removable_entities}
+        previous_scoped = {
+            (row.entity_type, row.entity_text):
+                [m for m in (row.scoped_mentions or []) if not m.get("exclusive")] or None
+            for row in removable_entities
+        }
         # A scoped-only target may have no fresh NER group. Keep its row and link
         # until the sense step finishes, including when both providers fail.
         from library.org_ambiguous_words import target_rows
@@ -1361,6 +1365,21 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             rows.extend(row for row in final_rows if row not in rows and row.source == "ner")
         except (Exception, SystemExit):
             logger.warning("Ambiguous-word refresh failed for document %s", document_id, exc_info=True)
+        # "rozmów Moskwy z Waszyngtonem" are governments, "w Moskwie" is the city: decided per mention.
+        try:
+            from library.capital_metonymy import apply_capital_metonymy
+
+            session.flush()
+            with session.begin_nested():
+                final_rows = session.execute(select(DocumentEntity).where(
+                    DocumentEntity.document_id == document_id,
+                )).scalars().all()
+                before = list(final_rows)
+                final_rows = apply_capital_metonymy(session, document_id, before, scoped_text, doc, exclusions)
+            rows = [row for row in rows if row not in before or row in final_rows]
+            rows.extend(row for row in final_rows if row not in before)  # only rows this step created
+        except (Exception, SystemExit):
+            logger.warning("Capital metonymy failed for document %s", document_id, exc_info=True)
         return rows
 
 
@@ -1674,8 +1693,10 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
                 needle = raw_needle.strip()
                 if needle:
                     needles_by_key.setdefault(needle.casefold(), needle)
-            needles = sorted(needles_by_key.values(), key=len, reverse=True)
-            if not needles:
+            # A name split by sense counts only its own quoted mentions, never every occurrence of the name.
+            exclusive = any(m.get("exclusive") for m in item.get("scoped_mentions") or [])
+            needles = [] if exclusive else sorted(needles_by_key.values(), key=len, reverse=True)
+            if not needles and not exclusive:
                 continue
 
             # An acronym ("NATO") is matched as a whole word, in capitals only: the legacy word-start prefix
@@ -1690,7 +1711,7 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
             matched_variant_indexes: set[int] = set()
             matched_spans = []
             local_count = 0
-            for match in pattern.finditer(text):
+            for match in (pattern.finditer(text) if needles else ()):
                 variant_index = int(match.lastgroup[1:])
                 needle = needles[variant_index]
                 matched_text = match.group(0)
@@ -1854,7 +1875,9 @@ def merge_document_entities(
                 mentions.append(mention)
         target.scoped_mentions = mentions or None
     else:
-        target.scoped_mentions = None  # Organization evidence needs reclassification.
+        # Organization evidence needs reclassification, except the only record of a split capital name.
+        target.scoped_mentions = [m for row in (target, source) for m in (row.scoped_mentions or [])
+                                  if m.get("exclusive")] or None
     if add_count:  # False when replaying onto a manual row that already carries this count
         target.mention_count += source.mention_count
     if target.geocode_id is None and source.geocode_id is not None:

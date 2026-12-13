@@ -1432,3 +1432,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** oba — `_split_glued_person_spans()` i `tokens` w `ner_service`; usunięcie sklejonych wariantów.
 - **Test regresyjny:** `tests/unit/test_ner_client.py`, `ner_service/tests/test_main.py`.
 - **Status:** wdrożone na NAS 2026-12-12 (PR #1164), dane poprawione.
+
+### E107 — „rozmów Moskwy z Waszyngtonem”: stolica jako władze państwa (dok. #11334, 2026-12-13)
+
+- **Typ encji:** placeName / orgName.
+- **Kategoria:** T28 — metonimia stolicy.
+- **Zdanie źródłowe:** „W tle rozmów Moskwy z Waszyngtonem znalazła się również niezapowiedziana podróż dyrektora FBI Kasza Patela do Rosji”.
+- **Objaw:** „Moskwy” jako miejsce, obok osobnej organizacji „Moskwa” z innymi formami.
+- **Przyczyna źródłowa:** `place_context_classifier` daje jeden werdykt na nazwę i widzi tylko 2 fragmenty (tego zdania nie widział); spaCy dodatkowo dzieli formy odmiany między `orgName` i `placeName`.
+- **Poprawka:** `library/capital_metonymy.py` — dla zamkniętej listy stolic ocena każdej wzmianki (reguły składniowe, reszta Bielik `NER_CONTEXT_MODEL`); przy dwóch znaczeniach oba wiersze mają tylko własne `scoped_mentions` (`exclusive`). Stolice pominięte w klasyfikatorze grupowym.
+- **Test regresyjny:** `tests/unit/test_capital_metonymy.py`.
+- **Status:** w PR.

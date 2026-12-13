@@ -59,6 +59,7 @@ import re
 
 from unidecode import unidecode
 
+from library.capital_metonymy import CAPITALS
 from library.db.models import DocumentEntity, DocumentOrganization, GeocodeCache
 from library.geocode_aliases import geocode_alias, geocode_country_hint
 from library.generic_place_names import match_generic_place_name
@@ -671,7 +672,10 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
         if groups:
             from library.place_context_classifier import classify_place_context_candidates
 
-            context_results = classify_place_context_candidates(text, doc.title or "", groups, doc.id)
+            # Capitals are decided mention by mention (capital_metonymy), not once per name.
+            context_results = classify_place_context_candidates(
+                text, doc.title or "", {name: g for name, g in groups.items() if name not in CAPITALS}, doc.id,
+            )
             if context_results:
                 from library.db.models import NerContextClassification
 
