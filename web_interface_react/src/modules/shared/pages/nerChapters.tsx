@@ -5,6 +5,7 @@ import { AuthorizationContext } from "../context/authorizationContext";
 import EntitiesPanel, { type EntitiesByType, type EntityItem } from "../components/EntitiesPanel/entitiesPanel";
 import ChannelBadge from "../components/ChannelBadge";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
+import { hasAnalysisBar } from "../utils/analysisProgress";
 import { ANALYSES, AnalysisOutcome, DocumentAnalysisButtons, DocumentAnalysisStatus, useChapterAnalyses, type AnalysisKind } from "../components/ChapterAnalyses/chapterAnalyses";
 import ChapterDescriptionsPanel, { ChapterDescriptionsButton } from "../components/ChapterDescriptionsPanel/chapterDescriptionsPanel";
 import ChapterEventsPanel, { ChapterEventsDetectButton, type DatedEventMark } from "../components/ChapterEventsPanel/chapterEventsPanel";
@@ -811,12 +812,10 @@ const NerChapters = () => {
         {doc?.title ? <strong>{doc.title}</strong> : `Dokument ${id}`}
         {doc?.byline?.trim() && <>{" "}<ChannelBadge channel={doc.byline} /></>}
         {" · "}<Link to={editorPath}>← Edytor</Link>
-        {(doc?.document_type === "youtube" || doc?.document_type === "movie") &&
-          <>{" · "}<Link to={`/spellcheck/${id}`}>Błędy transkrypcji →</Link></>}
-        {" · "}<Link to={`/chunks/${id}`}>Chunki →</Link>
+        {doc && !hasAnalysisBar(doc.document_type) && <>{" · "}<Link to={`/chunks/${id}`}>Chunki →</Link></>}
         {" · "}<Link to={`/read/${id}`}>Czytnik</Link>
       </div>
-      {id && (doc?.document_type === "youtube" || doc?.document_type === "movie") &&
+      {id && hasAnalysisBar(doc?.document_type) &&
         <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath} page="ner"
           refreshKey={`${version}|${sectionsVersion}|${panelKey}|${panelBusy}|${eventsBusyFor}|${paragraphizing}`} />}
       {chaptered && <div style={{ fontSize: "0.85em", color: "#64748b", marginBottom: 10 }}>
