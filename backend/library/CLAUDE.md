@@ -4,6 +4,11 @@ Core library for Project Lenie providing document processing, LLM abstraction, e
 
 ## Key Modules
 
+- **`concept_detection.py`** ? detects registry concept names/aliases with bounded Polish inflection, whole-word
+  matching and longest-span precedence. Adds canonical `conceptName` NER rows and confirmed links after manual
+  replays, using the original transcript. Reader vetoes, existing rows and scoped exclusions win; refresh failures
+  roll back to a savepoint. `plan_concept_mentions` provides the read-only backfill preview; no LLM or network.
+
 - **`person_mention_gazetteer.py`** — closed, case-sensitive Xi Jinping supplement for missed Polish forms.
   Counts full text mentions, absorbs overlapping spaCy person fragments, and retains standalone Jinping mentions
   under the canonical name. Wired into `entity_service._add_person_mentions()`; no LLM or network calls.

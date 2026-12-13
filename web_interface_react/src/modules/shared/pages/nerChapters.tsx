@@ -11,6 +11,7 @@ import ChapterDescriptionsPanel, { ChapterDescriptionsButton } from "../componen
 import ChapterEventsPanel, { ChapterEventsDetectButton, type DatedEventMark } from "../components/ChapterEventsPanel/chapterEventsPanel";
 import ChapterRegionDictionary from "../components/ChapterRegionDictionary/chapterRegionDictionary";
 import ChapterSourcesPanel from "../components/ChapterSourcesPanel/chapterSourcesPanel";
+import ChapterTitleEditor from "../components/ChapterTitleEditor/chapterTitleEditor";
 import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
 import OfficesPanel, { useOffices, officeTitle, OfficeError } from "../components/OfficesPanel/officesPanel";
 import TonePanel from "../components/TonePanel/tonePanel";
@@ -488,6 +489,24 @@ const NerChapters = () => {
       setMerging(false);
     }
   };
+
+  // Skipped (ad/noise/source) chapters keep their text folded away until asked for.
+  const [shownSkipped, setShownSkipped] = React.useState<Set<number>>(new Set());
+  const toggleSkipped = (target: number) => setShownSkipped((current) => {
+    const next = new Set(current);
+    if (next.has(target)) next.delete(target); else next.add(target);
+    return next;
+  });
+  const [titleNote, setTitleNote] = React.useState("");
+  const chapterRenamed = (chapterListUpdated: boolean) => {
+    setTitleNote(chapterListUpdated ? "" : "Tytuł rozdziału zapisany. „Chapter list” (lista rozdziałów filmu ze znacznikami czasu) zostaje bez zmian, bo nie ma w niej jednego wpisu dla tego rozdziału.");
+    setSectionsVersion((current) => current + 1);
+  };
+
+  React.useEffect(() => {
+    setShownSkipped(new Set());
+    setTitleNote("");
+  }, [id]);
 
   React.useEffect(() => {
     setEntityData(null);
@@ -971,6 +990,7 @@ const NerChapters = () => {
                 )}
                 {mergeError && <p role="alert" style={{ color: "#a33" }}>{mergeError}</p>}
                 {paragraphNote && <p role="status" style={{ color: "#166534" }}>{paragraphNote}</p>}
+                {titleNote && <p role="status" style={{ color: "#166534" }}>{titleNote}</p>}
                 {paragraphError && (
                   <div role="alert" style={{ color: "#a33" }}>
                     <p>{paragraphError.summary}</p>
@@ -982,7 +1002,11 @@ const NerChapters = () => {
                     aria-label={headless ? "Cały tekst" : chapterTitle(section)}
                     style={{ marginTop: 12, padding: 10, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
                     <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
-                      <strong>{headless ? "Cały tekst" : chapterTitle(section)}</strong>
+                      {headless || section.position === 0 || !id
+                        ? <strong>{headless ? "Cały tekst" : chapterTitle(section)}</strong>
+                        : <ChapterTitleEditor key={`${section.position}:${section.title}`} apiUrl={apiUrl} apiKey={apiKey ?? ""}
+                            docId={id} position={section.position} title={section.title} label={chapterTitle(section)}
+                            disabled={merging || paragraphizing !== null || detectionBusy} onSaved={chapterRenamed} />}
                       {!chapterMode && !headless && <Link to={`/ner/${id}/${section.position}`} style={{ fontSize: "0.85em" }}>
                         Tylko ten rozdział →
                       </Link>}
@@ -1001,7 +1025,28 @@ const NerChapters = () => {
                       )}
                     </div>
                     {type !== "TEMAT" ? (
-                      <p style={{ color: "#667" }}>Rozdział pominięty w NER (typ: {TYPE_LABELS[type]}).</p>
+                      <>
+                        <p style={{ color: "#667" }}>
+                          Rozdział pominięty w NER (typ: {TYPE_LABELS[type]}).{" "}
+                          {section.sentence_count > 0 && (
+                            <button type="button" aria-expanded={shownSkipped.has(section.position)}
+                              aria-label={`${shownSkipped.has(section.position) ? "Ukryj" : "Pokaż"} treść rozdziału ${section.position}`}
+                              onClick={() => toggleSkipped(section.position)}>
+                              {shownSkipped.has(section.position) ? "Ukryj treść" : "Pokaż treść"}
+                            </button>
+                          )}
+                        </p>
+                        {shownSkipped.has(section.position) && (
+                          <div style={{ lineHeight: 1.65, fontSize: "0.9em" }}>
+                            {section.sentences?.map((sentence) => (
+                              <React.Fragment key={sentence.index}>
+                                {sentence.paragraph_start && <div aria-hidden="true" style={{ height: "0.8em" }} />}
+                                <span>{sentence.text} </span>
+                              </React.Fragment>
+                            ))}
+                          </div>
+                        )}
+                      </>
                     ) : (
                       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap: 14, marginTop: 8 }}>
                         <div style={{ lineHeight: 1.65, fontSize: "0.9em" }} onContextMenu={e => openSelectionMenu(e, section.position)}>
