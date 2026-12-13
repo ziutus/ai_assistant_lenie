@@ -211,6 +211,63 @@ def _join_hyphenated_person_spans(
     return joined
 
 
+def _split_glued_person_spans(
+    entities: list[dict], window: str, standalone: list[dict],
+) -> list[dict]:
+    """Split oblique + nominative persons only with document-wide evidence."""
+    result = []
+    for entity in entities:
+        surface = entity.get("text") or ""
+        words = list(re.finditer(r"\S+", surface))
+        tokens = entity.get("tokens")
+        start, end = entity.get("start"), entity.get("end")
+        if (
+            entity.get("label") != "persName" or len(words) != 2
+            or not isinstance(tokens, list) or len(tokens) != 2
+            or not all(isinstance(token, dict) for token in tokens)
+            or [token.get("text") for token in tokens] != [word.group() for word in words]
+            or not isinstance(start, int) or not isinstance(end, int)
+            or not 0 <= start < end <= len(window) or window[start:end] != surface
+        ):
+            result.append(entity)
+            continue
+        features = [dict(part.split("=", 1) for part in (token.get("morph") or "").split("|")
+                         if "=" in part) for token in tokens]
+        if (
+            features[0].get("Case") not in {"Gen", "Dat", "Acc", "Ins", "Loc", "Voc"}
+            or features[1].get("Case") != "Nom"
+            or not features[0].get("Gender")
+            or features[0]["Gender"] != features[1].get("Gender")
+        ):
+            result.append(entity)
+            continue
+        span_lemmas = (entity.get("lemma") or "").split()
+        lemmas = []
+        for index, word in enumerate(words):
+            forms = [unidecode(word.group()).casefold()]
+            if len(span_lemmas) == 2:
+                forms.append(unidecode(span_lemmas[index]).casefold())
+            candidates = {
+                evidence.get("lemma") or evidence["text"]
+                for evidence in standalone
+                if any(_person_part_matches(form, unidecode(other).casefold())
+                       for form in forms
+                       for other in (evidence["text"], evidence.get("lemma") or evidence["text"]))
+            }
+            # Conflicting evidence cannot supply a reliable lemma for grouping.
+            if len(candidates) != 1:
+                break
+            lemmas.append(candidates.pop())
+        if len(lemmas) != 2:
+            result.append(entity)
+            continue
+        for word, token, lemma in zip(words, tokens, lemmas):
+            result.append({**entity, "text": word.group(), "lemma": lemma,
+                           "start": start + word.start(), "end": start + word.end(),
+                           "morph": token.get("morph") or "", "tokens": [token]})
+    return result
+
+
 def _service_url() -> str:
     from library.config_loader import load_config
     return (load_config().get("NER_SERVICE_URL") or DEFAULT_NER_SERVICE_URL).rstrip("/")
@@ -303,11 +360,18 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
         if entity.get("label") == "persName"
         if (parts := _hyphenated_person_parts(entity.get("text") or ""))
     }
+    standalone = [
+        entity for _, entities in raw_windows for entity in entities
+        if entity.get("label") == "persName" and len((entity.get("text") or "").split()) == 1
+        and len((entity.get("lemma") or entity["text"]).split()) == 1
+    ]
     return [
         _extend_country_span(_extend_hyphenated_span(entity, window), window)
         for window, entities in raw_windows
         for entity in _extend_multiword_city_spans(
-            _join_hyphenated_person_spans(entities, window, corroborating), window,
+            _split_glued_person_spans(
+                _join_hyphenated_person_spans(entities, window, corroborating), window, standalone,
+            ), window,
         )
     ]
 

@@ -1,6 +1,6 @@
 """Unit tests for library/place_verification.py — geocode cache + miejsce-* tagging."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
@@ -17,6 +17,7 @@ from library.place_verification import (  # noqa: E402
     _slugify,
     geocode_single_place,
     remove_orphaned_tag,
+    resolve_geocode,
     verify_document_places,
 )
 
@@ -287,6 +288,70 @@ class TestIsCountry:
         assert _is_country(name) is False
 
 
+class TestCanonicalGeocodeRetry:
+    village = {
+        "display_name": "Moskwa, Wyszobór, Polska", "lat": "53.5", "lon": "15.2",
+        "class": "place", "type": "village", "importance": 0.3,
+    }
+    city = {
+        "display_name": "Moskwa, Rosja", "lat": "55.75", "lon": "37.62",
+        "class": "place", "type": "city", "importance": 0.87,
+    }
+
+    def test_moskwy_switches_to_russia_and_caches_the_city(self):
+        session = _session_with_entities([])
+        with patch("library.place_verification.geocode", side_effect=[self.village, self.city]) as geocoder:
+            row = _get_or_create_geocode(session, "Moskwy")
+        assert geocoder.call_args_list == [call("Moskwy", raise_on_failure=True), call("Moskwa", raise_on_failure=True)]
+        assert row.query == "Moskwy"
+        assert row.resolved is True
+        assert row.display_name == "Moskwa, Rosja"
+        assert (row.lat, row.lon, row.importance, row.raw) == ("55.75", "37.62", 0.87, self.city)
+
+    @pytest.mark.parametrize("importance,use_city", [(0.49, False), (0.5, True), (None, False)])
+    def test_requires_at_least_point_two_more_importance(self, importance, use_city):
+        city = {**self.city, "importance": importance}
+        with patch("library.place_verification.geocode", side_effect=[self.village, city]) as geocoder:
+            result = resolve_geocode("Moskwy")
+        assert result["raw"] == (city if use_city else self.village)
+        assert geocoder.call_count == 2
+
+    @pytest.mark.parametrize("query", ["Moskwa", "MOSKWA"])
+    def test_canonical_query_never_retries(self, query):
+        with patch("library.place_verification.geocode", return_value=self.city) as geocoder:
+            assert resolve_geocode(query)["raw"] == self.city
+        geocoder.assert_called_once_with(query, raise_on_failure=True)
+
+    @pytest.mark.parametrize("candidate", [None, {"display_name": "Berlin, Niemcy", "class": "place", "importance": 1}])
+    def test_missing_or_implausible_canonical_hit_keeps_original(self, candidate):
+        with patch("library.place_verification.geocode", side_effect=[self.village, candidate]) as geocoder:
+            assert resolve_geocode("Moskwy")["raw"] == self.village
+        assert geocoder.call_count == 2
+
+    def test_preserves_polish_canonical_spelling(self):
+        from library.locationiq_client import canonical_place_name
+
+        city = {**self.city, "display_name": "Moskva, Rosja"}
+        with patch("library.place_verification.geocode", side_effect=[self.village, city]) as geocoder:
+            result = resolve_geocode("Moskwy")
+        assert canonical_place_name("Moskwy", result["display_name"]) == "Moskwa"
+        assert result["lat"] == city["lat"]
+        assert city["display_name"] == "Moskva, Rosja"
+        assert geocoder.call_count == 2
+
+    def test_extra_request_failure_propagates_and_is_not_cached(self):
+        from library.locationiq_client import GeocodeUnavailable
+
+        with patch("library.place_verification.geocode", side_effect=[self.village, GeocodeUnavailable("offline")]):
+            with pytest.raises(GeocodeUnavailable):
+                resolve_geocode("Moskwy")
+        session = _session_with_entities([])
+        with patch("library.place_verification.geocode", side_effect=[self.village, GeocodeUnavailable("offline")]):
+            assert _get_or_create_geocode(session, "Moskwy") is None
+        session.add.assert_not_called()
+        session.flush.assert_not_called()
+
+
 class TestRelabelAliasHit:
     def test_replaces_leading_segment_with_original_query(self):
         hit = {"display_name": "El Fasher, Sudan Zachodni, Sudan", "lat": "13.6", "lon": "25.3"}
@@ -374,19 +439,20 @@ class TestGetOrCreateGeocodeGeopoliticalRegion:
         session.query.return_value.filter.return_value.one_or_none.return_value = None
         return session
 
-    def test_known_region_resolves_without_calling_geocoder(self):
+    @pytest.mark.parametrize("name,lat,lon", [("Sahel", 15.0, 10.0), ("Darfur", 13.5, 24.5)])
+    def test_known_region_resolves_without_calling_geocoder(self, name, lat, lon):
         session = self._session()
 
         with patch("library.place_verification.geocode") as mock_geocode:
             with patch("library.place_verification.is_plausible_match") as mock_plausible:
-                row = _get_or_create_geocode(session, "Sahel")
+                row = _get_or_create_geocode(session, name)
 
         mock_geocode.assert_not_called()
         mock_plausible.assert_not_called()
         assert row.resolved is True
-        assert row.display_name == "Sahel"
-        assert row.lat == 15.0
-        assert row.lon == 10.0
+        assert row.display_name == name
+        assert row.lat == lat
+        assert row.lon == lon
         assert row.osm_class == "place"
         assert row.osm_type == "region"
 

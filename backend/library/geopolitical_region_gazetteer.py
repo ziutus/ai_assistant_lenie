@@ -44,6 +44,7 @@ from unidecode import unidecode
 # (e.g. Ameryka/Afryka's locative "-yce", k -> c - same issue as "zatoka" /
 # "zatoce" in geo_feature_gazetteer.py).
 _GEOPOLITICAL_REGION_DATA: list[tuple[str, tuple[str, ...], float, float]] = [
+    ("Darfur", ("darfur", "darfuru", "darfurowi", "darfurem", "darfurze"), 13.5, 24.5),
     ("Sahel", ("sahel*",), 15.0, 10.0),
     ("Bliski Wschód", ("blisk* wscho*",), 30.0, 45.0),
     ("Róg Afryki", ("rog* afryk*",), 8.0, 45.0),
