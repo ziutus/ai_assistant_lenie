@@ -46,7 +46,7 @@ def _doc(**kwargs):
 def test_empty_document_has_everything_to_do():
     stages = ap.analysis_progress(_session(), _doc(text=""))
 
-    assert [s["key"] for s in stages] == list(ap.STAGE_KEYS)
+    assert [s["key"] for s in stages] == [key for key in ap.STAGE_KEYS if key != "cleanup"]
     assert {s["state"] for s in stages} == {"todo"}
 
 
@@ -66,8 +66,27 @@ def test_formatting_is_blocked_until_the_text_has_chapters():
 
 def test_stage_order_settles_chapter_boundaries_before_formatting():
     keys = list(ap.STAGE_KEYS)
-    assert keys[:4] == ["chapter_list", "chapter_review", "formatting", "spellcheck"]
-    assert len(keys) == 14
+    assert keys[:5] == ["cleanup", "chapter_list", "chapter_review", "formatting", "spellcheck"]
+    assert len(ap.stage_keys(_doc())) == 14
+
+
+def test_webpage_has_cleanup_instead_of_the_transcript_stages():
+    doc = _doc(document_type="webpage", text="")
+
+    assert [s["key"] for s in ap.analysis_progress(_session(), doc)] == [
+        "cleanup", "countries", "ner", "time_periods", "events", "tones", "offices", "geopolitics",
+        "chunks", "chunk_review", "embeddings",
+    ]
+
+
+@pytest.mark.parametrize("fields,expected", [
+    ({"text": ""}, "todo"),
+    ({"text_md": "# Tytuł", "processing_status": "NEED_MANUAL_REVIEW"}, "partial"),
+    ({"text_md": "# Tytuł", "processing_status": "MD_SIMPLIFIED"}, "done"),
+    ({"text": "tekst", "processing_status": "EMBEDDING_EXIST"}, "done"),
+])
+def test_cleanup_stage_of_a_webpage(fields, expected):
+    assert _states(_session(), _doc(document_type="webpage", **fields))["cleanup"] == expected
 
 
 def test_derived_stages_and_chapter_coverage_skip_advertisements():
