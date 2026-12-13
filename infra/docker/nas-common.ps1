@@ -32,7 +32,9 @@ function Get-GitBash {
 }
 
 function Invoke-NasBashScript {
-    # Uruchamia skrypt .sh z tego katalogu przez Git Bash i zwraca jego kod wyjscia.
+    # Uruchamia skrypt .sh z tego katalogu przez Git Bash. Kod wyjscia jest w $LASTEXITCODE
+    # - funkcja nic nie zwraca: `return` dokladal cale wyjscie basha do wartosci, ktora
+    # wolajacy zjadal (brak komunikatow i falszywe rc=0).
     # stderr NIE jest przekierowywany: `docker build` pisze postep na stderr, a
     # przekierowanie w PowerShell 5.1 zamienilo by go w bledy konczace skrypt.
     param([string]$Script, [string[]]$Arguments = @())
@@ -40,5 +42,4 @@ function Invoke-NasBashScript {
     $bashExe = Get-GitBash
     $path = (Join-Path $PSScriptRoot $Script) -replace "\\", "/"
     & $bashExe $path @Arguments
-    return $LASTEXITCODE
 }
