@@ -27,6 +27,7 @@ import { describeRequestError, type RequestErrorInfo } from "../utils/requestErr
 import {
   entityDescription, KIND_COLORS, KIND_LABELS, officePersonEntries, sentenceIndexesForQuote, splitByEntities, type HighlightEntry, type HighlightKind,
 } from "../utils/entityHighlight";
+import { anonymousSourcePhrases } from "../utils/anonymousSources";
 
 type ChapterType = "TEMAT" | "REKLAMA" | "SZUM" | "ZRODLA";
 // Events (eventName), products/systems (productName) and concepts (conceptName) are added by hand from selected
@@ -52,7 +53,7 @@ interface EntityResponse {
 }
 
 const TYPE_LABELS: Record<ChapterType, string> = { TEMAT: "Treść", REKLAMA: "Reklama", SZUM: "Szum", ZRODLA: "Źródła" };
-const KINDS: HighlightKind[] = ["persName", "place", "orgName", "country", "event", "product", "concept", "office", "dated_event"];
+const KINDS: HighlightKind[] = ["persName", "place", "orgName", "country", "event", "product", "concept", "office", "dated_event", "anonymous"];
 
 const isShown = (item: EntityItem) => !item.is_country && item.place_verification_status !== "rejected";
 const itemName = (item: EntityItem) => item.canonical_name ?? item.text;
@@ -703,6 +704,13 @@ const NerChapters = () => {
     ];
   };
 
+  const anonymousMarks = (sentence: string): HighlightEntry[] => {
+    if (!kinds.has("anonymous")) return [];
+    const needle = query.trim().toLowerCase();
+    const variants = anonymousSourcePhrases(sentence).filter((phrase) => phrase.toLowerCase().includes(needle));
+    return variants.length ? [{ kind: "anonymous", label: "Anonimowe źródło", variants }] : [];
+  };
+
   const chapters = sections.map((section) => {
     const raw = entityData?.sections.find((item) => item.position === section.position);
     const type = raw?.type ?? section.type ?? "TEMAT";
@@ -1060,23 +1068,24 @@ const NerChapters = () => {
                             } : {})}>
                               {splitByEntities(sentence.text, withFocus(focus,
                                 [...officeMarks(section.position, sentence.text, entities), ...highlightEntries(entities),
-                                  ...countryHighlights, ...glossaryHighlights.entries],
+                                  ...countryHighlights, ...glossaryHighlights.entries, ...anonymousMarks(sentence.text)],
                               )).map((segment, index) => {
                                 if (!segment.kind) return <React.Fragment key={index}>{segment.text}</React.Fragment>;
                                 // Glossary wording is shown as the glossary name (also inside an entity chip).
                                 const swapped = glossaryHighlights.hints.get(segment.text.toLowerCase());
                                 const focused = focus !== null && segment.kind === focus.kind && segment.label === focus.label;
                                 const title = [
-                                  segment.substitute ? "" : `${segment.label} (${KIND_LABELS[segment.kind]})${segment.hint ? ` — ${segment.hint}` : ""}`,
+                                  segment.substitute ? "" : segment.kind === "anonymous" ? "Anonimowe źródło: informator niewymieniony z nazwiska"
+                                    : `${segment.label} (${KIND_LABELS[segment.kind]})${segment.hint ? ` — ${segment.hint}` : ""}`,
                                   swapped?.hint ?? "",
                                 ].filter(Boolean).join(" — ");
                                 return <mark key={index} title={title}
                                   {...(focused ? { "data-focus-mark": "" } : {})}
                                   {...(segment.kind === "event"
                                     ? { onContextMenu: describeFromText(entities.eventName?.find((item) => itemName(item) === segment.label)) }
-                                    : segment.kind === "office" ? {} : { onClick: openMentionMenu(section.position, segment) })}
+                                    : segment.kind === "office" || segment.kind === "anonymous" ? {} : { onClick: openMentionMenu(section.position, segment) })}
                                   style={{
-                                    cursor: segment.kind === "event" || segment.kind === "product" || segment.kind === "concept" || segment.kind === "glossary" || segment.kind === "office" ? undefined : "pointer",
+                                    cursor: segment.kind === "event" || segment.kind === "product" || segment.kind === "concept" || segment.kind === "glossary" || segment.kind === "office" || segment.kind === "anonymous" ? undefined : "pointer",
                                     background: focused ? "#fde047" : KIND_COLORS[segment.kind], padding: "0 2px", borderRadius: 3,
                                     ...(swapped && segment.kind !== "glossary" ? { borderBottom: GLOSSARY_UNDERLINE } : {}),
                                     ...(focused ? { outline: "2px solid #d97706" } : {}),

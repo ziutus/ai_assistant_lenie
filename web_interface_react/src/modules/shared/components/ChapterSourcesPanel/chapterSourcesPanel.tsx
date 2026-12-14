@@ -4,6 +4,7 @@ import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 import { SOURCE_ROLES, SOURCE_TYPES, sourceRoleLabel, sourceTypeLabel } from "./sourceOptions";
 import { attributionBadge, type AttributionCounts } from "../../utils/sourceAttribution";
+import { anonymousSourceSentences } from "../../utils/anonymousSources";
 
 /** One link between the document and an information source (`GET /document/:id/information_sources`). */
 export interface DocumentSourceEntry {
@@ -106,7 +107,8 @@ const EditForm = ({ entry, busy, onSave, onCancel }: EditFormProps) => {
  * "Źródła informacji" of a chapter on `/ner/:id`: publications and other sources the extractors found for the
  * document (a study, a book, a report) that are NOT organizations from the text, so they have no chip. Each can be
  * approved, renamed/retyped or rejected (`PATCH /document/:id/information_sources/:linkId`); a rejected one is
- * remembered, so a new detection does not propose it again. Nothing is drawn when the chapter has none.
+ * remembered, so a new detection does not propose it again. "Anonimowe źródła" lists the sentences that lean on an
+ * unnamed informant (read from the chapter text, nothing stored). Nothing is drawn when the chapter has neither.
  */
 const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 0 }: Props) => {
   const headers = React.useMemo(() => ({ "x-api-key": apiKey }), [apiKey]);
@@ -147,10 +149,23 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
   };
 
   const shown = sourcesOfChapter(entries, chapterText);
-  if (shown.length === 0 && !note) return null;
+  const anonymous = anonymousSourceSentences(chapterText);
+  const showSources = shown.length > 0 || note !== "";
+  if (!showSources && anonymous.length === 0) return null;
 
   return (
     <div aria-label="Źródła informacji rozdziału" style={{ marginTop: 6 }}>
+      {anonymous.length > 0 && (
+        <div aria-label="Anonimowe źródła rozdziału" style={{ marginBottom: 6 }}>
+          <strong title="Zdania powołujące się na niewymienionego informatora (wykrywane regułami)">
+            Anonimowe źródła ({anonymous.length}):
+          </strong>
+          <ul style={{ margin: "4px 0", paddingLeft: 18, color: "#64748b", fontSize: "0.85em" }}>
+            {anonymous.map((sentence) => <li key={sentence}>„{sentence}”</li>)}
+          </ul>
+        </div>
+      )}
+      {showSources && <>
       <button type="button" aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)}
         title={collapsed ? "Rozwiń źródła informacji" : "Zwiń źródła informacji"}
         style={{ background: "none", border: "none", padding: 0, cursor: "pointer", font: "inherit" }}>
@@ -216,6 +231,7 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
           ))}
         </ul>
       </div>}
+      </>}
     </div>
   );
 };

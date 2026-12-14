@@ -1082,3 +1082,17 @@ it("shows the text of a skipped chapter only on request", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Ukryj treść rozdziału 2" }));
   expect(screen.queryByText("Kup teraz.")).toBeNull();
 });
+
+it("highlights the wording about an unnamed informant and lets it be switched off", async () => {
+  const anonymous = [{ ...sections[0], sentences: [{ index: 1, text: "Dwoje z tych anonimowych urzędników to potwierdza." }] }];
+  mockApi({ "http://unused": {} });
+  const base = vi.mocked(axios.get).getMockImplementation()!;
+  vi.mocked(axios.get).mockImplementation(async (url: string, config) =>
+    url.endsWith("/chapter_sections") ? { data: { sections: anonymous } } : base(url, config));
+  await open();
+
+  const mark = await screen.findByText("anonimowych urzędników", { selector: "mark" });
+  expect(mark.getAttribute("title")).toContain("Anonimowe źródło");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Anonimowe źródła" }));
+  expect(screen.queryByText("anonimowych urzędników", { selector: "mark" })).toBeNull();
+});
