@@ -2,6 +2,7 @@ import React from "react";
 import axios from "axios";
 import { Link, useParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
+import SkillHint from "../components/SkillHint";
 
 // One product or system (/products/:name): description shared by every document, the spellings found in
 // texts and the documents that mention it (productName rows of document_entities with the same name).
@@ -68,7 +69,11 @@ const ProductDetail = () => {
           </p>
 
           <section aria-label="Opis produktu" style={{ marginBottom: 16 }}>
-            <h3 style={{ marginBottom: 4 }}>Opis</h3>
+            <h3 style={{ marginBottom: 4 }}>Opis
+              <SkillHint skill="/lenie-product-enrich" command={`/lenie-product-enrich /products/${encodeURIComponent(product.name)}`}>
+                Skill czyta rozdział, w którym pada nazwa, sprawdza fakty w sieci i proponuje opis do akceptacji.
+              </SkillHint>
+            </h3>
             {isEditing ? (
               <div>
                 <textarea aria-label="Opis produktu" rows={5} maxLength={2000} value={draft}

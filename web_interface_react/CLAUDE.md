@@ -216,6 +216,7 @@ the YouTube editor when `outline_md` is empty (`/lenie-youtube-outline`),
 `-linkedin-info`, `-photo-split`, `/lenie-person-lookup`) and `ArticlePreparationPanel`
 next to the removed-lines preview (`/lenie-review-removed-lines`) and `ChapterEventsPanel` (`/lenie-chapter-world-events <id> <chapter>`:
 reviews the chapter's event proposals, checks the registry for duplicates, picks kind and countries and, after approval, promotes them).
+`/products/:name` points to `/lenie-product-enrich` next to the description.
 `/lenie-shopping-check` has no hint: it runs before a purchase, not from a page.
 
 ### Multi-value filters
