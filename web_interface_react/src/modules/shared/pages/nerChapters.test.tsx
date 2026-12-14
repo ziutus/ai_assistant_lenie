@@ -366,8 +366,18 @@ it("starts a new paragraph where the server marks a paragraph start", async () =
 it("keeps working when the entity request fails", async () => {
   mockApi({ "/document/42/chapter_entities": new Error("boom") });
   await open();
-  expect(await screen.findByText("Nie udało się pobrać encji rozdziałów.")).toBeTruthy();
-  expect(screen.getByRole("region", { name: "#1 Wstęp" })).toBeTruthy();
+  const chapter = await screen.findByRole("region", { name: "#1 Wstęp" });
+  expect(await within(chapter).findByText("Nie udało się pobrać encji rozdziałów.")).toBeTruthy();
+  expect(within(chapter).queryByText("Brak encji w tym rozdziale.")).toBeNull();
+  expect(within(chapter).queryByText(/\d+ encji/)).toBeNull();
+});
+
+it("reports failed requests where the chapters would be, not above the page", async () => {
+  mockApi({ "/document/42/chapter_sections": new Error("boom"), "/document/42/chapter_entities": new Error("boom") });
+  render(<MemoryRouter initialEntries={["/ner/42"]}><Routes><Route path="/ner/:id" element={<NerChapters />} /></Routes></MemoryRouter>);
+  const main = within(await screen.findByRole("main"));
+  expect(await main.findByText("Nie udało się pobrać rozdziałów dokumentu.")).toBeTruthy();
+  expect(await main.findByText("Nie udało się pobrać encji rozdziałów.")).toBeTruthy();
 });
 
 it("marks a chapter as noise and deletes only the entities found nowhere else", async () => {

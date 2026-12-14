@@ -799,6 +799,9 @@ const NerChapters = () => {
   // With a filter active only content chapters that still have matching entities stay listed;
   // without one every chapter is shown, skipped (ad/noise/source) chapters included.
   const loadingEntities = entityData === null && !entityError;
+  // Never fetched (a failed refetch keeps the previous entities): counts and "no entities" would be untrue then.
+  const entitiesMissing = entityData === null && entityError;
+  const entityErrorNote = <p role="status" style={{ color: "#92400e" }}>Nie udało się pobrać encji rozdziałów.</p>;
   const filtering = onlyWithEntities || query.trim() !== "";
   const visible = chapters.filter((item) => chapterMode ? item.section.position === position
     : !filtering || (item.type === "TEMAT" && item.count + item.countryHighlights.length > 0));
@@ -864,8 +867,6 @@ const NerChapters = () => {
           </div>
         </div>
       )}
-      {loadError && <p role="alert" style={{ color: "#a33" }}>{loadError}</p>}
-      {entityError && !noText && <p role="status" style={{ color: "#92400e" }}>Nie udało się pobrać encji rozdziałów.</p>}
       <div style={{ display: "grid", gridTemplateColumns: chaptered ? "230px minmax(0, 1fr)" : "minmax(0, 1fr)", gap: 16, alignItems: "start" }}>
         {chaptered && <nav aria-label="Rozdziały" style={{ position: "sticky", top: 8, maxHeight: "calc(100vh - 16px)", overflowY: "auto", fontSize: "0.85em" }}>
           {(chapterMode ? chapters : visible).map(({ section, type, count }) => (
@@ -878,7 +879,7 @@ const NerChapters = () => {
                 {chapterTitle(section)}
               </a>}
               <span style={{ color: "#64748b" }}>
-                {type !== "TEMAT" ? ` · ${TYPE_LABELS[type]}` : loadingEntities || (chapterMode && section.position !== position) ? "" : ` (${count})`}
+                {type !== "TEMAT" ? ` · ${TYPE_LABELS[type]}` : loadingEntities || entitiesMissing || (chapterMode && section.position !== position) ? "" : ` (${count})`}
               </span>
             </div>
           ))}
@@ -1005,6 +1006,9 @@ const NerChapters = () => {
                     <RequestErrorDetails details={paragraphError.details} />
                   </div>
                 )}
+                {/* A failed request is reported where its data would be. */}
+                {loadError && <p role="alert" style={{ color: "#a33" }}>{loadError}</p>}
+                {entityError && (sections.length === 0 || (!chapterMode && visible.length === 0)) && entityErrorNote}
                 {visible.map(({ section, type, entities, count, countries, countryHighlights, groups, datedSentences }) => (
                   <section key={section.position} id={`ner-chapter-${section.position}`}
                     aria-label={headless ? "Cały tekst" : chapterTitle(section)}
@@ -1024,7 +1028,7 @@ const NerChapters = () => {
                         </span>
                       )}
                       <span style={{ color: "#64748b", fontSize: "0.85em" }}>
-                        {section.sentence_count} zdań · {loadingEntities ? "wczytuję encje…" : `${count} encji`}
+                        {section.sentence_count} zdań{loadingEntities ? " · wczytuję encje…" : entitiesMissing ? "" : ` · ${count} encji`}
                       </span>
                       {type !== "TEMAT" && section.position >= 1 && (
                         <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
@@ -1101,6 +1105,7 @@ const NerChapters = () => {
                             {renderChapterBar(section, type)}
                           </div>
                           <AnalysisOutcome result={analyses.result} scope={section.position} />
+                          {entityError && entityErrorNote}
                           {renderGroups(entities)}
                           {id && <ChapterDescriptionsPanel apiUrl={apiUrl} apiKey={apiKey ?? ""} docId={id}
                             position={section.position} onSaved={() => setVersion((current) => current + 1)}
@@ -1151,7 +1156,7 @@ const NerChapters = () => {
                             apiUrl={apiUrl} apiKey={apiKey ?? ""}
                             onChanged={() => { setRegionVersion((current) => current + 1); void refreshChapters(section.position); }} />}
                           {loadingEntities &&<small style={{ color: "#64748b" }}>Wczytuję encje…</small>}
-                          {!loadingEntities && count === 0 && entityData?.has_entities !== false && (
+                          {!loadingEntities && !entitiesMissing && count === 0 && entityData?.has_entities !== false && (
                             <small style={{ color: "#64748b" }}>Brak encji w tym rozdziale.</small>
                           )}
                         </div>
