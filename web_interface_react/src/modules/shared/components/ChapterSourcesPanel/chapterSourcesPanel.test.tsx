@@ -121,3 +121,10 @@ it("collapses and expands the list from the header", async () => {
   fireEvent.click(screen.getByRole("button", { name: /Źródła informacji \(1\)/ }));
   expect(screen.getByText("Towers i in. (2015)")).toBeTruthy();
 });
+
+it("lists unnamed informants even when the chapter has no named source", async () => {
+  render_([], "Dwoje z tych anonimowych urzędników stwierdziło to samo. Dalej coś innego.");
+
+  expect(await screen.findByText(/Anonimowe źródła \(1\):/)).toBeTruthy();
+  expect(screen.queryByText(/Źródła informacji/)).toBeNull();
+});
