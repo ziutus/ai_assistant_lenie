@@ -33,6 +33,20 @@ class TestCanonicalGeopoliticalRegionName:
         ])
         assert result == {("geogName", "Darfur"): 1, ("geogName", "Darfur Południowy"): 1}
 
+    def test_darfur_person_label_merges_with_place_doc_11334(self):
+        # Document #11334: "Gubernator Darfuru zażądał, żeby dowódcy sił szybkiego
+        # wsparcia opuścili Sudan."
+        from library.ner_client import aggregate_entities_detailed
+
+        result = aggregate_entities_detailed([
+            {"text": "Darfuru", "lemma": "Darfuru", "label": "persName", "pos": "PROPN"},
+            {"text": "Darfurze", "lemma": "Darfur", "label": "placeName", "pos": "PROPN"},
+        ])
+
+        assert set(result) == {("placeName", "Darfur")}
+        assert result[("placeName", "Darfur")]["count"] == 2
+        assert set(result[("placeName", "Darfur")]["variants"]) == {"Darfuru", "Darfurze"}
+
     @pytest.mark.parametrize("mention", ["Europa Północna", "Europy Północnej", "Europie Północnej"])
     def test_northern_europe_doc_11321(self, mention):
         # "szereg krajów Europy Północnej na czele z Wielką Brytanią próbuje skomplikować
