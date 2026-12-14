@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { anonymousSourceSentences } from "./anonymousSources";
+import { anonymousSourcePhrases, anonymousSourceSentences } from "./anonymousSources";
 
 it.each([
   "Przed nadchodzącymi atakami według jak zwykle anonimowych urzędników.",
@@ -20,4 +20,8 @@ it.each([
   "Według źródeł historycznych miasto powstało wcześniej.",
 ])("ignores a sentence without one: %s", (sentence) => {
   expect(anonymousSourceSentences(sentence)).toEqual([]);
+});
+
+it("gives the wording to highlight, not the whole sentence", () => {
+  expect(anonymousSourcePhrases("Dwoje z tych anonimowych urzędników stwierdziło to.")).toEqual(["anonimowych urzędników"]);
 });

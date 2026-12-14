@@ -4,16 +4,16 @@
 // only matches a capitalised mention ("Unia" does not match "unia").
 
 export type HighlightKind = "persName" | "place" | "orgName" | "country" | "event" | "product" | "concept" | "glossary" | "office"
-  | "dated_event";
+  | "dated_event" | "anonymous";
 
 export const KIND_LABELS: Record<HighlightKind, string> = {
   persName: "Osoby", place: "Miejsca", orgName: "Organizacje", country: "Państwa", event: "Nazwy wydarzeń",
   product: "Produkty i systemy", concept: "Pojęcia i ideologie", glossary: "Słownik kanału", office: "Stanowiska",
-  dated_event: "Wydarzenia z datą",
+  dated_event: "Wydarzenia z datą", anonymous: "Anonimowe źródła",
 };
 export const KIND_COLORS: Record<HighlightKind, string> = {
   persName: "#bfdbfe", place: "#bbf7d0", orgName: "#e2e8f0", country: "#fde68a", event: "#fbcfe8",
-  product: "#ddd6fe", concept: "#fed7aa", glossary: "#bae6fd", office: "#99f6e4", dated_event: "#dbeafe",
+  product: "#ddd6fe", concept: "#fed7aa", glossary: "#bae6fd", office: "#99f6e4", dated_event: "#dbeafe", anonymous: "#fecaca",
 };
 
 /** Whitespace-collapsed, trimmed, lower-cased: quotes and sentences are compared in this form. */

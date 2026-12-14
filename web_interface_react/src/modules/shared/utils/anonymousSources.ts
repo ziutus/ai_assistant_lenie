@@ -19,6 +19,11 @@ const PATTERNS = [
   `nieoficjalnie\\s+(?:dowiedz|ustali|mówi|twierdz|poinformowa|przyzna)\\p{L}*`,
 ].map((pattern) => new RegExp(`(?<!\\p{L})${pattern}`, "iu"));
 
+/** The wording that points at the unnamed informant ("anonimowych urzędników"), to be highlighted in a sentence. */
+export const anonymousSourcePhrases = (sentence: string): string[] =>
+  [...new Set(PATTERNS.flatMap((pattern) =>
+    [...sentence.matchAll(new RegExp(pattern.source, "giu"))].map((match) => match[0])))];
+
 export const anonymousSourceSentences = (text: string): string[] => {
   const sentences = text.split(/(?<=[.!?…])\s+|\n+/).map((sentence) => sentence.trim()).filter(Boolean);
   return [...new Set(sentences.filter((sentence) => PATTERNS.some((pattern) => pattern.test(sentence))))];
