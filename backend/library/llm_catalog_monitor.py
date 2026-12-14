@@ -69,7 +69,7 @@ def check_catalogs(session):
     for provider in PROVIDERS:
         try:
             if session.get_bind().dialect.name == "postgresql":
-                session.execute(text("SELECT pg_advisory_xact_lock(918273646)"))
+                session.execute(text("SELECT pg_advisory_xact_lock(918273648)"))
             state = session.get(LlmCatalogProvider, provider)
             if state is None:
                 state = LlmCatalogProvider(provider=provider)
