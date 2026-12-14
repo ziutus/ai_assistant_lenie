@@ -229,8 +229,9 @@ kodzie (zamiast kolejnej ręcznej reguły).
 
 | T57 | Scalenie organizacji blokowane przez tabelę z kluczem RESTRICT | `merge()` przepinał dokumenty, aliasy, kraje i identyfikatory, ale nie `geo_event_organizations` (FK `ON DELETE RESTRICT`), więc organizacja będąca uczestnikiem wydarzenia z rejestru nie dawała się scalić (HTTP 500 „DB error”); podgląd scalenia też o tym nie mówił | organizacja 1074 „Partii Demokratycznej” (organizator wydarzenia 68) do 1816 „Partia Demokratyczna” | E090 |
 | T58 | Przekręcone przez STT nazwisko dopasowane do nieżyjącej osoby z Wikidata | strażnik nazwiska przepuszczał wzmiankę, gdy pasowało samo imię, a LLM nie widział daty dokumentu ani lat życia kandydata; zły wybór utrwalał się jako globalny alias | „John Tun” → John Alexander Hammerton (zm. 1949) zamiast Johna Thune'a (doc #11287, #11326, E093) |
+| T59 | Region geopolityczny w odmianie jako osoba | spaCy typuje dopełniacz nazwy regionu jako `persName`, więc lista regionów (tylko typy miejsc) go nie widzi i wzmianki znikają | „gubernator Darfuru” | E109 |
 
-Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T59,
+Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T60,
 ...) zamiast naciągać istniejącą.
 
 ## Szablon wpisu
@@ -1455,3 +1456,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `tests/unit/test_capital_metonymy.py`.
 - **Status:** wdrożone na NAS 2026-12-13 (PR #1169), NER dok. #11334 odświeżony; przetestowane przez użytkownika 2026-12-13.
 - **Uwagi po odświeżeniu:** miejsce „Kijów” dostaje od geokodera pisownię „Kijow”; „Waszyngtonowi” zostaje też jako osobna `persName` (błąd NER, poza tą poprawką).
+
+### E109 — „Darfuru” jako osoba (dok. #11334, 2026-12-14)
+
+- **Typ encji:** geogName / placeName.
+- **Kategoria:** T59 — region jako osoba w odmianie.
+- **Zdanie źródłowe:** „Gubernator Darfuru zażądał, żeby dowódcy sił szybkiego wsparcia opuścili Sudan.”
+- **Objaw:** „Darfuru” bez oznaczenia; encja „Darfur” liczyła 3 wzmianki i miała tylko formę „Darfurze”.
+- **Przyczyna źródłowa:** spaCy typuje „Darfuru” jako `persName`; lista regionów była sprawdzana tylko dla typów miejsc, a jednowyrazową „osobę” bez trafienia pomija rejestr osób.
+- **Poprawka:** oba — `ner_client.aggregate_entities_detailed()` zmienia `persName` z listy regionów na `placeName`; odświeżenie NER dokumentu.
+- **Test regresyjny:** `tests/unit/test_geopolitical_region_gazetteer.py`.
+- **Status:** żywy bug naprawiony w kodzie.

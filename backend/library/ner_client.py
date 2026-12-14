@@ -635,6 +635,8 @@ def aggregate_entities_detailed(
         # or person ("Karolina Północna"); a closed-list name still denotes a place.
         if label in {"orgName", "persName"} and canonical_city_name(surface) is not None:
             label = "placeName"
+        if label == "persName" and canonical_geopolitical_region_name(surface) is not None:
+            label = "placeName"
         if label in PLACE_TYPES and is_non_place_demonym(surface):
             continue
 
