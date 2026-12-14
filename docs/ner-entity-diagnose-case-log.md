@@ -1466,4 +1466,15 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** spaCy typuje „Darfuru” jako `persName`; lista regionów była sprawdzana tylko dla typów miejsc, a jednowyrazową „osobę” bez trafienia pomija rejestr osób.
 - **Poprawka:** oba — `ner_client.aggregate_entities_detailed()` zmienia `persName` z listy regionów na `placeName`; odświeżenie NER dokumentu.
 - **Test regresyjny:** `tests/unit/test_geopolitical_region_gazetteer.py`.
-- **Status:** żywy bug naprawiony w kodzie.
+- **Status:** żywy bug naprawiony w kodzie, wdrożone na NAS 2026-12-14 (PR #1175), NER dok. #11334 odświeżony.
+
+### E110 — nazwy stanu, zapór, firmy i systemu jako osoby (dok. #11334, 2026-12-14)
+
+- **Typ encji:** persName → placeName / orgName / productName.
+- **Kategoria:** T9 — fałszywy pozytyw spaCy.
+- **Zdanie źródłowe:** „wyborców w stanie Ajoa”; „ma w Chillon”; „firmy technologicznej, takie jak Icewarp”; „programu rakiet przeciwbalistycznych o nazwie Freya”; „przekazywanie informacji wywiadowczych Kijawowi”; „projekty hydroenergetyczne, Kishen, Ganga i Ratle”.
+- **Objaw:** `Ajoa`, `Chillon`, `Icewarp`, `Freya`, `Kijawowi`, `Kishen` jako osoby; „Ratle” bez encji.
+- **Przyczyna źródłowa:** spaCy typuje obce i przekręcone przez STT nazwy jako `persName`.
+- **Poprawka:** dane — `to_place` („Iowa”, „Chinon”, „Zapora Kishanganga”), `to_organization` (Icewarp), `to_product` (Freya), jednorazowa zamiana tekstu „Kijawowi” → „Kijowowi” i usunięcie encji, `add_mention` („Zapora Ratle”). Bez wykluczenia `persName` dla Freyi: usunęłoby wzmiankę przed odtworzeniem decyzji.
+- **Test regresyjny:** brak — czysto danowa poprawka, decyzje w `entity_review_decisions`.
+- **Status:** tylko dane bez zmiany kodu. „Chinon” i obie zapory nie mają punktu na mapie.
