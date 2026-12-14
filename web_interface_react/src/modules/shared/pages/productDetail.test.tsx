@@ -33,6 +33,14 @@ it("shows the spellings and the documents mentioning the product", async () => {
   expect(axios.get).toHaveBeenCalledWith("/entity_product", { headers: { "x-api-key": "test-key" }, params: { name: "Starlink" } });
 });
 
+it("points to the skill that writes the description", async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: product });
+  renderPage();
+  await screen.findByRole("heading", { name: /Starlink/ });
+  fireEvent.click(screen.getByRole("button", { name: /Skill \/lenie-product-enrich/ }));
+  expect(screen.getByText("/lenie-product-enrich /products/Starlink")).toBeTruthy();
+});
+
 it("saves the description for the whole product", async () => {
   vi.mocked(axios.get).mockResolvedValue({ data: product });
   vi.mocked(axios.put).mockResolvedValue({ data: { description: "Satelitarny internet SpaceX." } });
