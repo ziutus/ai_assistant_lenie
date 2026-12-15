@@ -8,6 +8,7 @@ import axios from "axios";
 import { AuthorizationContext } from "../../context/authorizationContext";
 import type { ChunkForPreview } from "../../utils/chunkBoundaries";
 import { isTranscriptType } from "../../utils/transcriptTypes";
+import { hasAnalysisBar } from "../../utils/analysisProgress";
 
 // Mounted only in the webpage branch; its key resets the cache on document/run changes.
 const WebpageLineEditor = ({ formik, disabled, onSave }: { formik: any; disabled: boolean; onSave?: (values: any) => void }) => {
@@ -158,8 +159,8 @@ const InputsForAllExceptLink = ({
         type={"text"}
         multiline
       />
-      {/* Transcripts have the stage bar: entities are detected on /ner/:id, reached through the bar, not from here. */}
-      {formik.values.id && !isTranscriptType(formik.values.document_type) && (
+      {/* Documents with a stage bar use /ner/:id for entity detection and review. */}
+      {formik.values.id && !hasAnalysisBar(formik.values.document_type) && (
         <section style={{ marginTop: 16, padding: 12, border: "1px solid #cbd5e1", borderRadius: 6, background: "#f8fafc" }}>
           <EntitiesSummary key={formik.values.id} docId={formik.values.id} externalDisabled={isLoading}
             onBusyChange={onProcessingChange} refreshKey={entitiesRefreshKey} />
