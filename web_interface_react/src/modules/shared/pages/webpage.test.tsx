@@ -29,6 +29,7 @@ beforeEach(() => {
     : url === "/website_get_next_to_correct" ? { next_type: "webpage", next_id: 7 }
     : { stages: [
       { key: "cleanup", label: "Czyszczenie tekstu", state: "todo", detail: "Markdown wymaga sprawdzenia", marked_at: null },
+      { key: "ner", label: "NER", state: "todo", blocked_reason: "Najpierw przygotuj tekst" },
       { key: "chunks", label: "Chunki", state: "todo", detail: "Brak chunków", marked_at: null },
     ] } }));
   vi.mocked(axios.post).mockResolvedValue({ data: { message: "Zapisano" } });
@@ -62,10 +63,10 @@ it("approves the edited Markdown from its stage without generating chunks or nav
   expect(screen.queryByText("Strona chunków")).toBeNull();
 });
 
-it("saves pending edits before navigating through the bar, without approving Markdown", async () => {
+it.each(["Chunki: do zrobienia", "Zapisz i dalej: Chunki →"])("saves pending edits via %s without approving Markdown", async (action) => {
   await mount();
   fireEvent.change(screen.getByLabelText("Tytuł"), { target: { value: "Nowy tytuł" } });
-  fireEvent.click(await screen.findByRole("button", { name: "Chunki: do zrobienia" }));
+  fireEvent.click(await screen.findByRole("button", { name: action }));
   await screen.findByText("Strona chunków");
   expect(axios.post).toHaveBeenCalledTimes(1);
   expect(vi.mocked(axios.post).mock.calls[0][1]).toMatchObject({ title: "Nowy tytuł" });
@@ -76,7 +77,7 @@ it("keeps edits on the page and reports the error when saving before navigation 
   await mount();
   vi.mocked(axios.post).mockRejectedValue(new Error("Zapis odrzucony"));
   fireEvent.change(screen.getByLabelText("Tytuł"), { target: { value: "Nie zgub tego" } });
-  fireEvent.click(await screen.findByRole("button", { name: "Chunki: do zrobienia" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Zapisz i dalej: Chunki →" }));
   await screen.findByText("Nie udało się zapisać dokumentu: Zapis odrzucony");
   expect(screen.queryByText("Strona chunków")).toBeNull();
   expect((screen.getByLabelText("Tytuł") as HTMLInputElement).value).toBe("Nie zgub tego");

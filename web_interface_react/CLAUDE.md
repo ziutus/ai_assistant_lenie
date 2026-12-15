@@ -103,11 +103,12 @@ links to the editor / reader — deliberately NO link to `/ner/:id` (nor in `Cha
 (`GET /website_get`, `reload()` after a change). The shell also ends with `components/NextStageButton` ("Dalej: <stage> →"
 a plain link, never marks anything): `nextStage()` (`utils/analysisProgress.ts`; skips a stage with `blocked_reason`, which the bar draws disabled with the reason as tooltip — a hard prerequisite of the text, decided by the backend) takes the first stage after the last stage of the
 current page that belongs to another page, in the order `GET .../analysis_progress` lists them, so reordering the stages in
-the backend needs no frontend change; none on the page holding the last stage. Only these three pages have it (`/ner` and
+the backend needs no frontend change; none on the page holding the last stage. These three pages use the plain link (`/ner` and
 `/chunks` hold several stages each). Tests: `nextStageButton.test.tsx`, `analysisProgressBar.test.tsx`, `formatting.test.tsx`,
 `chapters.test.tsx`, `spellcheck.test.tsx`.
 
-The webpage editor keeps only "Zapisz" below the form (`FormButtons.saveOnly`). Its stage bar owns navigation:
+The webpage editor offers "Zapisz" and "Zapisz i dalej: <stage> →" below the form. The latter uses `NextStageButton`
+to save and open the next unblocked stage. In the stage bar,
 clicking "Czyszczenie tekstu" opens "Zatwierdź Markdown", which saves the current fields with `MD_SIMPLIFIED`
 without starting chunk analysis or leaving the editor. This replaces the generic manual stage mark on this page
 (`AnalysisProgressBar.stageActions`). Clicking another page's stage saves the current edits first via

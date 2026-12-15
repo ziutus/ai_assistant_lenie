@@ -14,6 +14,7 @@ interface FormButtonsProps {
   handleSaveWebsiteToCorrect: (values: any) => void;
   handleDeleteDocumentNext?: (values: any) => void;
   saveOnly?: boolean;
+  afterSaveButton?: React.ReactNode;
 }
 
 const FormButtons = ({
@@ -26,6 +27,7 @@ const FormButtons = ({
   handleSaveWebsiteToCorrect,
   handleDeleteDocumentNext,
   saveOnly = false,
+  afterSaveButton,
 
 }: FormButtonsProps) => {
   return (
@@ -39,6 +41,7 @@ const FormButtons = ({
       >
         Zapisz
       </button>
+      {afterSaveButton}
       {!saveOnly && <button
         type="button"
         disabled={isLoading || (isTranscriptType(formik.values.document_type) && !String(formik.values.text || "").trim())}

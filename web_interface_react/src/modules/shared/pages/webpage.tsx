@@ -8,6 +8,7 @@ import FormButtons from "../components/FormButtons/formButtons";
 import DocumentLinksPanel from "../components/DocumentLinksPanel/documentLinksPanel";
 import DocumentImagesPanel from "../components/DocumentImagesPanel/documentImagesPanel";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
+import NextStageButton from "../components/NextStageButton/nextStageButton";
 import CollapsibleSection from "../components/CollapsibleSection/collapsibleSection";
 import { AuthorizationContext } from '../context/authorizationContext';
 import axios from "axios";
@@ -99,6 +100,9 @@ const Webpage = () => {
   };
   const contentLocked = Boolean(formik.values.content_locked || Number(formik.values.embeddings_count) > 0);
   const pageBusy = isLoading || reopening;
+  const refreshKey = `${isLoading}|${reopening}`;
+  const saveEdits = () => handleSaveWebsiteToCorrect(formik.values);
+  const documentLoaded = Boolean(id && String(formik.values.id) === id);
   const approveMarkdown = async () => {
     if (pageBusy || contentLocked || !formik.values.id || !String(formik.values.text_md || "").trim()) return;
     if (await handleSaveWebsiteToCorrect(formik.values, true)) {
@@ -167,8 +171,8 @@ const Webpage = () => {
         )}
       </div>
       {id && <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor"
-        refreshKey={`${isLoading}|${reopening}`} disabled={pageBusy || !formik.values.id}
-        beforeNavigate={async () => contentLocked || await handleSaveWebsiteToCorrect(formik.values)}
+        refreshKey={refreshKey} disabled={pageBusy || !documentLoaded}
+        beforeNavigate={async () => contentLocked || await saveEdits()}
         stageActions={{ cleanup: contentLocked ? null : (
           <button type="button" className="button" disabled={pageBusy || !formik.values.id || !String(formik.values.text_md || "").trim()}
             onClick={() => void approveMarkdown()}>
@@ -227,6 +231,9 @@ const Webpage = () => {
 
           <FormButtons
             saveOnly
+            afterSaveButton={id && !contentLocked && <NextStageButton key={id} apiUrl={apiUrl} apiKey={apiKey}
+              docId={id} page="editor" refreshKey={refreshKey} disabled={pageBusy || !documentLoaded}
+              saveBeforeContinue={saveEdits} />}
             message={message}
             errorDetails={errorDetails}
             formik={formik}
