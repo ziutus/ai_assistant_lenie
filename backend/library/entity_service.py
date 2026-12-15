@@ -1583,6 +1583,8 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
             item["person_id"] = link["person_id"]
             item["canonical_name"] = link["canonical_name"]
             item["person_description"] = link["description"]
+            if excerpt := link.get("long_description_excerpt"):
+                item["person_long_description_excerpt"] = excerpt
             item["wikidata_qid"] = link["wikidata_qid"]
             if link.get("wikipedia_url"):
                 item["wikipedia_url"] = link["wikipedia_url"]

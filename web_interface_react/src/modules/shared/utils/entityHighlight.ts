@@ -47,9 +47,11 @@ export function sentenceIndexesForQuote(sentences: string[], quote: string): num
 // The stored description of an entity, whichever registry it comes from (used by mention tooltips).
 export function entityDescription(item: {
   description?: string | null; person_description?: string | null;
+  person_long_description_excerpt?: string | null;
   organization_description?: string | null; facility_description?: string | null;
 }): string | undefined {
-  return item.description || item.person_description || item.organization_description
+  return item.description || item.person_description?.trim() || item.person_long_description_excerpt
+    || item.organization_description
     || item.facility_description || undefined;
 }
 

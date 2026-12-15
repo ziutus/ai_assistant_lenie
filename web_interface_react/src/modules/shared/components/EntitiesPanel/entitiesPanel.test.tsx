@@ -1079,6 +1079,13 @@ const mockClipboard = (writeText = vi.fn().mockResolvedValue(undefined)) => {
   return writeText;
 };
 
+it("shows a saved biography excerpt on the person chip", () => {
+  const person = { text: "Anna Nowak", canonical_name: "Anna Nowak", person_id: 42, count: 1,
+    person_description: null, person_long_description_excerpt: "Opis zapisany w rejestrze." };
+  render(<EntityChips label="Osoby" items={[person]} />);
+  expect(screen.getByTitle("Anna Nowak | Opis zapisany w rejestrze.")).toBeTruthy();
+});
+
 it.each([
   ["wikidata_matched", "Adam Kowalski"],
   ["manual_review", "Zdam Kowalski"],

@@ -5,6 +5,7 @@ import axios from "axios";
 import { Link } from "react-router-dom";
 import { AuthorizationContext } from "../../context/authorizationContext";
 import { copyText } from "../../utils/copyText";
+import { entityDescription } from "../../utils/entityHighlight";
 import { describeRequestError } from "../../utils/requestError";
 import { probeBackend } from "../../utils/backendProbe";
 import { attributionBadge, type AttributionCounts } from "../../utils/sourceAttribution";
@@ -139,6 +140,7 @@ export interface EntityItem {
   person_id?: number;
   canonical_name?: string;
   person_description?: string | null;
+  person_long_description_excerpt?: string | null;
   wikidata_qid?: string | null;
   confidence?: string;
   // Organization classified as an explicitly cited information source.
@@ -390,7 +392,7 @@ export const EntityChips = ({
         const menuOpen = openMenu === key;
         const isResolvedPerson = item.person_id != null;
         const personTitle = isResolvedPerson
-          ? [item.canonical_name, item.person_description, item.wikidata_qid, item.confidence]
+          ? [item.canonical_name, entityDescription(item), item.wikidata_qid, item.confidence]
               .filter(Boolean)
               .join(" | ")
           : undefined;
