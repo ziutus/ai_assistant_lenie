@@ -236,6 +236,27 @@ class TestPersonLinkForMention:
         session.query.return_value.filter.return_value.all.return_value = [link]
         assert get_document_persons(session, 42)[0]["aliases"] == ["Kryminał"]
 
+    @pytest.mark.parametrize("short_description", [None, " ", "Krótki opis."])
+    def test_document_links_use_an_excerpt_when_the_short_description_is_empty(self, short_description):
+        from library.person_registry import get_document_persons
+
+        person = Person(id=1, canonical_name="Anna Nowak", description=short_description,
+                        long_description="Zapisany opis.\n\n" + "Dalsza część opisu. " * 60)
+        link = DocumentPerson(id=1, document_id=42, person_id=1, person=person,
+                              raw_mention="Anna Nowak", confidence=CONFIDENCE_ALIAS)
+        session = MagicMock()
+        session.query.return_value.filter.return_value.all.return_value = [link]
+
+        result = get_document_persons(session, 42)[0]
+        assert result["description"] == short_description
+        excerpt = result["long_description_excerpt"]
+        if short_description and short_description.strip():
+            assert excerpt is None
+        else:
+            assert excerpt.startswith("Zapisany opis. Dalsza część opisu.")
+            assert excerpt.endswith("…")
+            assert len(excerpt) <= 500
+
     def test_aliases(self):
         link = {**self._link(1, "Andrij Osipow"), "aliases": ["Kryminał"]}
         assert person_link_for_mention("KRYMINAŁ", [], [link]) is link

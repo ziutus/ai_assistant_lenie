@@ -19,6 +19,7 @@ NER lemma aggregation keeps that form).
 
 import logging
 import unicodedata
+from textwrap import shorten
 from urllib.parse import urlparse
 
 from sqlalchemy import func, select
@@ -770,6 +771,10 @@ def get_document_persons(session, document_id: int) -> list[dict]:
             "raw_mention": r.raw_mention,
             "canonical_name": r.person.canonical_name,
             "description": r.person.description,
+            "long_description_excerpt": (
+                shorten(r.person.long_description or "", width=500, placeholder="…") or None
+                if not (r.person.description or "").strip() else None
+            ),
             "wikidata_qid": r.person.wikidata_qid,
             "wikipedia_url": r.person.wikipedia_url,
             "confidence": r.confidence,

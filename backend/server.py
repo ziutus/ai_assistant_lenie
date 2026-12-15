@@ -2583,16 +2583,17 @@ def put_entity_research_model():
 
 @app.route('/website_entities/<int:entity_id>/research_description', methods=['POST', 'PUT'])
 def website_entities_research_description(entity_id: int):
-    """POST drafts from pasted material; PUT appends the reviewed text to the registry.
+    """POST drafts from pasted material or a stored chapter; PUT appends the reviewed text.
 
     For an unlinked person with no name, POST separately proposes a mention-consistent
     nominative full name from the material. Returns name (null if unavailable/not requested)
     and description; name lookup failure falls back to the mention for drafting.
     PUT still requires a full name for unlinked persons.
     """
+    from sqlalchemy import select
     from sqlalchemy.exc import IntegrityError
     from library import entity_research as research
-    from library.db.models import DocumentEntity, Person
+    from library.db.models import DocumentEntity, DocumentOrganization, InformationSource, Organization, Person
     from library.person_registry import AmbiguousPersonNameError
     from library.place_registry import PLACE_TYPES
 
@@ -2610,10 +2611,11 @@ def website_entities_research_description(entity_id: int):
     entity = session.get(DocumentEntity, entity_id, with_for_update=saving)
     if entity is None:
         return jsonify(status="error", message="Nie znaleziono encji."), 404
-    if entity.entity_type not in ("persName", *PLACE_TYPES):
-        return jsonify(status="error", message="Uzupełnienie jest dostępne dla osób i miejsc."), 400
+    if entity.entity_type not in ("persName", "orgName", *PLACE_TYPES):
+        return jsonify(status="error", message="Uzupełnienie jest dostępne dla osób, organizacji i miejsc."), 400
     is_person = entity.entity_type == "persName"
-    if data.get("mention") != entity.entity_text or data.get("kind") != ("person" if is_person else "place"):
+    kind = {"persName": "person", "orgName": "organization"}.get(entity.entity_type, "place")
+    if data.get("mention") != entity.entity_text or data.get("kind") != kind:
         return jsonify(status="error", message="Wzmianka się zmieniła. Odśwież listę encji."), 409
 
     person_id = research.linked_person_id(session, entity) if is_person else None
@@ -2622,6 +2624,7 @@ def website_entities_research_description(entity_id: int):
 
     name = entity.entity_text
     person = None
+    organization = None
     if is_person:
         person = session.get(Person, person_id, with_for_update=saving) if person_id is not None else None
         if person_id is not None and person is None:
@@ -2632,26 +2635,52 @@ def website_entities_research_description(entity_id: int):
         elif not isinstance(name, str) or not name.strip() or len(name.strip()) > 500:
             return jsonify(status="error", message="Podaj pełną nazwę osoby (do 500 znaków)."), 400
         name = name.strip()
+    elif kind == "organization":
+        org_links = select(DocumentOrganization.organization_id).where(
+            DocumentOrganization.document_id == entity.document_id,
+            DocumentOrganization.document_entity_id == entity_id,
+        )
+        organization_id = data.get("organization_id")
+        if type(organization_id) is not int or session.scalar(
+            org_links.where(DocumentOrganization.organization_id == organization_id)
+        ) is None:
+            return jsonify(status="error", message="Powiązanie organizacji się zmieniło. Odśwież listę encji."), 409
+        organization = session.get(Organization, organization_id, with_for_update=saving)
+        if organization is None:
+            return jsonify(status="error", message="Nie znaleziono organizacji. Odśwież listę encji."), 409
+        name = organization.canonical_name
 
     if not saving:
-        source = data.get("source")
+        if "chapter_position" in data:
+            position = data["chapter_position"]
+            if type(position) is not int or position < 0 or kind == "place" or "source" in data:
+                return jsonify(status="error", message="Nieprawidłowe źródło opisu."), 400
+            document = session.get(Document, entity.document_id)
+            source = research.chapter_source(document, entity, position) if document is not None else None
+            if not source:
+                return jsonify(status="error", message="Nie znaleziono wzmianki w wybranym tekście. Odśwież widok."), 404
+        else:
+            source = data.get("source")
         if not isinstance(source, str) or not 1 <= len(source.strip()) <= research.MAX_SOURCE_CHARS:
             return jsonify(status="error", message="Wklej materiał źródłowy (do 12 000 znaków)."), 400
         model = data["model"] if "model" in data else entity_research_model.default_model(session)
         if model is None:
             return jsonify(status="error", message="Brak dostępnego modelu."), 503
+        from library.llm_usage.context import document_usage_context
+
         proposed_name = None
-        if is_person and person is None and not name:
+        with document_usage_context(entity.document_id):
+            if is_person and person is None and not name:
+                try:
+                    proposed_name = research.draft_person_name(entity.entity_text, source.strip(), model=model)
+                except Exception as exc:
+                    logging.error("Research name failed for entity %s: %s", entity_id, type(exc).__name__)
+                name = proposed_name or entity.entity_text
             try:
-                proposed_name = research.draft_person_name(entity.entity_text, source.strip(), model=model)
+                description = research.draft_description(entity.entity_type, name, source.strip(), model=model)
             except Exception as exc:
-                logging.error("Research name failed for entity %s: %s", entity_id, type(exc).__name__)
-            name = proposed_name or entity.entity_text
-        try:
-            description = research.draft_description(entity.entity_type, name, source.strip(), model=model)
-        except Exception as exc:
-            logging.error("Research draft failed for entity %s: %s", entity_id, type(exc).__name__)
-            return jsonify(status="error", message="Model nie przygotował propozycji. Spróbuj ponownie."), 502
+                logging.error("Research draft failed for entity %s: %s", entity_id, type(exc).__name__)
+                return jsonify(status="error", message="Model nie przygotował propozycji. Spróbuj ponownie."), 502
         if description and len(description) > research.MAX_DESCRIPTION_CHARS:
             return jsonify(status="error", message="Model zwrócił zbyt długi opis. Skróć materiał i ponów próbę."), 502
         return jsonify(status="success", description=description, name=proposed_name)
@@ -2662,6 +2691,14 @@ def website_entities_research_description(entity_id: int):
     try:
         if is_person:
             person_id = research.append_person_description(session, entity, person, name, description.strip())
+        elif organization is not None:
+            from library.organization_source_sync import set_description
+
+            linked_source = session.scalar(select(InformationSource).where(
+                InformationSource.organization_id == organization.id,
+            ).with_for_update())
+            current = organization.description or (linked_source.description if linked_source is not None else None)
+            set_description(organization, linked_source, research.append_description(current, description.strip()))
         else:
             research.append_place_note(session, name, description.strip())
         session.commit()

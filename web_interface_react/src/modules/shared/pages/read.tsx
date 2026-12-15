@@ -578,7 +578,7 @@ export function buildEntityDescriptions(
       descriptionByTerm.set(term.toLowerCase(), description);
     });
   };
-  persons.forEach(item => add(item, item.person_description));
+  persons.forEach(item => add(item, entityDescription(item)));
   organizations.forEach(item => add(item, item.organization_description));
   facilities.forEach(item => add(
     item,

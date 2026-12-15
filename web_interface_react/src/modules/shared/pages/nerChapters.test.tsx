@@ -145,6 +145,19 @@ it("offers tone, period and highlighted passages in the right column of each con
   expect(screen.queryByLabelText("Ton i okres rozdziału 2")).toBeNull();
 });
 
+it("shows a saved biography excerpt when hovering a person mention", async () => {
+  const firstChapter = entities.sections[0];
+  mockApi({ "/document/42/chapter_entities": { ...entities, sections: [
+    { ...firstChapter, entities: { ...firstChapter.entities, persName: firstChapter.entities.persName.map(person => ({
+      ...person, person_description: null, person_long_description_excerpt: "Opis zapisany w rejestrze.",
+    })) } },
+    ...entities.sections.slice(1),
+  ] } });
+  await open();
+  const mention = await screen.findByText("Tusk", { selector: "mark" });
+  expect(mention.getAttribute("title")).toBe("Donald Tusk (Osoby) — Opis zapisany w rejestrze.");
+});
+
 it("shows chapters with highlighted mentions, entity chips and skipped chapters", async () => {
   await open();
   const chapter = screen.getByRole("region", { name: "#1 Wstęp" });

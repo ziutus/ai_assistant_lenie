@@ -5,6 +5,7 @@ import axios from "axios";
 import { Link } from "react-router-dom";
 import { AuthorizationContext } from "../../context/authorizationContext";
 import { copyText } from "../../utils/copyText";
+import { entityDescription } from "../../utils/entityHighlight";
 import { describeRequestError } from "../../utils/requestError";
 import { probeBackend } from "../../utils/backendProbe";
 import { attributionBadge, type AttributionCounts } from "../../utils/sourceAttribution";
@@ -140,6 +141,7 @@ export interface EntityItem {
   person_id?: number;
   canonical_name?: string;
   person_description?: string | null;
+  person_long_description_excerpt?: string | null;
   wikidata_qid?: string | null;
   confidence?: string;
   // Organization classified as an explicitly cited information source.
@@ -392,7 +394,7 @@ export const EntityChips = ({
         const menuOpen = openMenu === key;
         const isResolvedPerson = item.person_id != null;
         const personTitle = isResolvedPerson
-          ? [item.canonical_name, item.person_description, item.wikidata_qid, item.confidence]
+          ? [item.canonical_name, entityDescription(item), item.wikidata_qid, item.confidence]
               .filter(Boolean)
               .join(" | ")
           : undefined;
@@ -615,6 +617,8 @@ export const EntityChips = ({
   );
 };
 
+type StoredDescriptionText = { position: number; wholeDocument: boolean };
+
 const EntitiesPanel = ({
   docId,
   externalDisabled = false,
@@ -639,6 +643,7 @@ const EntitiesPanel = ({
   // chip has, at the click point. The host passes a fresh object per click and clears it on close.
   mentionMenu?: {
     item: EntityItem; kind: "persName" | "orgName" | "place"; x: number; y: number; chapterPersons?: EntityItem[];
+    storedText?: StoredDescriptionText;
   } | null;
   onMentionMenuClose?: () => void;
   // When set, every chip menu offers "Podświetl w tekście" and calls this with the chip's entity
@@ -656,7 +661,8 @@ const EntitiesPanel = ({
   // chapter, through renderGroups(), so every chip keeps this panel's action menus and
   // dialogs. Dialogs then dock to the bottom of the window because the chips can be far
   // above the panel's end. Without it the panel renders its usual document-level groups.
-  chapterRenderer?: (renderGroups: (source: Partial<EntitiesByType> | null | undefined) => React.ReactNode) => React.ReactNode;
+  chapterRenderer?: (renderGroups: (source: Partial<EntitiesByType> | null | undefined,
+    storedText?: StoredDescriptionText) => React.ReactNode) => React.ReactNode;
   // Bump to force a full reset + refetch for the same document (e.g. after the
   // editor reopened it, which deletes all derived entities server-side).
   refreshKey?: number;
@@ -716,7 +722,9 @@ const EntitiesPanel = ({
   // miejsce-* tags of Document.tags (summary of verified places), read-only.
   const [placeTags, setPlaceTags] = React.useState<string[]>([]);
   const [editMode, setEditMode] = React.useState(false);
-  const [researchFor, setResearchFor] = React.useState<{ item: EntityItem; kind: "person" | "place" } | null>(null);
+  const [researchFor, setResearchFor] = React.useState<{
+    item: EntityItem; kind: "person" | "place" | "organization"; storedText?: StoredDescriptionText;
+  } | null>(null);
   // "To inna osoba…" flow: chip whose person link is being re-pointed
   const [mergeFor, setMergeFor] = React.useState<EntityItem | null>(null);
   const [searchQ, setSearchQ] = React.useState("");
@@ -1823,9 +1831,18 @@ const EntitiesPanel = ({
     label: "To błąd transkrypcji…", action: () => { resetFlows(); setSlipFor(item); setSlipText(""); },
   });
 
-  const organizationMenuActions = (item: EntityItem): MenuEntry[] => {
+  const storedDescriptionEntry = (item: EntityItem, kind: "person" | "organization",
+    storedText: StoredDescriptionText): MenuEntry => ({
+    label: storedText.wholeDocument ? "Wygeneruj opis z tekstu dokumentu" : "Wygeneruj opis z tego rozdziału",
+    action: () => { resetFlows(); setResearchFor({ item, kind, storedText }); },
+  });
+
+  const organizationMenuActions = (item: EntityItem, storedText?: StoredDescriptionText): MenuEntry[] => {
     if (item.id == null) return [];
     const entries: MenuEntry[] = [...showInTextEntry(item, "orgName")];
+    if (storedText && item.organization_id != null && !item.is_country) {
+      entries.unshift(storedDescriptionEntry(item, "organization", storedText));
+    }
     if (item.information_source_id != null) {
       entries.push({ label: "Otwórz w rejestrze źródeł", to: `/information-sources?id=${item.information_source_id}` });
     } else if (item.organization_id != null) {
@@ -1892,7 +1909,9 @@ const EntitiesPanel = ({
       action: () => void handleRelevanceChange(item, option.value),
     })),
   }];
-  const personMenuActions = (item: EntityItem, chapterPersons?: EntityItem[]): MenuEntry[] => item.id == null ? [] : [
+  const personMenuActions = (item: EntityItem, chapterPersons?: EntityItem[],
+    storedText?: StoredDescriptionText): MenuEntry[] => item.id == null ? [] : [
+    ...(storedText ? [storedDescriptionEntry(item, "person", storedText)] : []),
     { label: "Uzupełnij opis z LLM…", action: () => { resetFlows(); setResearchFor({ item, kind: "person" }); } },
     ...showInTextEntry(item, "persName"),
     ...relevanceEntries(item),
@@ -2174,7 +2193,7 @@ const EntitiesPanel = ({
   // Same grouping, filters and actions as the document-level chips below, applied to any
   // subset of entities (chapter mode). Items keep their ids, so every action still acts on
   // the document's entity rows.
-  const renderGroups = (source: Partial<EntitiesByType> | null | undefined) => {
+  const renderGroups = (source: Partial<EntitiesByType> | null | undefined, storedText?: StoredDescriptionText) => {
     const scopedOrganizations = (source?.orgName ?? []).filter((item) => !item.is_country);
     const scopedPlaces = [
       ...(source?.geogName ?? []).map((item) => ({ ...item, entity_type: "geogName" as const })),
@@ -2183,13 +2202,13 @@ const EntitiesPanel = ({
     return (
       <>
         <EntityChips label={"Osoby"} items={source?.persName ?? []}
-          menuActions={(item) => personMenuActions(item, source?.persName)}
+          menuActions={(item) => personMenuActions(item, source?.persName, storedText)}
           actions={editMode ? editActions("persName") : undefined} />
         <EntityChips label={"Źródła cytowane"} items={scopedOrganizations.filter((item) => item.information_source_id != null)}
-          linkInformationSources menuActions={organizationMenuActions}
+          linkInformationSources menuActions={(item) => organizationMenuActions(item, storedText)}
           actions={editMode ? editActions("orgName") : undefined} />
         <EntityChips label={"Organizacje"} items={scopedOrganizations.filter((item) => item.information_source_id == null)}
-          linkOrganizations menuActions={organizationMenuActions}
+          linkOrganizations menuActions={(item) => organizationMenuActions(item, storedText)}
           actions={editMode ? editActions("orgName") : undefined} />
         <EntityChips label={"Miejsca"} items={scopedPlaces} menuActions={placeMenuActions}
           actions={(item) => <>
@@ -2214,8 +2233,8 @@ const EntitiesPanel = ({
 
   const mentionEntries: MenuEntry[] = !mentionMenu ? [] : [
     ...baseMenuEntries(entityLabel(mentionMenu.item)),
-    ...(mentionMenu.kind === "persName" ? personMenuActions(mentionMenu.item, mentionMenu.chapterPersons)
-      : mentionMenu.kind === "orgName" ? organizationMenuActions(mentionMenu.item)
+    ...(mentionMenu.kind === "persName" ? personMenuActions(mentionMenu.item, mentionMenu.chapterPersons, mentionMenu.storedText)
+      : mentionMenu.kind === "orgName" ? organizationMenuActions(mentionMenu.item, mentionMenu.storedText)
         : placeMenuActions(mentionMenu.item)),
   ];
   const mentionItemStyle: React.CSSProperties = { display: "block", width: "100%", textAlign: "left",

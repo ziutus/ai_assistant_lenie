@@ -99,4 +99,10 @@ describe("entityDescription", () => {
     expect(entityDescription({ description: "Szczyt", organization_description: "inne" })).toBe("Szczyt");
     expect(entityDescription({ organization_description: null })).toBeUndefined();
   });
+
+  it("uses the saved biography excerpt only when the short description is blank", () => {
+    const item = { person_description: " ", person_long_description_excerpt: "Opis zapisany w rejestrze." };
+    expect(entityDescription(item)).toBe("Opis zapisany w rejestrze.");
+    expect(entityDescription({ ...item, person_description: "Krótki opis." })).toBe("Krótki opis.");
+  });
 });
