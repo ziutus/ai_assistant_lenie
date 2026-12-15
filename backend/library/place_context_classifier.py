@@ -189,7 +189,7 @@ def _candidate_payloads(text: str, groups: dict[str, dict]) -> list[dict]:
     return candidates
 
 
-def _classify_batch(batch: list[dict], title: str, document_id: int, model: str) -> list[dict]:
+def _classify_batch(batch: list[dict], title: str, document_id: int | None, model: str) -> list[dict]:
     from library.ai import ai_ask
 
     items = [
@@ -249,7 +249,7 @@ def _classify_batch(batch: list[dict], title: str, document_id: int, model: str)
     return classified
 
 
-def _classify_with_split(batch: list[dict], title: str, document_id: int, model: str) -> list[dict]:
+def _classify_with_split(batch: list[dict], title: str, document_id: int | None, model: str) -> list[dict]:
     """_classify_batch(), halving the batch when the answer is not valid JSON.
 
     A truncated answer must not cost the verdicts of the whole batch; a single

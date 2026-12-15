@@ -409,6 +409,24 @@ rozpoznawanie miejsc/osób/organizacji" oraz jako pełny ślad audytowy.
    przypadków czysto danowych bez własnego PR — jako osobny mały PR
    dokumentacyjny.
 
+### Regresja klasyfikatora kontekstu miejsc
+
+Jeśli audyt potwierdza błędny werdykt `ner_place_context_verification`,
+dodaj przypadek do [zestawu JSON](../../backend/tests/fixtures/place_context_cases.json)
+w ramach zaakceptowanej pracy. Już w diagnozie ustal oczekiwaną etykietę
+i odszukaj oryginalną odpowiedź modelu przez `GET /llm_usage/<id>/payload`.
+
+- Zachowaj ID i tytuł dokumentu oraz wejściową paczkę kandydatów w oryginalnej
+  kolejności. Pole `expected` wpisz przy ręcznie zweryfikowanych przykładach.
+  Pozostałe pozycje zachowują skład paczki i nie są punktowane.
+- W `baseline` zapisz identyfikator modelu z wersją podaną w audycie,
+  dostawcę, ID i czas wywołania, SHA-256 system promptu oraz oryginalne
+  werdykty z pewnością i uzasadnieniami. Jeśli kompletny audyt jest
+  niedostępny, odnotuj brak w dzienniku przypadków.
+- Do repozytorium dodawaj wyłącznie konteksty, które można w nim udostępnić.
+- Sprawdź zapisany wynik poleceniem `python -X utf8 imports/evaluate_place_context.py`
+  z katalogu `backend/`. Powtórzenie `--model` porównuje modele na tym samym wejściu.
+
 ## Pułapki środowiska (Windows, sesja w worktree)
 
 - `psql -c` z Basha psuje polskie znaki w argumencie (`invalid byte sequence`).
