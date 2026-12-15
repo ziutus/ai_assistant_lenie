@@ -107,6 +107,14 @@ the backend needs no frontend change; none on the page holding the last stage. O
 `/chunks` hold several stages each). Tests: `nextStageButton.test.tsx`, `analysisProgressBar.test.tsx`, `formatting.test.tsx`,
 `chapters.test.tsx`, `spellcheck.test.tsx`.
 
+The webpage editor keeps only "Zapisz" below the form (`FormButtons.saveOnly`). Its stage bar owns navigation:
+clicking "Czyszczenie tekstu" opens "Zatwierdź Markdown", which saves the current fields with `MD_SIMPLIFIED`
+without starting chunk analysis or leaving the editor. This replaces the generic manual stage mark on this page
+(`AnalysisProgressBar.stageActions`). Clicking another page's stage saves the current edits first via
+`beforeNavigate`; a failed save keeps the editor open with its error. Locked documents navigate without saving.
+Chunk generation stays on `/chunks/:id` ("Podziel tekst"). "Więcej" in the webpage header holds "Usuń dokument",
+with confirmation before deletion; it remains available for locked documents. Tests: `webpage.test.tsx`.
+
 ### Transcript spellcheck panel (`/spellcheck/:id`)
 
 The panel has a page of its own (`pages/spellcheck.tsx`: header with links to the editor and the reader, the

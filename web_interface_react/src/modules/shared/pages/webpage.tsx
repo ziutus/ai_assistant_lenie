@@ -3,11 +3,12 @@ import { useFormik } from "formik";
 import { useManageLLM } from "../hooks/useManageLLM";
 import SharedInputs from "../components/SharedInputs/sharedInputs";
 import InputsForAllExceptLink from "../components/SharedInputs/InputsForAllExceptLink";
-import { useParams, NavLink } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import FormButtons from "../components/FormButtons/formButtons";
 import DocumentLinksPanel from "../components/DocumentLinksPanel/documentLinksPanel";
 import DocumentImagesPanel from "../components/DocumentImagesPanel/documentImagesPanel";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
+import CollapsibleSection from "../components/CollapsibleSection/collapsibleSection";
 import { AuthorizationContext } from '../context/authorizationContext';
 import axios from "axios";
 
@@ -66,9 +67,7 @@ const Webpage = () => {
     errorDetails,
     isError,
     isLoading,
-    autoFlowComplete,
-    handleReturnToList,
-    handleNextAfterAutoFlow,
+    handleDeleteDocumentNext,
     handleGetPageByUrl,
     handleSaveWebsiteNext,
     handleSaveWebsiteToCorrect,
@@ -103,14 +102,19 @@ const Webpage = () => {
   };
   const contentLocked = Boolean(formik.values.content_locked || Number(formik.values.embeddings_count) > 0);
   const pageBusy = isLoading || panelBusy || reopening;
-  const analysisChunksCount = Number(formik.values.analysis_chunks_count || 0);
-  const pendingChunksCount = Number(formik.values.pending_chunks_count || 0);
-  const hasAnalysis = analysisChunksCount > 0;
-  const chunkActionLabel = pendingChunksCount > 0
-    ? "Przejdź do przeglądu chunków"
-    : analysisChunksCount === 1 && Number(formik.values.embeddings_count) > 0
-      ? "Pokaż wynik analizy (1 chunk)"
-      : "Pokaż wynik analizy";
+  const approveMarkdown = async () => {
+    if (pageBusy || contentLocked || !formik.values.id || !String(formik.values.text_md || "").trim()) return;
+    if (await handleSaveWebsiteToCorrect(formik.values, true)) {
+      await formik.setFieldValue("processing_status", "MD_SIMPLIFIED");
+    }
+  };
+
+  const deleteDocument = () => {
+    if (pageBusy || !formik.values.id) return;
+    if (window.confirm(`Usunąć cały dokument „${formik.values.title || formik.values.id}”? Tej operacji nie można cofnąć.`)) {
+      void handleDeleteDocumentNext(formik.values);
+    }
+  };
 
   const reopenForEditing = async () => {
     if (!id || !window.confirm(
@@ -152,28 +156,13 @@ const Webpage = () => {
             </span>
           </div>
         )}
-        {id && hasAnalysis && (
-          <NavLink
-            className={"button"}
-            to={`/chunks/${id}`}
-            state={{ docType: "webpage" }}
-            aria-disabled={pageBusy}
-            onClick={(event) => { if (pageBusy) event.preventDefault(); }}
-            style={{ fontSize: "0.85em", pointerEvents: pageBusy ? "none" : "auto", opacity: pageBusy ? 0.55 : 1 }}
-          >
-            {chunkActionLabel}
-          </NavLink>
-        )}
         {id && (
-          <NavLink
-            className={"button"}
-            to={`/ner/${id}`}
-            aria-disabled={pageBusy}
-            onClick={(event) => { if (pageBusy) event.preventDefault(); }}
-            style={{ fontSize: "0.85em", pointerEvents: pageBusy ? "none" : "auto", opacity: pageBusy ? 0.55 : 1 }}
-          >
-            🏷️ Przegląd NER
-          </NavLink>
+          <CollapsibleSection title="Więcej" style={{ marginBottom: 0 }}>
+            <button type="button" className="button" disabled={pageBusy || !formik.values.id}
+              onClick={deleteDocument} style={{ marginTop: 8 }}>
+              Usuń dokument
+            </button>
+          </CollapsibleSection>
         )}
         {id && contentLocked && (
           <button type="button" className="button" onClick={reopenForEditing} disabled={pageBusy}>
@@ -182,7 +171,17 @@ const Webpage = () => {
         )}
       </div>
       {id && <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor"
-        refreshKey={`${isLoading}|${reopening}|${panelBusy}`} />}
+        refreshKey={`${isLoading}|${reopening}|${panelBusy}`} disabled={pageBusy || !formik.values.id}
+        beforeNavigate={async () => contentLocked || await handleSaveWebsiteToCorrect(formik.values)}
+        stageActions={{ cleanup: contentLocked ? null : (
+          <button type="button" className="button" disabled={pageBusy || !formik.values.id || !String(formik.values.text_md || "").trim()}
+            onClick={() => void approveMarkdown()}>
+            Zatwierdź Markdown
+          </button>
+        ) }} />}
+      {id && !contentLocked && <p style={{ fontSize: "0.85em", color: "#475569" }}>
+        Przejście do innego etapu na pasku zapisuje zmiany. Markdown zatwierdzisz w etapie „Czyszczenie tekstu”.
+      </p>}
       <form onSubmit={formik.handleSubmit} style={{ width: "min(1600px, calc(100vw - 48px))", maxWidth: "100%" }}>
         {contentLocked && (
           <div style={{
@@ -232,24 +231,8 @@ const Webpage = () => {
           onSaveText={handleSaveWebsiteToCorrect}
         />
 
-        {autoFlowComplete ? (
-          <section style={{
-            marginTop: 14, padding: 14, border: "1px solid #86efac",
-            borderRadius: 8, background: "#f0fdf4",
-          }}>
-            <strong style={{ color: "#166534" }}>Dokument przetworzony automatycznie.</strong>
-            <div style={{ marginTop: 10, display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <button type="button" className="button" onClick={handleReturnToList}>
-                Wróć do listy
-              </button>
-              <button type="button" className="button"
-                onClick={() => handleNextAfterAutoFlow(formik.values)} disabled={isLoading}>
-                {isLoading ? "Szukam…" : "Następny z listy"}
-              </button>
-            </div>
-          </section>
-        ) : (
           <FormButtons
+            saveOnly
             message={message}
             errorDetails={errorDetails}
             formik={formik}
@@ -258,7 +241,6 @@ const Webpage = () => {
             handleSaveWebsiteNext={handleSaveWebsiteNext}
             handleSaveWebsiteToCorrect={handleSaveWebsiteToCorrect}
           />
-        )}
         </fieldset>
       </form>
       {id && <DocumentImagesPanel docId={id} refreshKey={imagesRefresh} />}
