@@ -17,7 +17,7 @@ If only a product is given with no shop, still search — a stored coupon note m
 
 ## Runtime and API configuration
 
-This is the shared procedure for Claude Code and Codex. Use `LENIE_API_KEY` from the agent environment for the NAS API (service key; see `[[reference_lenie_api_key]]` in memory). Never print it or store it in this repository. If missing, ask the user to configure it.
+This is the shared procedure for Claude Code and Codex. Use `LENIE_API_KEY` from the agent environment for the NAS API (service key). Never print it or store it in this repository. If missing, ask the user to configure it.
 
 Base URL: `http://192.168.200.7:5055`.
 

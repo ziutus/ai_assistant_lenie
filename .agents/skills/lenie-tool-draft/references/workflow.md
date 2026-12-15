@@ -56,11 +56,11 @@ Dociągnij brakujące pola (homepage, licencja, cennik, opcjonalnie wikipedia/gi
 Draft powinien zawierać:
 
 - frontmatter dokładnie `tags: [wiedza/informatyka]` z szablonu — bez hierarchicznych tagów `narzędzia/<slug>` (to `category_tags` przyszłej encji `Tool` w bazie, Epic 46, osobny mechanizm od frontmatter markdown);
-- wypełnione pola szablonu lub jawne `TODO`;
+- wypełnione pola szablonu lub jawne `TODO`: `Purpose` z `context_snippet` i wyszukiwania, `Type of application` z wyszukiwania, `### Key Points` 2–4 punkty, `### Important Commands` pusty blok kodu, gdy nic nie wiadomo;
 - `### Additional Notes` = komentarz użytkownika (jeśli podany przy wywołaniu), inaczej pusty;
 - linię źródła: `Źródło: [tytuł](url) (Lenie AI uuid=<uuid>, tool candidate id=<id>)`.
 
-Pokaż cały draft w sesji jako gotowy do skopiowania markdown, razem z listą pól `TODO`, i jawnie stwierdź, że nic nie zostało zapisane — `POST /tools` (zapis z historią wersji) jeszcze nie istnieje. Nie zapisuj pliku do vaulta ani rekordu do bazy w żadnym wypadku — to jest ostatni krok, nie punkt pośredni do dalszego zapisu.
+Pokaż cały draft w sesji jako gotowy do skopiowania markdown, razem z listą pól `TODO`, i jawnie stwierdź: „Draft istnieje wyłącznie w tej sesji — `POST /tools` (zapis do bazy + wolumenu Obsidian z historią wersji) jeszcze nie istnieje (Epic 46/47, backlog). Nie zapisuję niczego do pliku ani do bazy.” Nie zapisuj pliku do vaulta ani rekordu do bazy w żadnym wypadku — to jest ostatni krok, nie punkt pośredni do dalszego zapisu.
 
 ## Raport
 
