@@ -176,6 +176,37 @@ it.each(["person", "place"] as const)("drafts pasted facts for a %s and saves on
   expect(axios.put).toHaveBeenCalledWith(url, { ...target, description: "Zatwierdzony tekst." }, expect.anything());
 });
 
+it.each([
+  { kind: "person", wholeDocument: false, position: 2, item: { id: 11, text: "Anna Nowak", count: 1, person_id: 9 } },
+  { kind: "organization", wholeDocument: true, position: 0,
+    item: { id: 12, text: "Testowa Fundacja", count: 1, organization_id: 5 } },
+])("generates an individual $kind description from stored text", async ({ kind, wholeDocument, position, item }) => {
+  vi.mocked(axios.post).mockResolvedValue({ data: { description: "Propozycja." } });
+  vi.mocked(axios.put).mockResolvedValue({ data: {} });
+  const groups = kind === "person" ? { persName: [item] } : { orgName: [item] };
+  render(<MemoryRouter><EntitiesPanel docId={42}
+    chapterRenderer={(renderGroups) => renderGroups(groups, { position, wholeDocument })} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: item.text }));
+  fireEvent.click(screen.getByRole("menuitem", {
+    name: wholeDocument ? "Wygeneruj opis z tekstu dokumentu" : "Wygeneruj opis z tego rozdziału",
+  }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.queryByLabelText("Tekst z Google lub innego źródła")).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Wygeneruj opis" }));
+  const description = dialog.getByLabelText<HTMLTextAreaElement>("Tekst do dopisania w rejestrze");
+  await waitFor(() => expect(description.value).toBe("Propozycja."));
+  const url = `/website_entities/${item.id}/research_description`;
+  const target = { kind, mention: item.text, person_id: item.person_id ?? null, name: "",
+    ...(kind === "organization" ? { organization_id: item.organization_id } : {}) };
+  expect(axios.post).toHaveBeenCalledOnce();
+  expect(axios.post).toHaveBeenCalledWith(url, { ...target, chapter_position: position }, expect.anything());
+  expect(axios.put).not.toHaveBeenCalled();
+  fireEvent.change(description, { target: { value: "Zaakceptowany opis." } });
+  fireEvent.click(dialog.getByRole("button", { name: "Zapisz w rejestrze" }));
+  await screen.findByText("Zapisano uzupełnienie w rejestrze.");
+  expect(axios.put).toHaveBeenCalledWith(url, { ...target, description: "Zaakceptowany opis." }, expect.anything());
+});
+
 it.each(["Piotr Czajkowski", null])("drafts without a name and handles the proposed name %s", async proposed => {
   vi.mocked(axios.post).mockResolvedValue({ data: { description: "Kompozytor.", name: proposed } });
   vi.mocked(axios.put).mockResolvedValue({ data: {} });
@@ -1047,6 +1078,13 @@ const mockClipboard = (writeText = vi.fn().mockResolvedValue(undefined)) => {
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   return writeText;
 };
+
+it("shows a saved biography excerpt on the person chip", () => {
+  const person = { text: "Anna Nowak", canonical_name: "Anna Nowak", person_id: 42, count: 1,
+    person_description: null, person_long_description_excerpt: "Opis zapisany w rejestrze." };
+  render(<EntityChips label="Osoby" items={[person]} />);
+  expect(screen.getByTitle("Anna Nowak | Opis zapisany w rejestrze.")).toBeTruthy();
+});
 
 it.each([
   ["wikidata_matched", "Adam Kowalski"],

@@ -1,4 +1,4 @@
-"""Draft and append reviewer-supplied research for NER persons and places."""
+"""Draft and append descriptions from stored text or reviewer-supplied research."""
 
 import json
 import os
@@ -9,6 +9,37 @@ from library.db.models import Person
 
 MAX_SOURCE_CHARS = 12000
 MAX_DESCRIPTION_CHARS = 4000
+
+
+def chapter_source(document, entity, position: int) -> str | None:
+    """Use the NER editor's chapter numbers and mention matching."""
+    from library.entity_service import filter_entities_to_text
+    from library.transcript_chapter_boundaries import parse_sections, resolve_chapter_types
+
+    text = document.text or ""
+    sections = parse_sections(text)
+    if sections[0].heading:
+        sections.insert(0, None)  # No preamble: position 0 is absent.
+    if position >= len(sections) or (section := sections[position]) is None:
+        return None
+    if position and resolve_chapter_types(text, document.chapter_types)[position - 1] != "TEMAT":
+        return None
+    body = section.body.strip()
+    kind = entity.entity_type
+    matches = filter_entities_to_text({kind: [{
+        "text": entity.entity_text, "variants": entity.variants, "scoped_mentions": entity.scoped_mentions,
+    }]}, body)[kind]
+    if not matches:
+        return None
+    if len(body) <= MAX_SOURCE_CHARS:
+        return body
+
+    forms = matches[0]["chapter_variants"]
+    pattern = "|".join(re.escape(form) for form in sorted(forms, key=len, reverse=True))
+    mention = re.search(rf"(?<!\w)(?:{pattern})", body, re.IGNORECASE)
+    start = max(0, mention.start() - MAX_SOURCE_CHARS // 3) if mention else 0
+    start = min(start, len(body) - MAX_SOURCE_CHARS)
+    return body[start:start + MAX_SOURCE_CHARS]
 
 
 def _name_fits_mention(mention: str, name: str) -> bool:
@@ -71,7 +102,7 @@ def draft_description(kind: str, name: str, source: str, model: str | None = Non
     from library.ai import ai_ask
     from library.article_tagging import _tagging_model
 
-    subject = "osoby" if kind == "persName" else "miejsca"
+    subject = {"persName": "osoby", "orgName": "organizacji"}.get(kind, "miejsca")
     data = json.dumps({"nazwa": name, "materiał": source}, ensure_ascii=False)
     prompt = (
         f"Na podstawie materiału w danych poniżej napisz po polsku zwięzłe uzupełnienie opisu {subject}. "

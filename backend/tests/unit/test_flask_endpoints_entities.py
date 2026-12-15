@@ -370,6 +370,55 @@ def test_research_draft_proposes_missing_name(client, provided_name, proposal):
     session.commit.assert_not_called()
 
 
+@pytest.mark.parametrize(("position", "kind", "status"), [
+    (0, "person", 200), (2, "person", 200), (1, "person", 404), (2, "organization", 200),
+])
+def test_research_drafts_one_entity_from_stored_text(client, position, kind, status):
+    from library.db.models import Document, DocumentEntity, Organization, Person
+
+    name = "Testowa Fundacja" if kind == "organization" else "Anna Nowak"
+    entity_type = "orgName" if kind == "organization" else "persName"
+    entity = DocumentEntity(id=1, document_id=42, entity_type=entity_type, entity_text=name)
+    material = f"{name} prowadzi szkolenia."
+    text = f"## Inny\nInna treść.\n## Właściwy\n{material}" if position else material
+    session = MagicMock()
+    records = {
+        DocumentEntity: entity, Document: Document(id=42, text=text),
+        Organization: Organization(id=5, canonical_name=name), Person: Person(id=9, canonical_name=name),
+    }
+    session.get.side_effect = lambda model, _key, **_kwargs: records[model]
+    session.scalar.return_value = 5
+    body = {"kind": kind, "mention": name, "chapter_position": position}
+    body.update({"organization_id": 5} if kind == "organization" else {"person_id": 9})
+    with patch("server.get_scoped_session", return_value=session), patch(
+        "library.entity_research.linked_person_id", return_value=9,
+    ), patch("library.entity_research.draft_description", return_value="Opis.") as draft:
+        response = client.post("/website_entities/1/research_description", headers=API_HEADERS, json=body)
+    assert response.status_code == status
+    if status == 200:
+        draft.assert_called_once_with(entity_type, name, material, model="research-model")
+        assert response.get_json()["description"] == "Opis."
+    else:
+        draft.assert_not_called()
+    session.commit.assert_not_called()
+
+
+def test_research_appends_approved_organization_description_once(client):
+    from library.db.models import DocumentEntity, InformationSource, Organization
+
+    organization = Organization(id=5, canonical_name="Testowa Fundacja", description="Dotychczasowy opis.")
+    source = InformationSource(organization_id=5, description=organization.description)
+    entity = DocumentEntity(id=1, document_id=42, entity_type="orgName", entity_text=organization.canonical_name)
+    session = MagicMock()
+    session.get.side_effect = lambda model, _key, **_kwargs: entity if model is DocumentEntity else organization
+    session.scalar.side_effect = [5, source, 5, source]
+    body = {"kind": "organization", "mention": entity.entity_text, "organization_id": 5, "description": "Dodatek."}
+    with patch("server.get_scoped_session", return_value=session):
+        for _ in range(2):
+            assert client.put("/website_entities/1/research_description", headers=API_HEADERS, json=body).status_code == 200
+    assert organization.description == source.description == "Dotychczasowy opis.\n\nDodatek."
+
+
 @pytest.mark.parametrize("kind", ["typed", "linked", "place", "save"])
 def test_research_skips_name_lookup(client, kind):
     from library.db.models import DocumentEntity, Person
