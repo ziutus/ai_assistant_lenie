@@ -76,7 +76,15 @@ curl -s -H "x-api-key: $LENIE_API_KEY" "http://192.168.200.7:5055/contact_intere
   ```
 - If neither the user nor the contact record has a URL, ask the user for it — never guess a profile from a name search; Facebook has too many same-name accounts and the point of this skill is a confirmed, specific profile.
 - **Recheck gate (90 days):** the same response carries a `lookup_results` array with earlier checks. If it contains a row with `lookup_type: "facebook"` and `searched_at` within the last 90 days, this profile was already checked — report to the user what that run found (`status` + `notes`) and stop, unless the user explicitly asks to force a re-check. Older rows do not block. Only a completed check writes such a row (Step 6b).
-- If the contact already has a `photo_url`, mention that a photo already exists and confirm the user wants to replace it before continuing (it isn't destructive — see "Safety net" below — but worth a heads-up).
+- If photo operations are allowed by the metadata check below and the contact already has a `photo_url`, mention that a photo already exists and confirm replacement only when the user has not already requested it.
+
+Before any photo or face operation, read `contact.photo.id` and
+`GET /contact_photos/<uuid>`. Check `subject_kind` and the link for this contact.
+If `subject_kind == no_people` or `depicts_contact === false`, do not treat the
+avatar as its owner's portrait: skip Steps 2–4 and all face/crop/split operations.
+Continue Steps 5/5b to fill textual profile fields. Unknown classification is not
+confirmation of identity. In verification, require a changed photo URL only when
+an upload actually happened.
 
 ### Step 2: Open the profile in Chrome and find the current profile picture
 

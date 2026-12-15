@@ -14,6 +14,8 @@ zaczekaj na zgodę użytkownika** → **deleguj implementację do Codex, oceń
 wynik** → zregresuj → wdróż → zweryfikuj na żywym dokumencie →
 zaktualizuj dokumentację.
 
+Gdy tę procedurę wykonuje sam Codex, nie deleguje Etapu 4: implementuje poprawkę i test regresji samodzielnie, a potem sprawdza własny diff względem zatwierdzonego zakresu. Reguła delegowania niżej dotyczy Claude Code.
+
 Implementację (Etap 4) robi Codex, nie Claude Code bezpośrednio — Claude
 Code diagnozuje (Etapy 1-3), formułuje zadanie dla Codex, a potem ocenia
 wynik (poprawność, zakres, jakość testu regresyjnego) zamiast pisać kod

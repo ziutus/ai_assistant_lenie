@@ -241,7 +241,7 @@ The former CLI feed monitor was removed. Feed sources and candidates now live in
 - `--list` — show configured feeds with type, language, project, tags, flags
 - `--check` — list new items from all (or one) feeds; `--db` marks NEW / IN DB; `--ignored` shows only entries filtered out by skip patterns
 - `--import` — import new items. Feeds with `auto_import: true` are imported without interaction; other feeds show a numbered list for interactive selection (`1,3,5`, `1-5`, `all`, `none`)
-- The old interactive review actions were replaced by the REST API and Web UI. Use `.claude/commands/lenie-feed-review.md` for the current workflow.
+- The old interactive review actions were replaced by the REST API and Web UI. Use `.agents/skills/lenie-feed-review/SKILL.md` for the current workflow.
 
 **Date cutoff priority** (per feed): explicit `--since` → last import date from DB (`auto_import` feeds only) → `last_checked` from `feeds_state.yaml` → default 14 days back. `--since` accepts `YYYY-MM-DD` or natural language (`"last 2 weeks"`, `"3 days ago"`) parsed via dateparser.
 
@@ -267,7 +267,7 @@ The Web UI exposes the same operations under **Feedy**, **Kuracja feedów** and 
 ### `article_browser.py` (removed 2026-07-24)
 
 Formerly an interactive ORM-based browser/review tool for articles, and the data source the `/lenie-obsidian-note` skill shelled out to. Progressively hollowed out on 2026-07-24 as its responsibilities moved elsewhere, then deleted once nothing unique was left:
-- `--meta`/`--dump`/`--dump-md`/`--runs`/`--chunks`/`--chunk-text` (JSON dump modes for `/lenie-obsidian-note`) → replaced by the backend REST API (`GET /website_get`, `/analysis_runs`, `/analysis_run/<id>/chunks`, `/document/<id>/control_questions`), used by both the Claude Code (`.claude/commands/lenie-obsidian-note.md`) and Codex (`.agents/skills/lenie-obsidian-note/references/workflow.md`) skill variants.
+- `--meta`/`--dump`/`--dump-md`/`--runs`/`--chunks`/`--chunk-text` (JSON dump modes for `/lenie-obsidian-note`) → replaced by the backend REST API (`GET /website_get`, `/analysis_runs`, `/analysis_run/<id>/chunks`, `/document/<id>/control_questions`), used by the shared skill `.agents/skills/lenie-obsidian-note/references/workflow.md` (Claude Code and Codex).
 - `[v]iew`/`[b]oundaries`/`[e]ncje`/`[m]ark review`/`[s]ave note`/`[w]rite to db` (`--review` actions) → duplicated the React web UI's `/webpage/:id` (edit form) and `/chunks/:id` (chunk review) pages (`EntitiesPanel`, `ArticleSourceComparison`, the chunk-based `document_analysis_service` pipeline).
 - `[c]ompare` → duplicated `/lenie-obsidian-note`'s Step 3 ("Find related notes via index").
 - The rest (`--list`, `--show`, `--notes`, and `--review`'s `[n]ext`/`[p]rev`/`[r]efresh`/`[d]one`/`[o]bsidian`/`[k]raje`/`[q]uit`) had no replacement when removed — full history and the deleted implementation are in git (`git log -- backend/imports/article_browser.py`).
@@ -741,7 +741,7 @@ One-time migration script: copies UUID-named `.html`/`.txt` files from `imports/
 
 ### `detect_faces.py`
 
-Standalone tool: detects faces in an image and prints pixel bounding boxes as JSON. **Does not touch the Lenie database.** Uses OpenCV's Haar cascade (`library/face_detection.py`, optional dependency — `uv sync --extra imaging`, pinned `opencv-python-headless>=4.9,<5` since 5.0 dropped the bundled Haar cascade data and the `CascadeClassifier` API entirely, verified 2026-09-13). Used by the `/lenie-contact-photo-split` skill (`.claude/commands/lenie-contact-photo-split.md`) to get precise crop boundaries when splitting a multi-person contact photo, instead of eyeballing coordinates — a two-adult photo detects both faces reliably; a busier family photo with small/turned/blurred children's faces may miss one, which is fine since the skill already asks the user before creating contacts for children rather than assuming.
+Standalone tool: detects faces in an image and prints pixel bounding boxes as JSON. **Does not touch the Lenie database.** Uses OpenCV's Haar cascade (`library/face_detection.py`, optional dependency — `uv sync --extra imaging`, pinned `opencv-python-headless>=4.9,<5` since 5.0 dropped the bundled Haar cascade data and the `CascadeClassifier` API entirely, verified 2026-09-13). Used by the `/lenie-contact-photo-split` skill (`.agents/skills/lenie-contact-photo-split/SKILL.md`) to get precise crop boundaries when splitting a multi-person contact photo, instead of eyeballing coordinates — a two-adult photo detects both faces reliably; a busier family photo with small/turned/blurred children's faces may miss one, which is fine since the skill already asks the user before creating contacts for children rather than assuming.
 
 **Running:**
 ```bash

@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Shared operational rules (also read by Codex) live in [AGENTS.md](AGENTS.md); they are imported here:
+Shared conventions and operational rules (also read by Codex) live in [AGENTS.md](AGENTS.md); they are imported here:
 
 @AGENTS.md
 
@@ -96,15 +96,3 @@ cd ner_service && .venv/Scripts/python -m pytest tests/ -q
 - **Document-to-document links**: `document_links` table + `backend/library/document_links_service.py` ([ADR-026](docs/adr/adr-026-document-to-document-links.md)) — a typed, directed relation between two library documents (e.g. a LinkedIn post `discusses` the GitHub repo it is about). Deliberately narrower than collections or `content_groups` (Tematy): an explicit pair, not a bucket. Auto-detection proposes `references` links from verbatim URL mentions; humans confirm.
 - **Geopolitics**: directed, time-versioned relations between countries (political/security axes, score −2..+2) backed by source-cited world events — `geo_events` + `country_relation_assessments`, `backend/library/geopolitics_service.py`, `/geopolitics` page ([ADR-033](docs/adr/adr-033-geopolitics-events-and-country-relations.md)). An LLM or a human only *proposes*; the map draws `confirmed` assessments, and one event never decides a relation alone. Replaces keeping country relations in Obsidian notes. Events live in one registry ([ADR-034](docs/adr/adr-034-world-events-registry.md), `/world-events`): a world event needs neither a date nor a country (an outage, a product launch), has several names and may involve countries, organizations and persons; named-event mentions marked in texts are linked to it by the reader, never by name alone. How to build an LLM-backed feature like this one (model picker with prices, prompts, validation, proposals): [docs/llm-features-howto.md](docs/llm-features-howto.md).
 - **`source` vs `byline`** on documents: `source` = how you discovered it (newsletter, friend, own), `byline` = who created it (author/channel). See `backend/CLAUDE.md` for the full explanation — a common source of confusion.
-
-## Conventions
-
-- The user tests every completed product change on the NAS. After implementing
-  and verifying a change, deploy it to the active NAS environment and provide
-  the test URL. Do not treat the change as handed off before deployment unless
-  the user explicitly asks for local-only work or no deployment.
-- Feature branch + PR to `main` always — never commit directly to `main` (branch protection also enforces this).
-- `.gitattributes` enforces LF line endings repo-wide; don't fight it on Windows.
-- Pre-commit hooks include gitleaks + TruffleHog secret scanning — don't bypass with `--no-verify`. They only
-  run once installed per clone (`scripts/setup-dev-hooks.ps1`, see `docs/security/dev-hooks-setup.md`); if
-  `.git/hooks/pre-commit` is missing, commits are not scanned.

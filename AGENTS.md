@@ -1,5 +1,47 @@
 # AGENTS.md — reguły operacyjne Lenie NAS
 
+## Kontekst projektu i skille
+
+- Przed pracą z kodem przeczytaj [CLAUDE.md](CLAUDE.md): opis projektu, mapa podprojektów,
+  komendy, testy i architektura (Codex nie ładuje go sam). Przed pracą w podkatalogu przeczytaj
+  też jego `CLAUDE.md`, jeśli istnieje.
+- Skille projektu są w `.agents/skills/<nazwa>/SKILL.md` i to jest jedyne źródło procedur
+  (Codex: `$nazwa`, Claude Code: `/nazwa`). Pliki w `.claude/commands/` tylko do nich odsyłają.
+  Nową lub zmienioną procedurę zapisuj w skillu, nie w komendzie.
+- Skille korzystają ze zmiennych `LENIE_API_KEY` (klucz serwisowy), `LENIE_API_KEY_USER`
+  (klucz użytkownika) i `LENIE_OBSIDIAN_VAULT` (katalog vaulta). Nie wypisuj ich wartości
+  i nie zapisuj w repozytorium.
+
+## Konwencje
+
+- Komunikacja z użytkownikiem po polsku; pliki `CLAUDE.md` po angielsku.
+- Użytkownik testuje każdą ukończoną zmianę produktową na NAS. Po implementacji i weryfikacji
+  wdróż ją na NAS i podaj adres testowy (zasady wdrożeń niżej). Nie uznawaj zmiany za oddaną
+  przed wdrożeniem, chyba że użytkownik chce pracy tylko lokalnej albo bez wdrożenia.
+- Zawsze feature branch i PR do `main`, nigdy commit prosto na `main`.
+- `.gitattributes` wymusza LF w całym repo; nie walcz z tym na Windows.
+- Hooki pre-commit skanują sekrety (gitleaks, TruffleHog). Nie omijaj ich `--no-verify`.
+  Działają dopiero po instalacji w klonie (`scripts/setup-dev-hooks.ps1`,
+  `docs/security/dev-hooks-setup.md`); bez `.git/hooks/pre-commit` commity nie są skanowane.
+- Zależności Pythona tylko przez `uv`, nigdy `pip`.
+- Dokumentacja opisuje stan bieżący, nie jest dziennikiem prac.
+- W PR i issues nie podawaj numerów kont AWS (pisz "personal AWS account").
+
+## Ostrożność przy danych i środowisku
+
+- Przed zmianą danych produkcyjnych (PATCH/POST/SQL na NAS, SSM) wyjaśnij, co i dlaczego
+  zmienisz, i poczekaj na zgodę. Odczyty nie wymagają zgody.
+- Błędy NER/encji: najpierw przyczyna i proponowana poprawka, kod dopiero po zgodzie.
+- Nie sprawdzaj endpointów zapisu "oczekiwanym błędem" na prawdziwym ID.
+- Nie scalaj kontaktów ani osób, których tożsamości nie da się zweryfikować.
+- Przed wdrożeniem sprawdź, czy na NAS nie trwa resync RAID (`/proc/mdstat`).
+- Nie puszczaj `nas-deploy.sh` przez `| tail`: maskuje kod wyjścia.
+- Przed nową migracją Alembica sprawdź w `backend/alembic/versions/`, czy ID rewizji jest wolne.
+- Testy w przeglądarce rób na lokalnym dev-serverze, żeby nie nadpisać klucza API
+  zapisanego we frontendzie na NAS.
+- Notatki Obsidian: bez cyrylicy, ze źródłem (UUID Lenie), z wątkiem finansowym,
+  pokazane do akceptacji przed zapisem.
+
 ## Początek pracy: najnowszy remote
 
 Na początku każdej pracy (przed pierwszą zmianą w kodzie, zakładaniem brancha
