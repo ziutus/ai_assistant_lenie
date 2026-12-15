@@ -18,6 +18,7 @@ from unidecode import unidecode
 
 from library.city_gazetteer import canonical_city_name
 from library.country_gazetteer import strip_leading_oblique_country
+from library.ethnic_groups import ETHNIC_GROUP_TYPE, annotate_ethnic_groups, is_collective_subject
 from library.geo_feature_gazetteer import canonical_geo_feature_name
 from library.geopolitical_region_gazetteer import canonical_geopolitical_region_name
 from library.historical_state_gazetteer import canonical_historical_state_name
@@ -38,8 +39,8 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_NER_SERVICE_URL = "http://lenie-ner-service:8090"
 
-# Entity labels we persist (pl_core_news_lg also emits orgName, date, time, ...)
-ENTITY_TYPES = ("persName", "orgName", "geogName", "placeName")
+# Persisted labels include ethnic groups supplied by the backend vocabulary.
+ENTITY_TYPES = ("persName", "orgName", "geogName", "placeName", ETHNIC_GROUP_TYPE)
 
 # First /ner call after a container restart loads the model (up to ~90s on the
 # NAS Celeron — see ner_service/README.md); later calls are sub-second.
@@ -214,7 +215,7 @@ def _join_hyphenated_person_spans(
 def _split_glued_person_spans(
     entities: list[dict], window: str, standalone: list[dict],
 ) -> list[dict]:
-    """Split oblique + nominative persons only with document-wide evidence."""
+    """Split adjacent people with corroboration or trim an attached collective subject."""
     result = []
     for entity in entities:
         surface = entity.get("text") or ""
@@ -222,8 +223,8 @@ def _split_glued_person_spans(
         tokens = entity.get("tokens")
         start, end = entity.get("start"), entity.get("end")
         if (
-            entity.get("label") != "persName" or len(words) != 2
-            or not isinstance(tokens, list) or len(tokens) != 2
+            entity.get("label") != "persName" or len(words) not in {2, 3}
+            or not isinstance(tokens, list) or len(tokens) != len(words)
             or not all(isinstance(token, dict) for token in tokens)
             or [token.get("text") for token in tokens] != [word.group() for word in words]
             or not isinstance(start, int) or not isinstance(end, int)
@@ -233,8 +234,26 @@ def _split_glued_person_spans(
             continue
         features = [dict(part.split("=", 1) for part in (token.get("morph") or "").split("|")
                          if "=" in part) for token in tokens]
+        oblique_cases = {"Gen", "Dat", "Acc", "Ins", "Loc", "Voc"}
+        if len(words) == 3:
+            given, surname, subject = features
+            span_lemmas = (entity.get("lemma") or "").split()
+            if (
+                is_collective_subject(words[2].group())
+                and given.get("Case") in oblique_cases and given["Case"] == surname.get("Case")
+                and given.get("Number") == surname.get("Number") == "Sing"
+                and given.get("Gender") and given["Gender"] == surname.get("Gender")
+                and subject.get("Case") == "Nom" and subject.get("Number") == "Plur"
+                and len(span_lemmas) == 3 and all(word[0].isupper() for word in span_lemmas[:2])
+            ):
+                name_end = words[1].end()
+                result.append({**entity, "text": surface[:name_end], "lemma": " ".join(span_lemmas[:2]),
+                               "end": start + name_end, "morph": tokens[1].get("morph"), "tokens": tokens[:2]})
+            else:
+                result.append(entity)
+            continue
         if (
-            features[0].get("Case") not in {"Gen", "Dat", "Acc", "Ins", "Loc", "Voc"}
+            features[0].get("Case") not in oblique_cases
             or features[1].get("Case") != "Nom"
             or not features[0].get("Gender")
             or features[0]["Gender"] != features[1].get("Gender")
@@ -365,15 +384,17 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
         if entity.get("label") == "persName" and len((entity.get("text") or "").split()) == 1
         and len((entity.get("lemma") or entity["text"]).split()) == 1
     ]
-    return [
-        _extend_country_span(_extend_hyphenated_span(entity, window), window)
-        for window, entities in raw_windows
-        for entity in _extend_multiword_city_spans(
+    result = []
+    for window, entities in raw_windows:
+        spans = _extend_multiword_city_spans(
             _split_glued_person_spans(
                 _join_hyphenated_person_spans(entities, window, corroborating), window, standalone,
             ), window,
         )
-    ]
+        result.extend(annotate_ethnic_groups([
+            _extend_country_span(_extend_hyphenated_span(entity, window), window) for entity in spans
+        ], window))
+    return result
 
 
 def extract_entities(text: str) -> list[dict]:

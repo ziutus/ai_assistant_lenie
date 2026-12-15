@@ -14,6 +14,7 @@ import InfoTip from "../InfoTip";
 import SkillHint from "../SkillHint";
 import RejectedPlaces from "./rejectedPlaces";
 import EntityResearchDialog from "./entityResearchDialog";
+import { emptySearchCriteria, explicitSearchParams } from "../../utils/searchCriteria";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import OrganizationMergePreview, { type MergePreviewData } from "./organizationMergePreview";
 import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
@@ -183,12 +184,13 @@ export interface EntitiesByType {
   productName?: EntityItem[];
   // A concept or ideology ("Ciemne oświecenie"), hand-marked; its canonical entry lives in /concepts.
   conceptName?: EntityItem[];
+  ethnicGroup?: EntityItem[];
 }
 
 type ManualTarget = "persName" | "orgName" | "placeName" | "productName" | "eventName" | "conceptName";
 
 // Kinds the /ner/:id page can highlight; also what "Podświetl w tekście" reports back.
-export type ShownInTextKind = "persName" | "orgName" | "place" | "event" | "product" | "concept";
+export type ShownInTextKind = "persName" | "orgName" | "place" | "event" | "product" | "concept" | "ethnicGroup";
 
 interface PersonSearchResult {
   id: number;
@@ -1995,6 +1997,12 @@ const EntitiesPanel = ({
     ...manualRetypeEntries(item, "conceptName"),
     { label: "× Usuń encję", action: () => { resetFlows(); setDeleteFor(item); } },
   ];
+  const ethnicGroupMenuActions = (item: EntityItem): MenuEntry[] => [
+    ...showInTextEntry(item, "ethnicGroup"),
+    { label: "Szukaj dokumentów o tej grupie", newTab: true, to: `/search?${new URLSearchParams(
+      explicitSearchParams({ ...emptySearchCriteria(), ethnic_group: item.text }, "10"),
+    )}` },
+  ];
 
   const reviewFields = (
     <>
@@ -2199,6 +2207,7 @@ const EntitiesPanel = ({
         <EntityChips label={"Nazwy wydarzeń"} items={source?.eventName ?? []} menuActions={eventMenuActions} />
         <EntityChips label={"Produkty i systemy"} items={source?.productName ?? []} menuActions={productMenuActions} />
         <EntityChips label={"Pojęcia i ideologie"} items={source?.conceptName ?? []} menuActions={conceptMenuActions} />
+        <EntityChips label={"Grupy etniczne"} items={source?.ethnicGroup ?? []} menuActions={ethnicGroupMenuActions} />
       </>
     );
   };

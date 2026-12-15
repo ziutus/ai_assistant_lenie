@@ -130,12 +130,14 @@ interface MarkedEntities {
   events: EntityItem[];
   products: EntityItem[];
   concepts: EntityItem[];
+  ethnicGroups: EntityItem[];
 }
 
-const NO_MARKED_ENTITIES: MarkedEntities = { events: [], products: [], concepts: [] };
+const NO_MARKED_ENTITIES: MarkedEntities = { events: [], products: [], concepts: [], ethnicGroups: [] };
 
 const markedEntities = (entities: any): MarkedEntities => ({
   events: entities?.eventName ?? [], products: entities?.productName ?? [], concepts: entities?.conceptName ?? [],
+  ethnicGroups: entities?.ethnicGroup ?? [],
 });
 
 const READER_ENTITY_COLORS_KEY = "lenie_readerEntityColors";
@@ -2022,6 +2024,7 @@ const Read: React.FC = () => {
           ["persName", shownPersons], ["orgName", shownOrganizations],
           ["place", [...allPlaceItems, ...shownFacilities]], ["event", shownMarked.events],
           ["product", shownMarked.products], ["concept", shownMarked.concepts],
+          ["ethnicGroup", shownMarked.ethnicGroups],
         ]),
       };
     },

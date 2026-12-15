@@ -29,7 +29,9 @@ from library.db.models import (
     PublisherDomain,
     Document,
     DocumentEmbedding,
+    DocumentEntity,
 )
+from library.ethnic_groups import ETHNIC_GROUP_TYPE, canonical_ethnic_group
 from library.models.stalker_document_type import StalkerDocumentType
 from library.publisher_registry import normalize_publisher_domain
 from library.search.types import SearchFilters
@@ -45,6 +47,14 @@ def build_document_filters(filters: SearchFilters) -> list[ColumnElement[bool]]:
 
     if filters.author_name is not None:
         conditions.append(_author_match(filters.author_name))
+
+    if filters.ethnic_group is not None:
+        group = canonical_ethnic_group(filters.ethnic_group) or filters.ethnic_group
+        conditions.append(exists(select(DocumentEntity.id).where(
+            DocumentEntity.document_id == Document.id,
+            DocumentEntity.entity_type == ETHNIC_GROUP_TYPE,
+            func.lower(DocumentEntity.entity_text) == group.lower(),
+        )))
 
     if filters.publisher_name is not None:
         publisher_ids = select(Publisher.id).where(
