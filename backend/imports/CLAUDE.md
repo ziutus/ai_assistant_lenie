@@ -607,6 +607,15 @@ cd backend
 PYTHONPATH=. python -X utf8 imports/evaluate_person_context.py --shuffle --repeat 4 --verbose
 ```
 
+### `evaluate_place_context.py`
+
+Replays the captured candidate batches in `tests/fixtures/place_context_cases.json` through the production place context classifier. Omitting `--model` scores the stored baseline offline. Repeat `--model` to compare models on the same candidate contexts, order and batch composition. The JSON report gives per-case verdicts, confidence and missing responses. The fixture records the original provider, model ID, usage log ID and system prompt hash. Cases without `expected` preserve the original batch composition and are excluded from scoring. Live calls may incur charges and record usage without a document ID.
+
+```bash
+cd backend
+PYTHONPATH=. python -X utf8 imports/evaluate_place_context.py --model Bielik-11B-v3.2-Instruct --model openrouter/google/gemma-4-31b-it
+```
+
 ### `narrative_trial.py`
 
 Read-only trial of narrative detection (`library/narrative_service.py`): picks public `webpage` documents (explicit `--ids`, newest Russia/Ukraine-related pages, random unrelated controls), scores each against a narrative set seed (`--seed`, default `data/narratives/ru_viedm_2026_10.json`) through Fabryka Basal and writes a JSON report (`--out`). Never writes to the database and never selects private document types (the free Fabryka tier may retain content). ~4 Fabryka calls per 1800-char piece, `--max-pieces` (default 4) pieces per document.
