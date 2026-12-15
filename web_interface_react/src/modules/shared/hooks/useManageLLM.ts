@@ -183,7 +183,7 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
     }
   };
 
-  const handleSaveWebsiteToCorrect = async (website: any) => {
+  const handleSaveWebsiteToCorrect = async (website: any, approveMarkdown = false): Promise<boolean> => {
     setIsLoading(true);
     var text_tmp = website.text;
     var text_tmp_md = website.text_md;
@@ -209,6 +209,7 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
       byline: website.byline,
       email_sender: website.email_sender,
       note: website.note,
+      ...(approveMarkdown && website.document_type === "webpage" ? { processing_status: "MD_SIMPLIFIED" } : {}),
     };
     try {
       const response = await axios.post(
@@ -226,6 +227,7 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
       console.log(response.data);
       setIsLoading(false);
       setIsError(false);
+      return true;
     } catch (error: any) {
       await reportRequestError(error, "Nie udało się zapisać dokumentu", startedAt, {
         Dokument: website.id,
@@ -234,6 +236,7 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
       });
       setIsLoading(false);
       setIsError(true);
+      return false;
     }
   };
 

@@ -13,6 +13,8 @@ interface FormButtonsProps {
   handleSaveWebsiteNext: (values: any, destination?: "ner" | "chunks" | "chapters") => void;
   handleSaveWebsiteToCorrect: (values: any) => void;
   handleDeleteDocumentNext?: (values: any) => void;
+  saveOnly?: boolean;
+  afterSaveButton?: React.ReactNode;
 }
 
 const FormButtons = ({
@@ -23,7 +25,9 @@ const FormButtons = ({
   isLoading,
   handleSaveWebsiteNext,
   handleSaveWebsiteToCorrect,
-  handleDeleteDocumentNext
+  handleDeleteDocumentNext,
+  saveOnly = false,
+  afterSaveButton,
 
 }: FormButtonsProps) => {
   return (
@@ -37,7 +41,8 @@ const FormButtons = ({
       >
         Zapisz
       </button>
-      <button
+      {afterSaveButton}
+      {!saveOnly && <button
         type="button"
         disabled={isLoading || (isTranscriptType(formik.values.document_type) && !String(formik.values.text || "").trim())}
         style={{ marginRight: "15px" }}
@@ -49,8 +54,8 @@ const FormButtons = ({
           : isTranscriptType(formik.values.document_type)
             ? "Zapisz i przejdź dalej: poprawienie rozdziałów →"
             : "Zapisz jako gotowy i przejdź dalej"}
-      </button>
-      <button
+      </button>}
+      {!saveOnly && <button
         type="button"
         disabled={isLoading}
         style={{ marginRight: "15px" }}
@@ -58,7 +63,7 @@ const FormButtons = ({
         onClick={() => handleDeleteDocumentNext?.(formik.values)}
       >
         Usuń
-      </button>
+      </button>}
 
       {isLoading && (
         <div className="loader" style={{ marginTop: "10px" }}></div>

@@ -24,18 +24,23 @@ interface Props {
   refreshKey?: string;
   /** The editor of the document (`/youtube/:id` or `/movie/:id`); unset on the editor itself. */
   editorPath?: string;
+  /** Page-owned actions replace manual marking for a stage (e.g. saving reviewed Markdown). */
+  stageActions?: Record<string, React.ReactNode>;
+  beforeNavigate?: () => Promise<boolean>;
+  disabled?: boolean;
 }
 
 const STATE_ICON = { done: "✓", partial: "◐", todo: "○" };
 const STATE_NAME = { done: "zrobione", partial: "częściowo", todo: "do zrobienia" };
 
 /** Stages of the text analysis as a row of arrows. A stage worked on elsewhere opens its page at once; one of this page shows the detail and lets the reader mark it. */
-const AnalysisProgressBar = ({ apiUrl, apiKey, docId, page, refreshKey, editorPath }: Props) => {
+const AnalysisProgressBar = ({ apiUrl, apiKey, docId, page, refreshKey, editorPath, stageActions, beforeNavigate, disabled = false }: Props) => {
   const navigate = useNavigate();
   const [stages, setStages] = React.useState<ProgressStage[]>([]);
   const [selected, setSelected] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
   const [saving, setSaving] = React.useState(false);
+  const [navigating, setNavigating] = React.useState(false);
   const url = `${apiUrl}/document/${docId}/analysis_progress`;
   const headers = React.useMemo(() => ({ "x-api-key": apiKey ?? "" }), [apiKey]);
 
@@ -98,14 +103,21 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, page, refreshKey, editorPa
                 stage.key === selected ? styles.selected : "",
                 stage.blocked_reason ? styles.blocked : "",
               ].join(" ")}
-              disabled={Boolean(stage.blocked_reason)}
+              disabled={disabled || navigating || Boolean(stage.blocked_reason)}
               title={stage.blocked_reason ?? `${STATE_NAME[stage.state]}: ${stage.detail}`}
               aria-label={`${stage.label}: ${STATE_NAME[stage.state]}`}
               aria-expanded={stage.key === selected}
               aria-current={stage === current ? "step" : undefined}
-              onClick={() => {
+              onClick={async () => {
                 const target = STAGE_PAGE[stage.key];
-                if (target && target !== page) navigate(analysisPagePath(target, docId, editorPath));
+                if (target && target !== page) {
+                  setNavigating(true);
+                  try {
+                    if (!beforeNavigate || await beforeNavigate()) navigate(analysisPagePath(target, docId, editorPath));
+                  } finally {
+                    setNavigating(false);
+                  }
+                }
                 else setSelected(stage.key === selected ? null : stage.key);
               }}
             >
@@ -119,8 +131,8 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, page, refreshKey, editorPa
           <strong>{shown.label}</strong>
           <span>{STATE_NAME[shown.state]} — {shown.detail}</span>
           {shown.marked_at && <span>oznaczone ręcznie {shown.marked_at.slice(0, 10)}</span>}
-          {(shown.marked_at || shown.state !== "done") && (
-            <button type="button" disabled={saving} onClick={() => void mark(shown, !shown.marked_at)}>
+          {stageActions && shown.key in stageActions ? stageActions[shown.key] : (shown.marked_at || shown.state !== "done") && (
+            <button type="button" disabled={disabled || saving || navigating} onClick={() => void mark(shown, !shown.marked_at)}>
               {shown.marked_at ? "Cofnij oznaczenie" : "Oznacz jako zrobione"}
             </button>
           )}
