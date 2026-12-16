@@ -82,6 +82,10 @@ the stage actions follow the stage bar (paragraph split, countries, NER, histori
 offices, geopolitics, and "Edytuj".
 The page's buttons go in through `EntitiesPanel`'s `actionGroups` prop, which only decides their position.
 
+If entity detection returns an embeddings lock, `/ner/:id` offers “Otwórz do edycji i ponów NER”.
+Confirmation calls `POST /document/:id/reopen_editing` and reloads the stage bar and affected results before
+retrying detection. The server recomputes automatic stage statuses and preserves manual stage marks.
+
 ### Pages of the text-analysis flow (stage bar)
 
 Every stage of `AnalysisProgressBar` is worked on in exactly ONE page, mapped in `utils/analysisProgress.ts` (`STAGE_PAGE`,

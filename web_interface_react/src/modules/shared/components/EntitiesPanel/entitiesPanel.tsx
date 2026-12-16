@@ -23,7 +23,7 @@ import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
 type CountryMode = "none" | "local" | "remote";
 type CountryModeStatus = { global_mode: CountryMode; document_mode: CountryMode | null; local_available: boolean };
 
-async function countryModeError(err: unknown, operation: string, apiUrl: string, docId: number | string, startedAt: number) {
+async function documentRequestError(err: unknown, operation: string, apiUrl: string, docId: number | string, startedAt: number) {
   const info = describeRequestError(err, operation, { startedAt, context: { Dokument: docId } });
   if (axios.isAxiosError(err) && !err.response) {
     info.details += `\n${(await probeBackend(apiUrl)).join("\n")}`;
@@ -46,7 +46,7 @@ function CountryModeControls({ docId }: { docId: number | string }) {
         if (active && data?.global_mode) setStatus(data);
       } catch (err) {
         console.error("Country mode settings", err);
-        const info = await countryModeError(err, "Nie udało się pobrać ustawień automatu państw", apiUrl, docId, startedAt);
+        const info = await documentRequestError(err, "Nie udało się pobrać ustawień automatu państw", apiUrl, docId, startedAt);
         if (active) setError(info);
       }
     };
@@ -62,7 +62,7 @@ function CountryModeControls({ docId }: { docId: number | string }) {
       setStatus(data);
     } catch (err) {
       console.error("Country mode settings", err);
-      setError(await countryModeError(err, "Nie udało się zapisać ustawień automatu państw", apiUrl, docId, startedAt));
+      setError(await documentRequestError(err, "Nie udało się zapisać ustawień automatu państw", apiUrl, docId, startedAt));
     } finally { setSaving(false); }
   };
   const labels = { none: "bez LLM", local: `lokalny LLM${status?.local_available ? "" : " (jeszcze niedostępny – działa jak bez LLM)"}`, remote: "zdalny LLM" };
@@ -624,6 +624,7 @@ const EntitiesPanel = ({
   externalDisabled = false,
   onBusyChange,
   onEntitiesChanged,
+  onDocumentReopened,
   countries: providedCountries,
   hideCountriesRow = false,
   headerExtra,
@@ -672,6 +673,8 @@ const EntitiesPanel = ({
   // that keeps its own copy of this document's entities (e.g. read.tsx's
   // chapter-scoped sidebar) know it should refetch too.
   onEntitiesChanged?: () => void;
+  // The NER page can offer to discard derived data and retry detection.
+  onDocumentReopened?: () => void;
   // kraj-* tags (country_gazetteer + extract_countries_hybrid, LLM-vetted),
   // scoped by the caller (read.tsx passes the chapter- or document-level
   // list) — rendered as the first block, ahead of Osoby. When omitted, use
@@ -690,6 +693,14 @@ const EntitiesPanel = ({
   const { apiKey, apiUrl } = React.useContext(AuthorizationContext);
   const [entities, setEntities] = React.useState<EntitiesByType | null>(null);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [reopenFor, setReopenFor] = React.useState<string | number | null>(null);
+  const reopenTitleId = React.useId();
+  const reopenDetailsId = React.useId();
+  const showReopenDialog = React.useCallback((dialog: HTMLDialogElement | null) => {
+    if (!dialog) return;
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }, []);
   const [isDetectingCountries, setIsDetectingCountries] = React.useState(false);
   const [detectionId, setDetectionId] = React.useState<number>();
   // The automatic-detection settings stay hidden until "Wykryj państwa" is pressed for this document.
@@ -893,6 +904,7 @@ const EntitiesPanel = ({
 
   React.useEffect(() => {
     sawActiveJobRef.current = false;
+    setReopenFor(null);
     setEntities(null);
     setPlaceTags([]);
     setFetchedCountries([]);
@@ -992,15 +1004,28 @@ const EntitiesPanel = ({
     }
   };
 
-  const handleRefresh = async () => {
-    if (!docId) {
-      return;
-    }
+  const handleRefresh = async (reopen = false) => {
+    if (!docId || isRefreshing || externalDisabled || enrichmentActive) return;
+    setReopenFor(null);
     setIsRefreshing(true);
     onBusyChange?.(true);
     setMessage("");
-    const startedAt = Date.now();
+    let startedAt = Date.now();
+    let operation = "Nie udało się wykryć encji";
     try {
+      if (reopen) {
+        operation = "Nie udało się ponownie otworzyć dokumentu do edycji";
+        await axios.post(`${apiUrl}/document/${docId}/reopen_editing`, {}, { headers: jsonHeaders });
+        sawActiveJobRef.current = false;
+        setEntities(null);
+        setEnrichmentJob(null);
+        setPlaceTags([]);
+        setNerUnavailableAt(null);
+        onDocumentReopened?.();
+        setMessage("Dokument otwarto do edycji. Ponawiam wykrywanie encji…");
+        operation = "Nie udało się wykryć encji po ponownym otwarciu dokumentu";
+        startedAt = Date.now();
+      }
       // A long transcript needs minutes of server work (NER, LLM checks), and the first
       // call after an ner_service restart also loads the spaCy model (~90s).
       const response = await axios.post(
@@ -1019,15 +1044,22 @@ const EntitiesPanel = ({
       }
     } catch (error: any) {
       console.error("Error refreshing entities", error);
-      if (error.response?.data?.ner_unavailable) {
+      if (!reopen && onDocumentReopened && error.response?.status === 409
+        && error.response.data?.message === "Document has embeddings. Reopen it for editing before refreshing entities.") {
+        setReopenFor(docId);
+      } else if (error.response?.data?.ner_unavailable) {
         setNerUnavailableAt(new Date().toISOString());
-        setMessage("Serwis NER jest niedostępny — spróbuj ponownie za chwilę.");
+        setMessage((reopen ? "Dokument otwarto do edycji. " : "")
+          + "Serwis NER jest niedostępny — spróbuj ponownie za chwilę.");
       } else {
-        reportError(error, "Nie udało się wykryć encji", { startedAt });
+        const info = await documentRequestError(error, operation, apiUrl, docId, startedAt);
+        setMessageText(info.summary);
+        setMessageDetails(info.details);
       }
+    } finally {
+      setIsRefreshing(false);
+      onBusyChange?.(false);
     }
-    setIsRefreshing(false);
-    onBusyChange?.(false);
   };
 
   const openMergePreview = async (sourceItem: EntityItem, targetOrganizationId: number, targetEntityId?: number) => {
@@ -2242,6 +2274,22 @@ const EntitiesPanel = ({
 
   return (
     <div style={{ marginTop: "10px", padding: "8px", border: "1px solid #ddd", borderRadius: "6px" }}>
+      {reopenFor === docId && (
+        <dialog ref={showReopenDialog} aria-labelledby={reopenTitleId} aria-describedby={reopenDetailsId}
+          style={{ maxWidth: "min(32rem, calc(100vw - 3rem))" }}
+          onCancel={(event) => { event.preventDefault(); setReopenFor(null); }}>
+          <h3 id={reopenTitleId}>Otworzyć dokument do edycji?</h3>
+          <div id={reopenDetailsId}>
+            <p>Dokument ma zapisane embeddingi. Ponowne otwarcie usunie je razem z chunkami, encjami i wynikami analiz.</p>
+            <p>Pasek przeliczy statusy etapów na podstawie zapisanych wyników. Ręczne oznaczenia ukończenia zostaną zachowane.</p>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
+            <button type="button" className="button" autoFocus onClick={() => setReopenFor(null)}>Anuluj</button>
+            <button type="button" className="button" disabled={externalDisabled || enrichmentActive}
+              onClick={() => void handleRefresh(true)}>Otwórz do edycji i ponów NER</button>
+          </div>
+        </dialog>
+      )}
       {researchFor && <EntityResearchDialog {...researchFor} docId={docId} apiUrl={apiUrl} headers={jsonHeaders}
         onClose={() => setResearchFor(null)}
         onSaved={() => { setResearchFor(null); setMessage("Zapisano uzupełnienie w rejestrze."); fetchEntities(); }} />}
@@ -2292,7 +2340,7 @@ const EntitiesPanel = ({
           onClick={handleDetectCountries}>
           {isDetectingCountries ? "Wykrywam państwa..." : "Wykryj państwa"}
         </button>
-        <button className={"button"} type="button" disabled={isRefreshing || isDetectingCountries || isProposingGeopolitics || enrichmentActive || externalDisabled} onClick={handleRefresh}>
+        <button className={"button"} type="button" disabled={isRefreshing || isDetectingCountries || isProposingGeopolitics || enrichmentActive || externalDisabled} onClick={() => void handleRefresh()}>
           {isRefreshing ? "Wykrywam..." : "Wykryj osoby, miejsca i obiekty"}
         </button>
           </>
