@@ -7,6 +7,7 @@ const FILTER_LABELS: Partial<Record<keyof SearchInterpretation, string>> = {
   publisher_domain: "Domena wydawcy",
   discovery_source_name: "Źródło odkrycia",
   collection_name: "Kolekcja",
+  ethnic_group: "Grupa etniczna",
   published_on_from: "Publikacja od",
   published_on_to: "Publikacja do",
   ingested_at_from: "Dodano od",

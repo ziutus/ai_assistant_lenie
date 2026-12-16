@@ -7,6 +7,7 @@ import { DOCUMENT_TYPE_OPTIONS, SEARCH_FILTER_KEYS, type SearchFilterKey } from 
 const LABELS: Record<SearchFilterKey, string> = {
   author_name: "Autor", publisher_name: "Wydawca", publisher_domain: "Domena wydawcy",
   discovery_source_name: "Źródło odkrycia", collection_name: "Kolekcja",
+  ethnic_group: "Grupa etniczna",
   published_on_from: "Publikacja od", published_on_to: "Publikacja do",
   ingested_at_from: "Dodano od", ingested_at_to: "Dodano do",
   subject_period_start_year: "Okres od", subject_period_end_year: "Okres do",

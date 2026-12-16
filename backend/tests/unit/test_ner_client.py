@@ -145,6 +145,45 @@ class TestGluedPersons:
         singles = [self.span(later, word, word) for word in evidence]
         assert self.extract([name, later], [[glued], singles]) == [glued, *singles]
 
+    def test_document_11336_keeps_name_before_collective_subject(self):
+        quote = (
+            "Z jej danych wynika, że w ramach umowy Kim Dzong Una z Władimirem Putinem Koreańczycy "
+            "wysyłani są do pracy przede wszystkim w okolice Moskwy oraz na rosyjski Daleki Wschód, "
+            "w okolice Władywostoku."
+        )
+        glued = self.span(quote, "Władimirem Putinem Koreańczycy", "Władimir Putin Koreańczyk", [
+            "Animacy=Hum|Case=Ins|Gender=Masc|Number=Sing",
+            "Animacy=Hum|Case=Ins|Gender=Masc|Number=Sing",
+            "Animacy=Hum|Case=Nom|Gender=Masc|Number=Plur",
+        ])
+        result = self.extract([quote], [[glued]])
+        assert [entity["text"] for entity in result] == ["Władimirem Putinem"]
+        assert quote[result[0]["start"]:result[0]["end"]] == "Władimirem Putinem"
+        assert aggregate_entities(result) == {("persName", "Władimir Putin"): 1}
+
+    def test_keeps_three_word_person_name(self):
+        name = "Marii Skłodowskiej Curie"
+        person = self.span(name, name, "Maria Skłodowska Curie", [
+            "Case=Gen|Gender=Fem|Number=Sing",
+            "Case=Gen|Gender=Fem|Number=Sing",
+            "Case=Nom|Gender=Fem|Number=Sing",
+        ])
+        assert self.extract([name], [[person]]) == [person]
+
+    def test_document_11336_ethnic_group_replaces_person_and_adds_missed_inflection(self):
+        quote = (
+            "Amerykanie zablokowali produkcję chińską z Xinjiangu, "
+            "za którą w większości odpowiadali więzieni Ujgurowie"
+        )
+        other = "Tekst o Ujgurach, organizacji Rada Ujgurów i nazwisku Ujgurowski."
+        mislabeled = self.span(quote, "Ujgurowie", "Ujgurowie")
+        organization = {**self.span(other, "Rada Ujgurów", "Rada Ujgurów"), "label": "orgName"}
+        groups = aggregate_entities_detailed(self.extract([quote, other], [[mislabeled], [organization]]))
+        assert ("persName", "Ujgurowie") not in groups
+        assert groups[("ethnicGroup", "Ujgurowie")]["count"] == 2
+        assert groups[("ethnicGroup", "Ujgurowie")]["variants"] == ["Ujgurowie", "Ujgurach"]
+        assert ("orgName", "Rada Ujgurów") in groups
+
 
 class TestDocument11299ForeignMedia:
     """Chapter 4: preserve the foreign media organization through aggregation."""
@@ -618,8 +657,8 @@ class TestAggregateEntities:
             ("placeName", "Warszawa"): 1,
         }
 
-    def test_default_types_cover_persons_and_places(self):
-        assert ENTITY_TYPES == ("persName", "orgName", "geogName", "placeName")
+    def test_default_types_include_ethnic_groups(self):
+        assert ENTITY_TYPES == ("persName", "orgName", "geogName", "placeName", "ethnicGroup")
 
     def test_organizations_are_persisted_as_their_own_family(self):
         entities = [

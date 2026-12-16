@@ -1478,3 +1478,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** dane — `to_place` („Iowa”, „Chinon”, „Zapora Kishanganga”), `to_organization` (Icewarp), `to_product` (Freya), jednorazowa zamiana tekstu „Kijawowi” → „Kijowowi” i usunięcie encji, `add_mention` („Zapora Ratle”). Bez wykluczenia `persName` dla Freyi: usunęłoby wzmiankę przed odtworzeniem decyzji.
 - **Test regresyjny:** brak — czysto danowa poprawka, decyzje w `entity_review_decisions`.
 - **Status:** tylko dane bez zmiany kodu. „Chinon” i obie zapory nie mają punktu na mapie.
+
+### E111 — sklejony Putin i etnonim „Ujgurowie” jako osoba (dok. #11336, 2026-12-15)
+
+- **Typ encji:** `persName`, `ethnicGroup`.
+- **Kategoria:** sklejony span osoby z podmiotem zbiorowym oraz T9 — fałszywy pozytyw spaCy.
+- **Zdanie źródłowe:** „w ramach umowy Kim Dzong Una z Władimirem Putinem Koreańczycy wysyłani są do pracy” oraz „za którą w większości odpowiadali więzieni Ujgurowie”.
+- **Objaw:** `persName` „Władimir Putin Koreańczyk” i osobne `persName` „Ujgurowie”.
+- **Przyczyna źródłowa:** spaCy objęło nazwisko i następujący po nim podmiot jednym spanem. Samodzielny etnonim został sklasyfikowany jako nazwisko.
+- **Poprawka:** `ner_client._split_glued_person_spans()` rozpoznaje trzy tokeny w tym układzie morfologicznym. `ethnic_groups.py` rozpoznaje pełne odmiany nazwy „Ujgurowie” jako `ethnicGroup`. Ten typ jest dostępny w filtrze wyszukiwania.
+- **Test regresyjny:** `tests/unit/test_ner_client.py`, `tests/unit/test_search_sql_filters.py`.
+- **Status:** wdrożone na NAS z gałęzi PR #1181. Próba na cytatach w uruchomionym backendzie zwróciła „Władimir Putin” i „Ujgurowie” bez zapisu nowych encji dokumentu.

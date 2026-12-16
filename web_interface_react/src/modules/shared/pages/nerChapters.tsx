@@ -53,7 +53,7 @@ interface EntityResponse {
 }
 
 const TYPE_LABELS: Record<ChapterType, string> = { TEMAT: "Treść", REKLAMA: "Reklama", SZUM: "Szum", ZRODLA: "Źródła" };
-const KINDS: HighlightKind[] = ["persName", "place", "orgName", "country", "event", "product", "concept", "office", "dated_event", "anonymous"];
+const KINDS: HighlightKind[] = ["persName", "place", "orgName", "country", "event", "product", "concept", "ethnicGroup", "office", "dated_event", "anonymous"];
 
 const isShown = (item: EntityItem) => !item.is_country && item.place_verification_status !== "rejected";
 const itemName = (item: EntityItem) => item.canonical_name ?? item.text;
@@ -72,6 +72,7 @@ function filterEntities(entities: ChapterEntities | undefined, kinds: Set<Highli
     eventName: kinds.has("event") ? (entities?.eventName ?? []).filter(keep) : [],
     productName: kinds.has("product") ? (entities?.productName ?? []).filter(keep) : [],
     conceptName: kinds.has("concept") ? (entities?.conceptName ?? []).filter(keep) : [],
+    ethnicGroup: kinds.has("ethnicGroup") ? (entities?.ethnicGroup ?? []).filter(keep) : [],
   };
 }
 
@@ -91,6 +92,7 @@ function highlightEntries(entities: ChapterEntities): HighlightEntry[] {
     ...(entities.eventName ?? []).map(entry("event")),
     ...(entities.productName ?? []).map(entry("product")),
     ...(entities.conceptName ?? []).map(entry("concept")),
+    ...(entities.ethnicGroup ?? []).map(entry("ethnicGroup")),
   ];
 }
 
@@ -136,11 +138,11 @@ const groupHighlights = (groups: CountryGroup[]): HighlightEntry[] => groups.map
 const entityCount = (entities: ChapterEntities) =>
   (entities.persName?.length ?? 0) + (entities.orgName?.length ?? 0)
   + (entities.geogName?.length ?? 0) + (entities.placeName?.length ?? 0) + (entities.eventName?.length ?? 0)
-  + (entities.productName?.length ?? 0) + (entities.conceptName?.length ?? 0);
+  + (entities.productName?.length ?? 0) + (entities.conceptName?.length ?? 0) + (entities.ethnicGroup?.length ?? 0);
 
 const allItems = (entities: ChapterEntities | undefined): EntityItem[] =>
   [entities?.persName, entities?.orgName, entities?.geogName, entities?.placeName, entities?.eventName,
-    entities?.productName, entities?.conceptName].flatMap((items) => items ?? []);
+    entities?.productName, entities?.conceptName, entities?.ethnicGroup].flatMap((items) => items ?? []);
 
 // Entities that appear in the given chapter and in no other content (TEMAT) chapter: once the
 // chapter is marked as noise these have no mention left in the text NER is run on.

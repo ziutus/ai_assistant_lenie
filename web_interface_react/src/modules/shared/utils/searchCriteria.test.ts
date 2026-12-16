@@ -25,6 +25,15 @@ describe("explicit search criteria", () => {
     expect(parseExplicitCriteria(params.criteria)).toEqual(criteria);
     expect(parseExplicitCriteria("not-json")).toBeNull();
   });
+
+  it("can search by ethnic group alone from a shared link", () => {
+    const params = explicitSearchParams({ ...emptySearchCriteria(), ethnic_group: "Ujgurowie" }, "10");
+    const criteria = parseExplicitCriteria(params.criteria);
+    expect(criteria).not.toBeNull();
+    expect(buildExplicitSearchPayload(criteria!, "10")).toMatchObject({
+      filters: { ethnic_group: "Ujgurowie" },
+    });
+  });
 });
 
 describe("emptySearchCriteria", () => {
