@@ -1489,3 +1489,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** `ner_client._split_glued_person_spans()` rozpoznaje trzy tokeny w tym układzie morfologicznym. `ethnic_groups.py` rozpoznaje pełne odmiany nazwy „Ujgurowie” jako `ethnicGroup`. Ten typ jest dostępny w filtrze wyszukiwania.
 - **Test regresyjny:** `tests/unit/test_ner_client.py`, `tests/unit/test_search_sql_filters.py`.
 - **Status:** wdrożone na NAS z gałęzi PR #1181. Próba na cytatach w uruchomionym backendzie zwróciła „Władimir Putin” i „Ujgurowie” bez zapisu nowych encji dokumentu.
+
+### E112 — sklejone nazwiska i Donbas jako organizacja (dok. #11342, 2026-12-16)
+
+- **Typ encji:** `persName`, `orgName` / `placeName`.
+- **Kategoria:** sklejony span dwóch osób oraz podział wzmianek regionu na miejsce i organizację.
+- **Zdanie źródłowe:** „Podczas transmitowanego w telewizji spotkania z Putinem Gierasimow, słynną doktryny Gierasimowa, szef sztabu generalnego wygłosił prezentację” oraz „rosyjskie siły zbrojne zdobędą resztę Donbasu do czerwca”.
+- **Przyczyna źródłowa:** spaCy przypisało obu nazwiskom narzędnik i przy samodzielnych wzmiankach podało dwa lematy rodziny „Gierasimow”. Podzieliło wzmianki Donbasu między dwa typy. Zapisany wynik geokodera wskazywał odrzucony budynek w Czechach.
+- **Poprawka:** `ner_client._split_glued_person_spans()` rozdziela nazwiska na podstawie niezależnych wzmianek z dokumentu, a `geopolitical_region_gazetteer.py` normalizuje zamknięte formy Donbasu. Agregacja zmienia typ samodzielnego Donbasu na `placeName`; dla regionu geokoder używa przybliżonego punktu.
+- **Test regresyjny:** `tests/unit/test_ner_client.py`, `tests/unit/test_place_verification.py`.
+- **Status:** PR #1184. Lokalny przebieg z modelem spaCy na rozdziałach 2 i 4 rozdzielił sklejone nazwiska i przypisał 15 wzmianek do jednego miejsca „Donbas”.

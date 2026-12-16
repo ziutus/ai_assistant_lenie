@@ -155,11 +155,12 @@ class TestGluedPersons:
                  "Gierasimowa, szef sztabu generalnego wygłosił prezentację")
         instrumental = "Animacy=Hum|Case=Ins|Gender=Masc|Number=Sing"
         glued = self.span(quote, "Putinem Gierasimow", "Putin Gierasimow", [instrumental, instrumental])
-        context = "Władimira Putina. Putin. Czy Gierasimow."
+        context = "Władimira Putina. Putin. Czy Gierasimow. Relacje Gierasimowa."
         evidence = [
-            self.span(context, "Putin", "Putin"),
+            self.span(context, "Putin", "putin"),
             {**self.span(context, "Gierasimow", "Gierasimow"),
              "morph": f"Case={subject_case}|Gender=Masc|Number=Sing"},
+            self.span(context, "Gierasimowa", "Gierasimowa"),
         ]
         if full_name:
             evidence.append(self.span(context, full_name, "Władimir Putin"))

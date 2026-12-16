@@ -260,40 +260,44 @@ def _split_glued_person_spans(
         # spaCy can give the subject the preceding surname's case. Require the
         # first name to be attested as a surname and the unchanged second form
         # to be nominative on its own before overriding that agreement.
-        has_nominative_subject = second.get("Case") == "Nom" or (
-            first.get("Case") == second.get("Case")
+        recovered_subject = (
+            second.get("Case") != "Nom"
+            and first.get("Case") == second.get("Case")
             and first.get("Number") == second.get("Number") == "Sing"
             and len(span_lemmas) == 2
             and first_surface != first_lemma
             and _person_part_matches(first_surface, first_lemma)
             and first_lemma in surnames
+            and any((evidence.get("lemma") or evidence["text"]).casefold() == first_lemma
+                    for evidence in standalone)
             and words[1].group().casefold() == span_lemmas[1].casefold()
             and (span_lemmas[1].casefold(), second.get("Gender", "")) in nominative_mentions
         )
         if (
             features[0].get("Case") not in oblique_cases
-            or not has_nominative_subject
+            or (second.get("Case") != "Nom" and not recovered_subject)
             or not features[0].get("Gender")
             or features[0]["Gender"] != features[1].get("Gender")
         ):
             result.append(entity)
             continue
-        lemmas = []
-        for index, word in enumerate(words):
-            forms = [unidecode(word.group()).casefold()]
-            if len(span_lemmas) == 2:
-                forms.append(unidecode(span_lemmas[index]).casefold())
-            candidates = {
-                evidence.get("lemma") or evidence["text"]
-                for evidence in standalone
-                if any(_person_part_matches(form, unidecode(other).casefold())
-                       for form in forms
-                       for other in (evidence["text"], evidence.get("lemma") or evidence["text"]))
-            }
-            # Conflicting evidence cannot supply a reliable lemma for grouping.
-            if len(candidates) != 1:
-                break
-            lemmas.append(candidates.pop())
+        lemmas = span_lemmas if recovered_subject else []
+        if not recovered_subject:
+            for index, word in enumerate(words):
+                forms = [unidecode(word.group()).casefold()]
+                if len(span_lemmas) == 2:
+                    forms.append(unidecode(span_lemmas[index]).casefold())
+                candidates = {
+                    evidence.get("lemma") or evidence["text"]
+                    for evidence in standalone
+                    if any(_person_part_matches(form, unidecode(other).casefold())
+                           for form in forms
+                           for other in (evidence["text"], evidence.get("lemma") or evidence["text"]))
+                }
+                # Conflicting evidence cannot supply a reliable lemma for grouping.
+                if len(candidates) != 1:
+                    break
+                lemmas.append(candidates.pop())
         if len(lemmas) != 2:
             result.append(entity)
             continue
