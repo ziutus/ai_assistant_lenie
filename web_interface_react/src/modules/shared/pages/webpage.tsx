@@ -12,8 +12,10 @@ import NextStageButton from "../components/NextStageButton/nextStageButton";
 import CollapsibleSection from "../components/CollapsibleSection/collapsibleSection";
 import { AuthorizationContext } from '../context/authorizationContext';
 import axios from "axios";
+import DocumentEditorSwitch from "../components/DocumentEditorSwitch";
+import ArticlePreparationPanel from "../components/ArticlePreparationPanel/articlePreparationPanel";
 
-const Webpage = () => {
+const Webpage = ({ content = false, documentType = "webpage" }: { content?: boolean; documentType?: "webpage" | "text" }) => {
   const { id } = useParams();
   const { selectedDocumentType, selectedDocumentState, apiKey, apiUrl } = React.useContext(AuthorizationContext);
   const [reopening, setReopening] = React.useState(false);
@@ -33,7 +35,7 @@ const Webpage = () => {
       url: "",
       tags: "",
       title: "",
-      document_type: "webpage",
+      document_type: documentType,
       summary: "",
       text: "",
       text_md: "",
@@ -71,9 +73,8 @@ const Webpage = () => {
     handleSaveWebsiteToCorrect,
     handleGetLinkByID,
     handleGetEntryToReview,
-    handleRemoveNotNeededText
   } = useManageLLM({
-    formik, selectedDocumentType, selectedDocumentState
+    formik, selectedDocumentType, selectedDocumentState, section: content ? "content" : "metadata"
   });
 
   // Saving the text can drop images whose [imgN] marker was deleted (backend
@@ -99,15 +100,17 @@ const Webpage = () => {
     relative: "data względna",
   };
   const contentLocked = Boolean(formik.values.content_locked || Number(formik.values.embeddings_count) > 0);
+  const isArticle = formik.values.document_type === "webpage";
+  const editorPath = `/${documentType}/${id}`;
   const pageBusy = isLoading || reopening;
   const refreshKey = `${isLoading}|${reopening}`;
   const saveEdits = () => handleSaveWebsiteToCorrect(formik.values);
-  const documentLoaded = Boolean(id && String(formik.values.id) === id);
+  const documentLoaded = Boolean(!id || String(formik.values.id) === id);
+  const beforeNavigate = async () => (content && contentLocked) || !formik.dirty || await saveEdits();
+  const markdown = String(formik.values.text_md || formik.values.text || "");
   const approveMarkdown = async () => {
-    if (pageBusy || contentLocked || !formik.values.id || !String(formik.values.text_md || "").trim()) return;
-    if (await handleSaveWebsiteToCorrect(formik.values, true)) {
-      await formik.setFieldValue("processing_status", "MD_SIMPLIFIED");
-    }
+    if (pageBusy || contentLocked || !formik.values.id || !markdown.trim()) return;
+    await handleSaveWebsiteToCorrect({ ...formik.values, text_md: markdown }, true);
   };
 
   const deleteDocument = () => {
@@ -135,8 +138,8 @@ const Webpage = () => {
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: "10px" }}>
-        <h2 style={{ margin: 0 }}>Webpage</h2>
-        {id && (
+        <h2 style={{ margin: 0 }}>{content ? "Treść" : "Metadane"}{formik.values.title ? ` · ${formik.values.title}` : ""}</h2>
+        {id && !content && (
           <div style={{
             display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center",
             padding: "5px 10px", border: "1px solid #e2e8f0",
@@ -156,7 +159,7 @@ const Webpage = () => {
             </span>
           </div>
         )}
-        {id && (
+        {id && !content && (
           <CollapsibleSection title="Więcej" style={{ marginBottom: 0 }}>
             <button type="button" className="button" disabled={pageBusy || !formik.values.id}
               onClick={deleteDocument} style={{ marginTop: 8 }}>
@@ -164,46 +167,40 @@ const Webpage = () => {
             </button>
           </CollapsibleSection>
         )}
-        {id && contentLocked && (
-          <button type="button" className="button" onClick={reopenForEditing} disabled={pageBusy}>
-            {reopening ? "Otwieram…" : "Otwórz ponownie do edycji"}
-          </button>
-        )}
+        {id && <DocumentEditorSwitch editorPath={editorPath} content={content}
+          disabled={pageBusy || !documentLoaded} beforeNavigate={beforeNavigate} />}
       </div>
-      {id && <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor"
-        refreshKey={refreshKey} disabled={pageBusy || !documentLoaded}
-        beforeNavigate={async () => contentLocked || await saveEdits()}
-        stageActions={{ cleanup: contentLocked ? null : (
-          <button type="button" className="button" disabled={pageBusy || !formik.values.id || !String(formik.values.text_md || "").trim()}
-            onClick={() => void approveMarkdown()}>
-            Zatwierdź Markdown
-          </button>
-        ) }} />}
-      {id && !contentLocked && <p style={{ fontSize: "0.85em", color: "#475569" }}>
-        Przejście do innego etapu na pasku zapisuje zmiany. Markdown zatwierdzisz w etapie „Czyszczenie tekstu”.
-      </p>}
+      {id && isArticle && <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id}
+        page={content ? "content" : "editor"} editorPath={editorPath}
+        refreshKey={refreshKey} disabled={pageBusy || !documentLoaded} beforeNavigate={beforeNavigate}
+        stageActions={{ cleanup: null }} />}
       <form onSubmit={formik.handleSubmit} style={{ width: "min(1600px, calc(100vw - 48px))", maxWidth: "100%" }}>
-        {contentLocked && (
+        {content && contentLocked && (
           <div style={{
             marginBottom: 12, padding: 10, borderRadius: 6,
             border: "1px solid #f59e0b", background: "#fffbeb", color: "#92400e",
           }}>
             Dokument ma embeddingi. Treść i dane pochodne są zablokowane. Aby ją zmienić,
             otwórz dokument ponownie do edycji i wykonaj cały proces od początku.
+            <button type="button" className="button" onClick={reopenForEditing} disabled={pageBusy}>
+              {reopening ? "Otwieram…" : "Otwórz ponownie do edycji"}
+            </button>
           </div>
         )}
-        {!contentLocked
+        {content && !contentLocked
           && !formik.values.text_md
           && formik.values.processing_status === "NEED_CLEAN_MD" && (
           <div style={{
             marginBottom: 12, padding: 10, borderRadius: 6,
             border: "1px solid #93c5fd", background: "#eff6ff", color: "#1e40af",
           }}>
-            Trwa pobieranie i ekstrakcja treści strony — odśwież za chwilę (przycisk „read"
-            przy polu Document ID).
+            Trwa pobieranie i ekstrakcja treści strony.
+            <button type="button" className="button" disabled={pageBusy} onClick={() => id && handleGetLinkByID(id)}>
+              Odśwież treść
+            </button>
           </div>
         )}
-        {formik.values.processing_error_code === "ERROR_DOWNLOAD" && (
+        {content && formik.values.processing_error_code === "ERROR_DOWNLOAD" && (
           <div style={{
             marginBottom: 12, padding: 10, borderRadius: 6,
             border: "1px solid #fca5a5", background: "#fef2f2", color: "#991b1b",
@@ -213,27 +210,36 @@ const Webpage = () => {
             uzupełniona.
           </div>
         )}
-        <fieldset disabled={pageBusy || contentLocked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-        <SharedInputs
-          formik={formik}
-          isLoading={pageBusy || contentLocked}
-          handleGetLinkByID={(id: any) => handleGetLinkByID(id, true)}
-          handleGetEntryToReview={handleGetEntryToReview}
-          handleGetPageByUrl={handleGetPageByUrl}
-        />
-        <InputsForAllExceptLink
-          formik={formik}
-          isLoading={pageBusy || contentLocked}
-          handleRemoveNotNeededText={handleRemoveNotNeededText}
-          showCleanText
-          onSaveText={handleSaveWebsiteToCorrect}
-        />
-
+        <fieldset disabled={pageBusy || !documentLoaded || (content && contentLocked)}
+          style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          {!content && <SharedInputs metadataOnly
+            formik={formik}
+            isLoading={pageBusy}
+            handleGetLinkByID={(value) => handleGetLinkByID(value, true)}
+            handleGetEntryToReview={handleGetEntryToReview}
+            handleGetPageByUrl={handleGetPageByUrl}
+          />}
+          {id && isArticle && documentLoaded &&
+            <ArticlePreparationPanel key={id} section={content ? "content" : "metadata"} formik={formik} />}
+          <InputsForAllExceptLink
+            section={content ? "content" : "metadata"}
+            formik={formik}
+            isLoading={pageBusy || (content && contentLocked)}
+            showCleanText={content && isArticle}
+            onSaveText={handleSaveWebsiteToCorrect}
+          />
           <FormButtons
-            saveOnly
-            afterSaveButton={id && !contentLocked && <NextStageButton key={id} apiUrl={apiUrl} apiKey={apiKey}
-              docId={id} page="editor" refreshKey={refreshKey} disabled={pageBusy || !documentLoaded}
-              saveBeforeContinue={saveEdits} />}
+            saveOnly={isArticle || !content}
+            saveLabel={content ? "Zapisz treść" : "Zapisz metadane"}
+            afterSaveButton={id && isArticle && content && !contentLocked && <>
+              <button type="button" className="button" style={{ marginRight: 15 }}
+                disabled={pageBusy || !documentLoaded || !markdown.trim()}
+                onClick={() => void approveMarkdown()}>
+                Zatwierdź Markdown
+              </button>
+              <NextStageButton key={id} apiUrl={apiUrl} apiKey={apiKey} docId={id} page="content" editorPath={editorPath}
+                refreshKey={refreshKey} disabled={pageBusy || !documentLoaded} saveBeforeContinue={saveEdits} />
+            </>}
             message={message}
             errorDetails={errorDetails}
             formik={formik}
@@ -244,8 +250,8 @@ const Webpage = () => {
           />
         </fieldset>
       </form>
-      {id && <DocumentImagesPanel docId={id} refreshKey={imagesRefresh} />}
-      {id && <DocumentLinksPanel docId={id} />}
+      {id && content && <DocumentImagesPanel docId={id} refreshKey={imagesRefresh} />}
+      {id && !content && <DocumentLinksPanel docId={id} />}
     </div>
   );
 };

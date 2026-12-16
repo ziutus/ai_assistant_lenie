@@ -89,7 +89,7 @@ retrying detection. The server recomputes automatic stage statuses and preserves
 ### Pages of the text-analysis flow (stage bar)
 
 Every stage of `AnalysisProgressBar` is worked on in exactly ONE page, mapped in `utils/analysisProgress.ts` (`STAGE_PAGE`,
-`analysisPagePath`): `cleanup` (webpage only) → `/webpage/:id`, `chapter_list` → the editor (`/youtube/:id`, `/movie/:id`), `chapter_review` → `/chapters/:id`,
+`analysisPagePath`): `cleanup` → `/webpage/:id/content`, `chapter_list` → `/youtube/:id/content` or `/movie/:id/content`, `chapter_review` → `/chapters/:id`,
 `formatting` → `/formatting/:id` (in that order on the bar: boundaries are settled before paragraphs are laid out), `spellcheck` → `/spellcheck/:id`, `countries`/`ner`/`time_periods`/`events`/`tones`/`offices`/`geopolitics` →
 `/ner/:id`, `chunks`/`chunk_review`/`embeddings` → `/chunks/:id`. The bar takes `page` (where it sits): clicking a stage of
 ANOTHER page navigates there at once (the editor path comes from `editorPath`, default `/youtube/:id`); clicking a stage of
@@ -100,8 +100,7 @@ without it). `/formatting/:id` (`pages/formatting.tsx`: "Podziel transkrypcję n
 /document/:id/paragraphize_transcript` after a confirmation, and "Zastosuj spis treści jako rozdziały",
 `POST /document/:id/apply_outline_chapters`) and `/chapters/:id` (`pages/chapters.tsx`: `TranscriptChaptersSuggest` while the
 text has no `##` chapters, then `ChapterBoundariesPanel` with `collapsible={false}`: a plain always-open frame, because it is the
-page's only element; elsewhere the panel stays a collapsible section) were moved out of `/youtube/:id`; the editor keeps the description,
-and the raw fields; the stage bar leads to these pages (the raw text textarea stays hidden once chapters exist — the text is edited
+page's only element; elsewhere the panel stays a collapsible section) were moved out of `/youtube/:id`; the content screen keeps the description fetching action and the raw transcript fields; the stage bar leads to these pages (the raw text textarea stays hidden once chapters exist — the text is edited
 per chapter on `/chapters/:id`). `/formatting`, `/chapters` and `/spellcheck` share `components/TranscriptPageShell` (title,
 links to the editor / reader — deliberately NO link to `/ner/:id` (nor in `ChapterBoundariesPanel`): the flow goes through the stage bar —, the stage bar, "only for YouTube and movies" notice) and `useTranscriptDoc`
 (`GET /website_get`, `reload()` after a change). The shell also ends with `components/NextStageButton` ("Dalej: <stage> →"
@@ -111,14 +110,14 @@ the backend needs no frontend change; none on the page holding the last stage. T
 `/chunks` hold several stages each). Tests: `nextStageButton.test.tsx`, `analysisProgressBar.test.tsx`, `formatting.test.tsx`,
 `chapters.test.tsx`, `spellcheck.test.tsx`.
 
-The webpage editor offers "Zapisz" and "Zapisz i dalej: <stage> →" below the form. The latter uses `NextStageButton`
-to save and open the next unblocked stage. In the stage bar,
-clicking "Czyszczenie tekstu" opens "Zatwierdź Markdown", which saves the current fields with `MD_SIMPLIFIED`
-without starting chunk analysis or leaving the editor. This replaces the generic manual stage mark on this page
-(`AnalysisProgressBar.stageActions`). Clicking another page's stage saves the current edits first via
-`beforeNavigate`; a failed save keeps the editor open with its error. Locked documents navigate without saving.
-Chunk generation stays on `/chunks/:id` ("Podziel tekst"). Webpage, YouTube and movie editors omit the entity summary and detection controls (`hasAnalysisBar`); the stage bar leads to `/ner/:id`. "Więcej" in the webpage header holds "Usuń dokument",
-with confirmation before deletion; it remains available for locked documents. Tests: `webpage.test.tsx`.
+Document editors keep metadata at `/<type>/:id` and open text at `/<type>/:id/content` for webpages, YouTube,
+movies, plain text, email and social posts. Saving in either editor sends only changed fields from that screen.
+Metadata edits are available after embeddings exist. YouTube caption fetching and chapter lists are on the
+content screen, with a link to chapter review once the transcript has Markdown headings. A webpage’s source
+metadata tools and publication date are on the metadata screen. Its Markdown approval and cleanup tools, source
+comparison, and illustrations are on the content screen. Approval sets `MD_SIMPLIFIED` without starting chunk
+analysis. Switching editors or using the stage bar saves pending form edits first. Webpage deletion remains under
+“Więcej” on the metadata screen. Tests: `webpage.test.tsx`, `analysisProgressBar.test.tsx`.
 
 ### Transcript spellcheck panel (`/spellcheck/:id`)
 

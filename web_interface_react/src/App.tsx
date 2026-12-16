@@ -103,12 +103,18 @@ function App() {
                 <Routes>
                   <Route path="/" element={<Navigate to="/list" />} />
                   <Route path="/webpage/:id?" element={<DocumentEditorWithGroups><Webpage /></DocumentEditorWithGroups>} />
-                  <Route path="/text/:id?" element={<DocumentEditorWithGroups><Webpage /></DocumentEditorWithGroups>} />
+                  <Route path="/webpage/:id/content" element={<Webpage key="webpage-content" content />} />
+                  <Route path="/text/:id?" element={<DocumentEditorWithGroups><Webpage key="text" documentType="text" /></DocumentEditorWithGroups>} />
+                  <Route path="/text/:id/content" element={<Webpage key="text-content" content documentType="text" />} />
                   <Route path="/link/:id?" element={<DocumentEditorWithGroups><Link /></DocumentEditorWithGroups>} />
                   <Route path="/movie/:id?" element={<DocumentEditorWithGroups><Movie /></DocumentEditorWithGroups>} />
+                  <Route path="/movie/:id/content" element={<Movie key="movie-content" content />} />
                   <Route path="/youtube/:id?" element={<DocumentEditorWithGroups><Youtube /></DocumentEditorWithGroups>} />
+                  <Route path="/youtube/:id/content" element={<Youtube key="youtube-content" content />} />
                   <Route path="/email/:id?" element={<DocumentEditorWithGroups><Email /></DocumentEditorWithGroups>} />
+                  <Route path="/email/:id/content" element={<Email key="email-content" content />} />
                   <Route path="/social_media_post/:id?" element={<DocumentEditorWithGroups><SocialMediaPost /></DocumentEditorWithGroups>} />
+                  <Route path="/social_media_post/:id/content" element={<SocialMediaPost key="social_media_post-content" content />} />
                   <Route path="/ner/:id" element={<NerChapters />} />
                   <Route path="/ner/:id/:chapter" element={<NerChapters />} />
                   <Route path="/spellcheck/:id" element={<Spellcheck />} />

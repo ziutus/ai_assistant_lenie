@@ -50,7 +50,7 @@ test("shows the stages, highlights the stage of the page and marks it by hand", 
 
 test("a stage of another page navigates to that page at once", async () => {
   const all = [
-    ["chapter_list", "Lista rozdziałów", "/youtube/5"],
+    ["chapter_list", "Lista rozdziałów", "/youtube/5/content"],
     ["formatting", "Formatowanie transkrypcji", "/formatting/5"],
     ["chapter_review", "Poprawienie rozdziałów", "/chapters/5"],
     ["spellcheck", "Błędy transkrypcji", "/spellcheck/5"],
@@ -105,7 +105,7 @@ test("the editor path of a movie is used for the first stage", async () => {
   mocked.get.mockResolvedValue({ data: { stages: [stage("chapter_list", "Lista rozdziałów", "todo")] } });
   renderBar("ner", "/movie/5");
   fireEvent.click(await screen.findByRole("button", { name: "Lista rozdziałów: do zrobienia" }));
-  expect(screen.getByTestId("where").textContent).toBe("/movie/5");
+  expect(screen.getByTestId("where").textContent).toBe("/movie/5/content");
 });
 
 test("a stage of the own page opens its detail instead of navigating, and the bar reloads after an analysis", async () => {

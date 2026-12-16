@@ -13,6 +13,7 @@ interface SharedInputsProps {
   handleGetLinkByID: (id: string) => void;
   handleGetEntryToReview: (values: any) => void;
   handleGetPageByUrl: (url: string) => void;
+  metadataOnly?: boolean;
   handlePromoteToWebpage?: (values: any) => void;
 }
 
@@ -175,10 +176,13 @@ const SharedInputs = ({
   handleGetEntryToReview,
   handleGetPageByUrl,
   handlePromoteToWebpage,
+  metadataOnly = false,
 }: SharedInputsProps) => {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const [tagSuggestions, setTagSuggestions] = React.useState<string[]>([]);
   const [sourceSuggestions, setSourceSuggestions] = React.useState<string[]>([]);
+  const [lookupId, setLookupId] = React.useState<string | null>(null);
+  React.useEffect(() => { setLookupId(null); }, [formik.values.id]);
 
   React.useEffect(() => {
     const headers = { "x-api-key": `${apiKey}` };
@@ -210,9 +214,9 @@ const SharedInputs = ({
         <div className="flex-grow">
           <Input
             disabled={isLoading}
-            value={formik.values.id}
+            value={metadataOnly ? lookupId ?? formik.values.id : formik.values.id}
             label={"Document ID"}
-            onChange={formik.handleChange}
+            onChange={metadataOnly ? (event) => setLookupId(event.target.value) : formik.handleChange}
             id={"id"}
             name={"id"}
             type={"text"}
@@ -222,7 +226,7 @@ const SharedInputs = ({
           disabled={isLoading}
           className={"button"}
           style={{ marginTop: "13px", marginLeft: "10px" }}
-          onClick={() => handleGetLinkByID(formik.values.id)}
+          onClick={() => handleGetLinkByID(metadataOnly ? lookupId ?? formik.values.id : formik.values.id)}
         >
           read
         </button>
@@ -270,7 +274,7 @@ const SharedInputs = ({
           </p>
         </div>
       )}
-      <Select
+      {!metadataOnly && <Select
         disabled={isLoading}
         value={formik.values.processing_status}
         label={"Document state"}
@@ -291,7 +295,7 @@ const SharedInputs = ({
         <option value="MD_SIMPLIFIED">MD_SIMPLIFIED</option>
         <option value="READY_FOR_EMBEDDING">READY_FOR_EMBEDDING</option>
         <option value="EMBEDDING_EXIST">EMBEDDING_EXIST</option>
-      </Select>
+      </Select>}
 
       <div className="flexBox">
         <div className="flex-grow">
