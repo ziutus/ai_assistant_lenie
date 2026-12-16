@@ -5,6 +5,7 @@ export const ANALYSIS_CHANGED_EVENT = "lenie:analysis-changed";
 export type AnalysisPage = "editor" | "content" | "formatting" | "chapters" | "spellcheck" | "ner" | "chunks";
 
 export const STAGE_PAGE: Record<string, AnalysisPage> = {
+  metadata: "editor",
   cleanup: "content",
   chapter_list: "content",
   formatting: "formatting",

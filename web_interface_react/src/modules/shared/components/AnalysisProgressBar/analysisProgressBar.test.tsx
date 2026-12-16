@@ -50,6 +50,7 @@ test("shows the stages, highlights the stage of the page and marks it by hand", 
 
 test("a stage of another page navigates to that page at once", async () => {
   const all = [
+    ["metadata", "Metadane", "/youtube/5"],
     ["chapter_list", "Lista rozdziałów", "/youtube/5/content"],
     ["formatting", "Formatowanie transkrypcji", "/formatting/5"],
     ["chapter_review", "Poprawienie rozdziałów", "/chapters/5"],

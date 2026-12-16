@@ -20,6 +20,7 @@ from library.db.models import (
 from library.transcript_chapter_boundaries import describe_sections, parse_sections
 
 STAGES = (
+    ("metadata", "Metadane"),
     ("cleanup", "Czyszczenie tekstu"),  # articles only
     ("chapter_list", "Lista rozdziałów"),
     # Chapter boundaries are settled first: paragraphs are laid out inside the chapters, so moving sentences between
@@ -40,7 +41,7 @@ STAGES = (
 )
 STAGE_KEYS = tuple(key for key, _ in STAGES)
 
-# A web article has no transcript work; its text is cleaned in the editor instead. Every other type keeps the
+# A web article has no transcript work; its text is cleaned on its content screen. Every other type keeps the
 # transcript list (only youtube, movie and webpage documents show the bar).
 _ARTICLE_TYPES = ("webpage",)
 _TRANSCRIPT_ONLY = ("chapter_list", "chapter_review", "formatting", "spellcheck")
@@ -253,8 +254,10 @@ def analysis_progress(session, doc: Document) -> list[dict]:
     text = doc.text or ""
     sections = describe_sections(text, stored_types=doc.chapter_types) if text.strip() else []
     content = {s["position"] for s in sections if s["type"] == "TEMAT" and not s["is_preamble"]}
+    marks = doc.analysis_progress_marks or {}
 
     computed = {
+        "metadata": ("todo", "metadane sprawdzone" if "metadata" in marks else "sprawdź metadane dokumentu"),
         "cleanup": _cleanup_state(doc),
         "chapter_list": _chapter_list_state(doc, text),
         "formatting": _formatting_state(text),
@@ -267,7 +270,6 @@ def analysis_progress(session, doc: Document) -> list[dict]:
         "geopolitics": _geopolitics_state(session, doc.id),
         **_chunk_stages(session, doc.id),
     }
-    marks = doc.analysis_progress_marks or {}
     blocked = _blocked_reasons(text)
     applicable = stage_keys(doc)
     return [

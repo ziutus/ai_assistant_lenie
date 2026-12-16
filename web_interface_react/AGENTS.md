@@ -80,6 +80,16 @@ Never add a separate Zwiń/Rozwiń button. After an action completes a section
 (description fetched, chapter marked as noise/advertisement), start it collapsed.
 Keep actions that must remain readily accessible outside the collapsible content.
 
+## Document workflow screens and the progress bar
+
+When adding a screen that is a distinct step in the document workflow, add or assign
+its own visible step on the progress bar in the same change. This also applies
+when splitting one workflow screen into two. Define the step and its completion
+state in `backend/library/analysis_progress.py` and map it to its screen in
+`src/modules/shared/utils/analysisProgress.ts`. Check that selecting the step
+opens its screen from elsewhere and that the step is highlighted on that screen.
+Use manual completion when the app cannot tell whether the user finished the review.
+
 ## Error messages (failed requests)
 
 A user who sees "Network Error" can do nothing, and an engineer who is told

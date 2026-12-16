@@ -170,6 +170,7 @@ const Webpage = ({ content = false, documentType = "webpage" }: { content?: bool
       {id && isArticle && <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id}
         page={content ? "content" : "editor"} editorPath={editorPath}
         refreshKey={refreshKey} disabled={pageBusy || !documentLoaded} beforeNavigate={beforeNavigate}
+        beforeMarkDone={!content ? beforeNavigate : undefined}
         stageActions={{ cleanup: null }} />}
       <form onSubmit={formik.handleSubmit} style={{ width: "min(1600px, calc(100vw - 48px))", maxWidth: "100%" }}>
         {content && contentLocked && (

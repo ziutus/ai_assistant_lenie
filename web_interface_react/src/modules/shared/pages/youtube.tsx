@@ -166,6 +166,7 @@ const Youtube = ({ content = false }: { content?: boolean }) => {
       </div>
       {id && (
         <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} page={content ? "content" : "editor"} editorPath={editorPath}
+          beforeMarkDone={!content ? beforeNavigate : undefined}
           disabled={isLoading || !documentLoaded} beforeNavigate={beforeNavigate}
           refreshKey={`${formik.values.text?.length ?? 0}|${formik.values.chapter_list?.length ?? 0}|${isLoading}`} />
       )}

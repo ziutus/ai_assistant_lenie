@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.mocked(axios.get).mockImplementation(async (url) => ({ data: url === "/website_get" ? loadedDocument
     : url === "/website_get_next_to_correct" ? { next_type: "webpage", next_id: 7 }
     : { stages: [
+      { key: "metadata", label: "Metadane", state: "todo", detail: "sprawdź metadane dokumentu", marked_at: null },
       { key: "cleanup", label: "Czyszczenie tekstu", state: "todo", detail: "Markdown wymaga sprawdzenia", marked_at: null },
       { key: "ner", label: "NER", state: "todo", blocked_reason: "Najpierw przygotuj tekst" },
       { key: "chunks", label: "Chunki", state: "todo", detail: "Brak chunków", marked_at: null },
@@ -68,6 +69,41 @@ it("saves only edited metadata before opening the cleanup screen", async () => {
   expect(axios.post).toHaveBeenCalledWith("/website_save", {
     id: 11336, url: "", title: "Poprawiony tytuł",
   }, expect.anything());
+  fireEvent.click(await screen.findByRole("button", { name: "Metadane: do zrobienia" }));
+  await screen.findByLabelText("Tytuł");
+});
+
+it("saves metadata changes before marking the first workflow step as done", async () => {
+  vi.mocked(axios.put).mockResolvedValue({ data: { stages: [
+    { key: "metadata", label: "Metadane", state: "done", detail: "metadane sprawdzone", marked_at: "2026-12-16" },
+  ] } });
+  mount();
+  await screen.findByRole("heading", { name: "Metadane · Artykuł" });
+  const stage = await screen.findByRole("button", { name: "Metadane: do zrobienia" });
+  expect(stage.getAttribute("aria-current")).toBe("step");
+  fireEvent.change(screen.getByLabelText("Tytuł"), { target: { value: "Tytuł po przeglądzie" } });
+  fireEvent.click(stage);
+  fireEvent.click(screen.getByRole("button", { name: "Oznacz jako zrobione" }));
+
+  await screen.findByRole("button", { name: "Metadane: zrobione" });
+  expect(axios.post).toHaveBeenCalledWith("/website_save", {
+    id: 11336, url: "", title: "Tytuł po przeglądzie",
+  }, expect.anything());
+  expect(axios.put).toHaveBeenCalledWith("/document/11336/analysis_progress/metadata", { done: true }, expect.anything());
+  expect(vi.mocked(axios.post).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(axios.put).mock.invocationCallOrder[0]);
+});
+
+it("keeps the metadata step pending if saving the edited fields fails", async () => {
+  vi.mocked(axios.post).mockRejectedValue(new Error("Zapis odrzucony"));
+  mount();
+  await screen.findByRole("heading", { name: "Metadane · Artykuł" });
+  fireEvent.change(screen.getByLabelText("Tytuł"), { target: { value: "Tytuł po przeglądzie" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Metadane: do zrobienia" }));
+  fireEvent.click(screen.getByRole("button", { name: "Oznacz jako zrobione" }));
+
+  await screen.findByText("Nie udało się zapisać dokumentu: Zapis odrzucony");
+  expect(screen.getByRole("button", { name: "Metadane: do zrobienia" })).toBeTruthy();
+  expect(axios.put).not.toHaveBeenCalled();
 });
 
 it("approves only the edited Markdown without generating chunks or navigating", async () => {

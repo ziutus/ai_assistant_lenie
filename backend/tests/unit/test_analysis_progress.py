@@ -66,15 +66,15 @@ def test_formatting_is_blocked_until_the_text_has_chapters():
 
 def test_stage_order_settles_chapter_boundaries_before_formatting():
     keys = list(ap.STAGE_KEYS)
-    assert keys[:5] == ["cleanup", "chapter_list", "chapter_review", "formatting", "spellcheck"]
-    assert len(ap.stage_keys(_doc())) == 14
+    assert keys[:6] == ["metadata", "cleanup", "chapter_list", "chapter_review", "formatting", "spellcheck"]
+    assert len(ap.stage_keys(_doc())) == 15
 
 
 def test_webpage_has_cleanup_instead_of_the_transcript_stages():
     doc = _doc(document_type="webpage", text="")
 
     assert [s["key"] for s in ap.analysis_progress(_session(), doc)] == [
-        "cleanup", "countries", "ner", "time_periods", "events", "tones", "offices", "geopolitics",
+        "metadata", "cleanup", "countries", "ner", "time_periods", "events", "tones", "offices", "geopolitics",
         "chunks", "chunk_review", "embeddings",
     ]
 
@@ -97,7 +97,7 @@ def test_derived_stages_and_chapter_coverage_skip_advertisements():
     states = _states(_session(positions={"DocumentTone": [1, 2], "DocumentTimePeriod": [2]}), doc)
 
     assert states == {
-        "chapter_list": "done", "formatting": "done", "chapter_review": "todo", "spellcheck": "todo",
+        "metadata": "todo", "chapter_list": "done", "formatting": "done", "chapter_review": "todo", "spellcheck": "todo",
         "countries": "done",
         "ner": "done", "time_periods": "partial", "events": "todo", "tones": "done",
         "offices": "todo", "geopolitics": "todo",
@@ -180,17 +180,28 @@ def client():
     return app.test_client()
 
 
-def test_put_stores_the_mark(client, monkeypatch):
+@pytest.mark.parametrize("stage", ["metadata", "chapter_review"])
+def test_put_stores_and_withdraws_the_mark(client, monkeypatch, stage):
     doc = _doc(text=CHAPTERED)
     session = _session()
     session.get.return_value = doc
     monkeypatch.setattr(crr, "get_scoped_session", lambda: session)
 
-    response = client.put("/document/5/analysis_progress/chapter_review", json={"done": True})
+    url = f"/document/5/analysis_progress/{stage}"
+    response = client.put(url, json={"done": True})
 
     assert response.status_code == 200
-    assert "chapter_review" in doc.analysis_progress_marks
+    assert stage in doc.analysis_progress_marks
+    stages = {item["key"]: item["state"] for item in response.json["stages"]}
+    assert stages[stage] == "done"
     session.commit.assert_called_once()
+
+    response = client.put(url, json={"done": False})
+
+    assert response.status_code == 200
+    assert doc.analysis_progress_marks is None
+    stages = {item["key"]: item["state"] for item in response.json["stages"]}
+    assert stages[stage] == "todo"
 
 
 @pytest.mark.parametrize("url,body", [
