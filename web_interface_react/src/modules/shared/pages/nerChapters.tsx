@@ -672,6 +672,15 @@ const NerChapters = () => {
   const [datedMarks, setDatedMarks] = React.useState<Record<number, DatedEventMark[]>>({});
   const setChapterMarks = React.useCallback((position: number, marks: DatedEventMark[]) =>
     setDatedMarks((current) => ({ ...current, [position]: marks })), []);
+  const documentReopened = () => {
+    setDatedMarks({});
+    setVersion((current) => current + 1);
+    setEventsVersion((current) => current + 1);
+    setSourcesVersion((current) => current + 1);
+    setPeriodVersion((current) => current + 1);
+    setToneVersion((current) => current + 1);
+    setOfficeVersion((current) => current + 1);
+  };
   const [addedMessage, setAddedMessage] = React.useState("");
   const closeSelectionMenu = React.useCallback(() => setSelectionMenu(null), []);
   const openSelectionMenu = (event: React.MouseEvent, chapterPosition: number) => {
@@ -970,8 +979,9 @@ const NerChapters = () => {
             docId={id}
             hideCountriesRow={chapterMode}
             headerExtra={chaptered ? scopeSwitch : null}
-            externalDisabled={paragraphizing !== null}
+            externalDisabled={paragraphizing !== null || merging || eventsBusyFor !== null || analysing}
             onBusyChange={setPanelBusy}
+            onDocumentReopened={documentReopened}
             actionGroups={noText || sections.length === 0 ? undefined : {
               detection: documentAnalysisButtons(["offices"]),
               analysis: documentAnalysisButtons(["period", "events", "tone"]),

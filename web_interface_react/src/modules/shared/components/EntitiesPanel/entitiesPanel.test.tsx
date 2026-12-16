@@ -1275,6 +1275,78 @@ it("explains a network error on entity detection with target, source and a copya
   expect(screen.getByRole("button", { name: "Kopiuj szczegóły" })).toBeTruthy();
 });
 
+const embeddingsConflict = {
+  response: { status: 409, data: { message: "Document has embeddings. Reopen it for editing before refreshing entities." } },
+};
+
+async function openReopenConfirmation(onDocumentReopened: () => void) {
+  vi.mocked(axios.post).mockRejectedValueOnce(embeddingsConflict);
+  render(<MemoryRouter><EntitiesPanel docId={11336} onDocumentReopened={onDocumentReopened} /></MemoryRouter>);
+  await screen.findByRole("button", { name: place.text });
+  fireEvent.click(screen.getByRole("button", { name: "Wykryj osoby, miejsca i obiekty" }));
+  return within(await screen.findByRole("dialog", { name: "Otworzyć dokument do edycji?" }));
+}
+
+it("reopens the document only after confirmation, updates the page and retries NER", async () => {
+  const onDocumentReopened = vi.fn();
+  const dialog = await openReopenConfirmation(onDocumentReopened);
+  expect(dialog.getByText(/embeddingi.*chunkami/)).toBeTruthy();
+  expect(dialog.getByText(/Ręczne oznaczenia ukończenia zostaną zachowane/)).toBeTruthy();
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(onDocumentReopened).not.toHaveBeenCalled();
+
+  vi.mocked(axios.post).mockResolvedValueOnce({ data: {} }).mockImplementationOnce(async () => {
+    expect(onDocumentReopened).toHaveBeenCalledOnce();
+    return { data: { entities: { persName: [{ id: 9, text: "Władimir Putin", count: 1 }] }, refreshed: 1 } };
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Otwórz do edycji i ponów NER" }));
+  expect(await screen.findByText("Wykryto encje. Trwa ich pełna weryfikacja w tle.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Władimir Putin" })).toBeTruthy();
+  expect(vi.mocked(axios.post).mock.calls.map(([url]) => url)).toEqual([
+    expect.stringMatching(/\/website_entities$/),
+    expect.stringMatching(/\/document\/11336\/reopen_editing$/),
+    expect.stringMatching(/\/website_entities$/),
+  ]);
+});
+
+it("keeps the existing results when the reopen dialog is cancelled", async () => {
+  const onDocumentReopened = vi.fn();
+  const dialog = await openReopenConfirmation(onDocumentReopened);
+  fireEvent.click(dialog.getByRole("button", { name: "Anuluj" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: place.text })).toBeTruthy();
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(onDocumentReopened).not.toHaveBeenCalled();
+});
+
+it("reports a rejected reopen without retrying NER", async () => {
+  const onDocumentReopened = vi.fn();
+  const dialog = await openReopenConfirmation(onDocumentReopened);
+  vi.mocked(axios.post).mockRejectedValueOnce({
+    config: { method: "post", url: "/document/11336/reopen_editing" },
+    response: { status: 409, data: { message: "Document analysis is still running" } },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Otwórz do edycji i ponów NER" }));
+  const error = await screen.findByRole("alert");
+  expect(error.textContent).toContain("Nie udało się ponownie otworzyć dokumentu do edycji");
+  expect(error.textContent).toContain("POST /document/11336/reopen_editing");
+  expect(axios.post).toHaveBeenCalledTimes(2);
+  expect(onDocumentReopened).not.toHaveBeenCalled();
+});
+
+it("does not offer to reopen for other NER conflicts", async () => {
+  const onDocumentReopened = vi.fn();
+  vi.mocked(axios.post).mockRejectedValueOnce({
+    response: { status: 409, data: { message: "Document analysis is still running" } },
+  });
+  render(<MemoryRouter><EntitiesPanel docId={11336} onDocumentReopened={onDocumentReopened} /></MemoryRouter>);
+  await screen.findByRole("button", { name: place.text });
+  fireEvent.click(screen.getByRole("button", { name: "Wykryj osoby, miejsca i obiekty" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Document analysis is still running");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(axios.post).toHaveBeenCalledTimes(1);
+});
+
 it("puts its own and the page's document actions into one row without group labels", async () => {
   render(<MemoryRouter><EntitiesPanel docId={11205} actionGroups={{
     detection: <button type="button">Wykrycie strony</button>,
