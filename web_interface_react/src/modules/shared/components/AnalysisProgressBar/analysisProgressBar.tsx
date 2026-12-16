@@ -104,7 +104,9 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, page, refreshKey, editorPa
                 stage.blocked_reason ? styles.blocked : "",
               ].join(" ")}
               disabled={disabled || navigating || Boolean(stage.blocked_reason)}
-              title={stage.blocked_reason ?? `${STATE_NAME[stage.state]}: ${stage.detail}`}
+              title={stage.blocked_reason ?? `${STATE_NAME[stage.state]}: ${stage.detail}${
+                STAGE_PAGE[stage.key] === "content" && page !== "content" ? " · Otwiera ekran treści" : ""
+              }`}
               aria-label={`${stage.label}: ${STATE_NAME[stage.state]}`}
               aria-expanded={stage.key === selected}
               aria-current={stage === current ? "step" : undefined}

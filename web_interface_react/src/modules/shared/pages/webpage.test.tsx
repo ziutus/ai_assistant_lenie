@@ -56,9 +56,14 @@ it("saves only edited metadata before opening the cleanup screen", async () => {
   await waitFor(() => expect((title as HTMLInputElement).value).toBe("Artykuł"));
   expect(screen.queryByLabelText("Markdown")).toBeNull();
   fireEvent.change(title, { target: { value: "Poprawiony tytuł" } });
-  fireEvent.click(await screen.findByRole("button", { name: "Czyszczenie tekstu: do zrobienia" }));
+  const cleanupStage = await screen.findByRole("button", { name: "Czyszczenie tekstu: do zrobienia" });
+  expect(cleanupStage.getAttribute("title")).toContain("Otwiera ekran treści");
+  fireEvent.click(cleanupStage);
   await screen.findByLabelText("Markdown");
   expect(screen.queryByLabelText("Tytuł")).toBeNull();
+  expect((await screen.findByRole("button", { name: "Czyszczenie tekstu: do zrobienia" }))
+    .getAttribute("aria-current")).toBe("step");
+  expect(screen.queryByRole("button", { name: "Usuń dokument" })).toBeNull();
   expect(axios.post).toHaveBeenCalledTimes(1);
   expect(axios.post).toHaveBeenCalledWith("/website_save", {
     id: 11336, url: "", title: "Poprawiony tytuł",
@@ -91,10 +96,9 @@ it("keeps Markdown on the cleanup screen when saving before navigation fails", a
   expect((markdown as HTMLTextAreaElement).value).toBe("Nie zgub tego");
 });
 
-it("deletes from More only after confirmation, then opens the next document", async () => {
+it("offers deletion directly on the metadata screen and requires confirmation", async () => {
   mount();
   await screen.findByRole("heading", { name: "Metadane · Artykuł" });
-  fireEvent.click(screen.getByText("Więcej"));
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   fireEvent.click(screen.getByRole("button", { name: "Usuń dokument" }));
   expect(axios.delete).not.toHaveBeenCalled();

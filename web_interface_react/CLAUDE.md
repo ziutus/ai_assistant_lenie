@@ -116,8 +116,8 @@ Metadata edits are available after embeddings exist. YouTube caption fetching an
 content screen, with a link to chapter review once the transcript has Markdown headings. A webpage’s source
 metadata tools and publication date are on the metadata screen. Its Markdown approval and cleanup tools, source
 comparison, and illustrations are on the content screen. Approval sets `MD_SIMPLIFIED` without starting chunk
-analysis. Switching editors or using the stage bar saves pending form edits first. Webpage deletion remains under
-“Więcej” on the metadata screen. Tests: `webpage.test.tsx`, `analysisProgressBar.test.tsx`.
+analysis. Switching editors or using the stage bar saves pending form edits first. The webpage metadata header
+offers “Usuń dokument” with confirmation. Tests: `webpage.test.tsx`, `analysisProgressBar.test.tsx`.
 
 ### Transcript spellcheck panel (`/spellcheck/:id`)
 

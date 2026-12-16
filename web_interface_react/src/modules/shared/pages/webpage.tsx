@@ -9,7 +9,6 @@ import DocumentLinksPanel from "../components/DocumentLinksPanel/documentLinksPa
 import DocumentImagesPanel from "../components/DocumentImagesPanel/documentImagesPanel";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
 import NextStageButton from "../components/NextStageButton/nextStageButton";
-import CollapsibleSection from "../components/CollapsibleSection/collapsibleSection";
 import { AuthorizationContext } from '../context/authorizationContext';
 import axios from "axios";
 import DocumentEditorSwitch from "../components/DocumentEditorSwitch";
@@ -137,7 +136,7 @@ const Webpage = ({ content = false, documentType = "webpage" }: { content?: bool
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: "10px" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: "10px" }}>
         <h2 style={{ margin: 0 }}>{content ? "Treść" : "Metadane"}{formik.values.title ? ` · ${formik.values.title}` : ""}</h2>
         {id && !content && (
           <div style={{
@@ -159,16 +158,14 @@ const Webpage = ({ content = false, documentType = "webpage" }: { content?: bool
             </span>
           </div>
         )}
-        {id && !content && (
-          <CollapsibleSection title="Więcej" style={{ marginBottom: 0 }}>
-            <button type="button" className="button" disabled={pageBusy || !formik.values.id}
-              onClick={deleteDocument} style={{ marginTop: 8 }}>
-              Usuń dokument
-            </button>
-          </CollapsibleSection>
-        )}
         {id && <DocumentEditorSwitch editorPath={editorPath} content={content}
           disabled={pageBusy || !documentLoaded} beforeNavigate={beforeNavigate} />}
+        {id && !content && (
+          <button type="button" className="button" disabled={pageBusy || !documentLoaded}
+            onClick={deleteDocument} style={{ marginLeft: "auto", backgroundColor: "#b91c1c" }}>
+            Usuń dokument
+          </button>
+        )}
       </div>
       {id && isArticle && <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id}
         page={content ? "content" : "editor"} editorPath={editorPath}
