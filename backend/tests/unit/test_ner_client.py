@@ -145,6 +145,40 @@ class TestGluedPersons:
         singles = [self.span(later, word, word) for word in evidence]
         assert self.extract([name, later], [[glued], singles]) == [glued, *singles]
 
+    @pytest.mark.parametrize("full_name,subject_case,expected", [
+        ("Władimira Putina", "Nom", ["Putinem", "Gierasimow"]),
+        (None, "Nom", ["Putinem Gierasimow"]),
+        ("Władimira Putina", "Ins", ["Putinem Gierasimow"]),
+    ])
+    def test_document_11342_recovers_subject_with_wrong_case(self, full_name, subject_case, expected):
+        quote = ("Podczas transmitowanego w telewizji spotkania z Putinem Gierasimow, słynną doktryny "
+                 "Gierasimowa, szef sztabu generalnego wygłosił prezentację")
+        instrumental = "Animacy=Hum|Case=Ins|Gender=Masc|Number=Sing"
+        glued = self.span(quote, "Putinem Gierasimow", "Putin Gierasimow", [instrumental, instrumental])
+        context = "Władimira Putina. Putin. Czy Gierasimow. Relacje Gierasimowa."
+        evidence = [
+            self.span(context, "Putin", "putin"),
+            {**self.span(context, "Gierasimow", "Gierasimow"),
+             "morph": f"Case={subject_case}|Gender=Masc|Number=Sing"},
+            self.span(context, "Gierasimowa", "Gierasimowa"),
+        ]
+        if full_name:
+            evidence.append(self.span(context, full_name, "Władimir Putin"))
+        result = self.extract([quote, context], [[glued], evidence])
+        assert [entity["text"] for entity in result[:-len(evidence)]] == expected
+
+    def test_keeps_real_full_name_with_separately_attested_parts(self):
+        quote = "Rozmawiał z Donaldem Trumpem."
+        instrumental = "Animacy=Hum|Case=Ins|Gender=Masc|Number=Sing"
+        name = self.span(quote, "Donaldem Trumpem", "Donald Trump", [instrumental, instrumental])
+        context = "Donald. Trump. Donald Trump."
+        evidence = [
+            self.span(context, "Donald", "Donald"),
+            {**self.span(context, "Trump", "Trump"), "morph": "Case=Nom|Gender=Masc|Number=Sing"},
+            self.span(context, "Donald Trump", "Donald Trump"),
+        ]
+        assert self.extract([quote, context], [[name], evidence]) == [name, *evidence]
+
     def test_document_11336_keeps_name_before_collective_subject(self):
         quote = (
             "Z jej danych wynika, że w ramach umowy Kim Dzong Una z Władimirem Putinem Koreańczycy "
@@ -1383,6 +1417,20 @@ class TestGeopoliticalRegionGazetteerOverride:
     def test_no_morph_evidence_still_resolves(self):
         entities = [{"text": "Bliskim Wschodzie", "label": "geogName", "lemma": "Bliskim Wschodzie"}]
         assert aggregate_entities(entities) == {("geogName", "Bliski Wschód"): 1}
+
+    def test_document_11342_folds_donbas_into_one_place(self):
+        # "zdobędą resztę Donbasu", "zajmie Donbas", "miast w Donbasie"
+        entities = [
+            {"text": "Donbasu", "label": "placeName", "lemma": "Donbas"},
+            {"text": "Donbas", "label": "orgName", "lemma": "Donbas"},
+            {"text": "Donbasie", "label": "orgName", "lemma": "Donbas"},
+            {"text": "Donbasie", "label": "geogName", "lemma": "Donbas"},
+            {"text": "Batalion Donbas", "label": "orgName", "lemma": "Batalion Donbas"},
+        ]
+        result = aggregate_entities_detailed(entities)
+        assert set(result) == {("placeName", "Donbas"), ("orgName", "Batalion Donbas")}
+        assert result["placeName", "Donbas"]["count"] == 4
+        assert set(result["placeName", "Donbas"]["variants"]) == {"Donbas", "Donbasu", "Donbasie"}
 
     def test_unknown_region_is_unaffected(self):
         """A region outside the small curated list still falls through to the

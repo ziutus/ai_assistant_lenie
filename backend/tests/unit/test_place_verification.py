@@ -439,7 +439,9 @@ class TestGetOrCreateGeocodeGeopoliticalRegion:
         session.query.return_value.filter.return_value.one_or_none.return_value = None
         return session
 
-    @pytest.mark.parametrize("name,lat,lon", [("Sahel", 15.0, 10.0), ("Darfur", 13.5, 24.5)])
+    @pytest.mark.parametrize("name,lat,lon", [
+        ("Sahel", 15.0, 10.0), ("Darfur", 13.5, 24.5), ("Donbas", 48.2, 38.1),
+    ])
     def test_known_region_resolves_without_calling_geocoder(self, name, lat, lon):
         session = self._session()
 
