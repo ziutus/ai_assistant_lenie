@@ -214,6 +214,7 @@ def _join_hyphenated_person_spans(
 
 def _split_glued_person_spans(
     entities: list[dict], window: str, standalone: list[dict],
+    surnames: set[str], nominative_mentions: set[tuple[str, str]],
 ) -> list[dict]:
     """Split adjacent people with corroboration or trim an attached collective subject."""
     result = []
@@ -252,15 +253,31 @@ def _split_glued_person_spans(
             else:
                 result.append(entity)
             continue
+        span_lemmas = (entity.get("lemma") or "").split()
+        first, second = features
+        first_surface = words[0].group().casefold()
+        first_lemma = span_lemmas[0].casefold() if span_lemmas else ""
+        # spaCy can give the subject the preceding surname's case. Require the
+        # first name to be attested as a surname and the unchanged second form
+        # to be nominative on its own before overriding that agreement.
+        has_nominative_subject = second.get("Case") == "Nom" or (
+            first.get("Case") == second.get("Case")
+            and first.get("Number") == second.get("Number") == "Sing"
+            and len(span_lemmas) == 2
+            and first_surface != first_lemma
+            and _person_part_matches(first_surface, first_lemma)
+            and first_lemma in surnames
+            and words[1].group().casefold() == span_lemmas[1].casefold()
+            and (span_lemmas[1].casefold(), second.get("Gender", "")) in nominative_mentions
+        )
         if (
             features[0].get("Case") not in oblique_cases
-            or features[1].get("Case") != "Nom"
+            or not has_nominative_subject
             or not features[0].get("Gender")
             or features[0]["Gender"] != features[1].get("Gender")
         ):
             result.append(entity)
             continue
-        span_lemmas = (entity.get("lemma") or "").split()
         lemmas = []
         for index, word in enumerate(words):
             forms = [unidecode(word.group()).casefold()]
@@ -384,11 +401,24 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
         if entity.get("label") == "persName" and len((entity.get("text") or "").split()) == 1
         and len((entity.get("lemma") or entity["text"]).split()) == 1
     ]
+    surnames = {
+        parts[-1].casefold()
+        for _, entities in raw_windows for entity in entities
+        if entity.get("label") == "persName"
+        and len((parts := (entity.get("lemma") or "").split())) == 2
+    }
+    nominative_mentions = {
+        (entity["text"].casefold(), gender.removeprefix("Gender="))
+        for entity in standalone
+        if "Case=Nom" in (morph := (entity.get("morph") or "").split("|"))
+        for gender in morph if gender.startswith("Gender=")
+    }
     result = []
     for window, entities in raw_windows:
         spans = _extend_multiword_city_spans(
             _split_glued_person_spans(
                 _join_hyphenated_person_spans(entities, window, corroborating), window, standalone,
+                surnames, nominative_mentions,
             ), window,
         )
         result.extend(annotate_ethnic_groups([
@@ -656,7 +686,13 @@ def aggregate_entities_detailed(
         # or person ("Karolina Północna"); a closed-list name still denotes a place.
         if label in {"orgName", "persName"} and canonical_city_name(surface) is not None:
             label = "placeName"
-        if label == "persName" and canonical_geopolitical_region_name(surface) is not None:
+        macro_region = (
+            canonical_geopolitical_region_name(surface)
+            if label in {*PLACE_TYPES, "orgName", "persName"} else None
+        )
+        # The complete bare name Donbas refers to the region; longer organization
+        # names never match the closed inventory of place forms.
+        if macro_region == "Donbas" or (label == "persName" and macro_region is not None):
             label = "placeName"
         if label in PLACE_TYPES and is_non_place_demonym(surface):
             continue
@@ -691,7 +727,7 @@ def aggregate_entities_detailed(
         # instead of geocoding) — checked last since it's disjoint from the
         # other four lists.
         geo_region = (
-            canonical_geopolitical_region_name(surface)
+            macro_region
             if country is None and geo_feature is None and city is None and region is None and label in PLACE_TYPES
             else None
         )
