@@ -2276,7 +2276,7 @@ const EntitiesPanel = ({
     <div style={{ marginTop: "10px", padding: "8px", border: "1px solid #ddd", borderRadius: "6px" }}>
       {reopenFor === docId && (
         <dialog ref={showReopenDialog} aria-labelledby={reopenTitleId} aria-describedby={reopenDetailsId}
-          style={{ maxWidth: "min(32rem, calc(100vw - 3rem))" }}
+          style={{ margin: "auto", maxWidth: "min(32rem, calc(100vw - 3rem))" }}
           onCancel={(event) => { event.preventDefault(); setReopenFor(null); }}>
           <h3 id={reopenTitleId}>Otworzyć dokument do edycji?</h3>
           <div id={reopenDetailsId}>
