@@ -1,4 +1,4 @@
-"""Closed, case-sensitive supplement for Xi Jinping mentions missed by spaCy."""
+"""Closed, case-sensitive supplements for person names missed by spaCy."""
 
 import re
 from collections import Counter
@@ -6,6 +6,30 @@ from collections import Counter
 NAME = "Xi Jinping"
 MENTION = re.compile(r"(?<!\w)Xi\s+Jinping(?:a|owi|iem|u)?(?!\w)")
 FRAGMENT = re.compile(r"Jinping(?:a|owi|iem|u)?")
+
+_SISI_NAME = "Abd al-Fattah as-Sisi"
+_SISI_MENTION = re.compile(r"(?<!\w)Abd[ \u00a0]+al-Fattah[ \u00a0]+as-Sisi(?!\w)")
+
+
+def restore_sisi_mentions(entities: list[dict], window: str) -> list[dict]:
+    """Replace fragments inside the verified full name using window-relative offsets."""
+    matches = list(_SISI_MENTION.finditer(window))
+    if not matches:
+        return entities
+    result = [
+        entity for entity in entities
+        if not (
+            entity.get("label") == "persName"
+            and isinstance(entity.get("start"), int)
+            and isinstance(entity.get("end"), int)
+            and any(match.start() <= entity["start"] < entity["end"] <= match.end() for match in matches)
+        )
+    ]
+    result.extend({
+        "text": match.group(), "label": "persName", "lemma": _SISI_NAME,
+        "start": match.start(), "end": match.end(), "pos": "PROPN",
+    } for match in matches)
+    return result
 
 
 def merge_person_mentions(groups: dict[tuple[str, str], dict], text: str, raw: list[dict]) -> None:

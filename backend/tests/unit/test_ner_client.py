@@ -85,6 +85,33 @@ class TestHyphenatedPersons:
             second[0],
         ]
 
+    @pytest.mark.parametrize("standalone", [False, True])
+    def test_document_11342_counts_full_sisi_name_once(self, standalone):
+        name = "Abd al-Fattah as-Sisi"
+        window = (
+            "Przypomnijmy, że w październiku prezydent Egiptu Abd al-Fattah as-Sisi "
+            "gościł przywódców Erytrei i Somalii oraz dowódcę sudańskiej armii."
+        )
+        raw = self.spans(window, [("Abd al-", "Abd al-"), ("Sisi", "Sisi")])
+        raw[0]["pos"] = "VERB"
+        raw[1]["pos"] = "PROPN"
+        if standalone:
+            window += " Później Sisi zabrał głos."
+            start = window.rindex("Sisi")
+            raw.append({**raw[1], "start": start, "end": start + len("Sisi")})
+
+        with (
+            patch("library.ner_client.requests.post", return_value=_response(raw)),
+            patch("library.ner_client._service_url", return_value="http://ner:8090"),
+        ):
+            result = extract_entities(window)
+
+        expected = ["Sisi"] if standalone else []
+        assert sorted(entity["text"] for entity in result) == [name, *expected]
+        groups = aggregate_entities_detailed(result)
+        assert groups[("persName", name)]["count"] == 1
+        assert groups[("persName", name)]["variants"] == [name]
+
 
 class TestGluedPersons:
     @staticmethod

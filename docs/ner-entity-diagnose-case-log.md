@@ -1499,3 +1499,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** `ner_client._split_glued_person_spans()` rozdziela nazwiska na podstawie niezależnych wzmianek z dokumentu, a `geopolitical_region_gazetteer.py` normalizuje zamknięte formy Donbasu. Agregacja zmienia typ samodzielnego Donbasu na `placeName`; dla regionu geokoder używa przybliżonego punktu.
 - **Test regresyjny:** `tests/unit/test_ner_client.py`, `tests/unit/test_place_verification.py`.
 - **Status:** PR #1184. Lokalny przebieg z modelem spaCy na rozdziałach 2 i 4 rozdzielił sklejone nazwiska i przypisał 15 wzmianek do jednego miejsca „Donbas”.
+
+### E113 — podzielona wzmianka „Abd al-Fattah as-Sisi” (dok. #11342, 2026-12-16)
+
+- **Typ encji:** `persName`.
+- **Kategoria:** rozpoznanie fragmentów zamiast pełnej nazwy osoby.
+- **Zdanie źródłowe:** „Przypomnijmy, że w październiku prezydent Egiptu Abd al-Fattah as-Sisi gościł przywódców Erytrei i Somalii oraz dowódcę sudańskiej armii.”
+- **Przyczyna źródłowa:** spaCy oznaczyło „Abd al-” i „Sisi” jako osobne encje, pomijając środkowe tokeny. W rejestrze tylko „Sisi” zostało powiązane z właściwą osobą (Q307871).
+- **Poprawka:** `person_mention_gazetteer.restore_sisi_mentions()` dopasowuje pełną formę w oknie NER, zastępuje fragmenty mieszczące się w tej wzmiance i zachowuje samodzielne wystąpienia „Sisi”.
+- **Test regresyjny:** `tests/unit/test_ner_client.py`.
+- **Status:** odtworzono podział w spaCy na rozdziale 6 dokumentu. Poprawkę obejmuje test regresyjny.
