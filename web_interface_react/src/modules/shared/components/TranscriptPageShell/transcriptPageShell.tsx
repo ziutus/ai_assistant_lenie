@@ -62,8 +62,10 @@ export default function TranscriptPageShell({ id, doc, heading, page, refreshKey
       {doc && !transcript
         ? <p style={{ color: "#92400e" }}>Ta strona dotyczy tylko filmów i nagrań YouTube.</p>
         : children}
-      {transcript && <NextStageButton apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath}
-        page={page} refreshKey={refreshKey} />}
+      {transcript && <div style={{ marginTop: 16 }}>
+        <NextStageButton apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath}
+          page={page} refreshKey={refreshKey} />
+      </div>}
     </div>
   );
 }

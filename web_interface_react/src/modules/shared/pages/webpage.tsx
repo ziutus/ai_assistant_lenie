@@ -158,8 +158,11 @@ const Webpage = ({ content = false, documentType = "webpage" }: { content?: bool
             </span>
           </div>
         )}
-        {id && <DocumentEditorSwitch editorPath={editorPath} content={content}
-          disabled={pageBusy || !documentLoaded} beforeNavigate={beforeNavigate} />}
+        {id && (content || !isArticle
+          ? <DocumentEditorSwitch editorPath={editorPath} content={content} dirty={formik.dirty}
+              disabled={pageBusy || !documentLoaded} beforeNavigate={beforeNavigate} />
+          : <NextStageButton apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor" editorPath={editorPath}
+              disabled={pageBusy || !documentLoaded} saveBeforeContinue={formik.dirty ? beforeNavigate : undefined} />)}
         {id && !content && (
           <button type="button" className="button" disabled={pageBusy || !documentLoaded}
             onClick={deleteDocument} style={{ marginLeft: "auto", backgroundColor: "#b91c1c" }}>
@@ -236,7 +239,8 @@ const Webpage = ({ content = false, documentType = "webpage" }: { content?: bool
                 Zatwierdź Markdown
               </button>
               <NextStageButton key={id} apiUrl={apiUrl} apiKey={apiKey} docId={id} page="content" editorPath={editorPath}
-                refreshKey={refreshKey} disabled={pageBusy || !documentLoaded} saveBeforeContinue={saveEdits} />
+                refreshKey={refreshKey} disabled={pageBusy || !documentLoaded}
+                saveBeforeContinue={formik.dirty ? beforeNavigate : undefined} />
             </>}
             message={message}
             errorDetails={errorDetails}

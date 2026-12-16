@@ -171,7 +171,7 @@ const Email = ({ content = false }: { content?: boolean }) => {
   return (
     <div>
       <h2 style={{ marginBottom: "10px" }}>E-mail · {content ? "Treść" : "Metadane"}</h2>
-      {id && <DocumentEditorSwitch editorPath={editorPath} content={content}
+      {id && <DocumentEditorSwitch editorPath={editorPath} content={content} dirty={formik.dirty}
         disabled={isLoading || !documentLoaded} beforeNavigate={beforeNavigate} />}
       <form onSubmit={formik.handleSubmit} style={{ maxWidth: "800px" }}>
         {content && contentLocked && <p>Dokument ma embeddingi. Edycja treści jest zablokowana.</p>}

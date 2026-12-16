@@ -17,7 +17,7 @@ interface Props {
 }
 
 /**
- * "Dalej: <next stage> →" at the end of a page of the text-analysis flow: opens the page of the stage that follows the
+ * "Dalej: <next stage> →" opens the page of the stage that follows the
  * work of this one, in the order the server lists them. An editor can save before navigating.
  */
 export default function NextStageButton({ apiUrl, apiKey, docId, page, refreshKey, editorPath, saveBeforeContinue, disabled }: Props) {
@@ -39,21 +39,16 @@ export default function NextStageButton({ apiUrl, apiKey, docId, page, refreshKe
   const next = nextStage(stages, page);
   if (!next) return null;
   const path = analysisPagePath(STAGE_PAGE[next.key], docId, editorPath);
-  if (saveBeforeContinue) {
+  const label = `${saveBeforeContinue ? "Zapisz i dalej" : "Dalej"}: ${next.label} →`;
+  if (disabled || saveBeforeContinue) {
     return <button type="button" className="button" disabled={disabled || saving} onClick={async () => {
       setSaving(true);
       try {
-        if (await saveBeforeContinue()) navigate(path);
+        if (await saveBeforeContinue?.()) navigate(path);
       } finally {
         setSaving(false);
       }
-    }}>Zapisz i dalej: {next.label} →</button>;
+    }}>{label}</button>;
   }
-  return (
-    <div style={{ marginTop: 16 }}>
-      <Link className="button" to={path}>
-        Dalej: {next.label} →
-      </Link>
-    </div>
-  );
+  return <Link className="button" to={path}>{label}</Link>;
 }

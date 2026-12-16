@@ -13,6 +13,7 @@ const order = ["chapter_list", "chapter_review", "formatting", "spellcheck", "co
 const stages = order.map((key) => ({ key, label: `etap ${key}` }));
 
 it("picks the first stage of another page after the last stage of this one", () => {
+  expect(nextStage([{ key: "metadata" }, ...stages], "editor")?.key).toBe("chapter_list");
   expect(nextStage(stages, "chapters")?.key).toBe("formatting");
   expect(nextStage(stages, "formatting")?.key).toBe("spellcheck");
   expect(nextStage(stages, "spellcheck")?.key).toBe("countries");

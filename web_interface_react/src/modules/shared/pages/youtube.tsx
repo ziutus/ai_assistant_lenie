@@ -1,4 +1,5 @@
 import DocumentEditorSwitch from "../components/DocumentEditorSwitch";
+import NextStageButton from "../components/NextStageButton/nextStageButton";
 import React from "react";
 import CollapsibleSection from "../components/CollapsibleSection/collapsibleSection";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
@@ -156,8 +157,11 @@ const Youtube = ({ content = false }: { content?: boolean }) => {
       <h2 style={{ marginBottom: "10px" }}>
         YouTube · {content ? "Treść" : "Metadane"}<ChannelBadge channel={formik.values.byline} documentId={id} style={{ marginLeft: 8, verticalAlign: "middle" }} />
       </h2>
-      {id && <DocumentEditorSwitch editorPath={editorPath} content={content}
-        disabled={isLoading || !documentLoaded} beforeNavigate={beforeNavigate} />}
+      {id && (content
+        ? <DocumentEditorSwitch editorPath={editorPath} content
+            disabled={isLoading || !documentLoaded} beforeNavigate={beforeNavigate} />
+        : <NextStageButton apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor" editorPath={editorPath}
+            disabled={isLoading || !documentLoaded} saveBeforeContinue={formik.dirty ? beforeNavigate : undefined} />)}
       <div style={{ marginBottom: 10, fontSize: "0.9em", display: "flex", flexWrap: "wrap", gap: "4px 16px" }}>
         {id && <NavLink to={`/llm-costs?document_id=${id}`} style={{ color: "#0369a1" }}>💰 Koszty i etapy LLM</NavLink>}
         <a href={TEXT_WORKFLOW_DOC_URL} target="_blank" rel="noopener noreferrer" style={{ color: "#0369a1" }}>

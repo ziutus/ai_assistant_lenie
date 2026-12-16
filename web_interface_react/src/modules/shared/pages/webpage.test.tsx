@@ -51,6 +51,16 @@ function mount(content = false) {
   </Routes></MemoryRouter>);
 }
 
+it("continues from the metadata header without writing when the form is unchanged", async () => {
+  mount();
+  await screen.findByRole("heading", { name: "Metadane · Artykuł" });
+  fireEvent.click(await screen.findByRole("link", { name: "Dalej: Czyszczenie tekstu →" }));
+
+  await screen.findByLabelText("Markdown");
+  expect(axios.post).not.toHaveBeenCalled();
+  expect(axios.put).not.toHaveBeenCalled();
+});
+
 it("saves only edited metadata before opening the cleanup screen", async () => {
   mount();
   const title = await screen.findByLabelText("Tytuł");
@@ -151,7 +161,7 @@ it("can edit metadata with embeddings while the cleanup screen stays locked", as
   const title = await screen.findByLabelText("Tytuł");
   await waitFor(() => expect((title as HTMLInputElement).value).toBe("Artykuł"));
   fireEvent.change(title, { target: { value: "Tytuł przy zablokowanej treści" } });
-  fireEvent.click(screen.getByRole("button", { name: "Przejdź do treści →" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Zapisz i dalej: Czyszczenie tekstu →" }));
   await screen.findByText(/Treść i dane pochodne są zablokowane/);
   fireEvent.click(await screen.findByRole("button", { name: "Czyszczenie tekstu: do zrobienia" }));
   expect(screen.queryByRole("button", { name: "Zatwierdź Markdown" })).toBeNull();

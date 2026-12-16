@@ -1,4 +1,5 @@
 import DocumentEditorSwitch from "../components/DocumentEditorSwitch";
+import NextStageButton from "../components/NextStageButton/nextStageButton";
 import React from "react";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
 import { useFormik } from "formik";
@@ -69,8 +70,11 @@ const Movie = ({ content = false }: { content?: boolean }) => {
   return (
     <div>
       <h2 style={{ marginBottom: "10px" }}>Film · {content ? "Treść" : "Metadane"}</h2>
-      {id && <DocumentEditorSwitch editorPath={editorPath} content={content}
-        disabled={isLoading || !documentLoaded} beforeNavigate={beforeNavigate} />}
+      {id && (content
+        ? <DocumentEditorSwitch editorPath={editorPath} content
+            disabled={isLoading || !documentLoaded} beforeNavigate={beforeNavigate} />
+        : <NextStageButton apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor" editorPath={editorPath}
+            disabled={isLoading || !documentLoaded} saveBeforeContinue={formik.dirty ? beforeNavigate : undefined} />)}
       {id && (
         <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} page={content ? "content" : "editor"} editorPath={editorPath}
           beforeMarkDone={!content ? beforeNavigate : undefined}

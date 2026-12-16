@@ -114,6 +114,9 @@ the backend needs no frontend change; none on the page holding the last stage. T
 Document editors keep metadata at `/<type>/:id` and open text at `/<type>/:id/content` for webpages, YouTube,
 movies, plain text, email and social posts. Saving in either editor sends only changed fields from that screen.
 The metadata stage comes first and is marked by hand after review. Marking it saves pending metadata edits first.
+At the top of the metadata screen, “Dalej” opens the next step from the progress bar order. Pending edits change the
+action to “Zapisz i dalej”; it opens the next screen after saving successfully. Document types without a stage bar
+use the same action labels to open their content screen directly.
 Metadata edits are available after embeddings exist. YouTube caption fetching and chapter lists are on the
 content screen, with a link to chapter review once the transcript has Markdown headings. A webpage’s source
 metadata tools and publication date are on the metadata screen. Its Markdown approval and cleanup tools, source
