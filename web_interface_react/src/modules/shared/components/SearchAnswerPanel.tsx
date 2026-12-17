@@ -60,6 +60,11 @@ export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: S
     }
   };
 
+  const selectAll = () => {
+    if (!options) return;
+    setSelected([...new Set([...selectedIds, ...eligible.map(source => source.id)])].slice(0, options.max_sources));
+  };
+
   const reportFailure = async (failure: unknown, operation: string, startedAt: number) => {
     const info = describeRequestError(failure, operation, { startedAt });
     setError(info);
@@ -167,6 +172,17 @@ export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: S
               {validMinimum && !eligible.length && " · Żaden wynik nie spełnia progu"}
               {!validMinimum && " · Wpisz liczbę całkowitą od 0 do 100"}
             </p>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+            <button type="button" className="button" onClick={selectAll}
+              disabled={answering || !validMinimum || selectedIds.length >= Math.min(eligible.length, options.max_sources)}
+              title={eligible.length > options.max_sources ? `Zaznaczenie do ${options.max_sources} źródeł` : undefined}>
+              Zaznacz wszystkie
+            </button>
+            <button type="button" className="button" onClick={() => setSelected([])}
+              disabled={answering || !selected.length}>
+              Odznacz wszystkie
+            </button>
           </div>
           <button type="submit" className="button" disabled={!canGenerate}>
             {answering ? "Przygotowywanie odpowiedzi…" : "Wygeneruj odpowiedź"}

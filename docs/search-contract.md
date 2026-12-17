@@ -35,8 +35,10 @@ Implementacja: `backend/library/search_routes.py`.
 - `POST /search/answer` przyjmuje `{question, document_ids, model}` i zwraca akapity z
   `source_ids`, wykorzystane źródła oraz identyfikatory pominiętych dokumentów.
   Na ekranie wyszukiwania domyślnie zaznaczonych jest do pięciu pierwszych źródeł
-  z bieżącej strony. Pole „Użyj jako źródła” przy wyniku pozwala skorygować
-  zaznaczenie po przeczytaniu tytułu i fragmentu. Opcjonalny próg procentowy
+  z bieżącej strony. Pole „Użyj jako źródła” przy tytule wyniku pozwala
+  skorygować zaznaczenie po przeczytaniu tytułu i fragmentu. Przyciski zbiorcze
+  czyszczą wybór albo uzupełniają go możliwymi wynikami do limitu.
+  Opcjonalny próg procentowy
   usuwa z zaznaczenia wyniki poniżej progu i wyniki bez oceny, pozostawiając
   je na liście. Backend otrzymuje identyfikatory źródeł wybranych przez czytelnika.
   Backend pobiera tekst dokumentów, wybiera fragmenty dłuższych tekstów i sprawdza,

@@ -21,6 +21,10 @@ it("filters and toggles sources on the result cards, then sends only the selecte
     { document_id: 11345, title: "WP", document_type: "webpage", similarity: 0.874, text: "WP opisuje Legoland." },
     { document_id: 45, title: "Inny artykuł", document_type: "webpage", similarity: 0.68, text: "Słabe dopasowanie." },
     { document_id: 46, title: "Notatka bez oceny", document_type: "obsidian_note", similarity: null },
+    { document_id: 47, title: "Dodatkowy artykuł A", document_type: "webpage", similarity: 0.89 },
+    { document_id: 48, title: "Dodatkowy artykuł B", document_type: "webpage", similarity: 0.89 },
+    { document_id: 49, title: "Dodatkowy artykuł C", document_type: "webpage", similarity: 0.89 },
+    { document_id: 50, title: "Dodatkowy artykuł D", document_type: "webpage", similarity: 0.88 },
   ].map(item => ({ ...item, url: `https://example.test/${item.document_id}` }));
   const post = vi.spyOn(axios, "post").mockResolvedValueOnce({ data: {
     search_id: null, fallback_used: false, clarification_required: false,
@@ -63,6 +67,23 @@ it("filters and toggles sources on the result cards, then sends only the selecte
   fireEvent.change(threshold, { target: { value: "87" } });
   expect(checkbox("WP").disabled).toBe(false);
   expect(checkbox("WP").checked).toBe(false);
+  const selectAll = screen.getByRole<HTMLButtonElement>("button", { name: "Zaznacz wszystkie" });
+  const clearAll = screen.getByRole<HTMLButtonElement>("button", { name: "Odznacz wszystkie" });
+  fireEvent.click(clearAll);
+  expect(screen.getByText("Źródła do wysłania 0/5")).toBeTruthy();
+  expect(generate.disabled).toBe(true);
+
+  fireEvent.click(checkbox("Dodatkowy artykuł D"));
+  fireEvent.click(selectAll);
+  expect(screen.getByText("Źródła do wysłania 5/5")).toBeTruthy();
+  expect(checkbox("Dodatkowy artykuł D").checked).toBe(true);
+  expect(checkbox("Dodatkowy artykuł C").checked).toBe(false);
+  expect(checkbox("Inny artykuł").checked).toBe(false);
+  expect(checkbox("Notatka bez oceny").checked).toBe(false);
+  expect(selectAll.disabled).toBe(true);
+
+  fireEvent.click(clearAll);
+  fireEvent.click(checkbox("Onet"));
   fireEvent.click(checkbox("WP"));
   fireEvent.click(generate);
 
