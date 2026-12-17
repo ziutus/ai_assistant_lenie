@@ -47,6 +47,7 @@ interface Props {
   docId: string | number;
   /** Text of the chapter (its sentences joined): decides which of the document's sources belong here. */
   chapterText: string;
+  editMode?: boolean;
   organizationSourceIds?: number[];
   renderOrganization?: (sourceId: number) => React.ReactNode;
   /** Bump to reload (e.g. after a timeline entry was turned into a source). */
@@ -116,7 +117,7 @@ const EditForm = ({ entry, busy, onSave, onCancel }: EditFormProps) => {
  * unnamed informant (read from the chapter text, nothing stored). Nothing is drawn when the chapter has neither.
  */
 const ChapterSourcesPanel = ({
-  apiUrl, apiKey, docId, chapterText, organizationSourceIds, renderOrganization, refreshKey = 0,
+  apiUrl, apiKey, docId, chapterText, editMode = false, organizationSourceIds, renderOrganization, refreshKey = 0,
 }: Props) => {
   const headers = React.useMemo(() => ({ "x-api-key": apiKey }), [apiKey]);
   const [entries, setEntries] = React.useState<DocumentSourceEntry[]>([]);
@@ -222,7 +223,10 @@ const ChapterSourcesPanel = ({
               {entry.evidence_excerpt && (
                 <div style={{ color: "#64748b", fontSize: "0.85em" }}>„{entry.evidence_excerpt}”</div>
               )}
-              {editing !== entry.id && (
+              {(editMode || entry.review_status === "needs_review") && (editing === entry.id ? (
+                <EditForm entry={entry} busy={busy} onCancel={() => setEditing(null)}
+                  onSave={(body) => void update(entry, body, `Zapisano źródło: „${body.name}”.`, "Zapis źródła")} />
+              ) : (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
                   {entry.review_status !== "approved" && (
                     <button type="button" disabled={busy}
@@ -240,11 +244,7 @@ const ChapterSourcesPanel = ({
                     🚫 Odrzuć
                   </button>
                 </div>
-              )}
-              {editing === entry.id && (
-                <EditForm entry={entry} busy={busy} onCancel={() => setEditing(null)}
-                  onSave={(body) => void update(entry, body, `Zapisano źródło: „${body.name}”.`, "Zapis źródła")} />
-              )}
+              ))}
             </li>
           ))}
         </ul>

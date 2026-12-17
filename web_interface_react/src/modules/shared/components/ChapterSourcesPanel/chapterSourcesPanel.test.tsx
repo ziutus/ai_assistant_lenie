@@ -16,9 +16,10 @@ const towers: DocumentSourceEntry = {
   extraction_method: "timeline_publication",
 };
 
-const render_ = (entries: DocumentSourceEntry[], chapterText = CHAPTER) => {
+const render_ = (entries: DocumentSourceEntry[], chapterText = CHAPTER, editMode = false) => {
   mocked.get.mockResolvedValue({ data: { entries } });
-  return render(<ChapterSourcesPanel apiUrl="http://api" apiKey="k" docId={11251} chapterText={chapterText} />);
+  return render(<ChapterSourcesPanel apiUrl="http://api" apiKey="k" docId={11251}
+    chapterText={chapterText} editMode={editMode} />);
 };
 
 it("shows a publication source of the chapter with its quote and the review badge", async () => {
@@ -36,7 +37,7 @@ it("lists a named speaker as a cited source in the chapter containing the statem
   render_([{
     ...towers, canonical_name: "Rob Magowan", source_type: "person", evidence_excerpt: quote,
     review_status: "auto_accepted", extraction_method: "ner_context_rule",
-  }], `Gen. ${quote}`);
+  }], `Gen. ${quote}`, true);
 
   expect(await screen.findByText("Rob Magowan")).toBeTruthy();
   expect(screen.getByRole("button", { name: /Źródła cytowane \(1\)/ })).toBeTruthy();

@@ -69,8 +69,9 @@ its text folded away until "Pokaż treść".
 On `/ner/:id[/:chapter]`, `ChapterSourcesPanel` renders all chapter sources with role `cited` under one
 “Źródła cytowane” heading with a shared count. It reads `GET /document/:id/information_sources` and places
 entries by their stored excerpt, using chapter NER for older organization sources without an excerpt.
-`EntitiesPanel` supplies the organization chip and its existing actions inside that list. When testing the
-chapter view, verify a named speaker and an organization together under the same heading.
+`EntitiesPanel` supplies organization chips and passes its “Edytuj” mode to the list. Only sources awaiting
+review display review actions in reading mode. When testing the chapter view, verify a named speaker and an
+organization under the same heading and check which actions each review status exposes.
 
 ### Analyses of a chapter and of the whole document (`/ner/:id`)
 
