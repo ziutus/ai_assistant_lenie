@@ -224,8 +224,13 @@ def answer_search():
         return jsonify({"message": "Wybierz model odpowiedzi."}), 400
     try:
         return jsonify(search_answer.answer(get_scoped_session(), question.strip(), document_ids, model))
-    except search_answer.AnswerError as exc:
-        return jsonify({"message": str(exc)}), exc.status
+    except search_answer.ModelUnavailable:
+        return jsonify({"message": "Wybierz dostępny model odpowiedzi."}), 400
+    except search_answer.NoSourceText:
+        return jsonify({"message": "Brak dostępnego tekstu w wybranych źródłach dla tego modelu."}), 422
+    except search_answer.InvalidAnswer:
+        return jsonify({"message": "Model zwrócił odpowiedź bez poprawnych odwołań do dokumentów. "
+                                   "Spróbuj ponownie."}), 502
     except Exception:
         logger.exception("Search answer failed")
         return jsonify({"message": "Przygotowanie odpowiedzi się nie powiodło. Spróbuj ponownie."}), 502

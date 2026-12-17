@@ -28,9 +28,19 @@ W polu text stosuj zwykły tekst bez Markdown i bez wpisywania numerów przypis�
 
 
 class AnswerError(Exception):
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
+    pass
+
+
+class ModelUnavailable(AnswerError):
+    pass
+
+
+class NoSourceText(AnswerError):
+    pass
+
+
+class InvalidAnswer(AnswerError):
+    pass
 
 
 def model_options() -> dict:
@@ -82,12 +92,12 @@ def _paragraphs(raw: str, allowed_ids: set[int]) -> list[dict]:
             result.append({"text": body.strip(), "source_ids": list(dict.fromkeys(ids))})
         return result
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
-        raise AnswerError("Model zwrócił odpowiedź bez poprawnych odwołań do dokumentów. Spróbuj ponownie.", 502) from exc
+        raise InvalidAnswer from exc
 
 
 def answer(session, question: str, document_ids: list[int], model: str) -> dict:
     if not is_selectable(model, TASK):
-        raise AnswerError("Wybierz dostępny model odpowiedzi.")
+        raise ModelUnavailable
     entry = next((item for item in get_models() if item.model_id == model), None)
     external = entry is None or entry.external or entry.provider == "openrouter"
     rows = session.execute(select(
@@ -107,7 +117,7 @@ def answer(session, question: str, document_ids: list[int], model: str) -> dict:
             continue
         sources.append({"id": doc.id, "title": doc.title or f"Dokument {doc.id}", "text": _excerpt(body, question)})
     if not sources:
-        raise AnswerError("Brak dostępnego tekstu w wybranych źródłach dla tego modelu.", 422)
+        raise NoSourceText
 
     response = ai_ask(
         json.dumps({"question": question, "sources": sources}, ensure_ascii=False),
