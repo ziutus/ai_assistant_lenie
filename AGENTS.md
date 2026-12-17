@@ -39,6 +39,10 @@
 - Przed nową migracją Alembica sprawdź w `backend/alembic/versions/`, czy ID rewizji jest wolne.
 - Testy w przeglądarce rób na lokalnym dev-serverze, żeby nie nadpisać klucza API
   zapisanego we frontendzie na NAS.
+- Przy zmianie widoku zweryfikuj na docelowej trasie treść, grupowanie i liczniki,
+  których dotyczy zgłoszenie. Test regresyjny powinien obejmować wspólny widok
+  z różnymi typami danych, jeśli użytkownik ma zobaczyć je razem. Odczyt API
+  potwierdza dane, a zgodność interfejsu potwierdza render widoku.
 - Notatki Obsidian: bez cyrylicy, ze źródłem (UUID Lenie), z wątkiem finansowym,
   pokazane do akceptacji przed zapisem.
 

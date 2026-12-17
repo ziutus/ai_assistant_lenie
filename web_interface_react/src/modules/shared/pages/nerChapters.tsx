@@ -10,7 +10,6 @@ import { ANALYSES, AnalysisOutcome, DocumentAnalysisButtons, DocumentAnalysisSta
 import ChapterDescriptionsPanel, { ChapterDescriptionsButton } from "../components/ChapterDescriptionsPanel/chapterDescriptionsPanel";
 import ChapterEventsPanel, { ChapterEventsDetectButton, type DatedEventMark } from "../components/ChapterEventsPanel/chapterEventsPanel";
 import ChapterRegionDictionary from "../components/ChapterRegionDictionary/chapterRegionDictionary";
-import ChapterSourcesPanel from "../components/ChapterSourcesPanel/chapterSourcesPanel";
 import ChapterTitleEditor from "../components/ChapterTitleEditor/chapterTitleEditor";
 import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
 import OfficesPanel, { useOffices, officeTitle, OfficeError } from "../components/OfficesPanel/officesPanel";
@@ -1126,7 +1125,10 @@ const NerChapters = () => {
                           </div>
                           <AnalysisOutcome result={analyses.result} scope={section.position} />
                           {entityError && entityErrorNote}
-                          {renderGroups(entities, { position: section.position, wholeDocument: headless })}
+                          {renderGroups(entities, { position: section.position, wholeDocument: headless }, {
+                            text: (section.sentences ?? []).map((sentence) => sentence.text).join(" "),
+                            refreshKey: sourcesVersion,
+                          })}
                           {id && <ChapterDescriptionsPanel apiUrl={apiUrl} apiKey={apiKey ?? ""} docId={id}
                             position={section.position} onSaved={() => setVersion((current) => current + 1)}
                             open={descriptionsFor === section.position}
@@ -1139,9 +1141,6 @@ const NerChapters = () => {
                             onBusyChange={(busy) => setEventsBusyFor((current) =>
                               busy ? section.position : current === section.position ? null : current)}
                             onSourcesChanged={() => setSourcesVersion((current) => current + 1)} />}
-                          {id && <ChapterSourcesPanel apiUrl={apiUrl} apiKey={apiKey ?? ""} docId={id}
-                            chapterText={(section.sentences ?? []).map((sentence) => sentence.text).join(" ")}
-                            refreshKey={sourcesVersion} />}
                           {id && (
                             <div aria-label={`Ton i okres rozdziału ${section.position}`}>
                               <TimePeriodsPanel docId={id} currentChapter={section.position} numbering="editor" refreshKey={periodVersion} />

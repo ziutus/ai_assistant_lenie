@@ -93,6 +93,37 @@ const clickRetype = (label: string) => {
   fireEvent.click(screen.getByRole("menuitem", { name: label }));
 };
 
+it("puts both cited sources from document 11346 under a single heading and keeps the organization menu", async () => {
+  const organizationQuote = "Za operację obwiniono jednostkę o nazwie Centrum 16, która miała stać także za podobnym atakiem w Polsce w grudniu 2025 r.";
+  const personQuote = "Rob Magowan powiedział stacji Sky News: - Rosja, Chiny, Iran i Korea Północna stanowią zagrożenie dla naszego stylu życia i prowadzą operacje w cyberprzestrzeni.";
+  const source = { role: "cited", review_status: "auto_accepted", extraction_method: "ner_context_rule" };
+  vi.mocked(axios.get).mockImplementation(async (url) => {
+    if (url.endsWith("/information_sources")) return { data: { entries: [
+      { ...source, id: 1673, source_id: 475, canonical_name: "Centrum 16", source_type: "organization",
+        organization_id: 2757, evidence_excerpt: organizationQuote },
+      { ...source, id: 1674, source_id: 476, canonical_name: "Rob Magowan", source_type: "person",
+        organization_id: null, evidence_excerpt: personQuote },
+    ] } };
+    return { data: url.endsWith("enrichment_job") ? { job: null } : { entities: {} } };
+  });
+  const groups = { orgName: [{ id: 3, text: "Centrum 16", count: 1, organization_id: 2757, information_source_id: 475 }] };
+  render(<MemoryRouter><EntitiesPanel docId={11346} chapterRenderer={(renderGroups) =>
+    renderGroups(groups, { position: 0, wholeDocument: true }, {
+      text: `${organizationQuote} Gen. ${personQuote}`, refreshKey: 0,
+    })} /></MemoryRouter>);
+
+  const heading = await screen.findByRole("button", { name: /Źródła cytowane \(2\)/ });
+  expect(screen.getAllByText(/Źródła cytowane/)).toHaveLength(1);
+  const panel = within(screen.getByLabelText("Źródła informacji rozdziału"));
+  expect(panel.getByText("Rob Magowan")).toBeTruthy();
+  const organization = panel.getByRole("button", { name: "Centrum 16" });
+  fireEvent.click(organization);
+  expect(panel.getByRole("menuitem", { name: /Dane źródła/ })).toBeTruthy();
+  fireEvent.click(heading);
+  expect(panel.queryByText("Rob Magowan")).toBeNull();
+  expect(panel.queryByRole("button", { name: "Centrum 16" })).toBeNull();
+});
+
 it("selects a research model with prices and context, remembers and resets the default", async () => {
   vi.mocked(axios.get).mockResolvedValue({ data: { default_model: "first", saved: false, models: [
     { id: "first", label: "First", available: true, context_length: 32000 },

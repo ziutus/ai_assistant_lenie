@@ -66,6 +66,12 @@ Next to each chapter heading (not the preamble) `components/ChapterTitleEditor` 
 field with the whole title plus "Wyczyść", "Zapisz" and "Anuluj" (`POST /document/:id/rename_chapter`). A skipped chapter keeps
 its text folded away until "Pokaż treść".
 
+On `/ner/:id[/:chapter]`, `ChapterSourcesPanel` renders all chapter sources with role `cited` under one
+“Źródła cytowane” heading with a shared count. It reads `GET /document/:id/information_sources` and places
+entries by their stored excerpt, using chapter NER for older organization sources without an excerpt.
+`EntitiesPanel` supplies the organization chip and its existing actions inside that list. When testing the
+chapter view, verify a named speaker and an organization together under the same heading.
+
 ### Analyses of a chapter and of the whole document (`/ner/:id`)
 
 `components/ChapterAnalyses` (`useChapterAnalyses`) runs events, tone, historical period and office detection from the

@@ -26,15 +26,18 @@ export interface DocumentSourceEntry {
 export const looseText = (value: string): string => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /**
- * The sources a chapter shows: not an organization (those are the "Źródła cytowane" chips), not the publishing portal,
- * and whose stored quote occurs in the chapter text.
+ * The stored quote scopes each source to a chapter. Older organization links without
+ * quotes can still be placed in the chapter by their NER entity.
  */
-export const sourcesOfChapter = (entries: DocumentSourceEntry[], chapterText: string): DocumentSourceEntry[] => {
+export const sourcesOfChapter = (
+  entries: DocumentSourceEntry[], chapterText: string, organizationSourceIds: number[] = [],
+): DocumentSourceEntry[] => {
   const haystack = looseText(chapterText);
   return entries.filter((entry) => {
-    if (entry.organization_id != null || entry.role === "publisher" || entry.review_status === "rejected") return false;
+    if (entry.role === "publisher" || entry.review_status === "rejected") return false;
     const quote = looseText(entry.evidence_excerpt ?? "");
-    return quote !== "" && haystack.includes(quote);
+    return quote !== "" ? haystack.includes(quote)
+      : entry.organization_id != null && organizationSourceIds.includes(entry.source_id);
   });
 };
 
@@ -44,6 +47,8 @@ interface Props {
   docId: string | number;
   /** Text of the chapter (its sentences joined): decides which of the document's sources belong here. */
   chapterText: string;
+  organizationSourceIds?: number[];
+  renderOrganization?: (sourceId: number) => React.ReactNode;
   /** Bump to reload (e.g. after a timeline entry was turned into a source). */
   refreshKey?: number;
 }
@@ -104,13 +109,15 @@ const EditForm = ({ entry, busy, onSave, onCancel }: EditFormProps) => {
 };
 
 /**
- * "Źródła informacji" of a chapter on `/ner/:id`: publications and other sources the extractors found for the
- * document (a study, a book, a report) that are NOT organizations from the text, so they have no chip. Each can be
- * approved, renamed/retyped or rejected (`PATCH /document/:id/information_sources/:linkId`); a rejected one is
+ * Structured sources of a chapter on `/ner/:id`, including organizations and named speakers.
+ * A source can be approved or rejected (`PATCH /document/:id/information_sources/:linkId`).
+ * Organizations retain their entity menus. A rejected source is
  * remembered, so a new detection does not propose it again. "Anonimowe źródła" lists the sentences that lean on an
  * unnamed informant (read from the chapter text, nothing stored). Nothing is drawn when the chapter has neither.
  */
-const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 0 }: Props) => {
+const ChapterSourcesPanel = ({
+  apiUrl, apiKey, docId, chapterText, organizationSourceIds, renderOrganization, refreshKey = 0,
+}: Props) => {
   const headers = React.useMemo(() => ({ "x-api-key": apiKey }), [apiKey]);
   const [entries, setEntries] = React.useState<DocumentSourceEntry[]>([]);
   const [editing, setEditing] = React.useState<number | null>(null);
@@ -148,10 +155,10 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
     }
   };
 
-  const shown = sourcesOfChapter(entries, chapterText);
-  const citedPeople = shown.filter((entry) => entry.source_type === "person" && entry.role === "cited");
-  const otherSources = shown.filter((entry) => !citedPeople.includes(entry));
-  const sourceHeading = citedPeople.length > 0 && otherSources.length === 0 ? "Źródła cytowane" : "Źródła informacji";
+  const shown = sourcesOfChapter(entries, chapterText, organizationSourceIds);
+  const citedSources = shown.filter((entry) => entry.role === "cited");
+  const otherSources = shown.filter((entry) => entry.role !== "cited");
+  const sourceHeading = citedSources.length > 0 && otherSources.length === 0 ? "Źródła cytowane" : "Źródła informacji";
   const anonymous = anonymousSourceSentences(chapterText);
   const showSources = shown.length > 0 || note !== "";
   if (!showSources && anonymous.length === 0) return null;
@@ -183,15 +190,16 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
           </div>
         )}
         {[
-          { heading: "Źródła cytowane", entries: citedPeople },
+          { heading: "Źródła cytowane", entries: citedSources },
           { heading: "Pozostałe źródła informacji", entries: otherSources },
         ].filter((group) => group.entries.length > 0).map((group) => (
         <React.Fragment key={group.heading}>
-        {citedPeople.length > 0 && otherSources.length > 0 && <strong>{group.heading}</strong>}
+        {citedSources.length > 0 && otherSources.length > 0 && <strong>{group.heading} ({group.entries.length})</strong>}
         <ul style={{ margin: "6px 0", paddingLeft: 18 }}>
           {group.entries.map((entry) => (
             <li key={entry.id} style={{ marginBottom: 6 }}>
-              <strong>{entry.canonical_name}</strong>
+              {(entry.organization_id != null && renderOrganization?.(entry.source_id)) ||
+                <strong>{entry.canonical_name}</strong>}
               <small style={{ color: "#64748b" }}>
                 {" "}({sourceTypeLabel(entry.source_type)}, {sourceRoleLabel(entry.role)})
               </small>
@@ -223,7 +231,8 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
                       ✓ Zatwierdź
                     </button>
                   )}
-                  <button type="button" disabled={busy} onClick={() => setEditing(entry.id)}>✎ Edytuj</button>
+                  {entry.organization_id == null &&
+                    <button type="button" disabled={busy} onClick={() => setEditing(entry.id)}>✎ Edytuj</button>}
                   <button type="button" disabled={busy}
                     title="To nie jest źródło tego dokumentu; kolejne wykrywanie nie zaproponuje go ponownie"
                     onClick={() => void update(entry, { review_status: "rejected" },

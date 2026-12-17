@@ -25,7 +25,7 @@ it("shows a publication source of the chapter with its quote and the review badg
   render_([towers]);
 
   expect(await screen.findByText("Towers i in. (2015)")).toBeTruthy();
-  expect(screen.getByText(/Źródła informacji \(1\):/)).toBeTruthy();
+  expect(screen.getByText(/Źródła cytowane \(1\):/)).toBeTruthy();
   expect(screen.getByText("do potwierdzenia")).toBeTruthy();
   expect(screen.getByText(/„badanie Sherry Towers i współautorów”/)).toBeTruthy();
   expect(mocked.get).toHaveBeenCalledWith("http://api/document/11251/information_sources", expect.anything());
@@ -45,16 +45,17 @@ it("lists a named speaker as a cited source in the chapter containing the statem
   expect((screen.getByLabelText(/Rodzaj źródła/) as HTMLSelectElement).value).toBe("person");
 });
 
-it("leaves out organizations (they are chips), the publisher and sources quoted in another chapter", () => {
+it("includes organizations with chapter evidence and excludes publishers and sources quoted elsewhere", () => {
   const entries = [
     towers,
-    { ...towers, id: 8, canonical_name: "WHO", organization_id: 4 },
+    { ...towers, id: 8, source_id: 8, canonical_name: "WHO", organization_id: 4, evidence_excerpt: null },
     { ...towers, id: 9, canonical_name: "bankier.pl", role: "publisher" },
     { ...towers, id: 10, canonical_name: "Gdzie indziej", evidence_excerpt: "zupełnie inny cytat z innego rozdziału" },
     { ...towers, id: 11, canonical_name: "Bez cytatu", evidence_excerpt: null },
   ];
 
   expect(sourcesOfChapter(entries, CHAPTER).map((entry) => entry.id)).toEqual([7]);
+  expect(sourcesOfChapter(entries, CHAPTER, [8]).map((entry) => entry.id)).toEqual([7, 8]);
 });
 
 it("matches a quote whatever the quotation marks, dashes and spacing", () => {
@@ -128,11 +129,11 @@ it("collapses and expands the list from the header", async () => {
   render_([towers]);
   expect(await screen.findByText("Towers i in. (2015)")).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: /Źródła informacji \(1\)/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Źródła cytowane \(1\)/ }));
   expect(screen.queryByText("Towers i in. (2015)")).toBeNull();
-  expect(screen.getByText(/Źródła informacji \(1\):/)).toBeTruthy();
+  expect(screen.getByText(/Źródła cytowane \(1\):/)).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: /Źródła informacji \(1\)/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Źródła cytowane \(1\)/ }));
   expect(screen.getByText("Towers i in. (2015)")).toBeTruthy();
 });
 
