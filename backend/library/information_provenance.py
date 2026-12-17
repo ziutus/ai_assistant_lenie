@@ -55,9 +55,11 @@ SOURCE_PREFIX = re.compile(
     r"\bpowołując\s+się\s+na|\bna\s+podstawie|\bdane\s+(?:od|z))\b(?=.{0,100}$)",
     re.IGNORECASE | re.DOTALL,
 )
+# A clause predicate such as "obwiniono" ends a preceding attribution cue:
+# in "za operację obwiniono X", "za" introduces the accusation.
 SOURCE_ATTRIBUTION_END = re.compile(
     r"\b(?:(?:poinformowa|poda|ujawni|ustali|opisa|napisa)(?:ł[ao]?|li|ły)|"
-    r"donosi|donoszą|informuje|informują|twierdzi|twierdzą)\b",
+    r"donosi|donoszą|informuje|informują|twierdzi|twierdzą|obwiniono)\b",
     re.IGNORECASE,
 )
 SOURCE_SUFFIX = re.compile(
