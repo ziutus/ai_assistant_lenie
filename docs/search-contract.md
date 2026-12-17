@@ -29,6 +29,9 @@ Implementacja: `backend/library/search_routes.py`.
 - `POST /search` — albo `{"natural_query": "..."}`, albo jawne kryteria bez wywołania LLM:
   `{"query", "filters": {...}, "limit", "offset", "sort"}`. Odpowiedź: `search_id`,
   interpretacja, wyniki, paginacja. To jedyny endpoint wyszukiwania (`/website_similar` usunięty).
+  Karta wyniku zawsze pokazuje ocenę tekstową albo brak oceny dla wyszukiwania
+  wyłącznie po filtrach. „Dlaczego ten wynik?” pokazuje faktyczną frazę, obie
+  składowe oceny i pełny tekst dopasowanego embeddingu, jeśli występuje.
 - `POST /search/<search_id>/feedback` — `correct` / `partially_correct` / `incorrect`,
   komentarz i opcjonalny poprawiony obiekt zapytania.
 - `GET /search/answer/models` zwraca modele odpowiedzi, model domyślny i limit źródeł.

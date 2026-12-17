@@ -240,7 +240,7 @@ const Search = () => {
           <ListItemSearchSimilar
             key={`${item.document_id}-${item.chunk_id ?? item.id ?? 'text'}`}
             item={item}
-            query={searchResponse?.interpretation.query ?? submittedQuery}
+            query={searchResponse?.interpretation.query ?? ''}
             sourceSelection={getSourceSelection?.(item.document_id)}
           />
         ))}

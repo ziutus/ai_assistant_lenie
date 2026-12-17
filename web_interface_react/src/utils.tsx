@@ -1,4 +1,5 @@
 import React from "react";
+import CollapsibleSection from "./modules/shared/components/CollapsibleSection/collapsibleSection";
 import { buildObsidianNoteUrl } from "./modules/shared/utils/obsidian";
 import { toOpenableSourceUrl } from "./modules/shared/utils/sourceUrl";
 
@@ -14,11 +15,12 @@ interface ListItemSearchSimilarProps {
   sourceSelection?: SearchSourceSelection;
   item: {
     similarity?: number | null;
-    semantic_similarity?: number;
-    text_score?: number;
+    semantic_similarity?: number | null;
+    text_score?: number | null;
     search_match?: "text" | "semantic" | "hybrid" | "filters_only";
     id: number | null;
     text?: string;
+    text_original?: string | null;
     title?: string | null;
     document_type?: string | null;
     document_id: number;
@@ -76,6 +78,49 @@ const MATCH_LABELS = {
 export const searchMatchPercent = (similarity?: number | null) =>
   similarity != null && Number.isFinite(similarity) ? Math.round(similarity * 100) : null;
 
+const scoreFormat = new Intl.NumberFormat("pl-PL", { style: "percent", maximumFractionDigits: 2 });
+const displayScore = (score?: number | null) =>
+  score != null && Number.isFinite(score) ? scoreFormat.format(score).replace(/\s/g, "") : "brak oceny";
+
+function SearchMatchDetails({ item, query }: Pick<ListItemSearchSimilarProps, "item" | "query">) {
+  const filtersOnly = item.search_match === "filters_only";
+  const matchesEmbedding = item.search_match === "semantic" || item.search_match === "hybrid";
+  const fragment = item.text?.trim();
+  const original = item.text_original?.trim();
+
+  return (
+    <CollapsibleSection title="Dlaczego ten wynik?" style={{ margin: "12px 0 0", fontSize: ".85rem" }}>
+      {filtersOnly ? (
+        <p>Dokument spełnia ustawione filtry. Wyszukiwanie bez frazy nie wylicza ocen dopasowania.</p>
+      ) : (
+        <>
+          <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: "10px 0" }}>
+            <dt>Użyta fraza</dt><dd style={{ margin: 0 }}>{query || "brak danych"}</dd>
+            <dt>Wynik końcowy</dt><dd style={{ margin: 0 }}>{displayScore(item.similarity)}</dd>
+            <dt>Wynik tekstowy</dt><dd style={{ margin: 0 }}>{displayScore(item.text_score)}</dd>
+            <dt>Wynik semantyczny</dt><dd style={{ margin: 0 }}>{displayScore(item.semantic_similarity)}</dd>
+            {matchesEmbedding && item.id != null && (
+              <><dt>ID embeddingu</dt><dd style={{ margin: 0 }}>{item.id}</dd></>
+            )}
+          </dl>
+          {fragment && (
+            <div>
+              <strong>{matchesEmbedding ? "Pełny tekst dopasowanego embeddingu" : "Fragment tekstu zwrócony przez wyszukiwarkę"}</strong>
+              <blockquote style={{ margin: "4px 0 8px", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{fragment}</blockquote>
+            </div>
+          )}
+          {matchesEmbedding && original && original !== fragment && (
+            <div>
+              <strong>Oryginalny fragment</strong>
+              <blockquote style={{ margin: "4px 0 8px", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{original}</blockquote>
+            </div>
+          )}
+        </>
+      )}
+    </CollapsibleSection>
+  );
+}
+
 const ListItemSearchSimilar = ({ item, query, sourceSelection }: ListItemSearchSimilarProps) => {
   const notes = item.obsidian_note_paths ?? [];
   const title = item.title || `Dokument #${item.document_id}`;
@@ -108,6 +153,7 @@ const ListItemSearchSimilar = ({ item, query, sourceSelection }: ListItemSearchS
             <span style={{ background: match === "text" ? "#ecfccb" : match === "hybrid" ? "#e0f2fe" : "#f1f5f9", color: "#334155", borderRadius: 999, padding: "2px 8px" }}>
               {MATCH_LABELS[match]}
             </span>
+            <span>Wynik tekstowy {displayScore(item.text_score)}</span>
             {item.document_type && <span>{item.document_type}</span>}
             {formatDocDate(item.published_on) && <span title="Data publikacji">📅 {formatDocDate(item.published_on)}</span>}
             {!item.published_on && formatDocDate(item.ingested_at) && (
@@ -135,6 +181,7 @@ const ListItemSearchSimilar = ({ item, query, sourceSelection }: ListItemSearchS
           </a>
         ))}
       </div>
+      <SearchMatchDetails item={item} query={query} />
     </article>
   );
 };

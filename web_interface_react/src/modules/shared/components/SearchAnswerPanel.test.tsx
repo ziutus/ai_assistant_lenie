@@ -2,14 +2,15 @@ import React from "react";
 import axios from "axios";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import Search from "../pages/search";
 import { emptySearchCriteria } from "../utils/searchCriteria";
 
-afterEach(() => vi.restoreAllMocks());
+vi.mock("axios");
 
 it("filters and toggles sources on the result cards, then sends only the selected articles", async () => {
-  vi.spyOn(axios, "get").mockResolvedValue({ data: {
+  vi.mocked(axios.get).mockResolvedValue({ data: {
+    languages: [],
     default_model: "bielik", max_sources: 5, models: [
       { id: "bielik", label: "Bielik" }, { id: "alternative", label: "Model alternatywny" },
     ],
@@ -26,7 +27,7 @@ it("filters and toggles sources on the result cards, then sends only the selecte
     { document_id: 49, title: "Dodatkowy artykuł C", document_type: "webpage", similarity: 0.89 },
     { document_id: 50, title: "Dodatkowy artykuł D", document_type: "webpage", similarity: 0.88 },
   ].map(item => ({ ...item, url: `https://example.test/${item.document_id}` }));
-  const post = vi.spyOn(axios, "post").mockResolvedValueOnce({ data: {
+  const post = vi.mocked(axios.post).mockResolvedValueOnce({ data: {
     search_id: null, fallback_used: false, clarification_required: false,
     interpretation: { ...emptySearchCriteria(), query: "Legoland" },
     results: searchResults,
@@ -51,7 +52,9 @@ it("filters and toggles sources on the result cards, then sends only the selecte
   const offTopic = checkbox("Nagranie o zabawkach");
   expect(offTopic.checked).toBe(true);
   expect(offTopic.nextElementSibling).toBe(screen.getByRole("link", { name: "Nagranie o zabawkach" }));
-  expect(within(offTopic.closest("article")!).getByText("Rozmowa o klockach i parkach tematycznych.")).toBeTruthy();
+  expect(within(offTopic.closest("article")!).getByText(
+    "Rozmowa o klockach i parkach tematycznych.", { selector: "p" },
+  )).toBeTruthy();
   fireEvent.click(offTopic);
 
   const generate = screen.getByRole<HTMLButtonElement>("button", { name: "Wygeneruj odpowiedź" });
