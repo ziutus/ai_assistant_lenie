@@ -624,6 +624,7 @@ const EntitiesPanel = ({
   externalDisabled = false,
   onBusyChange,
   onEntitiesChanged,
+  onNerRefreshed,
   onDocumentReopened,
   countries: providedCountries,
   hideCountriesRow = false,
@@ -673,6 +674,7 @@ const EntitiesPanel = ({
   // that keeps its own copy of this document's entities (e.g. read.tsx's
   // chapter-scoped sidebar) know it should refetch too.
   onEntitiesChanged?: () => void;
+  onNerRefreshed?: () => void;
   // The NER page can offer to discard derived data and retry detection.
   onDocumentReopened?: () => void;
   // kraj-* tags (country_gazetteer + extract_countries_hybrid, LLM-vetted),
@@ -1037,6 +1039,7 @@ const EntitiesPanel = ({
       setEnrichmentJob(response.data.enrichment_job ?? null);
       setNerUnavailableAt(null);
       onEntitiesChanged?.();
+      onNerRefreshed?.();
       if (response.data.refreshed === 0) {
         setMessage("Nie wykryto żadnych osób ani miejsc w tym dokumencie.");
       } else {

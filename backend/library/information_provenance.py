@@ -70,6 +70,13 @@ KNOWN_ORGANIZATION_SOURCES = {
     "kcna": {"canonical_name": "KCNA", "source_type": "agency", "domain": "kcna.kp"},
 }
 
+SPEAKER_ATTRIBUTION = re.compile(
+    r"^\s+(?:powiedział|stwierdził|oświadczył|przyznał|wyjaśnił)a?"
+    r"(?:\s+(?:stacji|telewizji|agencji|dziennikowi|gazecie|portalowi)\s+[^:,.!?\n]{1,100})?"
+    r"\s*(?::|,\s+że\b)",
+    re.IGNORECASE,
+)
+
 
 def publisher_domain(url: str) -> str | None:
     host = (urlparse(url or "").hostname or "").lower()
@@ -172,6 +179,37 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
                 "organization_id": organization_id,
             })
             break
+    return result
+
+
+def extract_ner_cited_people(text: str, people: list[str]) -> list[dict]:
+    """Find a named subject of an explicit speech attribution."""
+    from library.source_attribution import split_sentences
+
+    # Match the canonical form in subject position. Oblique NER variants
+    # can instead name the addressee of the statement.
+    names = {name.casefold(): name for name in people if len(name.split()) >= 2}
+    if not names:
+        return []
+    alternatives = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    speaker = re.compile(rf"^(?:(?:gen|adm|prof|dr|mjr|płk)\.?\s+)?({alternatives})(?!\w)", re.IGNORECASE)
+    result = []
+    for sentence in split_sentences(text):
+        match = speaker.match(sentence)
+        if match is None or not SPEAKER_ATTRIBUTION.match(sentence[match.end():]):
+            continue
+        mention = match[1]
+        name = names.pop(mention.casefold(), None)
+        if name is not None:
+            result.append({
+                "canonical_name": name,
+                "raw_mention": mention,
+                "role": "cited",
+                "source_type": "person",
+                "evidence_excerpt": sentence[:1000],
+                "confidence": 90,
+                "extraction_method": "ner_context_rule",
+            })
     return result
 
 
@@ -522,9 +560,9 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
             seen.add((publisher.id, "publisher"))
             created.append((publisher.canonical_name, "publisher"))
 
-    organization_rows = session.execute(select(DocumentEntity).where(
+    entity_rows = session.execute(select(DocumentEntity).where(
         DocumentEntity.document_id == doc.id,
-        DocumentEntity.entity_type == "orgName",
+        DocumentEntity.entity_type.in_(("orgName", "persName")),
     )).scalars().all()
     organization_ids_by_entity = {
         link.document_entity_id: link.organization_id
@@ -538,8 +576,11 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
             "variants": row.variants or [],
             "organization_id": organization_ids_by_entity.get(row.id),
         }
-        for row in organization_rows
+        for row in entity_rows if row.entity_type == "orgName"
     ])
+    candidates.extend(extract_ner_cited_people(text, [
+        row.entity_text for row in entity_rows if row.entity_type == "persName"
+    ]))
     candidates.extend(extract_known_reporting_sources(text))
     try:
         llm_candidates = extract_information_sources(text, doc.title or "", model)
@@ -616,7 +657,9 @@ def refresh_rule_based_sources(session, doc, items: list[dict]) -> dict:
     return {"sources": created}
 
 
-def refresh_ner_cited_sources(session, doc, text: str, organizations: list[dict]) -> dict:
+def refresh_ner_cited_sources(
+    session, doc, text: str, organizations: list[dict], *, people: list[str] | None = None,
+) -> dict:
     """Refresh only cheap NER/context source links, preserving URL and LLM provenance."""
     from library.relationship_audit import audit_removals
     removable = session.execute(select(DocumentInformationSource).where(
@@ -631,7 +674,9 @@ def refresh_ner_cited_sources(session, doc, text: str, organizations: list[dict]
     for row in removable:
         session.delete(row)
     created = []
-    for item in extract_ner_cited_sources(text, organizations):
+    candidates = extract_ner_cited_sources(text, organizations)
+    candidates.extend(extract_ner_cited_people(text, people or []))
+    for item in candidates:
         source = _get_or_create_source(session, item)
         existing = session.scalar(select(DocumentInformationSource).where(
             DocumentInformationSource.document_id == doc.id,

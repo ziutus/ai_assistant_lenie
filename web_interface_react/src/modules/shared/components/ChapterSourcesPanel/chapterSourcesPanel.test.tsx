@@ -31,6 +31,20 @@ it("shows a publication source of the chapter with its quote and the review badg
   expect(mocked.get).toHaveBeenCalledWith("http://api/document/11251/information_sources", expect.anything());
 });
 
+it("lists a named speaker as a cited source in the chapter containing the statement", async () => {
+  const quote = "Rob Magowan powiedział stacji Sky News: - Rosja, Chiny, Iran i Korea Północna stanowią zagrożenie.";
+  render_([{
+    ...towers, canonical_name: "Rob Magowan", source_type: "person", evidence_excerpt: quote,
+    review_status: "auto_accepted", extraction_method: "ner_context_rule",
+  }], `Gen. ${quote}`);
+
+  expect(await screen.findByText("Rob Magowan")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Źródła cytowane \(1\)/ })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: /Edytuj/ }));
+  expect((screen.getByLabelText(/Rodzaj źródła/) as HTMLSelectElement).value).toBe("person");
+});
+
 it("leaves out organizations (they are chips), the publisher and sources quoted in another chapter", () => {
   const entries = [
     towers,
