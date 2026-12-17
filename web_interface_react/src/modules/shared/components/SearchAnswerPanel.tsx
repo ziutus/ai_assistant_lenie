@@ -8,6 +8,8 @@ import { isModelUnavailable, modelOptionText, type ModelOption } from "../utils/
 import { describeRequestError, type RequestErrorInfo } from "../utils/requestError";
 
 type Source = { id: number; title: string };
+type SearchSource = Source & { matchPercent: number | null };
+export type RenderSearchSourceControl = (documentId: number) => React.ReactNode;
 type ModelOptions = { models: ModelOption[]; default_model: string | null; max_sources: number };
 type Answer = {
   model: string;
@@ -16,17 +18,46 @@ type Answer = {
   skipped_source_ids: number[];
 };
 
-export function SearchAnswerPanel({ initialQuestion, sources }: { initialQuestion: string; sources: Source[] }) {
+interface SearchAnswerPanelProps {
+  initialQuestion: string;
+  sources: SearchSource[];
+  renderResults: (sourceControl?: RenderSearchSourceControl) => React.ReactNode;
+}
+
+function meetsThreshold(source: SearchSource, minimum: number | null) {
+  return minimum == null || (source.matchPercent != null && source.matchPercent >= minimum);
+}
+
+function validThreshold(minimum: number | null) {
+  return minimum == null || (Number.isInteger(minimum) && minimum >= 0 && minimum <= 100);
+}
+
+export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: SearchAnswerPanelProps) {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const [options, setOptions] = React.useState<ModelOptions | null>(null);
   const [question, setQuestion] = React.useState(initialQuestion);
   const [model, setModel] = React.useState("");
   const [selected, setSelected] = React.useState<number[]>([]);
+  const [minimum, setMinimum] = React.useState("");
   const [loadingModels, setLoadingModels] = React.useState(false);
   const [answering, setAnswering] = React.useState(false);
   const [answer, setAnswer] = React.useState<Answer | null>(null);
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);
   const headers = { "x-api-key": apiKey };
+  const minimumPercent = minimum === "" ? null : Number(minimum);
+  const validMinimum = validThreshold(minimumPercent);
+  const eligible = sources.filter(source => meetsThreshold(source, minimumPercent));
+  const selectedIds = eligible.filter(source => selected.includes(source.id)).map(source => source.id);
+  const canGenerate = validMinimum && !answering && question.trim() && model && selectedIds.length > 0;
+
+  const changeMinimum = (value: string) => {
+    setMinimum(value);
+    const threshold = value === "" ? null : Number(value);
+    if (threshold != null && validThreshold(threshold)) {
+      const allowed = new Set(sources.filter(source => meetsThreshold(source, threshold)).map(source => source.id));
+      setSelected(current => current.filter(id => allowed.has(id)));
+    }
+  };
 
   const reportFailure = async (failure: unknown, operation: string, startedAt: number) => {
     const info = describeRequestError(failure, operation, { startedAt });
@@ -55,6 +86,7 @@ export function SearchAnswerPanel({ initialQuestion, sources }: { initialQuestio
 
   const generate = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!canGenerate) return;
     setAnswering(true);
     setAnswer(null);
     setError(null);
@@ -62,7 +94,7 @@ export function SearchAnswerPanel({ initialQuestion, sources }: { initialQuestio
     try {
       const { data } = await axios.post<Answer>(`${apiUrl}/search/answer`, {
         question: question.trim(), model,
-        document_ids: sources.filter(source => selected.includes(source.id)).map(source => source.id),
+        document_ids: selectedIds,
       }, { headers, timeout: 120000 });
       setAnswer(data);
     } catch (failure) {
@@ -76,8 +108,28 @@ export function SearchAnswerPanel({ initialQuestion, sources }: { initialQuestio
   const sourceTitles = new Map(answer?.sources.map(source => [source.id, source.title]));
   const selectedModel = options?.models.find(option => option.id === model);
   const modelLabels = new Map(options?.models.map(option => [option.id, option.label]));
+  const sourceControl = (documentId: number) => {
+    const source = sources.find(item => item.id === documentId);
+    if (!source || !options) return null;
+    const checked = selectedIds.includes(documentId);
+    const matches = meetsThreshold(source, minimumPercent);
+    const limitReached = !checked && selectedIds.length >= options.max_sources;
+    const unavailableReason = validMinimum && !matches
+      ? (source.matchPercent == null ? "Brak oceny dopasowania" : "Poniżej progu")
+      : limitReached ? "Osiągnięto limit źródeł" : null;
+    return (
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+        <input type="checkbox" checked={checked} aria-label={`Użyj jako źródła: ${source.title}`}
+          disabled={answering || !validMinimum || !matches || limitReached}
+          onChange={() => setSelected(current => checked
+            ? current.filter(id => id !== documentId)
+            : [...current, documentId])} />
+        Użyj jako źródła{unavailableReason && <span style={{ color: "#64748b" }}>({unavailableReason})</span>}
+      </label>
+    );
+  };
 
-  return (
+  const panel = (
     <section aria-label="Odpowiedź na podstawie wyników" style={{ maxWidth: 1050, margin: "16px 0" }}>
       {!options && (
         <button type="button" className="button" disabled={loadingModels} onClick={() => void loadModels()}>
@@ -105,27 +157,19 @@ export function SearchAnswerPanel({ initialQuestion, sources }: { initialQuestio
           {selectedModel?.external && (
             <p>Wybrany dostawca otrzyma pytanie i fragmenty źródeł. Dokumenty oznaczone jako prywatne będą pominięte.</p>
           )}
-          <details style={{ margin: "10px 0" }}>
-            <summary>Źródła z tej strony ({selected.length}/{options.max_sources})</summary>
-            <ul>
-              {sources.map(source => {
-                const checked = selected.includes(source.id);
-                return (
-                  <li key={source.id}>
-                    <label>
-                      <input type="checkbox" checked={checked}
-                        disabled={answering || (!checked && selected.length >= options.max_sources)}
-                        onChange={() => setSelected(current => checked
-                          ? current.filter(id => id !== source.id)
-                          : [...current, source.id])} />
-                      {" "}{source.title}
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          </details>
-          <button type="submit" className="button" disabled={answering || !question.trim() || !model || !selected.length}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "end", gap: 12, margin: "10px 0" }}>
+            <label style={{ display: "grid", gap: 4 }}>
+              Minimalne dopasowanie źródła (%)
+              <input type="number" min={0} max={100} step={1} placeholder="Bez progu" value={minimum}
+                disabled={answering} onChange={event => changeMinimum(event.target.value)} />
+            </label>
+            <p role="status" style={{ margin: 0 }}>
+              Źródła do wysłania {selectedIds.length}/{options.max_sources}
+              {validMinimum && !eligible.length && " · Żaden wynik nie spełnia progu"}
+              {!validMinimum && " · Wpisz liczbę całkowitą od 0 do 100"}
+            </p>
+          </div>
+          <button type="submit" className="button" disabled={!canGenerate}>
             {answering ? "Przygotowywanie odpowiedzi…" : "Wygeneruj odpowiedź"}
           </button>
         </form>
@@ -158,4 +202,5 @@ export function SearchAnswerPanel({ initialQuestion, sources }: { initialQuestio
       )}
     </section>
   );
+  return <>{panel}{renderResults(options ? sourceControl : undefined)}</>;
 }

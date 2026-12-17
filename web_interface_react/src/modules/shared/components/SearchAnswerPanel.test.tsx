@@ -3,17 +3,30 @@ import axios from "axios";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
-import { SearchAnswerPanel } from "./SearchAnswerPanel";
+import Search from "../pages/search";
+import { emptySearchCriteria } from "../utils/searchCriteria";
 
 afterEach(() => vi.restoreAllMocks());
 
-it("sends the selected model and both Legoland articles, then renders their distinct citations", async () => {
+it("filters and toggles sources on the result cards, then sends only the selected articles", async () => {
   vi.spyOn(axios, "get").mockResolvedValue({ data: {
     default_model: "bielik", max_sources: 5, models: [
       { id: "bielik", label: "Bielik" }, { id: "alternative", label: "Model alternatywny" },
     ],
   } });
-  const post = vi.spyOn(axios, "post").mockResolvedValue({ data: {
+  const searchResults = [
+    { document_id: 11346, title: "Onet", document_type: "webpage", similarity: 1, text: "Onet opisuje Legoland." },
+    { document_id: 44, title: "Nagranie o zabawkach", document_type: "youtube", similarity: 0.9,
+      text: "Rozmowa o klockach i parkach tematycznych." },
+    { document_id: 11345, title: "WP", document_type: "webpage", similarity: 0.874, text: "WP opisuje Legoland." },
+    { document_id: 45, title: "Inny artykuł", document_type: "webpage", similarity: 0.68, text: "Słabe dopasowanie." },
+    { document_id: 46, title: "Notatka bez oceny", document_type: "obsidian_note", similarity: null },
+  ].map(item => ({ ...item, url: `https://example.test/${item.document_id}` }));
+  const post = vi.spyOn(axios, "post").mockResolvedValueOnce({ data: {
+    search_id: null, fallback_used: false, clarification_required: false,
+    interpretation: { ...emptySearchCriteria(), query: "Legoland" },
+    results: searchResults,
+  } }).mockResolvedValueOnce({ data: {
     model: "alternative",
     paragraphs: [
       { text: "WP wymienia Wielką Brytanię wśród uczestników.", source_ids: [11345] },
@@ -23,14 +36,34 @@ it("sends the selected model and both Legoland articles, then renders their dist
     skipped_source_ids: [],
   } });
   render(
-    <MemoryRouter>
-      <SearchAnswerPanel initialQuestion="Co wiemy o operacji Legoland?"
-        sources={[{ id: 11346, title: "Onet" }, { id: 11345, title: "WP" }]} />
+    <MemoryRouter initialEntries={["/search?q=Co%20wiemy%20o%20operacji%20Legoland%3F"]}>
+      <Search />
     </MemoryRouter>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Odpowiedz na podstawie wyników" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Odpowiedz na podstawie wyników" }));
   fireEvent.change(await screen.findByLabelText("Model odpowiedzi"), { target: { value: "alternative" } });
-  fireEvent.click(screen.getByRole("button", { name: "Wygeneruj odpowiedź" }));
+  const threshold = screen.getByRole("spinbutton", { name: "Minimalne dopasowanie źródła (%)" });
+  const checkbox = (title: string) => screen.getByRole<HTMLInputElement>("checkbox", { name: `Użyj jako źródła: ${title}` });
+  const offTopic = checkbox("Nagranie o zabawkach");
+  expect(offTopic.checked).toBe(true);
+  expect(within(offTopic.closest("article")!).getByText("Rozmowa o klockach i parkach tematycznych.")).toBeTruthy();
+  fireEvent.click(offTopic);
+
+  const generate = screen.getByRole<HTMLButtonElement>("button", { name: "Wygeneruj odpowiedź" });
+  fireEvent.change(threshold, { target: { value: "101" } });
+  expect(generate.disabled).toBe(true);
+  fireEvent.change(threshold, { target: { value: "88" } });
+  expect(checkbox("WP").disabled).toBe(true);
+  expect(checkbox("Inny artykuł").disabled).toBe(true);
+  expect(checkbox("Notatka bez oceny").disabled).toBe(true);
+  expect(offTopic.checked).toBe(false);
+  expect(screen.getByText("Źródła do wysłania 1/5")).toBeTruthy();
+
+  fireEvent.change(threshold, { target: { value: "87" } });
+  expect(checkbox("WP").disabled).toBe(false);
+  expect(checkbox("WP").checked).toBe(false);
+  fireEvent.click(checkbox("WP"));
+  fireEvent.click(generate);
 
   const answer = await screen.findByRole("article", { name: "Odpowiedź modelu" });
   expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/search\/answer$/), {

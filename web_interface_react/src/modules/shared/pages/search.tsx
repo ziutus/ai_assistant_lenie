@@ -2,12 +2,12 @@ import { BrowseTelemetry } from "../utils/browseTelemetry";
 import React from 'react';
 import { useFormik } from 'formik';
 import { useSearchParams } from 'react-router-dom';
-import ListItemSearchSimilar from '../../../utils';
+import ListItemSearchSimilar, { searchMatchPercent } from '../../../utils';
 import Input from '../components/Input/input';
 import Select from '../components/Select/select';
 import { SearchInterpretationPanel } from '../components/SearchInterpretationPanel';
 import { SearchCriteriaEditor } from '../components/SearchCriteriaEditor';
-import { SearchAnswerPanel } from '../components/SearchAnswerPanel';
+import { SearchAnswerPanel, type RenderSearchSourceControl } from '../components/SearchAnswerPanel';
 import { type SearchInterpretation, useSearch } from '../hooks/useSearch';
 import { SEARCH_FILTER_KEYS, emptySearchCriteria, explicitSearchParams, parseExplicitCriteria } from '../utils/searchCriteria';
 
@@ -140,9 +140,13 @@ const Search = () => {
   const pageSize = Number(formik.values.searchLimit);
   const currentPage = Math.floor(pageOffset / pageSize) + 1;
   const answerQuestion = submittedQuery || searchResponse?.interpretation.query || '';
-  const answerSources = Array.from(new Map<number, { id: number; title: string }>(
+  const answerSources = Array.from(new Map<number, { id: number; title: string; matchPercent: number | null }>(
     (results ?? []).filter(item => Number.isInteger(item.document_id)).map(item => [
-      item.document_id, { id: item.document_id, title: item.title || `Dokument ${item.document_id}` },
+      item.document_id, {
+        id: item.document_id,
+        title: item.title || `Dokument ${item.document_id}`,
+        matchPercent: searchMatchPercent(item.similarity),
+      },
     ]),
   ).values());
   // The hybrid search API deliberately returns a `has_more` sentinel instead
@@ -223,6 +227,28 @@ const Search = () => {
         </label>
       </nav>
     ) : null;
+
+  const renderResults = (sourceControl?: RenderSearchSourceControl) => (
+    <>
+      {results && !isLoading && (
+        <div style={{ margin: '18px 0 10px', color: '#64748b', fontSize: '.85rem' }}>
+          Wyniki na stronie: <strong style={{ color: '#334155' }}>{results.length}</strong>
+        </div>
+      )}
+      {pagination('top')}
+      <div style={{ display: 'grid', gap: 12, maxWidth: 1050, paddingBottom: 30 }}>
+        {results?.map(item => (
+          <ListItemSearchSimilar
+            key={`${item.document_id}-${item.chunk_id ?? item.id ?? 'text'}`}
+            item={item}
+            query={searchResponse?.interpretation.query ?? submittedQuery}
+            sourceControl={sourceControl?.(item.document_id)}
+          />
+        ))}
+      </div>
+      {pagination('bottom')}
+    </>
+  );
 
   return (
     <div>
@@ -375,25 +401,9 @@ const Search = () => {
           )}
         </div>
       )}
-      {!isLoading && !isError && answerSources.length > 0 && (
-        <SearchAnswerPanel initialQuestion={answerQuestion} sources={answerSources} />
-      )}
-      {results && !isLoading && (
-        <div style={{ margin: '18px 0 10px', color: '#64748b', fontSize: '.85rem' }}>
-          Wyniki na stronie: <strong style={{ color: '#334155' }}>{results.length}</strong>
-        </div>
-      )}
-      {pagination('top')}
-      <div style={{ display: 'grid', gap: 12, maxWidth: 1050, paddingBottom: 30 }}>
-        {results?.map(item => (
-          <ListItemSearchSimilar
-            key={`${item.document_id}-${item.chunk_id ?? item.id ?? 'text'}`}
-            item={item}
-            query={searchResponse?.interpretation.query ?? submittedQuery}
-          />
-        ))}
-      </div>
-      {pagination('bottom')}
+      {!isLoading && !isError && answerSources.length > 0
+        ? <SearchAnswerPanel initialQuestion={answerQuestion} sources={answerSources} renderResults={renderResults} />
+        : renderResults()}
     </div>
   );
 };
