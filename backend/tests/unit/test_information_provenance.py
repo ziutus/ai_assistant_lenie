@@ -228,6 +228,25 @@ def test_ner_non_temporal_za_still_attributes_source(phrase):
     assert extract_ner_cited_sources(f"Podano {phrase} najnowsze dane.", ["X"])
 
 
+CENTRUM_16_EXCERPT = (
+    "Za operację obwiniono jednostkę o nazwie Centrum 16, która miała stać także "
+    "za podobnym atakiem w Polsce w grudniu 2025 r."
+)
+
+
+def test_document_11346_accused_organization_is_not_a_cited_source():
+    assert extract_ner_cited_sources(CENTRUM_16_EXCERPT, ["Centrum 16"]) == []
+
+
+@pytest.mark.parametrize("text", [
+    f"Według AFP {CENTRUM_16_EXCERPT[0].lower()}{CENTRUM_16_EXCERPT[1:]}",
+    f"{CENTRUM_16_EXCERPT} Raport przytoczono za agencją AFP.",
+])
+def test_citation_cue_still_identifies_the_actual_source(text):
+    sources = extract_ner_cited_sources(text, ["Centrum 16", "AFP"])
+    assert [(source["canonical_name"], source["role"]) for source in sources] == [("AFP", "cited")]
+
+
 @pytest.mark.parametrize("text", [
     "O niedawnej wizycie Patela donosił wcześniej portal Axios.",
     "Otóż w tej chwili Axios, zresztą powołując się na cztery źródła, informuje o wizycie.",

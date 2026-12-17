@@ -1530,3 +1530,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_information_provenance.py`, `web_interface_react/src/modules/shared/components/ChapterSourcesPanel/chapterSourcesPanel.test.tsx`.
 - **Weryfikacja widoku:** pierwsze wdrożenie pokazało Centrum 16 w wierszu organizacji cytowanych, a Magowana w osobnym panelu. Oba komponenty poprawnie renderowały swoje dane. Brakowało testu składanego widoku z obiema pozycjami. Wspólny panel korzysta z danych powiązań źródeł i zachowuje menu encji organizacji. `entitiesPanel.test.tsx` wymaga jednej sekcji „Źródła cytowane (2)” i obu pozycji.
 - **Status:** odczyt danych z NAS potwierdził zapis źródeł. Testy obejmują wypowiedź, wzmianki bez cytowania oraz wspólną listę.
+
+### E116 — Centrum 16 jako cytowane źródło w zdaniu o zarzucie (dok. #11346, 2026-12-17)
+
+- **Typ encji:** `orgName` oraz powiązanie ze źródłem informacji.
+- **Kategoria:** mylne przypisanie źródła przez przyimek.
+- **Zdanie źródłowe:** „Za operację obwiniono jednostkę o nazwie Centrum 16, która miała stać także za podobnym atakiem w Polsce w grudniu 2025 r.”
+- **Przyczyna źródłowa:** prefiks cytowania dopasowywał „za” w „za operację” i sięgał przez „obwiniono” do nazwy obwinionej jednostki. API wskazało `ner_context_rule` dla błędnego powiązania.
+- **Poprawka:** `SOURCE_ATTRIBUTION_END` traktuje „obwiniono” jako granicę atrybucji. Odświeżenie NER przelicza automatyczne cytowania, zachowując organizację jako encję.
+- **Test regresyjny:** `backend/tests/unit/test_information_provenance.py` obejmuje oryginalne zdanie i prawdziwe przypisania „według AFP” i „za agencją AFP”.
+- **Status:** zdiagnozowane na danych NAS i odtworzone w teście regresyjnym.
