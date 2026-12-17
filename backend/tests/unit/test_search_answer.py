@@ -38,6 +38,9 @@ def test_answer_keeps_both_legoland_sources_and_does_not_send_private_document(a
         assert kwargs["model"] == "openrouter/test"
         assert kwargs["store_payload"] is False
         assert kwargs["response_format"]["type"] == "json_schema"
+        paragraph_schema = kwargs["response_format"]["json_schema"]["schema"]["properties"]["paragraphs"]
+        assert paragraph_schema["maxItems"] == 5
+        assert paragraph_schema["items"]["properties"]["text"]["maxLength"] == 450
         return SimpleNamespace(response_text=json.dumps({"paragraphs": [
             {"text": "WP wymienia Wielką Brytanię wśród uczestników.", "source_ids": [2]},
             {"text": "Według Onetu udział jest niepotwierdzony.", "source_ids": [1]},
