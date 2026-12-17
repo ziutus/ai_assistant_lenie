@@ -109,7 +109,8 @@ def _candidate_payloads(session, text: str, groups: dict) -> list[dict]:
     for (entity_type, entity_text), group in groups.items():
         if entity_type != "orgName" or len(entity_text.split()) != 1:
             continue
-        if entity_text.isupper() or group.get("pseudonym") or group.get("manual") or group.get("source") == "manual":
+        if (entity_text.isupper() or group.get("pseudonym") or group.get("explicit_media")
+                or group.get("manual") or group.get("source") == "manual"):
             continue
         variants = identity_variants(group)
         terms = list(dict.fromkeys([entity_text, *variants]))

@@ -12,6 +12,8 @@ A name without any of these stays "… (kraj nieustalony)", without a registry l
 ("rząd", "policja") without a country is ignored. Mentions are stored as quoted ``scoped_mentions``,
 never as row variants or global aliases: the same "MSZ" belongs to different countries in one text.
 A mention with another qualifier ("Ministerstwo Obrony Talibów", "europejski parlament") is left to NER.
+An explicit "holenderski wywiad wojskowy MIVD" is one mention of MIVD and is left out of
+the generic country-level "Wywiad" detector. The descriptive surface stays document-local.
 """
 
 import re
@@ -27,6 +29,28 @@ from library.transcript_chapter_boundaries import parse_sections
 UNKNOWN_COUNTRY = "kraj nieustalony"
 # A bare name inherits the country only from a mention this close (a headingless transcript is one "chapter").
 CONTEXT_DISTANCE = 3000
+_MIVD_DESCRIPTION = r"(?i:holenderski(?:ego|emu|m)?\s+wywiad(?:u|owi|em)?\s+wojskow(?:y|ego|emu|ym))"
+_MIVD_FULL = re.compile(rf"(?<![\w-]){_MIVD_DESCRIPTION}\s+(?:MIVD|\(MIVD\))(?![\w-])")
+_MIVD_MENTION = re.compile(rf"{_MIVD_FULL.pattern}|(?<![\w-])MIVD(?![\w-])")
+
+
+def fold_mivd_mentions(groups, text):
+    """Use the explicit description plus acronym as one mention of MIVD."""
+    if not _MIVD_FULL.search(text):
+        return
+    names = {"mivd"}
+    mentions = [match.group() for match in _MIVD_MENTION.finditer(text)]
+    descriptions = list(dict.fromkeys(form for form in mentions if form != "MIVD"))
+    names.update(form.casefold() for form in descriptions)
+    for key, group in list(groups.items()):
+        forms = identity_variants(group) or [key[1]]
+        if key[0] in {"orgName", "geogName", "placeName"} and all(
+            form.casefold() in names for form in forms
+        ):
+            del groups[key]
+    groups["orgName", "MIVD"] = {
+        "count": len(mentions), "variants": ["MIVD", *descriptions], "descriptor_variants": descriptions,
+    }
 
 
 @dataclass(frozen=True)
@@ -242,6 +266,8 @@ def find_mentions(text):
                     country, stop = _trailing_adjective(text, end)
                 else:
                     stop = end
+            if institution.key == "intelligence_agency" and _MIVD_FULL.match(text, begin):
+                continue
             found.append({"institution": institution, "start": begin, "end": stop, "head": (start, end),
                           "country": country, "blocked": blocked})
     return sorted(found, key=lambda item: item["head"])

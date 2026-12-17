@@ -7,7 +7,13 @@ import pytest
 pytest.importorskip("sqlalchemy")
 pytest.importorskip("unidecode")
 
-from library.country_institutions import detect_institutions, extract_institutions, parse_name  # noqa: E402
+from library.country_institutions import (  # noqa: E402
+    detect_institutions,
+    extract_institutions,
+    fold_mivd_mentions,
+    parse_name,
+)
+from library.org_descriptors import identity_variants  # noqa: E402
 
 
 def _countries(text):
@@ -41,6 +47,32 @@ def test_country_of_one_mention(text, expected):
 ])
 def test_no_entity(text):
     assert _countries(text) == {}
+
+
+def test_mivd_description_and_acronym_are_one_mention_in_document_11345():
+    sentence = (
+        "Istotną rolę mają odgrywać holenderski wywiad wojskowy MIVD oraz Dowództwo Cybernetyczne "
+        "(Defensie Cyber Commando)."
+    )
+    text = f"{sentence} MIVD miał również wielokrotnie ostrzegać ukraińskie wojsko."
+    groups = {("placeName", "MIVD"): {"count": 1, "variants": ["MIVD"]}}
+    fold_mivd_mentions(groups, text)
+
+    assert _countries(text) == {}
+    assert set(groups) == {("orgName", "MIVD")}
+    group = groups["orgName", "MIVD"]
+    assert group["count"] == 2
+    assert group["variants"] == ["MIVD", "holenderski wywiad wojskowy MIVD"]
+    assert identity_variants(group) == ["MIVD"]
+
+
+def test_unqualified_dutch_intelligence_is_not_assigned_to_mivd():
+    text = "Holenderski wywiad opublikował raport. MIVD wydał osobny komunikat."
+    groups = {("orgName", "MIVD"): {"count": 1, "variants": ["MIVD"]}}
+    fold_mivd_mentions(groups, text)
+
+    assert _countries(text) == {"Wywiad (Holandia)": ["Holenderski wywiad"]}
+    assert groups["orgName", "MIVD"]["count"] == 1
 
 
 def test_two_countries_stay_apart_and_bare_name_takes_the_latest_one():
