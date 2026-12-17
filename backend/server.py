@@ -4986,6 +4986,19 @@ _YOUTUBE_CAPTIONS_RETRY_ALLOWED_STATES = {
 }
 
 
+@app.get('/youtube_metadata')
+def youtube_metadata():
+    from library.youtube_oembed import fetch_video_metadata, get_video_id
+
+    video_id = get_video_id(request.args.get('url', ''))
+    if not video_id:
+        return {"message": "Wklej link do filmu, transmisji lub Shortsa na YouTube."}, 400
+
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    metadata = fetch_video_metadata(url)
+    return {"url": url, "video_id": video_id, **metadata}
+
+
 @app.route('/website_youtube_retry_captions', methods=['POST'])
 def website_youtube_retry_captions():
     """Fetch YouTube captions for a document that has no transcript yet.

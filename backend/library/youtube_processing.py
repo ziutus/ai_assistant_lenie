@@ -155,7 +155,8 @@ def process_youtube_url(
     # Fetch metadata if URL_ADDED and yt-dlp could extract it
     if web_document.processing_status == StalkerDocumentStatus.URL_ADDED.name and youtube_file.metadata_available:
         logger.info("Updating document metadata from YouTube")
-        web_document.title = youtube_file.title
+        if not (web_document.title or "").strip():
+            web_document.title = youtube_file.title
         # A feed may provide an explicit, user-reviewed channel → creator
         # mapping.  Keep it instead of replacing it with provider metadata.
         if not (web_document.byline or "").strip():
