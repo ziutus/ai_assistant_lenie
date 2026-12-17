@@ -7,7 +7,7 @@ import Input from '../components/Input/input';
 import Select from '../components/Select/select';
 import { SearchInterpretationPanel } from '../components/SearchInterpretationPanel';
 import { SearchCriteriaEditor } from '../components/SearchCriteriaEditor';
-import { SearchAnswerPanel, type RenderSearchSourceControl } from '../components/SearchAnswerPanel';
+import { SearchAnswerPanel, type GetSearchSourceSelection } from '../components/SearchAnswerPanel';
 import { type SearchInterpretation, useSearch } from '../hooks/useSearch';
 import { SEARCH_FILTER_KEYS, emptySearchCriteria, explicitSearchParams, parseExplicitCriteria } from '../utils/searchCriteria';
 
@@ -140,11 +140,10 @@ const Search = () => {
   const pageSize = Number(formik.values.searchLimit);
   const currentPage = Math.floor(pageOffset / pageSize) + 1;
   const answerQuestion = submittedQuery || searchResponse?.interpretation.query || '';
-  const answerSources = Array.from(new Map<number, { id: number; title: string; matchPercent: number | null }>(
+  const answerSources = Array.from(new Map<number, { id: number; matchPercent: number | null }>(
     (results ?? []).filter(item => Number.isInteger(item.document_id)).map(item => [
       item.document_id, {
         id: item.document_id,
-        title: item.title || `Dokument ${item.document_id}`,
         matchPercent: searchMatchPercent(item.similarity),
       },
     ]),
@@ -228,7 +227,7 @@ const Search = () => {
       </nav>
     ) : null;
 
-  const renderResults = (sourceControl?: RenderSearchSourceControl) => (
+  const renderResults = (getSourceSelection?: GetSearchSourceSelection) => (
     <>
       {results && !isLoading && (
         <div style={{ margin: '18px 0 10px', color: '#64748b', fontSize: '.85rem' }}>
@@ -242,7 +241,7 @@ const Search = () => {
             key={`${item.document_id}-${item.chunk_id ?? item.id ?? 'text'}`}
             item={item}
             query={searchResponse?.interpretation.query ?? submittedQuery}
-            sourceControl={sourceControl?.(item.document_id)}
+            sourceSelection={getSourceSelection?.(item.document_id)}
           />
         ))}
       </div>

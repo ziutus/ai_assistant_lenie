@@ -1,6 +1,7 @@
 import React from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
+import type { SearchSourceSelection } from "../../../utils";
 import RequestErrorDetails from "./RequestErrorDetails/requestErrorDetails";
 import { AuthorizationContext } from "../context/authorizationContext";
 import { probeBackend } from "../utils/backendProbe";
@@ -8,8 +9,8 @@ import { isModelUnavailable, modelOptionText, type ModelOption } from "../utils/
 import { describeRequestError, type RequestErrorInfo } from "../utils/requestError";
 
 type Source = { id: number; title: string };
-type SearchSource = Source & { matchPercent: number | null };
-export type RenderSearchSourceControl = (documentId: number) => React.ReactNode;
+type SearchSource = { id: number; matchPercent: number | null };
+export type GetSearchSourceSelection = (documentId: number) => SearchSourceSelection | undefined;
 type ModelOptions = { models: ModelOption[]; default_model: string | null; max_sources: number };
 type Answer = {
   model: string;
@@ -21,7 +22,7 @@ type Answer = {
 interface SearchAnswerPanelProps {
   initialQuestion: string;
   sources: SearchSource[];
-  renderResults: (sourceControl?: RenderSearchSourceControl) => React.ReactNode;
+  renderResults: (getSourceSelection?: GetSearchSourceSelection) => React.ReactNode;
 }
 
 function meetsThreshold(source: SearchSource, minimum: number | null) {
@@ -108,25 +109,23 @@ export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: S
   const sourceTitles = new Map(answer?.sources.map(source => [source.id, source.title]));
   const selectedModel = options?.models.find(option => option.id === model);
   const modelLabels = new Map(options?.models.map(option => [option.id, option.label]));
-  const sourceControl = (documentId: number) => {
+  const getSourceSelection: GetSearchSourceSelection = documentId => {
     const source = sources.find(item => item.id === documentId);
-    if (!source || !options) return null;
+    if (!source || !options) return undefined;
     const checked = selectedIds.includes(documentId);
     const matches = meetsThreshold(source, minimumPercent);
     const limitReached = !checked && selectedIds.length >= options.max_sources;
     const unavailableReason = validMinimum && !matches
       ? (source.matchPercent == null ? "Brak oceny dopasowania" : "Poniżej progu")
       : limitReached ? "Osiągnięto limit źródeł" : null;
-    return (
-      <label style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-        <input type="checkbox" checked={checked} aria-label={`Użyj jako źródła: ${source.title}`}
-          disabled={answering || !validMinimum || !matches || limitReached}
-          onChange={() => setSelected(current => checked
-            ? current.filter(id => id !== documentId)
-            : [...current, documentId])} />
-        Użyj jako źródła{unavailableReason && <span style={{ color: "#64748b" }}>({unavailableReason})</span>}
-      </label>
-    );
+    return {
+      checked,
+      disabled: answering || !validMinimum || !matches || limitReached,
+      unavailableReason,
+      onChange: () => setSelected(current => checked
+        ? current.filter(id => id !== documentId)
+        : [...current, documentId]),
+    };
   };
 
   const panel = (
@@ -202,5 +201,5 @@ export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: S
       )}
     </section>
   );
-  return <>{panel}{renderResults(options ? sourceControl : undefined)}</>;
+  return <>{panel}{renderResults(options ? getSourceSelection : undefined)}</>;
 }

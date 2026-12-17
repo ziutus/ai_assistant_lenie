@@ -46,6 +46,7 @@ it("filters and toggles sources on the result cards, then sends only the selecte
   const checkbox = (title: string) => screen.getByRole<HTMLInputElement>("checkbox", { name: `Użyj jako źródła: ${title}` });
   const offTopic = checkbox("Nagranie o zabawkach");
   expect(offTopic.checked).toBe(true);
+  expect(offTopic.nextElementSibling).toBe(screen.getByRole("link", { name: "Nagranie o zabawkach" }));
   expect(within(offTopic.closest("article")!).getByText("Rozmowa o klockach i parkach tematycznych.")).toBeTruthy();
   fireEvent.click(offTopic);
 

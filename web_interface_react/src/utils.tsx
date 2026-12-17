@@ -2,9 +2,16 @@ import React from "react";
 import { buildObsidianNoteUrl } from "./modules/shared/utils/obsidian";
 import { toOpenableSourceUrl } from "./modules/shared/utils/sourceUrl";
 
+export interface SearchSourceSelection {
+  checked: boolean;
+  disabled: boolean;
+  unavailableReason: string | null;
+  onChange: () => void;
+}
+
 interface ListItemSearchSimilarProps {
   query: string;
-  sourceControl?: React.ReactNode;
+  sourceSelection?: SearchSourceSelection;
   item: {
     similarity?: number | null;
     semantic_similarity?: number;
@@ -69,8 +76,9 @@ const MATCH_LABELS = {
 export const searchMatchPercent = (similarity?: number | null) =>
   similarity != null && Number.isFinite(similarity) ? Math.round(similarity * 100) : null;
 
-const ListItemSearchSimilar = ({ item, query, sourceControl }: ListItemSearchSimilarProps) => {
+const ListItemSearchSimilar = ({ item, query, sourceSelection }: ListItemSearchSimilarProps) => {
   const notes = item.obsidian_note_paths ?? [];
+  const title = item.title || `Dokument #${item.document_id}`;
   const match = item.search_match ?? "semantic";
   const score = searchMatchPercent(item.similarity);
   const strongMatch = score != null && score >= 70;
@@ -80,9 +88,22 @@ const ListItemSearchSimilar = ({ item, query, sourceControl }: ListItemSearchSim
     <article style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: "16px 18px", background: "#fff", boxShadow: "0 1px 2px rgba(15,23,42,.04)" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
         <div style={{ minWidth: 0 }}>
-          <a href={`/read/${item.document_id}`} style={{ color: "#0f4c81", fontSize: "1.05rem", fontWeight: 700, lineHeight: 1.35, textDecoration: "none" }}>
-            <Highlight text={item.title || `Dokument #${item.document_id}`} query={query} />
-          </a>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+            {sourceSelection && (
+              <input
+                type="checkbox"
+                aria-label={`Użyj jako źródła: ${title}`}
+                title={sourceSelection.unavailableReason ?? "Użyj jako źródła"}
+                checked={sourceSelection.checked}
+                disabled={sourceSelection.disabled}
+                onChange={sourceSelection.onChange}
+                style={{ flexShrink: 0, margin: "4px 0 0", width: 16, height: 16 }}
+              />
+            )}
+            <a href={`/read/${item.document_id}`} style={{ color: "#0f4c81", fontSize: "1.05rem", fontWeight: 700, lineHeight: 1.35, textDecoration: "none" }}>
+              <Highlight text={title} query={query} />
+            </a>
+          </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 7, color: "#64748b", fontSize: ".76rem" }}>
             <span style={{ background: match === "text" ? "#ecfccb" : match === "hybrid" ? "#e0f2fe" : "#f1f5f9", color: "#334155", borderRadius: 999, padding: "2px 8px" }}>
               {MATCH_LABELS[match]}
@@ -94,6 +115,7 @@ const ListItemSearchSimilar = ({ item, query, sourceControl }: ListItemSearchSim
             )}
             <span>ID {item.document_id}</span>
             {item.chunk_id != null && <span>chunk #{item.chunk_id}</span>}
+            {sourceSelection?.unavailableReason && <span>{sourceSelection.unavailableReason}</span>}
           </div>
         </div>
         <div title={score == null ? "Brak wyniku dopasowania" : `Wynik dopasowania: ${item.similarity}`} style={{ flexShrink: 0, borderRadius: 999, background: strongMatch ? "#dcfce7" : "#f1f5f9", color: strongMatch ? "#166534" : "#475569", padding: "5px 9px", fontWeight: 700, fontSize: ".78rem" }}>
@@ -104,7 +126,6 @@ const ListItemSearchSimilar = ({ item, query, sourceControl }: ListItemSearchSim
       {snippet && <p style={{ margin: "13px 0", color: "#334155", lineHeight: 1.58, fontSize: ".91rem" }}><Highlight text={snippet} query={query} /></p>}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center", fontSize: ".82rem" }}>
-        {sourceControl}
         <a href={`/read/${item.document_id}`} style={{ fontWeight: 600 }}>📖 Czytaj</a>
         {item.chunk_id != null && <a href={`/chunks/${item.document_id}`}>🧩 Otwórz chunki</a>}
         <a href={toOpenableSourceUrl(item.url)} target="_blank" rel="noopener noreferrer">↗ Źródło</a>
