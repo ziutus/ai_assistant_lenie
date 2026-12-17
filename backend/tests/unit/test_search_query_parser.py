@@ -74,6 +74,21 @@ class TestNiewolnictwoExample:
         assert mock_record.call_args.kwargs["status"] is InterpretationStatus.PARSED
 
 
+@pytest.mark.parametrize(("sort", "expected_query"), [
+    ("relevance", "operacji Legoland"), ("ingested_desc", None),
+])
+def test_missing_topic_falls_back_only_for_relevance(sort, expected_query):
+    response = fake_llm_response(json.dumps(niewolnictwo_payload(
+        query=None, subject_period_start_year=None, temporal_expression=None, sort=sort,
+    )))
+    raw_query = "Co wiemy o operacji Legoland?" if expected_query else "Co mamy nowego?"
+    with patched_ai_ask(return_value=response), patched_record(return_value=42) as audit:
+        result = parser.parse_search_query(raw_query)
+    assert result.parsed_query.query == expected_query
+    assert result.fallback_used is (expected_query is not None)
+    assert audit.call_args.kwargs["fallback_used"] == result.fallback_used
+
+
 class TestAiAskWiring:
     def test_user_text_passed_verbatim_system_prompt_unmodified(self):
         response = fake_llm_response(json.dumps(niewolnictwo_payload()))

@@ -24,6 +24,7 @@ def answer_api(monkeypatch):
     monkeypatch.setattr(search_answer, "get_models", lambda: [
         SimpleNamespace(model_id="openrouter/test", external=True, provider="openrouter"),
     ])
+    monkeypatch.setattr(search_answer, "supports_structured_output", lambda model: True)
     return app.test_client()
 
 
@@ -31,14 +32,15 @@ def test_answer_keeps_both_legoland_sources_and_does_not_send_private_document(a
     def generate(prompt, **kwargs):
         data = json.loads(prompt)
         assert data["question"] == "Co wiemy o operacji Legoland?"
-        assert [source["id"] for source in data["sources"]] == [11346, 11345]
+        assert [source["id"] for source in data["sources"]] == [1, 2]
         assert "niepotwierdzony" in data["sources"][0]["text"]
         assert "wśród uczestników" in data["sources"][1]["text"]
         assert kwargs["model"] == "openrouter/test"
         assert kwargs["store_payload"] is False
+        assert kwargs["response_format"]["type"] == "json_schema"
         return SimpleNamespace(response_text=json.dumps({"paragraphs": [
-            {"text": "WP wymienia Wielką Brytanię wśród uczestników.", "source_ids": [11345]},
-            {"text": "Według Onetu udział jest niepotwierdzony.", "source_ids": [11346]},
+            {"text": "WP wymienia Wielką Brytanię wśród uczestników.", "source_ids": [2]},
+            {"text": "Według Onetu udział jest niepotwierdzony.", "source_ids": [1]},
         ]}))
 
     monkeypatch.setattr(search_answer, "ai_ask", generate)
@@ -53,7 +55,7 @@ def test_answer_keeps_both_legoland_sources_and_does_not_send_private_document(a
 
 def test_answer_rejects_citation_outside_selected_sources(answer_api, monkeypatch):
     monkeypatch.setattr(search_answer, "ai_ask", lambda *args, **kwargs: SimpleNamespace(
-        response_text='{"paragraphs":[{"text":"Odpowiedź","source_ids":[11346]}]}',
+        response_text='{"paragraphs":[{"text":"Odpowiedź","source_ids":[2]}]}',
     ))
     response = answer_api.post("/search/answer", json={
         "question": "Co wiemy o operacji Legoland?", "document_ids": [11345], "model": "openrouter/test",

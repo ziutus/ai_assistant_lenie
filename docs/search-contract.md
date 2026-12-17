@@ -37,10 +37,14 @@ Implementacja: `backend/library/search_routes.py`.
   Na ekranie wyszukiwania domyślnie zaznaczonych jest do pięciu pierwszych źródeł
   z bieżącej strony. Czytelnik może zmienić zaznaczenie, pytanie i model.
   Backend pobiera tekst dokumentów, wybiera fragmenty dłuższych tekstów i sprawdza,
-  czy odwołania wskazują przekazane źródła. Modele oznaczone jako zewnętrzne
+  czy odwołania wskazują przekazane źródła. Dla modeli obsługujących schemat JSON
+  backend wymaga ustrukturyzowanej odpowiedzi. Modele oznaczone jako zewnętrzne
   otrzymują wyłącznie dokumenty bez oznaczenia prywatności. Odpowiedź nie jest
   zapisywana w bibliotece, a dziennik użycia modelu przechowuje metryki wywołania
   bez pytania i fragmentów.
+
+Jeśli interpretacja wyszukiwania według trafności nie zwróci ani tematu, ani filtrów,
+backend używa dosłownej frazy z pytania zamiast wyświetlać listę całej biblioteki.
 
 Przykład: „niewolnictwo w afryce miedzy od konca II wojny swiatowej" →
 `query: "niewolnictwo w Afryce"`, `subject_period_start_year: 1945`,
