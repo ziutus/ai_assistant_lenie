@@ -1,5 +1,6 @@
 import React from "react";
 import CountryDetectionHistory from "../CountryDetectionHistory/countryDetectionHistory";
+import ChapterSourcesPanel from "../ChapterSourcesPanel/chapterSourcesPanel";
 import "./entitiesPanel.css";
 import axios from "axios";
 import { Link } from "react-router-dom";
@@ -311,7 +312,7 @@ export const EntityChips = ({
   onHighlight,
   menuActions,
 }: {
-  label: string;
+  label?: string;
   items: EntityItem[];
   // Resolved persons (person_id) become links to /persons/:id — used by the reader view.
   linkPersons?: boolean;
@@ -384,7 +385,7 @@ export const EntityChips = ({
   const alphabeticalItems = [...items].sort((a, b) => entityLabel(a).localeCompare(entityLabel(b), "pl"));
   return (
     <div style={{ marginTop: "6px" }}>
-      <strong>{label}:</strong>{" "}
+      {label && <><strong>{label}:</strong>{" "}</>}
       {alphabeticalItems.map((item) => {
         const displayLabel = entityLabel(item);
         const key = `${item.entity_type ?? ""}:${item.id ?? item.text}`;
@@ -664,7 +665,7 @@ const EntitiesPanel = ({
   // dialogs. Dialogs then dock to the bottom of the window because the chips can be far
   // above the panel's end. Without it the panel renders its usual document-level groups.
   chapterRenderer?: (renderGroups: (source: Partial<EntitiesByType> | null | undefined,
-    storedText?: StoredDescriptionText) => React.ReactNode) => React.ReactNode;
+    storedText?: StoredDescriptionText, chapterSources?: { text: string; refreshKey: number }) => React.ReactNode) => React.ReactNode;
   // Bump to force a full reset + refetch for the same document (e.g. after the
   // editor reopened it, which deletes all derived entities server-side).
   refreshKey?: number;
@@ -2228,8 +2229,13 @@ const EntitiesPanel = ({
   // Same grouping, filters and actions as the document-level chips below, applied to any
   // subset of entities (chapter mode). Items keep their ids, so every action still acts on
   // the document's entity rows.
-  const renderGroups = (source: Partial<EntitiesByType> | null | undefined, storedText?: StoredDescriptionText) => {
+  const renderGroups = (
+    source: Partial<EntitiesByType> | null | undefined,
+    storedText?: StoredDescriptionText,
+    chapterSources?: { text: string; refreshKey: number },
+  ) => {
     const scopedOrganizations = (source?.orgName ?? []).filter((item) => !item.is_country);
+    const citedOrganizations = scopedOrganizations.filter((item) => item.information_source_id != null);
     const scopedPlaces = [
       ...(source?.geogName ?? []).map((item) => ({ ...item, entity_type: "geogName" as const })),
       ...(source?.placeName ?? []).map((item) => ({ ...item, entity_type: "placeName" as const })),
@@ -2239,9 +2245,19 @@ const EntitiesPanel = ({
         <EntityChips label={"Osoby"} items={source?.persName ?? []}
           menuActions={(item) => personMenuActions(item, source?.persName, storedText)}
           actions={editMode ? editActions("persName") : undefined} />
-        <EntityChips label={"Źródła cytowane"} items={scopedOrganizations.filter((item) => item.information_source_id != null)}
+        {chapterSources && docId ? (
+          <ChapterSourcesPanel apiUrl={apiUrl} apiKey={apiKey ?? ""} docId={docId}
+            chapterText={chapterSources.text} refreshKey={chapterSources.refreshKey}
+            organizationSourceIds={citedOrganizations.map((item) => item.information_source_id).filter((id) => id != null)}
+            renderOrganization={(sourceId) => {
+              const item = citedOrganizations.find((candidate) => candidate.information_source_id === sourceId);
+              return item && <EntityChips items={[item]} linkInformationSources
+                menuActions={(candidate) => organizationMenuActions(candidate, storedText)}
+                actions={editMode ? editActions("orgName") : undefined} />;
+            }} />
+        ) : <EntityChips label={"Źródła cytowane"} items={citedOrganizations}
           linkInformationSources menuActions={(item) => organizationMenuActions(item, storedText)}
-          actions={editMode ? editActions("orgName") : undefined} />
+          actions={editMode ? editActions("orgName") : undefined} />}
         <EntityChips label={"Organizacje"} items={scopedOrganizations.filter((item) => item.information_source_id == null)}
           linkOrganizations menuActions={(item) => organizationMenuActions(item, storedText)}
           actions={editMode ? editActions("orgName") : undefined} />

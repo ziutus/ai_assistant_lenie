@@ -1528,4 +1528,5 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** NER zapisał Roba Magowana jako osobę, ale reguła cytowań przyjmowała tylko organizacje. Historia dokumentu nie zawierała operacji `information_provenance`.
 - **Poprawka:** reguła wykrywa pełną nazwę osoby przed formułą przypisania wypowiedzi. Zapisuje źródło osoby i dosłowny fragment, który panel przypisuje do rozdziału.
 - **Test regresyjny:** `backend/tests/unit/test_information_provenance.py`, `web_interface_react/src/modules/shared/components/ChapterSourcesPanel/chapterSourcesPanel.test.tsx`.
-- **Status:** odczyt danych z NAS potwierdził diagnozę. Testy obejmują oryginalną wypowiedź i wzmianki bez cytowania.
+- **Weryfikacja widoku:** pierwsze wdrożenie pokazało Centrum 16 w wierszu organizacji cytowanych, a Magowana w osobnym panelu. Oba komponenty poprawnie renderowały swoje dane. Brakowało testu składanego widoku z obiema pozycjami. Wspólny panel korzysta z danych powiązań źródeł i zachowuje menu encji organizacji. `entitiesPanel.test.tsx` wymaga jednej sekcji „Źródła cytowane (2)” i obu pozycji.
+- **Status:** odczyt danych z NAS potwierdził zapis źródeł. Testy obejmują wypowiedź, wzmianki bez cytowania oraz wspólną listę.

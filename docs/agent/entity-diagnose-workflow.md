@@ -142,8 +142,12 @@ pełną nazwę osoby w pozycji podmiotu przed bezpośrednim przypisaniem wypowie
 (np. „Rob Magowan powiedział stacji Sky News: …”, dok. #11346). Zapisuje
 `source_type=person`, `role=cited` i dosłowny fragment. Odświeżenie NER
 wykonuje tę regułę bez modelu i zachowuje zatwierdzone i odrzucone powiązania.
-Sekcja „Źródła cytowane” w rozdziale wymaga, aby zapisany fragment pasował do
-tekstu rozdziału. Samo wystąpienie nazwiska w artykule nie tworzy źródła.
+Sekcja „Źródła cytowane” na `/ner/:id` obejmuje organizacje, osoby i inne
+źródła z rolą `cited` we wspólnej liście i liczniku rozdziału. Zapisany
+fragment wskazuje rozdział. Starsze powiązanie organizacji bez cytatu korzysta
+z przypisania encji do rozdziału. Przy diagnozie porównaj wpisy z API z
+widoczną listą i jej licznikiem. Samo wystąpienie nazwiska w artykule nie
+tworzy źródła.
 
 Pipeline: `library/person_registry.py` (kaskada: alias/canoniczne dopasowanie
 → Wikidata + `article_tagging.confirm_person_with_llm` → filtr
