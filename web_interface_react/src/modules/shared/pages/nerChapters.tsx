@@ -660,10 +660,12 @@ const NerChapters = () => {
   const [eventsVersion, setEventsVersion] = React.useState(0);
   const [periodVersion, setPeriodVersion] = React.useState(0);
   const analyses = useChapterAnalyses(apiUrl, apiKey ?? undefined, id, (kind) => {
-    if (kind === "events") { setEventsVersion((current) => current + 1); setSourcesVersion((current) => current + 1); }
-    if (kind === "tone") setToneVersion((current) => current + 1);
-    if (kind === "period") setPeriodVersion((current) => current + 1);
-    if (kind === "offices") setOfficeVersion((current) => current + 1);
+    if (kind === "events" || kind === "combined") {
+      setEventsVersion((current) => current + 1); setSourcesVersion((current) => current + 1);
+    }
+    if (kind === "tone" || kind === "combined") setToneVersion((current) => current + 1);
+    if (kind === "period" || kind === "combined") setPeriodVersion((current) => current + 1);
+    if (kind === "offices" || kind === "combined") setOfficeVersion((current) => current + 1);
   });
   // Merging or retyping chapters renumbers them, so it waits until a run over the chapters is over.
   const analysing = analyses.running !== null;
@@ -749,7 +751,7 @@ const NerChapters = () => {
     .map((item) => item.section.position);
   const documentAnalysisButtons = (analysisKinds: AnalysisKind[]) => id && (
     <DocumentAnalysisButtons kinds={analysisKinds} analyses={analyses} positions={analysablePositions}
-      disabled={merging || paragraphizing !== null || eventsBusyFor !== null} />
+      disabled={merging || paragraphizing !== null || detectionBusy} />
   );
 
   // The chapter's buttons. A content chapter shows them as ONE bar (wrapping onto two rows if needed) at the top of its
@@ -984,7 +986,7 @@ const NerChapters = () => {
             onDocumentReopened={documentReopened}
             actionGroups={noText || sections.length === 0 ? undefined : {
               detection: documentAnalysisButtons(["offices"]),
-              analysis: documentAnalysisButtons(["period", "events", "tone"]),
+              analysis: documentAnalysisButtons(["combined", "period", "events", "tone"]),
               text: sections.some((section) => section.position >= 1) && (
               <button className="button" type="button" disabled={merging || paragraphizing !== null || detectionBusy}
                 title={detectionBusy ? "Poczekaj, aż skończy się wykrywanie w tym dokumencie"
