@@ -2583,6 +2583,41 @@ def document_chapter_detect_time_period(doc_id: int, position: int):
     return _detect_chapter_stage(doc_id, position, "time_periods")
 
 
+@bp.route("/document/<int:doc_id>/chapter/<int:position>/analyse_all", methods=["POST"])
+def document_chapter_analyse_all(doc_id: int, position: int):
+    """Run all five document analyses for one NER editor chapter."""
+    from flask import g
+
+    from library.chapter_analysis_model import default_model
+    from library.combined_chapter_analysis import analyse_chapter
+    from library.document_busy import DocumentBusy, busy_response, claim_document
+
+    session = get_scoped_session()
+    doc = session.get(Document, doc_id)
+    if doc is None:
+        abort(404, f"Document {doc_id} not found")
+    try:
+        with claim_document(doc_id, "analiza dokumentu"):
+            model = default_model(session)
+            if model is None:
+                return jsonify(status="error", message="Brak dostępnego modelu do analizy rozdziałów."), 503
+            user_id = getattr(getattr(g, "auth", None), "user_id", None)
+            result = analyse_chapter(session, doc, position, model, user_id=user_id)
+            session.commit()
+    except DocumentBusy as busy:
+        body, status = busy_response(busy)
+        return jsonify(body), status
+    except ValueError:
+        session.rollback()
+        logger.info("combined analysis refused for document %s chapter %s", doc_id, position, exc_info=True)
+        return jsonify(status="error", message="Nie można przeanalizować tego rozdziału."), 400
+    except Exception:
+        session.rollback()
+        logger.exception("combined analysis failed for document %s chapter %s", doc_id, position)
+        return jsonify(status="error", message="Analiza rozdziału nie powiodła się."), 500
+    return jsonify(status="success", **result)
+
+
 @bp.route("/document/<int:doc_id>/time_periods", methods=["GET"])
 def document_time_periods(doc_id: int):
     """Return stored time periods, whole-document rows first, then chapter by chapter."""

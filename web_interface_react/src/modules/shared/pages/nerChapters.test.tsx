@@ -1066,6 +1066,32 @@ it("does nothing when the whole-document analysis is not confirmed", async () =>
   expect(axios.post).not.toHaveBeenCalled();
 });
 
+it("runs all analyses with one request per content chapter and reports the model calls", async () => {
+  vi.stubGlobal("confirm", vi.fn(() => true));
+  vi.mocked(axios.post).mockResolvedValue({
+    data: { llm_calls: 1, events_found: 2, geopolitics_proposed: 1, incomplete: [], warnings: [] },
+  });
+  await open();
+  fireEvent.click(within(screen.getByRole("group", { name: "Akcje dla całego dokumentu" }))
+    .getByRole("button", { name: "Uruchom wszystkie analizy" }));
+  await screen.findByText(/zapytania do modelu: 2/);
+  expect(vi.mocked(axios.post).mock.calls.map(([url]) => url)).toEqual([
+    "/document/42/chapter/1/analyse_all",
+    "/document/42/chapter/3/analyse_all",
+  ]);
+});
+
+it("does not count an incomplete combined response as a finished chapter", async () => {
+  vi.stubGlobal("confirm", vi.fn(() => true));
+  vi.mocked(axios.post).mockResolvedValue({
+    data: { llm_calls: 1, events_found: 0, geopolitics_proposed: 0, incomplete: ["events"], warnings: [] },
+  });
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Uruchom wszystkie analizy" }));
+  expect(await screen.findByText(/gotowe rozdziały 0 z 2.*do ponowienia: wydarzenia/)).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Dalej: Chunki i embeddingi/ })).toBeNull();
+});
+
 it("detects offices of one chapter from the chapter button bar", async () => {
   vi.mocked(axios.post).mockResolvedValue({ data: { status: "success", items: [], warnings: [] } });
   await open();

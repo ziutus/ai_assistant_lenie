@@ -1,5 +1,6 @@
 """Model choice and one-chapter tone / period endpoints (chunk_review_routes.py, library/chapter_analysis_model.py)."""
 
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -42,6 +43,56 @@ def _allow(monkeypatch, *allowed):
 
 
 # --- the household default ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("valid_events", [True, False])
+def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
+    client, session, monkeypatch, valid_events,
+):
+    from library import combined_chapter_analysis as combined
+    from library import timeline_events
+
+    doc = Document(id=5, text="W 2020 roku Polska wysłała pomoc do Czech.")
+    session.get.side_effect = None
+    session.get.return_value = doc
+    monkeypatch.setattr(cam, "default_model", lambda _: "bielik")
+    monkeypatch.setattr(llm_model_registry, "model_details", lambda *_: {"supports_structured_outputs": True})
+    monkeypatch.setattr(combined.geo, "analysis_input", lambda *_: (doc.text, ["polska", "czechy"]))
+    template = combined.prompt_templates.builtin(combined.prompt_templates.TASK_GEOPOLITICS, combined.geo.VARIANT)
+    monkeypatch.setattr(combined.prompt_templates, "get_active", lambda *_: template)
+    raw_event = {"date_text": "2020", "description": "Polska wysłała pomoc", "quote": doc.text}
+    payload = {
+        "tone": {"emocja": "neutralny", "nacechowanie": "neutralne", "intensywnosc": "niska"},
+        "periods": [{"subject_period_label": "współczesność", "subject_period_start_year": 2020}],
+        "events": [raw_event] if valid_events else [{"quote": "cytat spoza dokumentu"}],
+        "geopolitics": [{"quote": doc.text}],
+    }
+    ask = MagicMock(return_value=SimpleNamespace(response_text=json.dumps(payload)))
+    monkeypatch.setattr(combined, "ai_ask", ask)
+    actions = []
+    monkeypatch.setattr(time_periods, "store_document_periods", lambda *a, **k: actions.append("periods"))
+    monkeypatch.setattr(tones, "store_document_tones", lambda *a, **k: actions.append("tone"))
+    monkeypatch.setattr(timeline_events, "store_document_events", lambda *a, **k: actions.append("events"))
+    monkeypatch.setattr(combined.geo, "store_fragment_candidates", lambda *a, **k: actions.append("geopolitics"))
+    monkeypatch.setattr(combined.office_mentions_service, "detect", lambda *a, **k: actions.append("offices") or [])
+    monkeypatch.setattr(combined, "record_offices_check", lambda *_: actions.append("office check"))
+
+    response = client.post("/document/5/chapter/0/analyse_all")
+
+    assert response.status_code == 200
+    assert response.json["llm_calls"] == 1
+    assert response.json["incomplete"] == ([] if valid_events else ["events"])
+    assert response.json["events_found"] == int(valid_events)
+    ask.assert_called_once()
+    assert ask.call_args.args[0].count(doc.text) == 1
+    assert ask.call_args.kwargs["model"] == "bielik"
+    schema = ask.call_args.kwargs["response_format"]["json_schema"]["schema"]
+    assert set(schema["required"]) == {"tone", "periods", "events", "geopolitics"}
+    assert doc.analysis_progress_marks["combined_checks"]["events"] == {"0": valid_events}
+    assert actions == [
+        "tone", "periods", *(["events"] if valid_events else []), "geopolitics", "offices", "office check",
+    ]
+    session.commit.assert_called_once()
 
 
 def test_default_is_the_saved_choice_while_allowed(monkeypatch):

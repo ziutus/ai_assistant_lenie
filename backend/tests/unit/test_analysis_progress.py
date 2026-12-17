@@ -105,6 +105,35 @@ def test_derived_stages_and_chapter_coverage_skip_advertisements():
     }
 
 
+def test_combined_checks_record_success_without_results_and_show_incomplete_sections():
+    doc = _doc(document_type="webpage", text="Sam tekst.")
+    checks = {"time_periods": True, "events": True, "tones": True, "geopolitics": False}
+    ap.record_combined_checks(doc, 0, checks)
+    ap.record_offices_check(doc, 0)
+    states = _states(_session(), doc)
+
+    assert all(states[stage] == "done" for stage in ("time_periods", "events", "tones", "offices"))
+    assert states["geopolitics"] == "partial"
+    assert states["embeddings"] == "todo"
+    ap.record_combined_checks(doc, 0, {"geopolitics": True})
+    assert _states(_session(), doc)["geopolitics"] == "done"
+
+
+def test_combined_checks_cover_content_chapters_and_an_incomplete_rerun_is_visible():
+    doc = _doc(text=CHAPTERED, chapter_types=["TEMAT", "TEMAT", "REKLAMA"])
+    ap.record_combined_checks(doc, 1, {"events": True, "geopolitics": True})
+    ap.record_combined_checks(doc, 3, {"events": True, "geopolitics": True})
+    assert _states(_session(), doc)["events"] == "partial"
+    assert _states(_session(), doc)["geopolitics"] == "partial"
+
+    ap.record_combined_checks(doc, 2, {"events": True, "geopolitics": True})
+    assert _states(_session(), doc)["events"] == "done"
+    assert _states(_session(), doc)["geopolitics"] == "done"
+    ap.record_combined_checks(doc, 2, {"events": False})
+    session = _session(positions={"DocumentEvent": [1, 2]})
+    assert _states(session, doc)["events"] == "partial"
+
+
 def test_offices_count_checked_chapters_without_any_office():
     doc = _doc(text=CHAPTERED, chapter_types=["TEMAT", "TEMAT", "REKLAMA"])
     ap.record_offices_check(doc, 1)

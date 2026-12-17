@@ -4,7 +4,7 @@ import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 
-export type AnalysisKind = "events" | "tone" | "period" | "offices";
+export type AnalysisKind = "events" | "tone" | "period" | "offices" | "combined";
 
 interface AnalysisDefinition {
   label: string;
@@ -19,6 +19,11 @@ interface AnalysisDefinition {
 }
 
 export const ANALYSES: Record<AnalysisKind, AnalysisDefinition> = {
+  combined: {
+    label: "Uruchom wszystkie analizy", operation: "Wspólna analiza", path: "analyse_all", body: {}, timeout: 600000,
+    title: "Okresy historyczne, wydarzenia, ton, stanowiska i relacje geopolityczne. Jedno zapytanie do modelu na fragment.",
+    usesModel: true,
+  },
   events: {
     label: "🔎 Wykryj wydarzenia", operation: "Wykrywanie wydarzeń", path: "detect_events", body: {}, timeout: 240000,
     title: "Model szuka wydarzeń z datą; wynik zastępuje wcześniejsze propozycje (zignorowane zostają)", usesModel: true,
@@ -55,10 +60,14 @@ export interface AnalysisResult {
   scope: AnalysisScope;
   note: string;
   error: RequestErrorInfo | null;
+  incomplete?: boolean;
 }
 
 // After this many failures in a row the rest is not tried: the backend or the model is evidently unavailable.
 const MAX_FAILURES_IN_A_ROW = 2;
+const combinedSectionLabels: Record<string, string> = {
+  tone: "ton", periods: "okresy historyczne", events: "wydarzenia", geopolitics: "relacje geopolityczne",
+};
 
 /**
  * Runs one per-chapter analysis for the listed chapters, one request at a time. The per-chapter endpoints are used on
@@ -92,6 +101,9 @@ export function useChapterAnalyses(
     let unreadable = 0;
     let failuresInARow = 0;
     let found = 0;
+    let llmCalls = 0;
+    let geopoliticalProposals = 0;
+    let incompleteChapters = 0;
     const failed: number[] = [];
     const warnings: string[] = [];
     let error: RequestErrorInfo | null = null;
@@ -113,6 +125,18 @@ export function useChapterAnalyses(
           found += data?.items?.length ?? 0;
           warnings.push(...(data?.warnings ?? []));
         }
+        if (kind === "combined") {
+          found += data.events_found;
+          llmCalls += data.llm_calls;
+          geopoliticalProposals += data.geopolitics_proposed;
+          const incomplete = (data.incomplete as string[]).map((name) => combinedSectionLabels[name] ?? name);
+          if (incomplete.length) {
+            incompleteChapters += 1;
+            warnings.push(`${position === 0 ? "Cały tekst" : `Rozdział ${position}`} — do ponowienia: ${incomplete.join(", ")}.`);
+          }
+          if (data.fragments_skipped) warnings.push(`Rozdział ${position}. Pominięte fragmenty: ${data.fragments_skipped}.`);
+          warnings.push(...data.warnings);
+        }
       } catch (err) {
         failed.push(position);
         failuresInARow += 1;
@@ -126,13 +150,17 @@ export function useChapterAnalyses(
     if (current.current !== token) return;
     current.current = null;
     setRunning(null);
-    const parts = [`${definition.operation}: gotowe rozdziały ${succeeded} z ${positions.length}`];
+    const parts = [`${definition.operation}: gotowe rozdziały ${succeeded - incompleteChapters} z ${positions.length}`];
     if (kind === "events") parts.push(`znalezione wydarzenia: ${found}`);
     if (kind === "offices") parts.push(`stanowiska: ${found}`);
+    if (kind === "combined") {
+      parts.push(`zapytania do modelu: ${llmCalls}`, `wydarzenia: ${found}`,
+        `nowe propozycje relacji geopolitycznych: ${geopoliticalProposals}`);
+    }
     if (unreadable) parts.push(`nieczytelna odpowiedź modelu (poprzedni wynik bez zmian): ${unreadable}`);
     if (failed.length) parts.push(`błąd w rozdziałach: ${failed.join(", ")}`);
     if (token.cancelled) parts.push("przerwano na życzenie");
-    setResult({ scope, error, note: [`${parts.join("; ")}.`, ...warnings].join(" ") });
+    setResult({ scope, error, incomplete: incompleteChapters > 0, note: [`${parts.join("; ")}.`, ...warnings].join(" ") });
     if (succeeded > 0) {
       onChanged(kind);
       window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
@@ -148,7 +176,8 @@ export function useChapterAnalyses(
 export const AnalysisOutcome = ({ result, scope }: { result: AnalysisResult | null; scope: AnalysisScope }) => (
   result && result.scope === scope ? (
     <>
-      <p role="status" style={{ color: result.error ? "#92400e" : "#166534", margin: "4px 0", fontSize: "0.85em" }}>
+      <p role="status" style={{ color: result.error || result.incomplete ? "#92400e" : "#166534",
+        margin: "4px 0", fontSize: "0.85em" }}>
         {result.note}
       </p>
       {result.error && (
@@ -173,9 +202,12 @@ export const DocumentAnalysisButtons = ({ kinds, positions, analyses, disabled }
   const { running, run } = analyses;
   const start = (kind: AnalysisKind) => {
     const { operation, usesModel } = ANALYSES[kind];
+    const modelNote = kind === "combined"
+      ? "Wspólne zapytanie do modelu dla każdego fragmentu tekstu (możliwy koszt). Relacje pozostaną propozycjami. "
+      : usesModel ? "Każdy rozdział to wywołanie modelu (możliwy koszt). " : "";
     if (!window.confirm(
       `${operation} dla całego dokumentu: ${positions.length} rozdz., po kolei (reklama, szum i źródła są pomijane). `
-      + `${usesModel ? "Każdy rozdział to wywołanie modelu (możliwy koszt). " : ""}`
+      + modelNote
       + "Wcześniejsze automatyczne wyniki tych rozdziałów zostaną zastąpione. Uruchomić?",
     )) return;
     void run(kind, "all", positions);

@@ -249,6 +249,11 @@ def refresh_document_tones(
         result["rows"] = []
         result["kept_previous"] = True
         return result
+    return store_document_tones(session, doc, result, chapter_position=chapter_position)
+
+
+def store_document_tones(session, doc, result: dict, *, chapter_position: int | None = None) -> dict:
+    """Replace stored tones with already classified results."""
     statement = delete(DocumentTone).where(DocumentTone.document_id == doc.id)
     if chapter_position is not None:
         statement = statement.where(DocumentTone.chapter_position == chapter_position)

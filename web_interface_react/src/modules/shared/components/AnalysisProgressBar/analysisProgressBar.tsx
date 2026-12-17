@@ -1,7 +1,7 @@
 import React from "react";
 import axios from "axios";
-import { useNavigate } from "react-router-dom";
-import { ANALYSIS_CHANGED_EVENT, STAGE_PAGE, analysisPagePath, type AnalysisPage } from "../../utils/analysisProgress";
+import { Link, useNavigate } from "react-router-dom";
+import { ANALYSIS_CHANGED_EVENT, STAGE_PAGE, analysisPagePath, nextStage, type AnalysisPage } from "../../utils/analysisProgress";
 import styles from "./analysisProgressBar.module.css";
 
 export interface ProgressStage {
@@ -29,6 +29,7 @@ interface Props {
   beforeNavigate?: () => Promise<boolean>;
   beforeMarkDone?: () => Promise<boolean>;
   disabled?: boolean;
+  nextWhenDone?: { stages: string[]; label: string };
 }
 
 const STATE_ICON = { done: "✓", partial: "◐", todo: "○" };
@@ -37,6 +38,7 @@ const STATE_NAME = { done: "zrobione", partial: "częściowo", todo: "do zrobien
 /** Stages of the text analysis as a row of arrows. A stage worked on elsewhere opens its page at once; one of this page shows the detail and lets the reader mark it. */
 const AnalysisProgressBar = ({
   apiUrl, apiKey, docId, page, refreshKey, editorPath, stageActions, beforeNavigate, beforeMarkDone, disabled = false,
+  nextWhenDone,
 }: Props) => {
   const navigate = useNavigate();
   const [stages, setStages] = React.useState<ProgressStage[]>([]);
@@ -98,6 +100,8 @@ const AnalysisProgressBar = ({
   const own = stages.filter((stage) => STAGE_PAGE[stage.key] === page);
   const current = own.find((stage) => stage.state !== "done") ?? own[0];
   const shown = stages.find((stage) => stage.key === selected);
+  const next = nextWhenDone?.stages.every((key) => stages.some((stage) => stage.key === key && stage.state === "done"))
+    ? nextStage(stages, page) : null;
 
   return (
     <nav aria-label="Postęp analizy tekstu" style={{ marginBottom: 14 }}>
@@ -137,6 +141,9 @@ const AnalysisProgressBar = ({
           </li>
         ))}
       </ol>
+      {next && !disabled && <Link className="button" to={analysisPagePath(STAGE_PAGE[next.key], docId, editorPath)}>
+        Dalej: {nextWhenDone?.label} →
+      </Link>}
       {shown && (
         <div className={styles.details}>
           <strong>{shown.label}</strong>

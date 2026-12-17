@@ -129,6 +129,16 @@ def classify_fragment(
         document_id=document_id,
     )
     candidates, invalid_json = _parse_periods_response(response.response_text)
+    periods, rejected = normalize_periods(candidates)
+    return periods, {
+        "rejected_invalid": rejected,
+        "invalid_json": int(invalid_json),
+        **usage_report(response.usage).as_dict(),
+    }
+
+
+def normalize_periods(candidates: list[dict]) -> tuple[list[dict], int]:
+    """Normalize and deduplicate period candidates in main-period order."""
     periods: list[dict] = []
     seen_labels: set[str] = set()
     rejected = 0
@@ -144,11 +154,7 @@ def classify_fragment(
         periods.append(normalized)
         if len(periods) == MAX_PERIODS_PER_CHAPTER:
             break
-    return periods, {
-        "rejected_invalid": rejected,
-        "invalid_json": int(invalid_json),
-        **usage_report(response.usage).as_dict(),
-    }
+    return periods, rejected
 
 
 def merge_periods(weighted: list[tuple[list[dict], int]]) -> list[dict]:
@@ -267,6 +273,11 @@ def refresh_document_periods(
         result["rows"] = []
         result["kept_previous"] = True
         return result
+    return store_document_periods(session, doc, result, chapter_position=chapter_position)
+
+
+def store_document_periods(session, doc, result: dict, *, chapter_position: int | None = None) -> dict:
+    """Replace stored periods with already classified results."""
     statement = delete(DocumentTimePeriod).where(DocumentTimePeriod.document_id == doc.id)
     if chapter_position is not None:
         statement = statement.where(DocumentTimePeriod.chapter_position == chapter_position)
