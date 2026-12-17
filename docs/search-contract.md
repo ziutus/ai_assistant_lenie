@@ -35,8 +35,9 @@ Implementacja: `backend/library/search_routes.py`.
 - `POST /search/answer` przyjmuje `{question, document_ids, model}` i zwraca akapity z
   `source_ids`, wykorzystane źródła oraz identyfikatory pominiętych dokumentów.
   Na ekranie wyszukiwania domyślnie zaznaczonych jest do pięciu pierwszych źródeł
-  z bieżącej strony. Pole „Użyj jako źródła” przy tytule wyniku pozwala
-  skorygować zaznaczenie po przeczytaniu tytułu i fragmentu. Przyciski zbiorcze
+  z bieżącej strony. Pole „Użyj jako źródła” pojawia się przy tytule od razu
+  po wyświetleniu wyników i pozwala skorygować zaznaczenie po przeczytaniu
+  tytułu i fragmentu. Przyciski zbiorcze
   czyszczą wybór albo uzupełniają go możliwymi wynikami do limitu.
   Opcjonalny próg procentowy
   usuwa z zaznaczenia wyniki poniżej progu i wyniki bez oceny, pozostawiając

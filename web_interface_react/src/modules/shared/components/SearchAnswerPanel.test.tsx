@@ -44,8 +44,8 @@ it("filters and toggles sources on the result cards, then sends only the selecte
       <Search />
     </MemoryRouter>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Odpowiedz na podstawie wyników" }));
   fireEvent.change(await screen.findByLabelText("Model odpowiedzi"), { target: { value: "alternative" } });
+  expect(post).toHaveBeenCalledTimes(1);
   const threshold = screen.getByRole("spinbutton", { name: "Minimalne dopasowanie źródła (%)" });
   const checkbox = (title: string) => screen.getByRole<HTMLInputElement>("checkbox", { name: `Użyj jako źródła: ${title}` });
   const offTopic = checkbox("Nagranie o zabawkach");

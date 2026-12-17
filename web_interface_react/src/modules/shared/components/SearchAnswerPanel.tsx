@@ -38,9 +38,10 @@ export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: S
   const [options, setOptions] = React.useState<ModelOptions | null>(null);
   const [question, setQuestion] = React.useState(initialQuestion);
   const [model, setModel] = React.useState("");
-  const [selected, setSelected] = React.useState<number[]>([]);
+  const [sourceSelection, setSourceSelection] = React.useState<number[] | null>(null);
   const [minimum, setMinimum] = React.useState("");
-  const [loadingModels, setLoadingModels] = React.useState(false);
+  const [modelRequest, setModelRequest] = React.useState(0);
+  const [loadingModels, setLoadingModels] = React.useState(true);
   const [answering, setAnswering] = React.useState(false);
   const [answer, setAnswer] = React.useState<Answer | null>(null);
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);
@@ -48,6 +49,7 @@ export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: S
   const minimumPercent = minimum === "" ? null : Number(minimum);
   const validMinimum = validThreshold(minimumPercent);
   const eligible = sources.filter(source => meetsThreshold(source, minimumPercent));
+  const selected = sourceSelection ?? sources.slice(0, options?.max_sources ?? 0).map(source => source.id);
   const selectedIds = eligible.filter(source => selected.includes(source.id)).map(source => source.id);
   const canGenerate = validMinimum && !answering && question.trim() && model && selectedIds.length > 0;
 
@@ -56,39 +58,44 @@ export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: S
     const threshold = value === "" ? null : Number(value);
     if (threshold != null && validThreshold(threshold)) {
       const allowed = new Set(sources.filter(source => meetsThreshold(source, threshold)).map(source => source.id));
-      setSelected(current => current.filter(id => allowed.has(id)));
+      setSourceSelection(current => (current ?? selected).filter(id => allowed.has(id)));
     }
   };
 
   const selectAll = () => {
     if (!options) return;
-    setSelected([...new Set([...selectedIds, ...eligible.map(source => source.id)])].slice(0, options.max_sources));
+    setSourceSelection([...new Set([...selectedIds, ...eligible.map(source => source.id)])].slice(0, options.max_sources));
   };
 
-  const reportFailure = async (failure: unknown, operation: string, startedAt: number) => {
+  const reportFailure = React.useCallback(async (failure: unknown, operation: string, startedAt: number) => {
     const info = describeRequestError(failure, operation, { startedAt });
     setError(info);
     if (axios.isAxiosError(failure) && !failure.response) {
       const probe = await probeBackend(String(apiUrl ?? ""));
       setError(current => current === info ? { ...info, details: [info.details, ...probe].join("\n") } : current);
     }
-  };
+  }, [apiUrl]);
 
-  const loadModels = async () => {
-    setLoadingModels(true);
-    setError(null);
+  React.useEffect(() => {
+    const controller = new AbortController();
     const startedAt = Date.now();
-    try {
-      const { data } = await axios.get<ModelOptions>(`${apiUrl}/search/answer/models`, { headers, timeout: 20000 });
-      setModel(data.default_model ?? "");
-      setSelected(sources.slice(0, data.max_sources).map(source => source.id));
-      setOptions(data);
-    } catch (failure) {
-      void reportFailure(failure, "Nie udało się pobrać modeli odpowiedzi", startedAt);
-    } finally {
-      setLoadingModels(false);
-    }
-  };
+    const loadModels = async () => {
+      try {
+        const { data } = await axios.get<ModelOptions>(`${apiUrl}/search/answer/models`, {
+          headers: { "x-api-key": apiKey }, signal: controller.signal, timeout: 35000,
+        });
+        if (controller.signal.aborted) return;
+        setModel(data.default_model ?? "");
+        setOptions(data);
+      } catch (failure) {
+        if (!controller.signal.aborted) void reportFailure(failure, "Nie udało się pobrać modeli odpowiedzi", startedAt);
+      } finally {
+        if (!controller.signal.aborted) setLoadingModels(false);
+      }
+    };
+    void loadModels();
+    return () => controller.abort();
+  }, [apiUrl, apiKey, modelRequest, reportFailure]);
 
   const generate = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -116,28 +123,34 @@ export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: S
   const modelLabels = new Map(options?.models.map(option => [option.id, option.label]));
   const getSourceSelection: GetSearchSourceSelection = documentId => {
     const source = sources.find(item => item.id === documentId);
-    if (!source || !options) return undefined;
+    if (!source) return undefined;
     const checked = selectedIds.includes(documentId);
     const matches = meetsThreshold(source, minimumPercent);
-    const limitReached = !checked && selectedIds.length >= options.max_sources;
+    const limitReached = options != null && !checked && selectedIds.length >= options.max_sources;
     const unavailableReason = validMinimum && !matches
       ? (source.matchPercent == null ? "Brak oceny dopasowania" : "Poniżej progu")
       : limitReached ? "Osiągnięto limit źródeł" : null;
     return {
       checked,
-      disabled: answering || !validMinimum || !matches || limitReached,
+      disabled: !options || answering || !validMinimum || !matches || limitReached,
       unavailableReason,
-      onChange: () => setSelected(current => checked
-        ? current.filter(id => id !== documentId)
-        : [...current, documentId]),
+      onChange: () => setSourceSelection(current => checked
+        ? (current ?? selected).filter(id => id !== documentId)
+        : [...(current ?? selected), documentId]),
     };
   };
 
   const panel = (
     <section aria-label="Odpowiedź na podstawie wyników" style={{ maxWidth: 1050, margin: "16px 0" }}>
-      {!options && (
-        <button type="button" className="button" disabled={loadingModels} onClick={() => void loadModels()}>
-          {loadingModels ? "Pobieranie modeli…" : "Odpowiedz na podstawie wyników"}
+      <h3>Odpowiedz na podstawie wyników</h3>
+      {loadingModels && <p role="status">Pobieranie modeli odpowiedzi…</p>}
+      {!options && !loadingModels && (
+        <button type="button" className="button" onClick={() => {
+          setLoadingModels(true);
+          setError(null);
+          setModelRequest(current => current + 1);
+        }}>
+          Ponów pobieranie modeli
         </button>
       )}
       {options && (
@@ -179,7 +192,7 @@ export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: S
               title={eligible.length > options.max_sources ? `Zaznaczenie do ${options.max_sources} źródeł` : undefined}>
               Zaznacz wszystkie
             </button>
-            <button type="button" className="button" onClick={() => setSelected([])}
+            <button type="button" className="button" onClick={() => setSourceSelection([])}
               disabled={answering || !selected.length}>
               Odznacz wszystkie
             </button>
@@ -217,5 +230,5 @@ export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: S
       )}
     </section>
   );
-  return <>{panel}{renderResults(options ? getSourceSelection : undefined)}</>;
+  return <>{panel}{renderResults(getSourceSelection)}</>;
 }

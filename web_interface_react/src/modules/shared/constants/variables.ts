@@ -1,1 +1,1 @@
-export const lenie_version = "0.3.17.14";
+export { version as lenie_version } from "../../../../package.json";
