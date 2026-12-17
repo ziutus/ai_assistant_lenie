@@ -37,6 +37,7 @@ import Organizations from "./modules/shared/pages/organizations";
 import ToolRecommendations from "./modules/shared/pages/toolRecommendations";
 import Tools from "./modules/shared/pages/tools";
 import Sources from "./modules/shared/pages/sources";
+import YoutubeAdd from "./modules/shared/pages/youtubeAdd";
 import Contacts from "./modules/shared/pages/contacts";
 import Topics, { TopicDetail } from "./modules/shared/pages/topics";
 import ContactDuplicates from "./modules/shared/pages/contactDuplicates";
@@ -109,7 +110,8 @@ function App() {
                   <Route path="/link/:id?" element={<DocumentEditorWithGroups><Link /></DocumentEditorWithGroups>} />
                   <Route path="/movie/:id?" element={<DocumentEditorWithGroups><Movie /></DocumentEditorWithGroups>} />
                   <Route path="/movie/:id/content" element={<Movie key="movie-content" content />} />
-                  <Route path="/youtube/:id?" element={<DocumentEditorWithGroups><Youtube /></DocumentEditorWithGroups>} />
+                  <Route path="/youtube" element={<YoutubeAdd />} />
+                  <Route path="/youtube/:id" element={<DocumentEditorWithGroups><Youtube /></DocumentEditorWithGroups>} />
                   <Route path="/youtube/:id/content" element={<Youtube key="youtube-content" content />} />
                   <Route path="/email/:id?" element={<DocumentEditorWithGroups><Email /></DocumentEditorWithGroups>} />
                   <Route path="/email/:id/content" element={<Email key="email-content" content />} />
