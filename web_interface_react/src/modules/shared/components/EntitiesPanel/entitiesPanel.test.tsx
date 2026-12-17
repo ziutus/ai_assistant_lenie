@@ -97,6 +97,7 @@ it("puts both cited sources from document 11346 under a single heading and keeps
   const organizationQuote = "Za operację obwiniono jednostkę o nazwie Centrum 16, która miała stać także za podobnym atakiem w Polsce w grudniu 2025 r.";
   const personQuote = "Rob Magowan powiedział stacji Sky News: - Rosja, Chiny, Iran i Korea Północna stanowią zagrożenie dla naszego stylu życia i prowadzą operacje w cyberprzestrzeni.";
   const source = { role: "cited", review_status: "auto_accepted", extraction_method: "ner_context_rule" };
+  const groups = { orgName: [{ id: 3, text: "Centrum 16", count: 1, organization_id: 2757, information_source_id: 475 }] };
   vi.mocked(axios.get).mockImplementation(async (url) => {
     if (url.endsWith("/information_sources")) return { data: { entries: [
       { ...source, id: 1673, source_id: 475, canonical_name: "Centrum 16", source_type: "organization",
@@ -104,9 +105,8 @@ it("puts both cited sources from document 11346 under a single heading and keeps
       { ...source, id: 1674, source_id: 476, canonical_name: "Rob Magowan", source_type: "person",
         organization_id: null, evidence_excerpt: personQuote },
     ] } };
-    return { data: url.endsWith("enrichment_job") ? { job: null } : { entities: {} } };
+    return { data: url.endsWith("enrichment_job") ? { job: null } : { entities: groups } };
   });
-  const groups = { orgName: [{ id: 3, text: "Centrum 16", count: 1, organization_id: 2757, information_source_id: 475 }] };
   render(<MemoryRouter><EntitiesPanel docId={11346} chapterRenderer={(renderGroups) =>
     renderGroups(groups, { position: 0, wholeDocument: true }, {
       text: `${organizationQuote} Gen. ${personQuote}`, refreshKey: 0,
