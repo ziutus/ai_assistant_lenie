@@ -25,3 +25,9 @@ it.each([
 it("gives the wording to highlight, not the whole sentence", () => {
   expect(anonymousSourcePhrases("Dwoje z tych anonimowych urzędników stwierdziło to.")).toEqual(["anonimowych urzędników"]);
 });
+
+it("finds the unnamed informant cited by the newspaper in document 11345", () => {
+  const sentence = "Według jednego ze źródeł gazety Holandia jest prawdopodobnie drugim najważniejszym uczestnikiem sieci.";
+  expect(anonymousSourceSentences(sentence)).toEqual([sentence]);
+  expect(anonymousSourcePhrases(sentence)).toEqual(["Według jednego ze źródeł gazety"]);
+});
