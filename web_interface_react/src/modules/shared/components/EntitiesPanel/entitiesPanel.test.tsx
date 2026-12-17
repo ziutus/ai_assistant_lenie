@@ -116,6 +116,13 @@ it("puts both cited sources from document 11346 under a single heading and keeps
   expect(screen.getAllByText(/Źródła cytowane/)).toHaveLength(1);
   const panel = within(screen.getByLabelText("Źródła informacji rozdziału"));
   expect(panel.getByText("Rob Magowan")).toBeTruthy();
+  for (const action of [/Zatwierdź/, /Odrzuć/, /Edytuj/]) {
+    expect(panel.queryByRole("button", { name: action })).toBeNull();
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Edytuj" }));
+  expect(panel.getAllByRole("button", { name: /Zatwierdź/ })).toHaveLength(2);
+  expect(panel.getAllByRole("button", { name: /Odrzuć/ })).toHaveLength(2);
+  expect(panel.getByRole("button", { name: /Edytuj/ })).toBeTruthy();
   const organization = panel.getByRole("button", { name: "Centrum 16" });
   fireEvent.click(organization);
   expect(panel.getByRole("menuitem", { name: /Dane źródła/ })).toBeTruthy();

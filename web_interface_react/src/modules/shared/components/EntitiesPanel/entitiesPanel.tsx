@@ -2247,7 +2247,7 @@ const EntitiesPanel = ({
           actions={editMode ? editActions("persName") : undefined} />
         {chapterSources && docId ? (
           <ChapterSourcesPanel apiUrl={apiUrl} apiKey={apiKey ?? ""} docId={docId}
-            chapterText={chapterSources.text} refreshKey={chapterSources.refreshKey}
+            chapterText={chapterSources.text} refreshKey={chapterSources.refreshKey} editMode={editMode}
             organizationSourceIds={citedOrganizations.map((item) => item.information_source_id).filter((id) => id != null)}
             renderOrganization={(sourceId) => {
               const item = citedOrganizations.find((candidate) => candidate.information_source_id === sourceId);
