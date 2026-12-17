@@ -74,6 +74,13 @@ poprawkę kodu i drugie wdrożenie; wcześniejszy PR oszczędza ten drugi obieg.
 
 ## Dostęp do NAS i wdrożenia
 
+- **Odczyt API NAS z Codexa na Windows.** Jeśli `GET` do `http://192.168.200.7:5055`
+  w sandboxie kończy się błędem połączenia, ponów to samo żądanie raz z opcją
+  `sandbox_permissions: "require_escalated"`, jeśli profil sesji na to pozwala.
+  Użyj klucza z bieżącej sesji w nagłówku `x-api-key` zgodnie z instrukcją skilla.
+  Uprawnienie narzędzia do połączenia z LAN jest odrębne od zgody na zmianę danych.
+  Jeśli odczyt nadal się nie uda, podaj konkretny wynik: odmowę uprawnień,
+  błąd połączenia albo kod HTTP. Sam błąd połączenia w sandboxie nie potwierdza awarii NAS.
 - SSH do NAS: zawsze użytkownik `admin` (`ssh admin@192.168.200.7`). Gołe
   `ssh 192.168.200.7` bez wpisu w `~/.ssh/config` łączy się jako lokalny
   użytkownik Windows i jest odrzucane. Zalecany wpis:

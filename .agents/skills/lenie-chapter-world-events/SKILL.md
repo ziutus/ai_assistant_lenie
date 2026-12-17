@@ -20,8 +20,10 @@ which countries does it concern. A stored proposal, when one exists, is only a h
 
 Use `LENIE_API_KEY` from the agent environment with the `x-api-key` header.
 Base URL: `http://192.168.200.7:5055`. Never print keys or write them into files.
-If the key is missing, ask the user to configure it and stop. If the NAS is unreachable, report that and stop;
-retry at most once. Use REST only, never SQL. Send JSON bodies as UTF-8 bytes (Polish letters).
+If the key is missing, ask the user to configure it and stop. If a NAS API `GET` fails to connect
+from the Windows Codex sandbox, follow the retry rule under “Dostęp do NAS i wdrożenia” in `AGENTS.md`.
+Retry at most once and report the specific failure if the request still fails.
+Use REST only, never SQL. Send JSON bodies as UTF-8 bytes (Polish letters).
 
 ```powershell
 $headers = @{ 'x-api-key' = $env:LENIE_API_KEY }
