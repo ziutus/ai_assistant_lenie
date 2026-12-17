@@ -7,6 +7,7 @@ import Input from '../components/Input/input';
 import Select from '../components/Select/select';
 import { SearchInterpretationPanel } from '../components/SearchInterpretationPanel';
 import { SearchCriteriaEditor } from '../components/SearchCriteriaEditor';
+import { SearchAnswerPanel } from '../components/SearchAnswerPanel';
 import { type SearchInterpretation, useSearch } from '../hooks/useSearch';
 import { SEARCH_FILTER_KEYS, emptySearchCriteria, explicitSearchParams, parseExplicitCriteria } from '../utils/searchCriteria';
 
@@ -138,6 +139,12 @@ const Search = () => {
 
   const pageSize = Number(formik.values.searchLimit);
   const currentPage = Math.floor(pageOffset / pageSize) + 1;
+  const answerQuestion = submittedQuery || searchResponse?.interpretation.query || '';
+  const answerSources = Array.from(new Map<number, { id: number; title: string }>(
+    (results ?? []).filter(item => Number.isInteger(item.document_id)).map(item => [
+      item.document_id, { id: item.document_id, title: item.title || `Dokument ${item.document_id}` },
+    ]),
+  ).values());
   // The hybrid search API deliberately returns a `has_more` sentinel instead
   // of a total: calculating an exact total would require ranking every
   // embedding. Pages already reached are therefore always available here and
@@ -367,6 +374,9 @@ const Search = () => {
             </span>
           )}
         </div>
+      )}
+      {!isLoading && !isError && answerSources.length > 0 && (
+        <SearchAnswerPanel initialQuestion={answerQuestion} sources={answerSources} />
       )}
       {results && !isLoading && (
         <div style={{ margin: '18px 0 10px', color: '#64748b', fontSize: '.85rem' }}>

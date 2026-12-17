@@ -31,6 +31,16 @@ Implementacja: `backend/library/search_routes.py`.
   interpretacja, wyniki, paginacja. To jedyny endpoint wyszukiwania (`/website_similar` usunięty).
 - `POST /search/<search_id>/feedback` — `correct` / `partially_correct` / `incorrect`,
   komentarz i opcjonalny poprawiony obiekt zapytania.
+- `GET /search/answer/models` zwraca modele odpowiedzi, model domyślny i limit źródeł.
+- `POST /search/answer` przyjmuje `{question, document_ids, model}` i zwraca akapity z
+  `source_ids`, wykorzystane źródła oraz identyfikatory pominiętych dokumentów.
+  Na ekranie wyszukiwania domyślnie zaznaczonych jest do pięciu pierwszych źródeł
+  z bieżącej strony. Czytelnik może zmienić zaznaczenie, pytanie i model.
+  Backend pobiera tekst dokumentów, wybiera fragmenty dłuższych tekstów i sprawdza,
+  czy odwołania wskazują przekazane źródła. Modele oznaczone jako zewnętrzne
+  otrzymują wyłącznie dokumenty bez oznaczenia prywatności. Odpowiedź nie jest
+  zapisywana w bibliotece, a dziennik użycia modelu przechowuje metryki wywołania
+  bez pytania i fragmentów.
 
 Przykład: „niewolnictwo w afryce miedzy od konca II wojny swiatowej" →
 `query: "niewolnictwo w Afryce"`, `subject_period_start_year: 1945`,

@@ -28,6 +28,7 @@ _TASKS = {
     "transcript_spellcheck",  # speech-to-text slips found by the dictionary (library/transcript_spellcheck.py)
     "entity_research",  # person name and description from pasted source material
     "chapter_analysis",  # tone, historical period and dated events of one chapter (library/chapter_analysis_model.py)
+    "search_answer",
 }
 
 # Tasks whose answer must be structured JSON: models that cannot honour a JSON-schema ``response_format`` are not
