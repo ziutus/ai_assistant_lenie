@@ -1081,6 +1081,17 @@ it("runs all analyses with one request per content chapter and reports the model
   ]);
 });
 
+it("does not count an incomplete combined response as a finished chapter", async () => {
+  vi.stubGlobal("confirm", vi.fn(() => true));
+  vi.mocked(axios.post).mockResolvedValue({
+    data: { llm_calls: 1, events_found: 0, geopolitics_proposed: 0, incomplete: ["events"], warnings: [] },
+  });
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Uruchom wszystkie analizy" }));
+  expect(await screen.findByText(/gotowe rozdziały 0 z 2.*do ponowienia: wydarzenia/)).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Dalej: Chunki i embeddingi/ })).toBeNull();
+});
+
 it("detects offices of one chapter from the chapter button bar", async () => {
   vi.mocked(axios.post).mockResolvedValue({ data: { status: "success", items: [], warnings: [] } });
   await open();

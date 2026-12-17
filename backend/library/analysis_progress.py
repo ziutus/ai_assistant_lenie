@@ -3,7 +3,7 @@
 Every stage is derived from data the stage itself leaves behind (headings, rows, LLM usage log). Some work leaves no
 trace (moving sentences between chapters) or may legitimately find nothing (events, periods), so the reader can also
 mark any stage as done; the mark is stored in ``documents.analysis_progress_marks`` (``{stage: ISO time}``). The same
-column keeps ``offices_checked`` (chapter positions): office detection uses no model, so it leaves no other trace.
+column keeps chapter positions for office detection and the outcomes of each section of a shared analysis.
 """
 
 import re
@@ -63,6 +63,7 @@ def _cleanup_state(doc: Document) -> tuple[str, str]:
     return "partial", "tekst pobrany, niezatwierdzony"
 
 _OFFICES_CHECKED = "offices_checked"
+_COMBINED_CHECKS = "combined_checks"
 
 # Same list as the reader's readiness checklist (chunk_review_routes._READINESS_OPEN_CHUNK_STATUSES).
 _OPEN_CHUNK_STATUSES = ("pending", "needs_reanalysis", "split_requested", "split")
@@ -141,9 +142,26 @@ def _ner_state(doc: Document) -> tuple[str, str]:
     return "todo", "nie sprawdzono"
 
 
-def _chapter_stage_state(session, doc_id: int, stage: str, content: set[int]) -> tuple[str, str]:
+def _checked_chapters(doc: Document, stage: str, content: set[int]) -> tuple[set[int], set[int]]:
+    checks = (doc.analysis_progress_marks or {}).get(_COMBINED_CHECKS, {}).get(stage, {})
+    expected = content or {0}
+    complete = {position for position in expected if checks.get(str(position)) is True}
+    retry = {position for position in expected if checks.get(str(position)) is False}
+    return complete, retry
+
+
+def _chapter_stage_state(session, doc: Document, stage: str, content: set[int]) -> tuple[str, str]:
     model, operation = _CHAPTER_STAGES[stage]
-    positions = set(session.scalars(select(model.chapter_position).where(model.document_id == doc_id).distinct()))
+    complete, retry = _checked_chapters(doc, stage, content)
+    if retry:
+        return "partial", f"rozdziały do ponowienia: {', '.join(map(str, sorted(retry)))}"
+    positions = set(session.scalars(select(model.chapter_position).where(model.document_id == doc.id).distinct()))
+    if complete:
+        expected = content or {0}
+        checked = len((positions | complete) & expected)
+        if checked == len(expected):
+            return "done", f"sprawdzone rozdziały: {checked} z {len(expected)}"
+        return "partial", f"sprawdzone rozdziały: {checked} z {len(expected)}"
     if positions and not content:
         return "done", "są wyniki dla całego tekstu"
     covered = len(positions & content)
@@ -152,7 +170,7 @@ def _chapter_stage_state(session, doc_id: int, stage: str, content: set[int]) ->
     if positions:
         return "partial", f"wyniki w {covered} z {len(content)} rozdziałów"
     ran = session.scalar(
-        select(LlmUsageLog.id).where(LlmUsageLog.document_id == doc_id, LlmUsageLog.operation == operation).limit(1)
+        select(LlmUsageLog.id).where(LlmUsageLog.document_id == doc.id, LlmUsageLog.operation == operation).limit(1)
     )
     if ran is not None:
         return "partial", "uruchomione, brak zapisanych wyników"
@@ -172,15 +190,22 @@ def _offices_state(session, doc: Document, content: set[int]) -> tuple[str, str]
     return "done" if covered == len(content) else "partial", f"sprawdzone rozdziały: {covered} z {len(content)}"
 
 
-def _geopolitics_state(session, doc_id: int) -> tuple[str, str]:
+def _geopolitics_state(session, doc: Document, content: set[int]) -> tuple[str, str]:
+    complete, retry = _checked_chapters(doc, "geopolitics", content)
+    if retry:
+        return "partial", f"rozdziały do ponowienia: {', '.join(map(str, sorted(retry)))}"
+    if complete:
+        expected = content or {0}
+        state = "done" if complete == expected else "partial"
+        return state, f"sprawdzone rozdziały: {len(complete)} z {len(expected)}"
     sources = session.scalar(
-        select(func.count()).select_from(GeoEventSource).where(GeoEventSource.document_id == doc_id)
+        select(func.count()).select_from(GeoEventSource).where(GeoEventSource.document_id == doc.id)
     )
     if sources:
         return "done", f"fragmentów przy wydarzeniach: {sources}"
     ran = session.scalar(
         select(LlmUsageLog.id)
-        .where(LlmUsageLog.document_id == doc_id, LlmUsageLog.operation == "geopolitics_event_extraction",
+        .where(LlmUsageLog.document_id == doc.id, LlmUsageLog.operation == "geopolitics_event_extraction",
                LlmUsageLog.success.is_(True))
         .limit(1)
     )
@@ -265,9 +290,9 @@ def analysis_progress(session, doc: Document) -> list[dict]:
         "spellcheck": _spellcheck_state(session, doc.id),
         "countries": _countries_state(session, doc),
         "ner": _ner_state(doc),
-        **{stage: _chapter_stage_state(session, doc.id, stage, content) for stage in _CHAPTER_STAGES},
+        **{stage: _chapter_stage_state(session, doc, stage, content) for stage in _CHAPTER_STAGES},
         "offices": _offices_state(session, doc, content),
-        "geopolitics": _geopolitics_state(session, doc.id),
+        "geopolitics": _geopolitics_state(session, doc, content),
         **_chunk_stages(session, doc.id),
     }
     blocked = _blocked_reasons(text)
@@ -301,6 +326,16 @@ def record_offices_check(doc: Document, position: int) -> None:
     """Remember that offices were looked for in a chapter, also when none were found."""
     marks = dict(doc.analysis_progress_marks or {})
     marks[_OFFICES_CHECKED] = sorted({*marks.get(_OFFICES_CHECKED, []), position})
+    doc.analysis_progress_marks = marks
+
+
+def record_combined_checks(doc: Document, position: int, checks: dict[str, bool]) -> None:
+    """Keep automatic outcomes distinct from manual completion marks and earlier stored proposals."""
+    marks = dict(doc.analysis_progress_marks or {})
+    combined = dict(marks.get(_COMBINED_CHECKS, {}))
+    for stage, complete in checks.items():
+        combined[stage] = {**combined.get(stage, {}), str(position): complete}
+    marks[_COMBINED_CHECKS] = combined
     doc.analysis_progress_marks = marks
 
 

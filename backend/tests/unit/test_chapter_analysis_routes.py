@@ -56,6 +56,7 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
     session.get.side_effect = None
     session.get.return_value = doc
     monkeypatch.setattr(cam, "default_model", lambda _: "bielik")
+    monkeypatch.setattr(llm_model_registry, "model_details", lambda *_: {"supports_structured_outputs": True})
     monkeypatch.setattr(combined.geo, "analysis_input", lambda *_: (doc.text, ["polska", "czechy"]))
     template = combined.prompt_templates.builtin(combined.prompt_templates.TASK_GEOPOLITICS, combined.geo.VARIANT)
     monkeypatch.setattr(combined.prompt_templates, "get_active", lambda *_: template)
@@ -85,6 +86,9 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
     ask.assert_called_once()
     assert ask.call_args.args[0].count(doc.text) == 1
     assert ask.call_args.kwargs["model"] == "bielik"
+    schema = ask.call_args.kwargs["response_format"]["json_schema"]["schema"]
+    assert set(schema["required"]) == {"tone", "periods", "events", "geopolitics"}
+    assert doc.analysis_progress_marks["combined_checks"]["events"] == {"0": valid_events}
     assert actions == [
         "tone", "periods", *(["events"] if valid_events else []), "geopolitics", "offices", "office check",
     ]

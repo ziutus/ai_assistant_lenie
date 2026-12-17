@@ -860,6 +860,11 @@ const NerChapters = () => {
       </div>
       {id && hasAnalysisBar(doc?.document_type) &&
         <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath} page="ner"
+          nextWhenDone={{
+            stages: ["time_periods", "events", "tones", "offices", "geopolitics"],
+            label: "Chunki i embeddingi",
+          }}
+          disabled={detectionBusy}
           refreshKey={`${version}|${sectionsVersion}|${panelKey}|${panelBusy}|${eventsBusyFor}|${paragraphizing}`} />}
       {chaptered && <div style={{ fontSize: "0.85em", color: "#64748b", marginBottom: 10 }}>
         Encje są zapisane dla całego dokumentu: poprawka (nazwa, usunięcie, wykluczenie, scalenie) dotyczy wszystkich

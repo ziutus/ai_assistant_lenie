@@ -60,6 +60,7 @@ export interface AnalysisResult {
   scope: AnalysisScope;
   note: string;
   error: RequestErrorInfo | null;
+  incomplete?: boolean;
 }
 
 // After this many failures in a row the rest is not tried: the backend or the model is evidently unavailable.
@@ -102,6 +103,7 @@ export function useChapterAnalyses(
     let found = 0;
     let llmCalls = 0;
     let geopoliticalProposals = 0;
+    let incompleteChapters = 0;
     const failed: number[] = [];
     const warnings: string[] = [];
     let error: RequestErrorInfo | null = null;
@@ -128,7 +130,10 @@ export function useChapterAnalyses(
           llmCalls += data.llm_calls;
           geopoliticalProposals += data.geopolitics_proposed;
           const incomplete = (data.incomplete as string[]).map((name) => combinedSectionLabels[name] ?? name);
-          if (incomplete.length) warnings.push(`Rozdział ${position}. Do ponowienia: ${incomplete.join(", ")}.`);
+          if (incomplete.length) {
+            incompleteChapters += 1;
+            warnings.push(`${position === 0 ? "Cały tekst" : `Rozdział ${position}`} — do ponowienia: ${incomplete.join(", ")}.`);
+          }
           if (data.fragments_skipped) warnings.push(`Rozdział ${position}. Pominięte fragmenty: ${data.fragments_skipped}.`);
           warnings.push(...data.warnings);
         }
@@ -145,7 +150,7 @@ export function useChapterAnalyses(
     if (current.current !== token) return;
     current.current = null;
     setRunning(null);
-    const parts = [`${definition.operation}: gotowe rozdziały ${succeeded} z ${positions.length}`];
+    const parts = [`${definition.operation}: gotowe rozdziały ${succeeded - incompleteChapters} z ${positions.length}`];
     if (kind === "events") parts.push(`znalezione wydarzenia: ${found}`);
     if (kind === "offices") parts.push(`stanowiska: ${found}`);
     if (kind === "combined") {
@@ -155,7 +160,7 @@ export function useChapterAnalyses(
     if (unreadable) parts.push(`nieczytelna odpowiedź modelu (poprzedni wynik bez zmian): ${unreadable}`);
     if (failed.length) parts.push(`błąd w rozdziałach: ${failed.join(", ")}`);
     if (token.cancelled) parts.push("przerwano na życzenie");
-    setResult({ scope, error, note: [`${parts.join("; ")}.`, ...warnings].join(" ") });
+    setResult({ scope, error, incomplete: incompleteChapters > 0, note: [`${parts.join("; ")}.`, ...warnings].join(" ") });
     if (succeeded > 0) {
       onChanged(kind);
       window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
@@ -171,7 +176,8 @@ export function useChapterAnalyses(
 export const AnalysisOutcome = ({ result, scope }: { result: AnalysisResult | null; scope: AnalysisScope }) => (
   result && result.scope === scope ? (
     <>
-      <p role="status" style={{ color: result.error ? "#92400e" : "#166534", margin: "4px 0", fontSize: "0.85em" }}>
+      <p role="status" style={{ color: result.error || result.incomplete ? "#92400e" : "#166534",
+        margin: "4px 0", fontSize: "0.85em" }}>
         {result.note}
       </p>
       {result.error && (

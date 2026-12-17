@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import axios from "axios";
 import { afterEach, expect, test, vi } from "vitest";
 import AnalysisProgressBar from "./analysisProgressBar";
-import type { AnalysisPage } from "../../utils/analysisProgress";
+import { ANALYSIS_CHANGED_EVENT, type AnalysisPage } from "../../utils/analysisProgress";
 
 vi.mock("axios");
 const mocked = vi.mocked(axios, true);
@@ -26,6 +26,23 @@ function renderBar(page: AnalysisPage, editorPath?: string) {
       <Routes><Route path="*" element={<Where />} /></Routes>
     </MemoryRouter>);
 }
+
+test("shows the chunks and embeddings link once all required analyses are complete", async () => {
+  const keys = ["time_periods", "events", "tones", "offices", "geopolitics"];
+  const progress = (events: "partial" | "done") => ({ data: { stages: [
+    ...keys.map((key) => stage(key, key, key === "events" ? events : "done")),
+    stage("chunks", "Chunki", "todo"),
+  ] } });
+  mocked.get.mockResolvedValueOnce(progress("partial")).mockResolvedValue(progress("done"));
+  render(<MemoryRouter><AnalysisProgressBar apiUrl="http://api" apiKey="k" docId="5" page="ner"
+    nextWhenDone={{ stages: keys, label: "Chunki i embeddingi" }} /></MemoryRouter>);
+  await screen.findByRole("button", { name: "events: częściowo" });
+  expect(screen.queryByRole("link", { name: /Dalej: Chunki i embeddingi/ })).toBeNull();
+
+  fireEvent(window, new Event(ANALYSIS_CHANGED_EVENT));
+  const next = await screen.findByRole("link", { name: /Dalej: Chunki i embeddingi/ });
+  expect(next.getAttribute("href")).toBe("/chunks/5");
+});
 
 test("shows the stages, highlights the stage of the page and marks it by hand", async () => {
   mocked.get.mockResolvedValue({ data: { stages: [
