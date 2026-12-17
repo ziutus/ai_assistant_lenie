@@ -1,13 +1,15 @@
-"""Contextual LLM verification of ambiguous one-word person candidates."""
+"""Contextual verification of person candidates and explicitly named media."""
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 
 from library.article_tagging import DEFAULT_TAGGING_MODEL
 from library.config_loader import load_config
 from library.llm_parallel import map_llm_calls
+from library.org_descriptors import identity_variants
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +25,25 @@ UNCERTAIN = "uncertain"
 HIGH = "high"
 VALID_CLASSES = {PERSON, NOT_PERSON, UNCERTAIN}
 VALID_CONFIDENCES = {HIGH, "medium", "low"}
+
+_MEDIA_TITLE = re.compile(
+    r'\b(?:dziennik|gazet[ayę]|agencj[aię])[^\S\n]+(?:"([^"\n]+)"|„([^”\n]+)”|“([^”\n]+)”)',
+    re.IGNORECASE,
+)
+
+
+def explicit_media_candidates(groups, text):
+    """Yield person groups whose surface is explicitly introduced as a quoted media title."""
+    titles = {
+        " ".join(next(value for value in match.groups() if value is not None).split()).casefold()
+        for match in _MEDIA_TITLE.finditer(text)
+    }
+    for (entity_type, name), group in groups.items():
+        if entity_type != "persName" or len(name.split()) < 2 or group.get("manual") or group.get("pseudonym"):
+            continue
+        forms = {" ".join(value.split()).casefold() for value in (identity_variants(group) or [name])}
+        if forms & titles:
+            yield name
 
 _RESPONSE_SCHEMA = {
     "type": "json_schema",

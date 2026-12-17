@@ -1423,6 +1423,22 @@ class TestBareStany:
         assert groups == before
 
 
+@pytest.mark.parametrize("text,label", [
+    ('Operację ujawnił holenderski dziennik "De Volkskrant".', "orgName"),
+    ('Operację ujawnił informator "De Volkskrant".', "persName"),
+])
+def test_quoted_media_title_is_retyped_before_org_resolution(text, label):
+    name = "De Volkskrant"
+    session = _session_with_exclusions([])
+    organization = MagicMock(id=42, canonical_name=name)
+    with patch("library.entity_service.extract_entities", return_value=[
+        {"text": name, "lemma": name, "label": "persName"},
+    ]), patch("library.entity_service.resolve_or_create", return_value=(organization, "canonical_matched")):
+        rows = refresh_document_entities(session, 11345, text)
+
+    assert [(row.entity_type, row.entity_text, row.mention_count) for row in rows] == [(label, name, 1)]
+
+
 @pytest.mark.parametrize("existing_person", [False, True])
 def test_org_person_conversion_before_registry(existing_person):
     import json

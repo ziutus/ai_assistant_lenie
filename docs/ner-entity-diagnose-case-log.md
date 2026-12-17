@@ -1509,3 +1509,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** `person_mention_gazetteer.restore_sisi_mentions()` dopasowuje pełną formę w oknie NER, zastępuje fragmenty mieszczące się w tej wzmiance i zachowuje samodzielne wystąpienia „Sisi”.
 - **Test regresyjny:** `tests/unit/test_ner_client.py`.
 - **Status:** odtworzono podział w spaCy na rozdziale 6 dokumentu. Poprawkę obejmuje test regresyjny.
+
+### E114 — MIVD jako dwie organizacje, odmieniona SWW i dziennik jako osoba (dok. #11345, 2026-12-17)
+
+- **Typ encji:** `orgName`, `persName`.
+- **Kategoria:** opis i skrót jako osobne organizacje, odmieniona nazwa kanoniczna, medium błędnie rozpoznane jako osoba.
+- **Zdania źródłowe:** „Istotną rolę mają odgrywać holenderski wywiad wojskowy MIVD oraz Dowództwo Cybernetyczne (Defensie Cyber Commando).” „Były oficer Służby Wywiadu Wojskowego odnosi się w ten sposób do doniesień o operacji "Legoland", która ma być tajną siecią współpracy europejskich służb wywiadowczych przeciwko Rosji.” „Operację ujawnił holenderski dziennik "De Volkskrant".”
+- **Przyczyna źródłowa:** reguła krajowa wycięła tylko „holenderski wywiad”, rejestr SWW przejął dopełniacz, a klasyfikator osób ominął dwuwyrazowy tytuł. W audycie #31950 kandydatem był tylko „Korowaj”. Audyt #31955 potwierdził znaczenie skrótu MIVD.
+- **Poprawka:** `country_institutions` liczy opis ze skrótem jako jedną wzmiankę. Kontrola tytułu w cudzysłowie po „dziennik”, „gazeta” lub „agencja” przenosi grupę do organizacji. Naprawa rejestru korzysta z dokładnych korekt NER.
+- **Test regresyjny:** `tests/unit/test_country_institutions.py`, `tests/unit/test_entity_service.py`, `tests/unit/test_ner_corrections.py`.
+- **Status:** diagnoza potwierdzona na NAS, poprawka objęta testami regresyjnymi.

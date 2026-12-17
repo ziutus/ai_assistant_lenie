@@ -884,6 +884,9 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         _apply_org_short_names(groups, text, getattr(doc, "title", None) or "", document_id)
         _apply_org_descriptors(groups, text, getattr(doc, "title", None) or "", document_id)
         _apply_common_word_media(groups, text, getattr(doc, "title", None) or "", document_id)
+        from library.country_institutions import fold_mivd_mentions
+
+        fold_mivd_mentions(groups, scoped_text)
         if merged_orgs:
             logger.info("NER compound organization names merged %d groups for doc %s", len(merged_orgs), document_id)
 
@@ -974,7 +977,21 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # spaCy occasionally labels a capitalized common noun as persName. Verify
         # only ambiguous one-word candidates with cheap, batched Bielik calls.
         # Fail open: malformed/unavailable LLM results leave entities untouched.
-        from library.person_context_classifier import classify_single_word_person_candidates
+        from library.person_context_classifier import classify_single_word_person_candidates, explicit_media_candidates
+
+        for name in list(explicit_media_candidates(groups, scoped_text)):
+            person_key = ("persName", name)
+            org_key = ("orgName", name)
+            person_group = groups[person_key]
+            if is_excluded(exclusions, "orgName", name, getattr(doc, "byline", None),
+                           raw_terms=identity_variants(person_group), document_id=document_id):
+                continue
+            groups.pop(person_key)
+            target = groups.setdefault(org_key, person_group)
+            if target is not person_group:
+                target["count"] += person_group["count"]
+                target["variants"] = list(dict.fromkeys([*target["variants"], *person_group["variants"]]))
+            target["explicit_media"] = True
 
         classifications = classify_single_word_person_candidates(
             text,
