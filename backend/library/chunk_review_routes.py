@@ -35,7 +35,7 @@ import uuid
 from collections import Counter
 from datetime import date, datetime
 
-from flask import Blueprint, jsonify, request, abort, g
+from flask import Blueprint, jsonify, request, abort
 from sqlalchemy import func, or_, select, text as sa_text, update as sa_update
 
 from library.db.engine import get_scoped_session
@@ -2586,6 +2586,8 @@ def document_chapter_detect_time_period(doc_id: int, position: int):
 @bp.route("/document/<int:doc_id>/chapter/<int:position>/analyse_all", methods=["POST"])
 def document_chapter_analyse_all(doc_id: int, position: int):
     """Run all five document analyses for one NER editor chapter."""
+    from flask import g
+
     from library.chapter_analysis_model import default_model
     from library.combined_chapter_analysis import analyse_chapter
     from library.document_busy import DocumentBusy, busy_response, claim_document
