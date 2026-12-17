@@ -15,6 +15,7 @@ interface FormButtonsProps {
   handleDeleteDocumentNext?: (values: any) => void;
   saveOnly?: boolean;
   afterSaveButton?: React.ReactNode;
+  saveLabel?: string;
 }
 
 const FormButtons = ({
@@ -28,6 +29,7 @@ const FormButtons = ({
   handleDeleteDocumentNext,
   saveOnly = false,
   afterSaveButton,
+  saveLabel = "Zapisz",
 
 }: FormButtonsProps) => {
   return (
@@ -39,7 +41,7 @@ const FormButtons = ({
         className={"button"}
         onClick={() => handleSaveWebsiteToCorrect(formik.values)}
       >
-        Zapisz
+        {saveLabel}
       </button>
       {afterSaveButton}
       {!saveOnly && <button
@@ -55,7 +57,7 @@ const FormButtons = ({
             ? "Zapisz i przejdź dalej: poprawienie rozdziałów →"
             : "Zapisz jako gotowy i przejdź dalej"}
       </button>}
-      {!saveOnly && <button
+      {!saveOnly && handleDeleteDocumentNext && <button
         type="button"
         disabled={isLoading}
         style={{ marginRight: "15px" }}

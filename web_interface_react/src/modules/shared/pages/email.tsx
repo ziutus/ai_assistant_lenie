@@ -1,3 +1,4 @@
+import DocumentEditorSwitch from "../components/DocumentEditorSwitch";
 import React from "react";
 import { useFormik } from "formik";
 import { useManageLLM } from "../hooks/useManageLLM";
@@ -8,7 +9,7 @@ import FormButtons from "../components/FormButtons/formButtons";
 import Input from "../components/Input/input";
 import { AuthorizationContext } from '../context/authorizationContext';
 
-const Email = () => {
+const Email = ({ content = false }: { content?: boolean }) => {
   const { id } = useParams();
   const { selectedDocumentType, selectedDocumentState} = React.useContext(AuthorizationContext);
   const { apiKey, apiUrl } = React.useContext(AuthorizationContext);
@@ -61,13 +62,18 @@ const Email = () => {
     handleSaveWebsiteToCorrect,
     handleGetLinkByID,
     handleGetEntryToReview,
-    handleRemoveNotNeededText
   } = useManageLLM({
-    formik, selectedDocumentType, selectedDocumentState
+    formik, selectedDocumentType, selectedDocumentState, section: content ? "content" : "metadata"
   });
 
+  const editorPath = `/email/${id}`;
+  const documentLoaded = !id || String(formik.values.id) === id;
+  const contentLocked = Boolean(formik.values.content_locked || Number(formik.values.embeddings_count) > 0);
+  const beforeNavigate = async () => (content && contentLocked) || !formik.dirty
+    || await handleSaveWebsiteToCorrect(formik.values);
+
   React.useEffect(() => {
-    if (!formik.values.id || !formik.values.email_sender) {
+    if (!content || !formik.values.id || !formik.values.email_sender) {
       setSavedFooter(null);
       setFooterLoaded(false);
       return;
@@ -92,7 +98,7 @@ const Email = () => {
     return () => {
       active = false;
     };
-  }, [apiKey, apiUrl, formik.values.email_sender, formik.values.id]);
+  }, [apiKey, apiUrl, content, formik.values.email_sender, formik.values.id]);
 
   const markSelectedFooter = async () => {
     const textArea = document.getElementById("text") as HTMLTextAreaElement | null;
@@ -164,71 +170,79 @@ const Email = () => {
 
   return (
     <div>
-      <h2 style={{ marginBottom: "10px" }}>Email</h2>
+      <h2 style={{ marginBottom: "10px" }}>E-mail · {content ? "Treść" : "Metadane"}</h2>
+      {id && <DocumentEditorSwitch editorPath={editorPath} content={content} dirty={formik.dirty}
+        disabled={isLoading || !documentLoaded} beforeNavigate={beforeNavigate} />}
       <form onSubmit={formik.handleSubmit} style={{ maxWidth: "800px" }}>
-        <SharedInputs
-          formik={formik}
-          isLoading={isLoading}
-          handleGetLinkByID={(id: any) => handleGetLinkByID(id, true)}
-          handleGetEntryToReview={handleGetEntryToReview}
-          handleGetPageByUrl={handleGetPageByUrl}
-        />
-        <Input
-          disabled={isLoading}
-          value={formik.values.email_sender}
-          label="Adres nadawcy"
-          onChange={formik.handleChange}
-          id="email_sender"
-          name="email_sender"
-          type="email"
-        />
-        <InputsForAllExceptLink
-          formik={formik}
-          isLoading={isLoading}
-          handleRemoveNotNeededText={handleRemoveNotNeededText}
-        />
-        {formik.values.id && (
-          <button type="button" className="button" onClick={generateSearchTerms} disabled={isLoading || searchTermsBusy}>
-            {searchTermsBusy ? "Generuję frazy…" : "Generuj frazy wyszukiwawcze"}
-          </button>
-        )}
-        {formik.values.id && (
-          <section style={{ margin: "12px 0", padding: 12, border: "1px solid #cbd5e1", borderRadius: 6, background: "#f8fafc" }}>
-            <strong>Stopka e-maila</strong>
-            <p style={{ margin: "5px 0 10px", color: "#475569" }}>
-              Zaznacz końcowy fragment w polu treści. Reguła będzie działała tylko dla tego adresu nadawcy.
-            </p>
-            {footerLoaded && (
-              savedFooter ? (
-                <div style={{ margin: "0 0 10px" }}>
-                  <span style={{ color: "#475569" }}>Aktualnie zapisana stopka dla tego nadawcy:</span>
-                  <pre style={{ margin: "5px 0 0", padding: 8, whiteSpace: "pre-wrap", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 4 }}>
-                    {savedFooter}
-                  </pre>
-                </div>
-              ) : (
-                <p style={{ margin: "0 0 10px", color: "#475569" }}>Brak zapisanej stopki dla tego nadawcy.</p>
-              )
-            )}
-            <button type="button" className="button" onClick={markSelectedFooter} disabled={isLoading || footerBusy}>
-              {footerBusy ? "Zapisuję…" : "Oznacz zaznaczenie jako stopkę"}
+        {content && contentLocked && <p>Dokument ma embeddingi. Edycja treści jest zablokowana.</p>}
+        <fieldset disabled={isLoading || !documentLoaded || (content && contentLocked)}
+          style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          {!content && <SharedInputs metadataOnly
+            formik={formik}
+            isLoading={isLoading}
+            handleGetLinkByID={(id: any) => handleGetLinkByID(id, true)}
+            handleGetEntryToReview={handleGetEntryToReview}
+            handleGetPageByUrl={handleGetPageByUrl}
+          />}
+          {!content && <Input
+            disabled={isLoading}
+            value={formik.values.email_sender}
+            label="Adres nadawcy"
+            onChange={formik.handleChange}
+            id="email_sender"
+            name="email_sender"
+            type="email"
+          />}
+          <InputsForAllExceptLink
+            formik={formik}
+            isLoading={isLoading}
+            section={content ? "content" : "metadata"}
+          />
+          {!content && formik.values.id && (
+            <button type="button" className="button" onClick={generateSearchTerms} disabled={isLoading || searchTermsBusy}>
+              {searchTermsBusy ? "Generuję frazy…" : "Generuj frazy wyszukiwawcze"}
             </button>
-            <button type="button" className="button" style={{ marginLeft: 8 }} onClick={removeFooterRule} disabled={isLoading || footerBusy}>
-              Usuń regułę stopki
-            </button>
-            {footerMessage && <p style={{ margin: "8px 0 0" }}>{footerMessage}</p>}
-          </section>
-        )}
+          )}
+          {content && formik.values.id && (
+            <section style={{ margin: "12px 0", padding: 12, border: "1px solid #cbd5e1", borderRadius: 6, background: "#f8fafc" }}>
+              <strong>Stopka e-maila</strong>
+              <p style={{ margin: "5px 0 10px", color: "#475569" }}>
+                Zaznacz końcowy fragment w polu treści. Reguła będzie działała tylko dla tego adresu nadawcy.
+              </p>
+              {footerLoaded && (
+                savedFooter ? (
+                  <div style={{ margin: "0 0 10px" }}>
+                    <span style={{ color: "#475569" }}>Aktualnie zapisana stopka dla tego nadawcy:</span>
+                    <pre style={{ margin: "5px 0 0", padding: 8, whiteSpace: "pre-wrap", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 4 }}>
+                      {savedFooter}
+                    </pre>
+                  </div>
+                ) : (
+                  <p style={{ margin: "0 0 10px", color: "#475569" }}>Brak zapisanej stopki dla tego nadawcy.</p>
+                )
+              )}
+              <button type="button" className="button" onClick={markSelectedFooter} disabled={isLoading || footerBusy}>
+                {footerBusy ? "Zapisuję…" : "Oznacz zaznaczenie jako stopkę"}
+              </button>
+              <button type="button" className="button" style={{ marginLeft: 8 }} onClick={removeFooterRule} disabled={isLoading || footerBusy}>
+                Usuń regułę stopki
+              </button>
+              {footerMessage && <p style={{ margin: "8px 0 0" }}>{footerMessage}</p>}
+            </section>
+          )}
 
-        <FormButtons
-          message={message}
-          errorDetails={errorDetails}
-          formik={formik}
-          isError={isError}
-          isLoading={isLoading}
-          handleSaveWebsiteNext={handleSaveWebsiteNext}
-          handleSaveWebsiteToCorrect={handleSaveWebsiteToCorrect}
-        />
+          <FormButtons
+            saveOnly={!content}
+            saveLabel={content ? "Zapisz treść" : "Zapisz metadane"}
+            message={message}
+            errorDetails={errorDetails}
+            formik={formik}
+            isError={isError}
+            isLoading={isLoading}
+            handleSaveWebsiteNext={handleSaveWebsiteNext}
+            handleSaveWebsiteToCorrect={handleSaveWebsiteToCorrect}
+          />
+        </fieldset>
       </form>
     </div>
   );

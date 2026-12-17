@@ -5315,7 +5315,7 @@ def website_save():
             document_type=request.form.get('document_type'),
             **attrs,
         )
-        return {"status": "success", "message": f"Dane strony {doc.id} zaktualizowane pomyślnie."}, 200
+        return {"status": "success", "id": doc.id, "message": f"Dane strony {doc.id} zaktualizowane pomyślnie."}, 200
     except ValueError as e:
         logging.error("Validation error in /website_save: %s", e)
         return jsonify({"status": "error", "message": "Invalid document type provided."}), 400

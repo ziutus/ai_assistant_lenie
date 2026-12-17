@@ -2,11 +2,12 @@
 export const ANALYSIS_CHANGED_EVENT = "lenie:analysis-changed";
 
 /** The pages of the text-analysis flow; every stage of the bar is worked on in exactly one of them. */
-export type AnalysisPage = "editor" | "formatting" | "chapters" | "spellcheck" | "ner" | "chunks";
+export type AnalysisPage = "editor" | "content" | "formatting" | "chapters" | "spellcheck" | "ner" | "chunks";
 
 export const STAGE_PAGE: Record<string, AnalysisPage> = {
-  cleanup: "editor",
-  chapter_list: "editor",
+  metadata: "editor",
+  cleanup: "content",
+  chapter_list: "content",
   formatting: "formatting",
   chapter_review: "chapters",
   spellcheck: "spellcheck",
@@ -30,6 +31,7 @@ export const hasAnalysisBar = (documentType: string | null | undefined): boolean
 export function analysisPagePath(page: AnalysisPage, docId: string, editorPath?: string): string {
   switch (page) {
     case "editor": return editorPath ?? `/youtube/${docId}`;
+    case "content": return `${editorPath ?? `/youtube/${docId}`}/content`;
     case "formatting": return `/formatting/${docId}`;
     case "chapters": return `/chapters/${docId}`;
     case "spellcheck": return `/spellcheck/${docId}`;

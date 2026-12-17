@@ -1,3 +1,5 @@
+import DocumentEditorSwitch from "../components/DocumentEditorSwitch";
+import NextStageButton from "../components/NextStageButton/nextStageButton";
 import React from "react";
 import CollapsibleSection from "../components/CollapsibleSection/collapsibleSection";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
@@ -17,7 +19,7 @@ import { markCaptionsFetching, isCaptionsFetching } from "../utils/youtubeCaptio
 // Map of every action on a YouTube document's text (docs/youtube-text-workflow.md; the repository is public).
 const TEXT_WORKFLOW_DOC_URL = "https://github.com/ziutus/ai_assistant_lenie/blob/main/docs/youtube-text-workflow.md";
 
-const Youtube = () => {
+const Youtube = ({ content = false }: { content?: boolean }) => {
   const { id } = useParams();
   const { selectedDocumentType, selectedDocumentState, apiKey, apiUrl } = React.useContext(AuthorizationContext);
 
@@ -61,11 +63,16 @@ const Youtube = () => {
     handleSaveWebsiteToCorrect,
     handleGetLinkByID,
     handleGetEntryToReview,
-    handleRemoveNotNeededText,
     handleYoutubeRetryCaptions,
   } = useManageLLM({
-    formik, selectedDocumentType, selectedDocumentState
+    formik, selectedDocumentType, selectedDocumentState, section: content ? "content" : "metadata"
   });
+
+  const editorPath = `/youtube/${id}`;
+  const documentLoaded = !id || String(formik.values.id) === id;
+  const contentLocked = Boolean(formik.values.content_locked || Number(formik.values.embeddings_count) > 0);
+  const beforeNavigate = async () => (content && contentLocked) || !formik.dirty
+    || await handleSaveWebsiteToCorrect(formik.values);
 
   const descriptionLength = String(formik.values.video_description || "").trim().length;
   const hasDescription = descriptionLength > 0;
@@ -148,8 +155,13 @@ const Youtube = () => {
   return (
     <div>
       <h2 style={{ marginBottom: "10px" }}>
-        Youtube<ChannelBadge channel={formik.values.byline} documentId={id} style={{ marginLeft: 8, verticalAlign: "middle" }} />
+        YouTube · {content ? "Treść" : "Metadane"}<ChannelBadge channel={formik.values.byline} documentId={id} style={{ marginLeft: 8, verticalAlign: "middle" }} />
       </h2>
+      {id && (content
+        ? <DocumentEditorSwitch editorPath={editorPath} content
+            disabled={isLoading || !documentLoaded} beforeNavigate={beforeNavigate} />
+        : <NextStageButton apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor" editorPath={editorPath}
+            disabled={isLoading || !documentLoaded} saveBeforeContinue={formik.dirty ? beforeNavigate : undefined} />)}
       <div style={{ marginBottom: 10, fontSize: "0.9em", display: "flex", flexWrap: "wrap", gap: "4px 16px" }}>
         {id && <NavLink to={`/llm-costs?document_id=${id}`} style={{ color: "#0369a1" }}>💰 Koszty i etapy LLM</NavLink>}
         <a href={TEXT_WORKFLOW_DOC_URL} target="_blank" rel="noopener noreferrer" style={{ color: "#0369a1" }}>
@@ -157,90 +169,99 @@ const Youtube = () => {
         </a>
       </div>
       {id && (
-        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor"
+        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} page={content ? "content" : "editor"} editorPath={editorPath}
+          beforeMarkDone={!content ? beforeNavigate : undefined}
+          disabled={isLoading || !documentLoaded} beforeNavigate={beforeNavigate}
           refreshKey={`${formik.values.text?.length ?? 0}|${formik.values.chapter_list?.length ?? 0}|${isLoading}`} />
       )}
       <form onSubmit={formik.handleSubmit} style={{ maxWidth: "800px" }}>
-        {id && (
-          <>
-          <CollapsibleSection key={String(hasDescription)} title="Opis filmu" defaultOpen={!hasDescription}>
-            <div style={{ marginTop: 6, color: "#475569" }}>
-              Pobiera aktualny opis z YouTube i wyciąga z niego spis rozdziałów (linie w formacie „0:00 Tytuł”). Nadpisuje pole „Chapter list” poniżej, jeśli znajdzie co najmniej dwa znaczniki czasu{hasDescription ? " — ponowne pobranie zastąpi obecną listę rozdziałów" : ""}.
-            </div>
-            {hasDescription && (
-              <div style={{ marginTop: 6, color: "#166534" }}>
-                ✓ Opis zapisany ({descriptionLength} znaków), {chapterCount > 0 ? `rozdziałów: ${chapterCount}` : "brak spisu rozdziałów"}
+        {content && contentLocked && <p>Dokument ma embeddingi. Edycja treści jest zablokowana.</p>}
+        <fieldset disabled={isLoading || !documentLoaded || (content && contentLocked)}
+          style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          {id && content && (
+            <>
+            <CollapsibleSection key={String(hasDescription)} title="Opis filmu" defaultOpen={!hasDescription}>
+              <div style={{ marginTop: 6, color: "#475569" }}>
+                Pobiera aktualny opis z YouTube i wyciąga z niego spis rozdziałów (linie w formacie „0:00 Tytuł”). Nadpisuje pole „Chapter list” poniżej, jeśli znajdzie co najmniej dwa znaczniki czasu{hasDescription ? " — ponowne pobranie zastąpi obecną listę rozdziałów" : ""}.
               </div>
-            )}
-            {!hasDescription && <button type="button" className="button" style={{ marginTop: 10 }} onClick={refetchDescription} disabled={refetchingDescription || isLoading}>
-              {refetchingDescription ? "Pobieram opis…" : hasDescription ? "Pobierz opis ponownie (odśwież z YouTube)" : "Pobierz opis z YouTube"}
-            </button>}
-            {descriptionMessage && <div style={{ marginTop: 8 }}>{descriptionMessage}</div>}
-          </CollapsibleSection>
-          {hasDescription && <button type="button" className="button" style={{ marginTop: 10 }} onClick={refetchDescription} disabled={refetchingDescription || isLoading}>
-              {refetchingDescription ? "Pobieram opis…" : hasDescription ? "Pobierz opis ponownie (odśwież z YouTube)" : "Pobierz opis z YouTube"}
-            </button>}
-          </>
-        )}
-        {formik.values.outline_md?.trim() && (
-          <details style={{ marginBottom: 14 }}>
-            <summary style={{ cursor: "pointer" }}>Spis treści (AI)</summary>
-            {renderMarkdown(formik.values.outline_md, [])}
-          </details>
-        )}
-        {/* A transcript that already has chapters (from the description's timestamps) is
-            chunked from them; the AI outline matters only when there are none. */}
-        {id && !transcriptMissing && !hasMarkdownChapters && !formik.values.outline_md?.trim() && (
-          <div style={{ marginBottom: 14, color: "#667" }}>
-            Brak spisu treści (AI).
-            <SkillCommand command={`/lenie-youtube-outline ${id}`}>
-              Skill wygeneruje spis treści tematów i zapisze go po Twojej akceptacji.
-            </SkillCommand>
-          </div>
-        )}
-        {id && transcriptMissing && (
-          <section style={{ marginBottom: 14, padding: 12, border: "1px solid #cbd5e1", borderRadius: 6, background: "#f8fafc" }}>
-            <strong>Transkrypcja nie jest jeszcze dostępna.</strong>
-            <div style={{ marginTop: 6, color: "#475569" }}>
-              Stan: {formik.values.processing_status || "brak"}
-              {formik.values.processing_error_code && ` · ${formik.values.processing_error_code}`}
+              {hasDescription && (
+                <div style={{ marginTop: 6, color: "#166534" }}>
+                  ✓ Opis zapisany ({descriptionLength} znaków), {chapterCount > 0 ? `rozdziałów: ${chapterCount}` : "brak spisu rozdziałów"}
+                </div>
+              )}
+              {!hasDescription && <button type="button" className="button" style={{ marginTop: 10 }} onClick={refetchDescription} disabled={refetchingDescription || isLoading}>
+                {refetchingDescription ? "Pobieram opis…" : hasDescription ? "Pobierz opis ponownie (odśwież z YouTube)" : "Pobierz opis z YouTube"}
+              </button>}
+              {descriptionMessage && <div style={{ marginTop: 8 }}>{descriptionMessage}</div>}
+            </CollapsibleSection>
+            {hasDescription && <button type="button" className="button" style={{ marginTop: 10 }} onClick={refetchDescription} disabled={refetchingDescription || isLoading}>
+                {refetchingDescription ? "Pobieram opis…" : hasDescription ? "Pobierz opis ponownie (odśwież z YouTube)" : "Pobierz opis z YouTube"}
+              </button>}
+            </>
+          )}
+          {content && formik.values.outline_md?.trim() && (
+            <details style={{ marginBottom: 14 }}>
+              <summary style={{ cursor: "pointer" }}>Spis treści (AI)</summary>
+              {renderMarkdown(formik.values.outline_md, [])}
+            </details>
+          )}
+          {/* A transcript that already has chapters (from the description's timestamps) is
+              chunked from them; the AI outline matters only when there are none. */}
+          {content && id && !transcriptMissing && !hasMarkdownChapters && !formik.values.outline_md?.trim() && (
+            <div style={{ marginBottom: 14, color: "#667" }}>
+              Brak spisu treści (AI).
+              <SkillCommand command={`/lenie-youtube-outline ${id}`}>
+                Skill wygeneruje spis treści tematów i zapisze go po Twojej akceptacji.
+              </SkillCommand>
             </div>
-            {fetchingElsewhere ? (
-              <div style={{ marginTop: 10, color: "#0369a1" }}>⏳ Pobieram napisy… (uruchomione z listy dokumentów)</div>
-            ) : canFetchCaptions && (
-              <button type="button" className="button" style={{ marginTop: 10 }} onClick={fetchCaptions} disabled={isLoading}>
-                {isLoading
-                  ? "Pobieram napisy…"
-                  : formik.values.processing_status === "URL_ADDED"
-                    ? "Pobierz transkrypcję (napisy przez Webshare)"
-                    : "Spróbuj pobrać napisy ponownie"}
-              </button>
-            )}
-            {captionMessage && <div style={{ marginTop: 8 }}>{captionMessage}</div>}
-          </section>
-        )}
-        <SharedInputs
-          formik={formik}
-          isLoading={isLoading}
-          handleGetLinkByID={(id: any) => handleGetLinkByID(id, true)}
-          handleGetEntryToReview={handleGetEntryToReview}
-          handleGetPageByUrl={handleGetPageByUrl}
-        />
-        <InputsForAllExceptLink
-          hideText={showChapterEditor}
-          formik={formik}
-          isLoading={isLoading}
-          handleRemoveNotNeededText={handleRemoveNotNeededText}
-        />
-        <FormButtons
-          message={message}
-          errorDetails={errorDetails}
-          formik={formik}
-          isError={isError}
-          isLoading={isLoading}
-          handleSaveWebsiteNext={handleSaveWebsiteNext}
-          handleSaveWebsiteToCorrect={handleSaveWebsiteToCorrect}
-        />
+          )}
+          {content && id && transcriptMissing && (
+            <section style={{ marginBottom: 14, padding: 12, border: "1px solid #cbd5e1", borderRadius: 6, background: "#f8fafc" }}>
+              <strong>Transkrypcja nie jest jeszcze dostępna.</strong>
+              <div style={{ marginTop: 6, color: "#475569" }}>
+                Stan: {formik.values.processing_status || "brak"}
+                {formik.values.processing_error_code && ` · ${formik.values.processing_error_code}`}
+              </div>
+              {fetchingElsewhere ? (
+                <div style={{ marginTop: 10, color: "#0369a1" }}>⏳ Pobieram napisy… (uruchomione z listy dokumentów)</div>
+              ) : canFetchCaptions && (
+                <button type="button" className="button" style={{ marginTop: 10 }} onClick={fetchCaptions} disabled={isLoading}>
+                  {isLoading
+                    ? "Pobieram napisy…"
+                    : formik.values.processing_status === "URL_ADDED"
+                      ? "Pobierz transkrypcję (napisy przez Webshare)"
+                      : "Spróbuj pobrać napisy ponownie"}
+                </button>
+              )}
+              {captionMessage && <div style={{ marginTop: 8 }}>{captionMessage}</div>}
+            </section>
+          )}
+          {!content && <SharedInputs metadataOnly
+            formik={formik}
+            isLoading={isLoading}
+            handleGetLinkByID={(id: any) => handleGetLinkByID(id, true)}
+            handleGetEntryToReview={handleGetEntryToReview}
+            handleGetPageByUrl={handleGetPageByUrl}
+          />}
+          {content && showChapterEditor && <p><NavLink to={`/chapters/${id}`}>Edytuj tekst według rozdziałów →</NavLink></p>}
+          <InputsForAllExceptLink
+            hideText={showChapterEditor}
+            formik={formik}
+            isLoading={isLoading}
+            section={content ? "content" : "metadata"}
+          />
+          <FormButtons
+            saveOnly={!content}
+            saveLabel={content ? "Zapisz treść" : "Zapisz metadane"}
+            message={message}
+            errorDetails={errorDetails}
+            formik={formik}
+            isError={isError}
+            isLoading={isLoading}
+            handleSaveWebsiteNext={handleSaveWebsiteNext}
+            handleSaveWebsiteToCorrect={handleSaveWebsiteToCorrect}
+          />
+        </fieldset>
       </form>
     </div>
   );
