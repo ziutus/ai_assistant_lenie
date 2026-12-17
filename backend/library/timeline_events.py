@@ -481,10 +481,26 @@ def extract_fragment_events(
         operation="timeline_event_extraction",
         document_id=document_id,
     )
+    candidates, invalid_json = _parse_events_response(response.response_text)
+    events, report = validate_fragment_events(
+        candidates, fragment, chapter_position, reference_date=reference_date, knowledge=knowledge,
+    )
+    return events, {
+        **report,
+        "invalid_json": int(invalid_json),
+        "ner_hint_count": len(temporal_hints or []),
+        **usage_report(response.usage).as_dict(),
+    }
+
+
+def validate_fragment_events(
+    candidates: list[dict], fragment: str, chapter_position: int | None, *,
+    reference_date: datetime.date | None = None, knowledge: bool = False,
+) -> tuple[list[dict], dict]:
+    """Use the same grounding and date validation for every timeline prompt."""
     events: list[dict] = []
     sources: list[dict] = []
     rejected_quote = rejected_date = knowledge_dates = 0
-    candidates, invalid_json = _parse_events_response(response.response_text)
     for candidate in candidates:
         date_text = str(candidate.get("date_text") or "").strip()
         description = str(candidate.get("description") or "").strip()
@@ -528,9 +544,6 @@ def extract_fragment_events(
         "knowledge_dates": knowledge_dates,
         "publications": len(sources),
         "sources": sources,
-        "invalid_json": int(invalid_json),
-        "ner_hint_count": len(temporal_hints or []),
-        **usage_report(response.usage).as_dict(),
     }
 
 
@@ -590,30 +603,16 @@ def extract_document_events(
 ) -> dict:
     """Extract events without mutating the session; return events and per-chapter reports."""
     selected_model = model or load_config().get("TIMELINE_MODEL") or DEFAULT_TIMELINE_MODEL
-    temporal_candidates = []
-    if session is not None and getattr(doc, "id", None) is not None:
-        temporal_candidates = list(session.scalars(
-            select(NerTemporalCandidate)
-            .where(NerTemporalCandidate.document_id == doc.id)
-            .order_by(NerTemporalCandidate.char_start, NerTemporalCandidate.id)
-        ).all())
+    temporal_candidates = load_temporal_candidates(session, doc)
     events: list[dict] = []
     publication_sources: list[dict] = []
     chapter_reports: list[dict] = []
-    reference_date = getattr(doc, "published_on", None)
-    if reference_date is None:
-        ingested_at = getattr(doc, "ingested_at", None)
-        reference_date = ingested_at.date() if isinstance(ingested_at, datetime.datetime) else ingested_at
+    reference_date = event_reference_date(doc)
     for chapter in _chapters_for_document(doc, chapter_position, editor_numbering=editor_numbering):
         chapter_events: list[dict] = []
         fragment_reports: list[dict] = []
         for fragment in split_timeline_fragments(chapter["text"]):
-            fragment_lower = fragment.casefold()
-            temporal_hints = [
-                {"entity_type": candidate.entity_type, "raw_text": candidate.raw_text}
-                for candidate in temporal_candidates
-                if candidate.raw_text.casefold() in fragment_lower
-            ][:40]
+            temporal_hints = fragment_temporal_hints(fragment, temporal_candidates)
             extracted, report = extract_fragment_events(
                 fragment, chapter["position"], selected_model, document_id=getattr(doc, "id", None),
                 temporal_hints=temporal_hints, reference_date=reference_date, knowledge=knowledge,
@@ -638,6 +637,31 @@ def extract_document_events(
         "model": selected_model, "events": events, "publication_sources": publication_sources,
         "chapters": chapter_reports,
     }
+
+
+def event_reference_date(doc) -> datetime.date | None:
+    ingested_at = getattr(doc, "ingested_at", None)
+    return getattr(doc, "published_on", None) or (
+        ingested_at.date() if isinstance(ingested_at, datetime.datetime) else ingested_at
+    )
+
+
+def load_temporal_candidates(session, doc) -> list:
+    if session is None or getattr(doc, "id", None) is None:
+        return []
+    return list(session.scalars(
+        select(NerTemporalCandidate)
+        .where(NerTemporalCandidate.document_id == doc.id)
+        .order_by(NerTemporalCandidate.char_start, NerTemporalCandidate.id)
+    ).all())
+
+
+def fragment_temporal_hints(fragment: str, candidates: list) -> list[dict]:
+    fragment_lower = fragment.casefold()
+    return [
+        {"entity_type": candidate.entity_type, "raw_text": candidate.raw_text}
+        for candidate in candidates if candidate.raw_text.casefold() in fragment_lower
+    ][:40]
 
 
 _MIN_PASSAGE_OVERLAP = 20
@@ -681,6 +705,11 @@ def refresh_document_events(
         session, doc, model, chapter_position=chapter_position, editor_numbering=editor_numbering,
         knowledge=knowledge,
     )
+    return store_document_events(session, doc, result, chapter_position=chapter_position)
+
+
+def store_document_events(session, doc, result: dict, *, chapter_position: int | None = None) -> dict:
+    """Store already validated timeline events and publication sources."""
     # Proposals the reader dismissed stay as they are, and a new proposal about the same passage is not stored again.
     ignored = session.scalars(select(DocumentEvent).where(
         DocumentEvent.document_id == doc.id, DocumentEvent.ignored_at.is_not(None),
