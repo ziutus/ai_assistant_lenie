@@ -16,6 +16,7 @@ const PATTERNS = [
   `(?:osob\\p{L}+|źród\\p{L}+|urzędni\\p{L}+|przedstawiciel\\p{L}*)\\s+(?:zbliżon|zaznajomion|zorientowan|poinformowan|znając)\\p{L}*`,
   `(?:na\\s+warunk\\p{L}+\\s+|prosi\\p{L}*\\s+o\\s+|zachowa\\p{L}+\\s+|zastrzeg\\p{L}+\\s+(?:sobie\\s+)?)anonimowoś\\p{L}*`,
   `według\\s+(?:dwóch|dwojga|trzech|trojga|kilku)\\s+(?:\\p{L}+\\s+)?źródeł`,
+  `według\\s+jednego\\s+ze\\s+źródeł(?!\\p{L})(?:\\s+gazety(?!\\p{L}))?`,
   `nieoficjalnie\\s+(?:dowiedz|ustali|mówi|twierdz|poinformowa|przyzna)\\p{L}*`,
 ].map((pattern) => new RegExp(`(?<!\\p{L})${pattern}`, "iu"));
 
