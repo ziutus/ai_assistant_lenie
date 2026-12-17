@@ -9,12 +9,45 @@ from library.information_provenance import (
     _json_array,
     extract_information_sources,
     extract_known_reporting_sources,
+    extract_ner_cited_people,
     extract_ner_cited_sources,
     publisher_domain,
     refresh_document_information_sources,
     refresh_ner_cited_sources,
     refresh_rule_based_sources,
 )
+
+MAGOWAN_QUOTE = (
+    "Rob Magowan powiedział stacji Sky News: - Rosja, Chiny, Iran i Korea Północna stanowią "
+    "zagrożenie dla naszego stylu życia i prowadzą operacje w cyberprzestrzeni."
+)
+
+
+def test_document_11346_ner_persists_speaker_and_not_interviewing_station(source_refresh_session):
+    session, rows = source_refresh_session
+    magowan = InformationSource(id=2298, canonical_name="Rob Magowan", source_type="person")
+    doc = SimpleNamespace(id=11346)
+    with patch("library.information_provenance._get_or_create_source", return_value=magowan) as resolve, \
+            patch("library.information_provenance.apply_source_attribution"):
+        result = refresh_ner_cited_sources(
+            session, doc, f"Gen. {MAGOWAN_QUOTE}", [{"text": "Sky News"}], people=["Rob Magowan"],
+        )
+    assert result == {"sources": ["Rob Magowan"]}
+    resolve.assert_called_once()
+    assert resolve.call_args.args[1]["source_type"] == "person"
+    assert [(row.source_id, row.role, row.evidence_excerpt) for row in rows] == [
+        (magowan.id, "cited", MAGOWAN_QUOTE),
+    ]
+
+
+@pytest.mark.parametrize("text", [
+    "Stacja Sky News podała, że Rob Magowan obejmie nowe stanowisko.",
+    "O Robie Magowanie powiedział dziennikarz: zadzwonię jutro.",
+    "Rob Magowan nie powiedział stacji Sky News: to koniec.",
+    "Rob Magowan spotkał się z dziennikarzem Sky News.",
+])
+def test_a_mentioned_person_is_not_a_cited_speaker(text):
+    assert extract_ner_cited_people(text, ["Rob Magowan"]) == []
 
 
 def test_document_11299_reporting_verb_closes_prefix_attribution():

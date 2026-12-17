@@ -149,6 +149,9 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
   };
 
   const shown = sourcesOfChapter(entries, chapterText);
+  const citedPeople = shown.filter((entry) => entry.source_type === "person" && entry.role === "cited");
+  const otherSources = shown.filter((entry) => !citedPeople.includes(entry));
+  const sourceHeading = citedPeople.length > 0 && otherSources.length === 0 ? "Źródła cytowane" : "Źródła informacji";
   const anonymous = anonymousSourceSentences(chapterText);
   const showSources = shown.length > 0 || note !== "";
   if (!showSources && anonymous.length === 0) return null;
@@ -169,7 +172,7 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
       <button type="button" aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)}
         title={collapsed ? "Rozwiń źródła informacji" : "Zwiń źródła informacji"}
         style={{ background: "none", border: "none", padding: 0, cursor: "pointer", font: "inherit" }}>
-        {collapsed ? "▸" : "▾"} <strong>Źródła informacji{shown.length > 0 ? ` (${shown.length})` : ""}:</strong>
+        {collapsed ? "▸" : "▾"} <strong>{sourceHeading}{shown.length > 0 ? ` (${shown.length})` : ""}:</strong>
       </button>
       {!collapsed && <div style={{ marginTop: 6, paddingLeft: 8, borderLeft: "3px solid #bfdbfe" }}>
         {note && <p role="status" style={{ color: "#166534", margin: "4px 0" }}>{note}</p>}
@@ -179,8 +182,14 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
             <RequestErrorDetails details={error.details} />
           </div>
         )}
+        {[
+          { heading: "Źródła cytowane", entries: citedPeople },
+          { heading: "Pozostałe źródła informacji", entries: otherSources },
+        ].filter((group) => group.entries.length > 0).map((group) => (
+        <React.Fragment key={group.heading}>
+        {citedPeople.length > 0 && otherSources.length > 0 && <strong>{group.heading}</strong>}
         <ul style={{ margin: "6px 0", paddingLeft: 18 }}>
-          {shown.map((entry) => (
+          {group.entries.map((entry) => (
             <li key={entry.id} style={{ marginBottom: 6 }}>
               <strong>{entry.canonical_name}</strong>
               <small style={{ color: "#64748b" }}>
@@ -230,6 +239,8 @@ const ChapterSourcesPanel = ({ apiUrl, apiKey, docId, chapterText, refreshKey = 
             </li>
           ))}
         </ul>
+        </React.Fragment>
+        ))}
       </div>}
       </>}
     </div>

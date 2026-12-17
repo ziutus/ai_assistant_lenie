@@ -1011,6 +1011,7 @@ const NerChapters = () => {
             mentionMenu={mentionMenu}
             onMentionMenuClose={closeMentionMenu}
             onEntitiesChanged={() => setVersion((current) => current + 1)}
+            onNerRefreshed={() => setSourcesVersion((current) => current + 1)}
             chapterRenderer={noText ? undefined : (renderGroups) => (
               <div>
                 {entityData?.has_entities === false && (

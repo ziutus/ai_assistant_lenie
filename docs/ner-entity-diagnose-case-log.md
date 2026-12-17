@@ -1519,3 +1519,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** `country_institutions` liczy opis ze skrótem jako jedną wzmiankę. Kontrola tytułu w cudzysłowie po „dziennik”, „gazeta” lub „agencja” przenosi grupę do organizacji. Naprawa rejestru korzysta z dokładnych korekt NER.
 - **Test regresyjny:** `tests/unit/test_country_institutions.py`, `tests/unit/test_entity_service.py`, `tests/unit/test_ner_corrections.py`.
 - **Status:** diagnoza potwierdzona na NAS, poprawka objęta testami regresyjnymi.
+
+### E115 — Rob Magowan rozpoznany jako osoba bez cytowanego źródła (dok. #11346, 2026-12-17)
+
+- **Typ encji:** `persName` oraz powiązanie ze źródłem informacji.
+- **Kategoria:** pominięcie osoby w regułach ustalania źródeł.
+- **Zdanie źródłowe:** „Gen. Rob Magowan powiedział stacji Sky News: - Rosja, Chiny, Iran i Korea Północna stanowią zagrożenie dla naszego stylu życia i prowadzą operacje w cyberprzestrzeni.”
+- **Przyczyna źródłowa:** NER zapisał Roba Magowana jako osobę, ale reguła cytowań przyjmowała tylko organizacje. Historia dokumentu nie zawierała operacji `information_provenance`.
+- **Poprawka:** reguła wykrywa pełną nazwę osoby przed formułą przypisania wypowiedzi. Zapisuje źródło osoby i dosłowny fragment, który panel przypisuje do rozdziału.
+- **Test regresyjny:** `backend/tests/unit/test_information_provenance.py`, `web_interface_react/src/modules/shared/components/ChapterSourcesPanel/chapterSourcesPanel.test.tsx`.
+- **Status:** odczyt danych z NAS potwierdził diagnozę. Testy obejmują oryginalną wypowiedź i wzmianki bez cytowania.

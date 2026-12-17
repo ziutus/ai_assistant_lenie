@@ -1321,10 +1321,11 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             for (entity_type, entity_text), group in groups.items()
             if entity_type == "orgName"
         ] + institution_groups
-        if doc is not None and organization_groups:
+        people = [row.entity_text for row in rows if row.entity_type == "persName"]
+        if doc is not None:
             from library.information_provenance import refresh_ner_cited_sources
 
-            refresh_ner_cited_sources(session, doc, text, organization_groups)
+            refresh_ner_cited_sources(session, doc, text, organization_groups, people=people)
         # After a reopen-for-editing every place row is fresh NER output; re-apply the
         # human renames/merges/deletions recorded in entity_review_decisions so those
         # corrections of the automation are not lost with the derived data.

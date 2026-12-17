@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 # What the picker offers for a publication-like source. ``source_type`` is free text in the table (30 characters),
 # the closed list only keeps the UI and the extractor prompt in step.
-SOURCE_TYPES = ("study", "report", "book", "institution", "agency", "newspaper", "portal", "database", "other")
+SOURCE_TYPES = ("study", "report", "book", "institution", "agency", "newspaper", "portal", "database", "person", "other")
 DEFAULT_SOURCE_TYPE = "study"
 DEFAULT_ROLE = "cited"
 EXTRACTION_METHOD = "manual_from_event"

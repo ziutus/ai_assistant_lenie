@@ -135,6 +135,16 @@ Typowe kategorie i gdzie naprawiać:
 
 ### Osoby (`persName`)
 
+Jeżeli osoba jest widoczna w NER, a brakuje jej w źródłach rozdziału, sprawdź
+`GET /document/<id>/information_sources?include_rejected=1` oraz cytat zapisany
+w powiązaniu. `information_provenance.extract_ner_cited_people()` wykrywa
+pełną nazwę osoby w pozycji podmiotu przed bezpośrednim przypisaniem wypowiedzi
+(np. „Rob Magowan powiedział stacji Sky News: …”, dok. #11346). Zapisuje
+`source_type=person`, `role=cited` i dosłowny fragment. Odświeżenie NER
+wykonuje tę regułę bez modelu i zachowuje zatwierdzone i odrzucone powiązania.
+Sekcja „Źródła cytowane” w rozdziale wymaga, aby zapisany fragment pasował do
+tekstu rozdziału. Samo wystąpienie nazwiska w artykule nie tworzy źródła.
+
 Pipeline: `library/person_registry.py` (kaskada: alias/canoniczne dopasowanie
 → Wikidata + `article_tagging.confirm_person_with_llm` → filtr
 jednowyrazowych wzmianek bez trafienia w Wikidata → fuzzy pg_trgm →
