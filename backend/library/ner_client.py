@@ -272,11 +272,19 @@ def _split_org_person_tail(entities: list[dict], window: str, standalone: list[d
     return result
 
 
+# Folded forms collapse "agencją" into "agencja" and "agencję" into "agencje".
+_MEDIA_INDICATORS = {
+    "agencja", "agencji", "agencje", "portal", "portalu", "serwis", "serwisu",
+    "dziennik", "dziennika", "gazeta", "gazety", "telewizja", "telewizji",
+    "stacja", "stacji", "tygodnik", "tygodnika",
+}
+
+
 def _split_glued_person_spans(
     entities: list[dict], window: str, standalone: list[dict],
     surnames: set[str], nominative_mentions: set[tuple[str, str]],
 ) -> list[dict]:
-    """Split adjacent people with corroboration or trim an attached collective subject."""
+    """Split glued person spans with corroboration or trim an attached collective subject."""
     result = []
     for entity in entities:
         surface = entity.get("text") or ""
@@ -285,11 +293,74 @@ def _split_glued_person_spans(
         start, end = entity.get("start"), entity.get("end")
         if (
             entity.get("label") != "persName" or len(words) not in {2, 3}
-            or not isinstance(tokens, list) or len(tokens) != len(words)
-            or not all(isinstance(token, dict) for token in tokens)
-            or [token.get("text") for token in tokens] != [word.group() for word in words]
             or not isinstance(start, int) or not isinstance(end, int)
             or not 0 <= start < end <= len(window) or window[start:end] != surface
+        ):
+            result.append(entity)
+            continue
+        span_lemmas = (entity.get("lemma") or "").split()
+        if len(words) == 2 and words[0].group()[0].isupper() and start and window[start - 1].isspace():
+            preceding = window[:start].rsplit(maxsplit=1)
+            if preceding and unidecode(preceding[-1]).casefold() in _MEDIA_INDICATORS:
+                # The media indicator must immediately precede the span, even
+                # when the indicator itself is preceded by modifiers.
+                media_name, person_name = (word.group() for word in words)
+                folded_person = unidecode(person_name).casefold()
+                person_forms = {folded_person}
+                if len(span_lemmas) == 2:
+                    person_forms.add(unidecode(span_lemmas[1]).casefold())
+                candidates = {
+                    evidence.get("lemma") or evidence["text"]
+                    for evidence in standalone
+                    if any(unidecode(form).casefold() in person_forms
+                           for form in (evidence["text"], evidence.get("lemma") or evidence["text"]))
+                }
+                folded_media = unidecode(media_name).casefold()
+                for evidence in entities:
+                    if evidence is entity or evidence.get("label") != "persName":
+                        continue
+                    evidence_words = (evidence.get("text") or "").split()
+                    if (
+                        len(evidence_words) < 2
+                        or unidecode(evidence_words[-1]).casefold() != folded_person
+                        or unidecode(evidence_words[0]).casefold() == folded_media
+                    ):
+                        continue
+                    evidence_lemmas = (evidence.get("lemma") or "").split()
+                    if len(evidence_lemmas) == len(evidence_words):
+                        candidates.add(evidence_lemmas[-1])
+                    else:
+                        candidates.add(evidence_words[-1])
+                if len(candidates) == 1:
+                    # A hyphenated word may cover several spaCy tokens.
+                    media_tokens, person_tokens = [], []
+                    if isinstance(tokens, list) and all(
+                        isinstance(token, dict) and isinstance(token.get("text"), str) and token["text"]
+                        for token in tokens
+                    ):
+                        token_offset = 0
+                        for token in tokens:
+                            group = media_tokens if token_offset < len(media_name) else person_tokens
+                            group.append(token)
+                            token_offset += len(token["text"])
+                        if (
+                            "".join(token["text"] for token in media_tokens) != media_name
+                            or "".join(token["text"] for token in person_tokens) != person_name
+                        ):
+                            media_tokens, person_tokens = [], []
+                    for word, group, label, lemma, morph_index in zip(
+                        words, (media_tokens, person_tokens), ("orgName", "persName"),
+                        (media_name, candidates.pop()), (0, -1),
+                    ):
+                        morph = group[morph_index].get("morph") if group else ""
+                        result.append({**entity, "text": word.group(), "label": label, "lemma": lemma,
+                                       "start": start + word.start(), "end": start + word.end(),
+                                       "morph": morph if isinstance(morph, str) else "", "tokens": group})
+                    continue
+        if (
+            not isinstance(tokens, list) or len(tokens) != len(words)
+            or not all(isinstance(token, dict) for token in tokens)
+            or [token.get("text") for token in tokens] != [word.group() for word in words]
         ):
             result.append(entity)
             continue
@@ -298,7 +369,6 @@ def _split_glued_person_spans(
         oblique_cases = {"Gen", "Dat", "Acc", "Ins", "Loc", "Voc"}
         if len(words) == 3:
             given, surname, subject = features
-            span_lemmas = (entity.get("lemma") or "").split()
             if (
                 is_collective_subject(words[2].group())
                 and given.get("Case") in oblique_cases and given["Case"] == surname.get("Case")
@@ -313,7 +383,6 @@ def _split_glued_person_spans(
             else:
                 result.append(entity)
             continue
-        span_lemmas = (entity.get("lemma") or "").split()
         first, second = features
         first_surface = words[0].group().casefold()
         first_lemma = span_lemmas[0].casefold() if span_lemmas else ""
