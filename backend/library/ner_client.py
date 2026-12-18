@@ -214,6 +214,64 @@ def _join_hyphenated_person_spans(
     return joined
 
 
+def _split_org_person_tail(entities: list[dict], window: str, standalone: list[dict]) -> list[dict]:
+    """Split an organization followed by a person whose surname occurs on its own."""
+    surnames = {
+        unidecode(value).casefold()
+        for mention in standalone
+        for value in (mention.get("text"), mention.get("lemma"))
+        if value
+    }
+    surnames.discard("")
+    if not surnames:
+        return entities
+
+    def matches_surname(form: str, surname: str) -> bool:
+        shorter, longer = sorted((form, surname), key=len)
+        return bool(shorter) and _person_part_matches(shorter, longer) and (
+            shorter == longer or longer[len(shorter):].isalpha()
+        )
+
+    result = []
+    for entity in entities:
+        if entity.get("label") != "orgName":
+            result.append(entity)
+            continue
+        surface = entity.get("text") or ""
+        words = list(re.finditer(r"\S+", surface))
+        start, end = entity.get("start"), entity.get("end")
+        if (
+            len(words) < 4
+            or not all(word.group()[0].isupper() for word in words[:-1])
+            or words[-1].group().isupper()
+            or not isinstance(start, int) or not isinstance(end, int)
+            or not 0 <= start < end <= len(window) or window[start:end] != surface
+        ):
+            result.append(entity)
+            continue
+
+        lemmas = (entity.get("lemma") or "").split()
+        aligned_lemmas = len(lemmas) == len(words)
+        last_forms = {unidecode(words[-1].group()).casefold()}
+        if aligned_lemmas:
+            last_forms.add(unidecode(lemmas[-1]).casefold())
+        if not any(matches_surname(form, surname) for form in last_forms for surname in surnames):
+            result.append(entity)
+            continue
+
+        # The service reports the original span's root metadata without its position.
+        metadata = {key: value for key, value in entity.items() if key not in {"pos", "morph", "tokens"}}
+        head_end, tail_start = words[-3].end(), words[-2].start()
+        head, tail = surface[:head_end], surface[tail_start:]
+        result.extend((
+            {**metadata, "text": head, "end": start + head_end,
+             "lemma": " ".join(lemmas[:-2]) if aligned_lemmas else head},
+            {**metadata, "text": tail, "start": start + tail_start, "label": "persName",
+             "lemma": " ".join(lemmas[-2:]) if aligned_lemmas else tail},
+        ))
+    return result
+
+
 def _split_glued_person_spans(
     entities: list[dict], window: str, standalone: list[dict],
     surnames: set[str], nominative_mentions: set[tuple[str, str]],
@@ -421,6 +479,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
     }
     result = []
     for window, entities in raw_windows:
+        entities = _split_org_person_tail(entities, window, standalone)
         spans = _extend_multiword_city_spans(
             _split_glued_person_spans(
                 _join_hyphenated_person_spans(entities, window, corroborating), window, standalone,

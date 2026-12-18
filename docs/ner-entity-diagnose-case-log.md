@@ -1564,3 +1564,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** wpis `ner_gazetteer` ID 36, `kind=city`, `name_pl=Minnesota`, zamknięte formy `minnesota`, `minnesoty`, `minnesocie`, `minnesote`, `minnesoto`. Bez zmian kodu; odświeżenie NER normalizuje wszystkie formy do jednego stanu.
 - **Test regresyjny:** `backend/tests/unit/test_ner_gazetteer_store.py` sprawdza agregację 8 wzmianek i odrzucenie przymiotnika oraz dłuższej nazwy organizacji.
 - **Status:** po wpisie słownika nowy przebieg spaCy zwrócił jedną grupę Minnesota ×8. Naprawiono trzy wiersze dokumentu, zachowując poprawne geokodowanie, warianty i 119 embeddingów. Potwierdzono odczytem API rozdziału 9.
+
+### E120 — nazwisko doklejone do nazwy organizacji, „Rady Przywództwa Prezydenckiego Rashad Al-Alimi” (dok. #11342, 2026-12-18)
+
+- **Typ encji:** `orgName` (powinno być `orgName` + `persName`).
+- **Kategoria:** jedna encja zlepiona z dwóch różnych bytów.
+- **Zdanie źródłowe:** „Przewodniczący jemeńskiej Rady Przywództwa Prezydenckiego Rashad Al-Alimi przedstawił te postulaty podczas rozmów z Timem Hoperem, …”
+- **Przyczyna źródłowa:** spaCy zwrócił jeden span `orgName`, a rejestr utworzył z niego organizację 2712 obok istniejącej „Prezydenckiej Rady Przywództwa Jemenu” (838). Nazwisko „Al-Alimi” występowało w dokumencie także osobno jako `persName`, bez powiązania z osobą 1510. Przymiotnik „jemeńskiej” nie jest encją (rzeczownikowe demonimy nie obejmują przymiotników), a organizacja 838 nie miała powiązania z krajem.
+- **Poprawka:** `ner_client._split_org_person_tail()` rozcina taki span, gdy ostatni wyraz jest osobną wzmianką osoby w dokumencie. Dane dok. #11342 naprawiane osobno, bo dokument ma embeddingi.
+- **Test regresyjny:** `backend/tests/unit/test_ner_org_person_tail.py` cytuje zdanie źródłowe; przypadki bez rozcięcia: „Rada Bezpieczeństwa ONZ”, „Ministerstwo Obrony Narodowej Polski”, brak dowodu osobnej wzmianki.
+- **Status:** kod wdrożony na NAS (PR #1203). Dane dok. #11342 naprawione bez odświeżania NER (119 embeddingów): usunięto zlepioną encję i organizację 2712, dodano wzmiankę „jemeńskiej Rady Przywództwa Prezydenckiego” → organizacja 838 (z powiązaniem `based_in` Jemen), wzmiankę „Rashad Al-Alimi” → osoba 1510, a „Al-Alimi” i „Al-Alimiego” scalono z nią. Poza zakresem zostaje „Biuro Al-Alimiego” (organizacja 2713).
