@@ -162,6 +162,12 @@ class TestIceMentions:
 class TestGluedPersons:
     NOMINATIVE_PERSON = "Animacy=Hum|Case=Nom|Gender=Masc|Number=Sing"
     AL_WADZLI_TOKENS = [("Al", NOMINATIVE_PERSON), ("-", NOMINATIVE_PERSON), ("Wadżli", NOMINATIVE_PERSON)]
+    SABA_TOKENS = [
+        ("Saba", "Case=Nom|Gender=Fem|Number=Sing"),
+        ("Al", "Case=Nom|Gender=Fem|Number=Sing"),
+        ("-", "PunctType=Dash"),
+        ("Wadżli", NOMINATIVE_PERSON),
+    ]
 
     @staticmethod
     def extract(windows, responses):
@@ -247,15 +253,36 @@ class TestGluedPersons:
 
     def test_document_11342_splits_agency_and_person(self):
         quote = (
+            "Przyjął generał Fadjat Al-Wadżli, szef sztabu. "
+            "Według jemeńskiej agencji Saba Al-Wadżli zapowiedział, że dowództwo nadal będzie "
+            "wspierać jemeńską radę."
+        )
+        fadjat_morph = "Animacy=Inan|Case=Gen|Gender=Masc|Number=Sing"
+        person = self.span(quote, "Fadjat Al-Wadżli", "Fadjat Al-wadżli", tokens=[
+            ("Fadjat", fadjat_morph),
+            ("Al", "Case=Gen|Gender=Fem|Number=Sing"),
+            ("-", "Animacy=Inan|Case=Nom|Gender=Masc|Number=Sing"),
+            ("Wadżli", self.NOMINATIVE_PERSON),
+        ])
+        person.update(pos="NOUN", morph=fadjat_morph)
+        glued = self.span(quote, "Saba Al-Wadżli", "Saba Al-Wadżli", tokens=self.SABA_TOKENS)
+        result = self.extract([quote], [[person, glued]])
+
+        assert result[0] == person
+        assert [(entity["label"], entity["text"], entity["lemma"]) for entity in result[1:]] == [
+            ("orgName", "Saba", "Saba"),
+            ("persName", "Al-Wadżli", "Al-wadżli"),
+        ]
+        for entity, tokens in zip(result[1:], (glued["tokens"][:1], glued["tokens"][1:])):
+            assert quote[entity["start"]:entity["end"]] == entity["text"]
+            assert entity["tokens"] == tokens
+
+    def test_splits_agency_with_standalone_person_in_later_window(self):
+        quote = (
             "Według jemeńskiej agencji Saba Al-Wadżli zapowiedział, że dowództwo nadal będzie "
             "wspierać jemeńską radę..."
         )
-        glued = self.span(quote, "Saba Al-Wadżli", "Saba Al-Wadżla", tokens=[
-            ("Saba", "Case=Nom|Gender=Fem|Number=Sing"),
-            ("Al", "Case=Nom|Gender=Fem|Number=Sing"),
-            ("-", "PunctType=Dash"),
-            ("Wadżli", self.NOMINATIVE_PERSON),
-        ])
+        glued = self.span(quote, "Saba Al-Wadżli", "Saba Al-Wadżla", tokens=self.SABA_TOKENS)
         later = "Al-Wadżli zapowiedział."
         person = self.span(later, "Al-Wadżli", "Al-Wadżli", tokens=self.AL_WADZLI_TOKENS)
         result = self.extract([quote, later], [[glued], [person]])
@@ -271,7 +298,7 @@ class TestGluedPersons:
         ]
         assert aggregate_entities(result) == {("orgName", "Saba"): 1, ("persName", "Al-Wadżli"): 2}
 
-    def test_keeps_agency_span_without_standalone_person(self):
+    def test_keeps_agency_span_with_full_name_only_in_later_window(self):
         quote = "agencji Reuters Smith zapowiedział"
         glued = self.span(quote, "Reuters Smith", "Reuters Smith", [
             "Animacy=Inan|Case=Nom|Gender=Masc|Number=Sing", self.NOMINATIVE_PERSON,
@@ -279,6 +306,34 @@ class TestGluedPersons:
         later = "John Smith zapowiedział."
         full_name = self.span(later, "John Smith", "John Smith", [self.NOMINATIVE_PERSON] * 2)
         assert self.extract([quote, later], [[glued], [full_name]]) == [glued, full_name]
+
+    @pytest.mark.parametrize("other_name", [None, "John Brown", "REUTERS Smith"])
+    def test_keeps_agency_span_without_same_window_corroboration(self, other_name):
+        quote = "Według agencji Reuters Smith zapowiedział zmiany."
+        if other_name:
+            quote += f" Rozmawiał też {other_name}."
+        glued = self.span(quote, "Reuters Smith", "Reuters Smith", [self.NOMINATIVE_PERSON] * 2)
+        entities = [glued]
+        if other_name:
+            entities.append(self.span(quote, other_name, other_name, [self.NOMINATIVE_PERSON] * 2))
+        assert self.extract([quote], [entities]) == entities
+
+    def test_uses_surface_surname_when_full_name_lemma_has_different_word_count(self):
+        quote = "Agencji Reuters Smith zapowiedział. John Paul Smith potwierdził."
+        glued = self.span(quote, "Reuters Smith", "Reuters Smith", [self.NOMINATIVE_PERSON] * 2)
+        person = self.span(quote, "John Paul Smith", "John Smythe", [self.NOMINATIVE_PERSON] * 3)
+        result = self.extract([quote], [[glued, person]])
+        assert [(entity["label"], entity["lemma"]) for entity in result] == [
+            ("orgName", "Reuters"), ("persName", "Smith"), ("persName", "John Smythe"),
+        ]
+
+    def test_keeps_agency_span_when_corroborating_lemmas_disagree(self):
+        quote = "Agencji Reuters Smith zapowiedział. John Smith potwierdził."
+        glued = self.span(quote, "Reuters Smith", "Reuters Smith", [self.NOMINATIVE_PERSON] * 2)
+        person = self.span(quote, "John Smith", "John Smythe", [self.NOMINATIVE_PERSON] * 2)
+        later = "Smith wrócił."
+        standalone = self.span(later, "Smith", "Smith", [self.NOMINATIVE_PERSON])
+        assert self.extract([quote, later], [[glued, person], [standalone]]) == [glued, person, standalone]
 
     def test_keeps_span_without_agency_indicator(self):
         quote = "Według relacji Saba Al-Wadżli zapowiedział."

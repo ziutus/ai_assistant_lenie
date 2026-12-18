@@ -305,7 +305,8 @@ def _split_glued_person_spans(
                 # The media indicator must immediately precede the span, even
                 # when the indicator itself is preceded by modifiers.
                 media_name, person_name = (word.group() for word in words)
-                person_forms = {unidecode(person_name).casefold()}
+                folded_person = unidecode(person_name).casefold()
+                person_forms = {folded_person}
                 if len(span_lemmas) == 2:
                     person_forms.add(unidecode(span_lemmas[1]).casefold())
                 candidates = {
@@ -314,6 +315,22 @@ def _split_glued_person_spans(
                     if any(unidecode(form).casefold() in person_forms
                            for form in (evidence["text"], evidence.get("lemma") or evidence["text"]))
                 }
+                folded_media = unidecode(media_name).casefold()
+                for evidence in entities:
+                    if evidence is entity or evidence.get("label") != "persName":
+                        continue
+                    evidence_words = (evidence.get("text") or "").split()
+                    if (
+                        len(evidence_words) < 2
+                        or unidecode(evidence_words[-1]).casefold() != folded_person
+                        or unidecode(evidence_words[0]).casefold() == folded_media
+                    ):
+                        continue
+                    evidence_lemmas = (evidence.get("lemma") or "").split()
+                    if len(evidence_lemmas) == len(evidence_words):
+                        candidates.add(evidence_lemmas[-1])
+                    else:
+                        candidates.add(evidence_words[-1])
                 if len(candidates) == 1:
                     # A hyphenated word may cover several spaCy tokens.
                     media_tokens, person_tokens = [], []
