@@ -1582,6 +1582,6 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Zdanie źródłowe:** „Według jemeńskiej agencji Saba Al-Wadżli zapowiedział, że dowództwo nadal będzie wspierać jemeńską radę...”
 - **Objaw:** panel encji pokazywał „Saba Al-Wadżli” jako jedną osobę zamiast osobnych wzmianek agencji i generała.
 - **Przyczyna źródłowa:** spaCy objęło nazwę agencji i następujące po niej nazwisko jednym spanem `persName`. Reguły w `ner_client._split_glued_person_spans()` obsługiwały układy z przypadkiem zależnym.
-- **Poprawka:** kod i dane. `ner_client._split_glued_person_spans()` rozdziela span po wskaźniku medium, gdy tokeny i offsety są zgodne, pierwszy człon zaczyna się wielką literą, a samodzielna wzmianka potwierdza nazwisko. Zapisane wzmianki dokumentu poprawiono ręcznie przez REST.
-- **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestGluedPersons::test_document_11342_splits_agency_and_person`.
+- **Poprawka:** kod i dane. `ner_client._split_glued_person_spans()` rozdziela span po wskaźniku medium, gdy offsety są zgodne, pierwszy człon zaczyna się wielką literą, a samodzielna wzmianka potwierdza nazwisko. Zapisane wzmianki dokumentu poprawiono ręcznie przez REST.
+- **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestGluedPersons::test_document_11342_splits_agency_and_person`. Pierwsza wersja reguły pomijała ten span, bo przez łącznik w „Al-Wadżli” spaCy zwraca cztery tokeny dla dwóch słów, a test podawał dwa tokeny, dlatego testy NER powinny używać rzeczywistych tokenów z `ner_service`.
 - **Status:** poprawka kodu niewdrożona. Dane dok. #11342 naprawione ręcznie przez REST.

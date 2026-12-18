@@ -160,6 +160,9 @@ class TestIceMentions:
 
 
 class TestGluedPersons:
+    NOMINATIVE_PERSON = "Animacy=Hum|Case=Nom|Gender=Masc|Number=Sing"
+    AL_WADZLI_TOKENS = [("Al", NOMINATIVE_PERSON), ("-", NOMINATIVE_PERSON), ("Wadżli", NOMINATIVE_PERSON)]
+
     @staticmethod
     def extract(windows, responses):
         with patch("library.ner_client._iter_windows", return_value=iter(windows)), \
@@ -168,11 +171,13 @@ class TestGluedPersons:
             return extract_entities("".join(windows))
 
     @staticmethod
-    def span(text, name, lemma, morphs=None):
+    def span(text, name, lemma, morphs=None, *, tokens=None):
         entity = {"text": name, "lemma": lemma, "label": "persName", "pos": "PROPN",
                   "start": text.index(name), "end": text.index(name) + len(name)}
-        if morphs is not None:
-            entity["tokens"] = [{"text": word, "morph": morph} for word, morph in zip(name.split(), morphs)]
+        if tokens is None and morphs is not None:
+            tokens = zip(name.split(), morphs)
+        if tokens is not None:
+            entity["tokens"] = [{"text": word, "morph": morph} for word, morph in tokens]
         return entity
 
     @pytest.mark.parametrize("quote,name,lemma,case,other", [
@@ -245,9 +250,14 @@ class TestGluedPersons:
             "Według jemeńskiej agencji Saba Al-Wadżli zapowiedział, że dowództwo nadal będzie "
             "wspierać jemeńską radę..."
         )
-        glued = self.span(quote, "Saba Al-Wadżli", "Saba Al-Wadżla", ["Case=Nom", "Case=Nom"])
+        glued = self.span(quote, "Saba Al-Wadżli", "Saba Al-Wadżla", tokens=[
+            ("Saba", "Case=Nom|Gender=Fem|Number=Sing"),
+            ("Al", "Case=Nom|Gender=Fem|Number=Sing"),
+            ("-", "PunctType=Dash"),
+            ("Wadżli", self.NOMINATIVE_PERSON),
+        ])
         later = "Al-Wadżli zapowiedział."
-        person = self.span(later, "Al-Wadżli", "Al-Wadżli")
+        person = self.span(later, "Al-Wadżli", "Al-Wadżli", tokens=self.AL_WADZLI_TOKENS)
         result = self.extract([quote, later], [[glued], [person]])
         assert [(entity["label"], entity["text"], entity["lemma"]) for entity in result] == [
             ("orgName", "Saba", "Saba"),
@@ -256,20 +266,30 @@ class TestGluedPersons:
         ]
         for entity in result[:2]:
             assert quote[entity["start"]:entity["end"]] == entity["text"]
+        assert [entity["morph"] for entity in result[:2]] == [
+            "Case=Nom|Gender=Fem|Number=Sing", self.NOMINATIVE_PERSON,
+        ]
         assert aggregate_entities(result) == {("orgName", "Saba"): 1, ("persName", "Al-Wadżli"): 2}
 
     def test_keeps_agency_span_without_standalone_person(self):
         quote = "agencji Reuters Smith zapowiedział"
-        glued = self.span(quote, "Reuters Smith", "Reuters Smith", ["Case=Nom", "Case=Nom"])
+        glued = self.span(quote, "Reuters Smith", "Reuters Smith", [
+            "Animacy=Inan|Case=Nom|Gender=Masc|Number=Sing", self.NOMINATIVE_PERSON,
+        ])
         later = "John Smith zapowiedział."
-        full_name = self.span(later, "John Smith", "John Smith")
+        full_name = self.span(later, "John Smith", "John Smith", [self.NOMINATIVE_PERSON] * 2)
         assert self.extract([quote, later], [[glued], [full_name]]) == [glued, full_name]
 
     def test_keeps_span_without_agency_indicator(self):
         quote = "Według relacji Saba Al-Wadżli zapowiedział."
-        glued = self.span(quote, "Saba Al-Wadżli", "Saba Al-Wadżli", ["Case=Nom", "Case=Nom"])
+        glued = self.span(quote, "Saba Al-Wadżli", "Saba Al-Wadżli", tokens=[
+            ("Saba", "Case=Nom|Gender=Fem|Number=Sing"),
+            ("Al", "Case=Nom|Gender=Fem|Number=Sing"),
+            ("-", self.NOMINATIVE_PERSON),
+            ("Wadżli", self.NOMINATIVE_PERSON),
+        ])
         later = "Al-Wadżli zapowiedział."
-        person = self.span(later, "Al-Wadżli", "Al-Wadżli")
+        person = self.span(later, "Al-Wadżli", "Al-Wadżli", tokens=self.AL_WADZLI_TOKENS)
         assert self.extract([quote, later], [[glued], [person]]) == [glued, person]
 
     def test_keeps_real_full_name_with_separately_attested_parts(self):
