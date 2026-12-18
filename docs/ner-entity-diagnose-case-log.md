@@ -1574,3 +1574,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** `ner_client._split_org_person_tail()` rozcina taki span, gdy ostatni wyraz jest osobną wzmianką osoby w dokumencie. Dane dok. #11342 naprawiane osobno, bo dokument ma embeddingi.
 - **Test regresyjny:** `backend/tests/unit/test_ner_org_person_tail.py` cytuje zdanie źródłowe; przypadki bez rozcięcia: „Rada Bezpieczeństwa ONZ”, „Ministerstwo Obrony Narodowej Polski”, brak dowodu osobnej wzmianki.
 - **Status:** kod wdrożony na NAS (PR #1203). Dane dok. #11342 naprawione bez odświeżania NER (119 embeddingów): usunięto zlepioną encję i organizację 2712, dodano wzmiankę „jemeńskiej Rady Przywództwa Prezydenckiego” → organizacja 838 (z powiązaniem `based_in` Jemen), wzmiankę „Rashad Al-Alimi” → osoba 1510, a „Al-Alimi” i „Al-Alimiego” scalono z nią. Poza zakresem zostaje „Biuro Al-Alimiego” (organizacja 2713).
+
+### E121 — agencja Saba i Al-Wadżli jako jedna osoba (dok. #11342, PR n/d, 2026-12-18)
+
+- **Typ encji:** `persName` → `orgName` + `persName`.
+- **Kategoria:** T1 — sklejony span NER.
+- **Zdanie źródłowe:** „Według jemeńskiej agencji Saba Al-Wadżli zapowiedział, że dowództwo nadal będzie wspierać jemeńską radę...”
+- **Objaw:** panel encji pokazywał „Saba Al-Wadżli” jako jedną osobę zamiast osobnych wzmianek agencji i generała.
+- **Przyczyna źródłowa:** spaCy objęło nazwę agencji i następujące po niej nazwisko jednym spanem `persName`. Reguły w `ner_client._split_glued_person_spans()` obsługiwały układy z przypadkiem zależnym.
+- **Poprawka:** kod i dane. `ner_client._split_glued_person_spans()` rozdziela span po wskaźniku medium, gdy offsety są zgodne, pierwszy człon zaczyna się wielką literą, a nazwisko potwierdza samodzielna wzmianka lub pełna wzmianka o osobie w tym samym oknie. Zapisane wzmianki dokumentu poprawiono ręcznie przez REST.
+- **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestGluedPersons::test_document_11342_splits_agency_and_person`. Pierwsza wersja reguły pomijała ten span, bo przez łącznik w „Al-Wadżli” spaCy zwraca cztery tokeny dla dwóch słów, a test podawał dwa tokeny, dlatego testy NER powinny używać rzeczywistych tokenów z `ner_service`. Druga wersja też zawiodła, bo poza sklejonym spanem w dokumencie nazwisko występuje wyłącznie w pełnej wzmiance „Fadjat Al-Wadżli”, dlatego regułę trzeba sprawdzać lokalnym spaCy na pełnym tekście dokumentu.
+- **Status:** poprawka kodu niewdrożona. Dane dok. #11342 naprawione ręcznie przez REST.
