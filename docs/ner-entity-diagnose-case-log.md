@@ -1554,3 +1554,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** dla nierozstrzygniętych nazwanych instytucji w dokumentach publicznych LLM ocenia każdą wzmiankę z kontekstem i listą krajów rozdziału; akceptowana jest wyłącznie pewność `high` i kraj z listy. Cytaty pozostają lokalne.
 - **Test regresyjny:** `backend/tests/unit/test_country_institutions.py` obejmuje trzy wzmianki z rozdziału 9, niejednoznaczność, kilka krajów i ochronę prywatności.
 - **Status:** diagnoza potwierdzona na NAS, poprawka objęta testami regresyjnymi.
+
+### E119 — Minnesota rozbita na trzy formy po odmianie (dok. #11342, 2026-12-18)
+
+- **Typ encji:** `placeName`.
+- **Kategoria:** błędna lematyzacja odmian nazwy własnej.
+- **Zdania źródłowe:** „Greg Abbott zwlekał z podpisaniem dokumentów ekstradycyjnych, które pozwoliłyby na przewiezienie Castro do Minnesoty. Pozew wycofano, gdy Castro ostatecznie stawił się przed sądem federalnym w Minnesocie.”
+- **Przyczyna źródłowa:** spaCy zgrupowało „Minnesocie” jako „Minnesot” (4), „Minnesoty” (1) i „Minnesota” (3). Tylko ostatnia grupa miała poprawnie rozstrzygnięte geokodowanie (cache 1740).
+- **Poprawka:** wpis `ner_gazetteer` ID 36, `kind=city`, `name_pl=Minnesota`, zamknięte formy `minnesota`, `minnesoty`, `minnesocie`, `minnesote`, `minnesoto`. Bez zmian kodu; odświeżenie NER normalizuje wszystkie formy do jednego stanu.
+- **Test regresyjny:** `backend/tests/unit/test_ner_gazetteer_store.py` sprawdza agregację 8 wzmianek i odrzucenie przymiotnika oraz dłuższej nazwy organizacji.
+- **Status:** po wpisie słownika nowy przebieg spaCy zwrócił jedną grupę Minnesota ×8. Naprawiono trzy wiersze dokumentu, zachowując poprawne geokodowanie, warianty i 119 embeddingów. Potwierdzono odczytem API rozdziału 9.
