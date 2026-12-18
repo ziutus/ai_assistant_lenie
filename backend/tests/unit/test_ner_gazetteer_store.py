@@ -104,6 +104,30 @@ class TestValidation:
 
 
 class TestCityGazetteerMerge:
+    def test_minnesota_inflections_document_11342(self, monkeypatch):
+        from library.ner_client import aggregate_entities_detailed
+
+        # Doc 11342, chapter 9: "Greg Abbott zwlekał z podpisaniem dokumentów
+        # ekstradycyjnych, które pozwoliłyby na przewiezienie Castro do Minnesoty.
+        # Pozew wycofano, gdy Castro ostatecznie stawił się przed sądem federalnym w Minnesocie."
+        provide(monkeypatch, [GazetteerEntry("city", "Minnesota", (
+            "minnesota", "minnesoty", "minnesocie", "minnesote", "minnesoto",
+        ))])
+        raw = [
+            {"text": surface, "lemma": lemma, "label": "placeName"}
+            for surface, lemma, count in (("Minnesocie", "Minnesot", 4), ("Minnesota", "Minnesota", 3),
+                                          ("Minnesoty", "Minnesoty", 1))
+            for _ in range(count)
+        ]
+        groups = aggregate_entities_detailed(raw)
+        assert set(groups) == {("placeName", "Minnesota")}
+        assert groups[("placeName", "Minnesota")]["count"] == 8
+        assert set(groups[("placeName", "Minnesota")]["variants"]) == {"Minnesota", "Minnesocie", "Minnesoty"}
+        assert all(city_gazetteer.canonical_city_name(form) == "Minnesota"
+                   for form in ("Minnesotę", "Minnesotą", "Minnesoto"))
+        assert city_gazetteer.canonical_city_name("Minnesocki") is None
+        assert city_gazetteer.canonical_city_name("Minnesota Timberwolves") is None
+
     def test_database_entry_extends_canonicalization(self, monkeypatch):
         # (the seed knows "Teksas" since doc #11237, so the test uses a name the seed has never seen)
         assert city_gazetteer.canonical_city_name("Nowolandii") is None
