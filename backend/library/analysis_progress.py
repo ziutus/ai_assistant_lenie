@@ -69,11 +69,27 @@ _COMBINED_CHECKS = "combined_checks"
 _OPEN_CHUNK_STATUSES = ("pending", "needs_reanalysis", "split_requested", "split")
 
 # Per-chapter analyses: result table and the LLM operation that proves a run which found nothing.
+_MISSING_SHOWN = 8
+
 _CHAPTER_STAGES = {
     "time_periods": (DocumentTimePeriod, "time_period_classification"),
     "events": (DocumentEvent, "timeline_event_extraction"),
     "tones": (DocumentTone, "tone_classification"),
 }
+
+
+def _missing_note(expected: set[int], covered: set[int], titles: dict[int, str] | None) -> str:
+    """``, brak: 11 (Tytuł), 12`` for the chapters of ``expected`` that are not in ``covered``; empty when none.
+
+    Positions are numbered like ``/ner/:id`` (the numbers the per-chapter buttons use). More than ``_MISSING_SHOWN``
+    chapters are shortened to the first few and a count, so the detail stays readable on a long book.
+    """
+    missing = sorted(expected - covered)
+    if not missing:
+        return ""
+    shown = [f"{pos} ({titles[pos]})" if titles and titles.get(pos) else str(pos) for pos in missing[:_MISSING_SHOWN]]
+    more = f" i {len(missing) - _MISSING_SHOWN} kolejnych" if len(missing) > _MISSING_SHOWN else ""
+    return f", brak: {', '.join(shown)}{more}"
 
 
 def _chapter_list_state(doc: Document, text: str) -> tuple[str, str]:
@@ -150,7 +166,9 @@ def _checked_chapters(doc: Document, stage: str, content: set[int]) -> tuple[set
     return complete, retry
 
 
-def _chapter_stage_state(session, doc: Document, stage: str, content: set[int]) -> tuple[str, str]:
+def _chapter_stage_state(
+    session, doc: Document, stage: str, content: set[int], titles: dict[int, str] | None = None,
+) -> tuple[str, str]:
     model, operation = _CHAPTER_STAGES[stage]
     complete, retry = _checked_chapters(doc, stage, content)
     if retry:
@@ -161,14 +179,15 @@ def _chapter_stage_state(session, doc: Document, stage: str, content: set[int]) 
         checked = len((positions | complete) & expected)
         if checked == len(expected):
             return "done", f"sprawdzone rozdziały: {checked} z {len(expected)}"
-        return "partial", f"sprawdzone rozdziały: {checked} z {len(expected)}"
+        return "partial", (f"sprawdzone rozdziały: {checked} z {len(expected)}"
+                           + _missing_note(expected, positions | complete, titles))
     if positions and not content:
         return "done", "są wyniki dla całego tekstu"
     covered = len(positions & content)
     if content and covered == len(content):
         return "done", f"wyniki w {covered} z {len(content)} rozdziałów"
     if positions:
-        return "partial", f"wyniki w {covered} z {len(content)} rozdziałów"
+        return "partial", f"wyniki w {covered} z {len(content)} rozdziałów" + _missing_note(content, positions, titles)
     ran = session.scalar(
         select(LlmUsageLog.id).where(LlmUsageLog.document_id == doc.id, LlmUsageLog.operation == operation).limit(1)
     )
@@ -177,7 +196,7 @@ def _chapter_stage_state(session, doc: Document, stage: str, content: set[int]) 
     return "todo", "nie uruchomiono"
 
 
-def _offices_state(session, doc: Document, content: set[int]) -> tuple[str, str]:
+def _offices_state(session, doc: Document, content: set[int], titles: dict[int, str] | None = None) -> tuple[str, str]:
     found = set(session.scalars(
         select(DocumentOfficeMention.chapter_position).where(DocumentOfficeMention.document_id == doc.id).distinct()
     ))
@@ -187,17 +206,20 @@ def _offices_state(session, doc: Document, content: set[int]) -> tuple[str, str]
     if not content:
         return "done", "sprawdzony cały tekst"
     covered = len(positions & content)
-    return "done" if covered == len(content) else "partial", f"sprawdzone rozdziały: {covered} z {len(content)}"
+    return ("done" if covered == len(content) else "partial",
+            f"sprawdzone rozdziały: {covered} z {len(content)}" + _missing_note(content, positions, titles))
 
 
-def _geopolitics_state(session, doc: Document, content: set[int]) -> tuple[str, str]:
+def _geopolitics_state(
+    session, doc: Document, content: set[int], titles: dict[int, str] | None = None,
+) -> tuple[str, str]:
     complete, retry = _checked_chapters(doc, "geopolitics", content)
     if retry:
         return "partial", f"rozdziały do ponowienia: {', '.join(map(str, sorted(retry)))}"
     if complete:
         expected = content or {0}
         state = "done" if complete == expected else "partial"
-        return state, f"sprawdzone rozdziały: {len(complete)} z {len(expected)}"
+        return state, f"sprawdzone rozdziały: {len(complete)} z {len(expected)}" + _missing_note(expected, complete, titles)
     sources = session.scalar(
         select(func.count()).select_from(GeoEventSource).where(GeoEventSource.document_id == doc.id)
     )
@@ -279,6 +301,7 @@ def analysis_progress(session, doc: Document) -> list[dict]:
     text = doc.text or ""
     sections = describe_sections(text, stored_types=doc.chapter_types) if text.strip() else []
     content = {s["position"] for s in sections if s["type"] == "TEMAT" and not s["is_preamble"]}
+    titles = {s["position"]: s["title"] for s in sections if s["type"] == "TEMAT" and not s["is_preamble"]}
     marks = doc.analysis_progress_marks or {}
 
     computed = {
@@ -290,9 +313,9 @@ def analysis_progress(session, doc: Document) -> list[dict]:
         "spellcheck": _spellcheck_state(session, doc.id),
         "countries": _countries_state(session, doc),
         "ner": _ner_state(doc),
-        **{stage: _chapter_stage_state(session, doc, stage, content) for stage in _CHAPTER_STAGES},
-        "offices": _offices_state(session, doc, content),
-        "geopolitics": _geopolitics_state(session, doc, content),
+        **{stage: _chapter_stage_state(session, doc, stage, content, titles) for stage in _CHAPTER_STAGES},
+        "offices": _offices_state(session, doc, content, titles),
+        "geopolitics": _geopolitics_state(session, doc, content, titles),
         **_chunk_stages(session, doc.id),
     }
     blocked = _blocked_reasons(text)
