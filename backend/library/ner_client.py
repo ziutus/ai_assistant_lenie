@@ -272,11 +272,19 @@ def _split_org_person_tail(entities: list[dict], window: str, standalone: list[d
     return result
 
 
+# Folded forms collapse "agencją" into "agencja" and "agencję" into "agencje".
+_MEDIA_INDICATORS = {
+    "agencja", "agencji", "agencje", "portal", "portalu", "serwis", "serwisu",
+    "dziennik", "dziennika", "gazeta", "gazety", "telewizja", "telewizji",
+    "stacja", "stacji", "tygodnik", "tygodnika",
+}
+
+
 def _split_glued_person_spans(
     entities: list[dict], window: str, standalone: list[dict],
     surnames: set[str], nominative_mentions: set[tuple[str, str]],
 ) -> list[dict]:
-    """Split adjacent people with corroboration or trim an attached collective subject."""
+    """Split glued person spans with corroboration or trim an attached collective subject."""
     result = []
     for entity in entities:
         surface = entity.get("text") or ""
@@ -314,6 +322,29 @@ def _split_glued_person_spans(
                 result.append(entity)
             continue
         span_lemmas = (entity.get("lemma") or "").split()
+        media_name, person_name = (word.group() for word in words)
+        if media_name[0].isupper() and start and window[start - 1].isspace():
+            preceding = window[:start].rsplit(maxsplit=1)
+            if preceding and unidecode(preceding[-1]).casefold() in _MEDIA_INDICATORS:
+                # The media indicator must immediately precede the span, even
+                # when the indicator itself is preceded by modifiers.
+                person_forms = {unidecode(person_name).casefold()}
+                if len(span_lemmas) == 2:
+                    person_forms.add(unidecode(span_lemmas[1]).casefold())
+                candidates = {
+                    evidence.get("lemma") or evidence["text"]
+                    for evidence in standalone
+                    if any(unidecode(form).casefold() in person_forms
+                           for form in (evidence["text"], evidence.get("lemma") or evidence["text"]))
+                }
+                if len(candidates) == 1:
+                    for word, token, label, lemma in zip(
+                        words, tokens, ("orgName", "persName"), (media_name, candidates.pop()),
+                    ):
+                        result.append({**entity, "text": word.group(), "label": label, "lemma": lemma,
+                                       "start": start + word.start(), "end": start + word.end(),
+                                       "morph": token.get("morph") or "", "tokens": [token]})
+                    continue
         first, second = features
         first_surface = words[0].group().casefold()
         first_lemma = span_lemmas[0].casefold() if span_lemmas else ""

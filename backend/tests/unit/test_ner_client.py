@@ -240,6 +240,38 @@ class TestGluedPersons:
         result = self.extract([quote, context], [[glued], evidence])
         assert [entity["text"] for entity in result[:-len(evidence)]] == expected
 
+    def test_document_11342_splits_agency_and_person(self):
+        quote = (
+            "Według jemeńskiej agencji Saba Al-Wadżli zapowiedział, że dowództwo nadal będzie "
+            "wspierać jemeńską radę..."
+        )
+        glued = self.span(quote, "Saba Al-Wadżli", "Saba Al-Wadżla", ["Case=Nom", "Case=Nom"])
+        later = "Al-Wadżli zapowiedział."
+        person = self.span(later, "Al-Wadżli", "Al-Wadżli")
+        result = self.extract([quote, later], [[glued], [person]])
+        assert [(entity["label"], entity["text"], entity["lemma"]) for entity in result] == [
+            ("orgName", "Saba", "Saba"),
+            ("persName", "Al-Wadżli", "Al-Wadżli"),
+            ("persName", "Al-Wadżli", "Al-Wadżli"),
+        ]
+        for entity in result[:2]:
+            assert quote[entity["start"]:entity["end"]] == entity["text"]
+        assert aggregate_entities(result) == {("orgName", "Saba"): 1, ("persName", "Al-Wadżli"): 2}
+
+    def test_keeps_agency_span_without_standalone_person(self):
+        quote = "agencji Reuters Smith zapowiedział"
+        glued = self.span(quote, "Reuters Smith", "Reuters Smith", ["Case=Nom", "Case=Nom"])
+        later = "John Smith zapowiedział."
+        full_name = self.span(later, "John Smith", "John Smith")
+        assert self.extract([quote, later], [[glued], [full_name]]) == [glued, full_name]
+
+    def test_keeps_span_without_agency_indicator(self):
+        quote = "Według relacji Saba Al-Wadżli zapowiedział."
+        glued = self.span(quote, "Saba Al-Wadżli", "Saba Al-Wadżli", ["Case=Nom", "Case=Nom"])
+        later = "Al-Wadżli zapowiedział."
+        person = self.span(later, "Al-Wadżli", "Al-Wadżli")
+        assert self.extract([quote, later], [[glued], [person]]) == [glued, person]
+
     def test_keeps_real_full_name_with_separately_attested_parts(self):
         quote = "Rozmawiał z Donaldem Trumpem."
         instrumental = "Animacy=Hum|Case=Ins|Gender=Masc|Number=Sing"
