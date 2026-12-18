@@ -1,12 +1,14 @@
 """State institutions whose name is shared by many countries ("MSZ", "Ministerstwo Obrony", "rząd").
 
 One organization per (institution, country): "Ministerstwo Obrony (Rosja)". The country is decided
-per mention, deterministically (no LLM), in this order:
+per mention, in this order:
 
 1. the country named after the institution ("Ministerstwo Obrony Rosji", "MSZ USA"),
 2. the country adjective next to it ("rosyjskie MSZ", "brytyjski wywiad"),
 3. only for institutions that are names (ministries, departments, named courts): the latest mention of
    the same institution with a country, earlier in the same chapter.
+4. for still unresolved named institutions in public documents, contextual LLM confirmation
+   among countries mentioned in that chapter, with an explicit uncertain outcome.
 
 A name without any of these stays "… (kraj nieustalony)", without a registry link. A common noun
 ("rząd", "policja") without a country is ignored. Mentions are stored as quoted ``scoped_mentions``,
@@ -292,12 +294,13 @@ def country_slug(country):
     return next((entry.slug for entry in detect_countries(country) if entry.name_pl == country), None)
 
 
-def detect_institutions(text):
+def detect_institutions(text, *, resolve_unknown=None):
     """{entity name: {institution, country, mentions: [{form, quote}], explicit_forms}} for the whole text."""
     entities = {}
     for section in parse_sections(text):
         body = section.body
         latest = {}
+        resolved = []
         for mention in find_mentions(body):
             institution, country = mention["institution"], mention["country"]
             position = mention["head"][0]
@@ -314,24 +317,41 @@ def detect_institutions(text):
                 if previous and position - previous[1] <= CONTEXT_DISTANCE:
                     country = previous[0]
                     latest[institution.key] = (country, position)
+            resolved.append({**mention, "country": country, "explicit": explicit})
+        if resolve_unknown is not None:
+            unknown = [mention for mention in resolved if mention["country"] is None]
+            if unknown:
+                countries = resolve_unknown(section, unknown)
+                for mention, country in zip(unknown, countries, strict=True):
+                    mention["country"] = country
+        for mention in resolved:
+            institution, country = mention["institution"], mention["country"]
             start, end = mention["start"], mention["end"]
             name = entity_name(institution.canonical, country)
             entry = entities.setdefault(name, {"institution": institution, "country": country,
                                                "mentions": [], "explicit_forms": []})
             form = " ".join(body[start:end].split())
             entry["mentions"].append({"form": form, "quote": _snippet(body, start, end, 30)})
-            if explicit and form not in entry["explicit_forms"]:
+            if mention["explicit"] and form not in entry["explicit_forms"]:
                 entry["explicit_forms"].append(form)
     return entities
 
 
-def extract_institutions(groups, text):
+def extract_institutions(groups, text, *, document_id=None, document_type=None, is_private=True):
     """Detect institutions in ``text`` and remove the NER orgName groups they replace.
 
     A group is replaced only when every one of its spellings is such a mention; anything longer or
     differently qualified ("Główny Zarząd Wywiadu Ministerstwa Obrony Ukrainy") stays with NER.
     """
-    entities = detect_institutions(text)
+    from functools import partial
+
+    from library.country_institution_context import classify_institution_countries
+    from library.org_ambiguous_words import PUBLIC_DOCUMENT_TYPES
+
+    resolve_unknown = None
+    if is_private is False and getattr(document_type, "name", document_type) in PUBLIC_DOCUMENT_TYPES:
+        resolve_unknown = partial(classify_institution_countries, document_id=document_id)
+    entities = detect_institutions(text, resolve_unknown=resolve_unknown)
     detected = {entry["institution"].key for entry in entities.values()}
     for key, group in list(groups.items()):
         if key[0] != "orgName" or group.get("manual"):

@@ -48,7 +48,8 @@ flowchart TD
     AGG --> REFRESH["entity_service.refresh_document_entities()"]
     REFRESH --> EXCL["ner_exclusions<br/>falszywe pozytywy usuwane"]
     EXCL --> CORR["ner_corrections<br/>reczne poprawki lemat -> tekst/typ"]
-    CORR --> DE[("document_entities<br/>replace-per-document")]
+    CORR --> INST["country_institutions<br/>reguły kraju, LLM dla nierozstrzygniętych nazw"]
+    INST --> DE[("document_entities<br/>replace-per-document")]
     DE --> TYPE{"entity_type"}
     TYPE -->|"geogName / placeName"| PLACE[["Miejsca"]]
     TYPE -->|"persName"| PERSON[["Osoby"]]
@@ -1542,4 +1543,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** NER zapisał urząd, Imigrację i Ceł jako trzy organizacje, obok istniejącego ICE (ID 775).
 - **Poprawka:** `organization_mention_gazetteer.restore_ice_mentions()` odtwarza pełną nazwę, usuwa fragmenty wewnątrz niej i grupuje wzmiankę pod ICE.
 - **Test regresyjny:** `backend/tests/unit/test_ner_client.py` obejmuje zdanie, odmiany nazwy, samodzielny fragment i odrębną agencję celną.
+- **Status:** diagnoza potwierdzona na NAS, poprawka objęta testami regresyjnymi.
+
+### E118 — dwa departamenty USA bez ustalonego kraju (dok. #11342, 2026-12-18)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** brak rozstrzygnięcia kontekstu instytucji państwowej.
+- **Zdania źródłowe:** „Departament Bezpieczeństwa Krajowego określił postawione zarzuty mianem politycznie motywowanego odwetu.” „Pod koniec 2025 roku w ramach operacji Metro Search administracja skierowała do Minneapolis ponad 3000 funkcjonariuszy Departamentu Bezpieczeństwa Krajowego.” „Co więcej, Departament Sprawiedliwości przekazał, że kontynuuje dochodzenie w sprawie śmierci Pretiego.”
+- **Przyczyna źródłowa:** reguły `country_institutions` nie przypisują kraju z pośrednich dowodów, mimo że lista krajów rozdziału zawiera USA.
+- **Poprawka:** dla nierozstrzygniętych nazwanych instytucji w dokumentach publicznych LLM ocenia każdą wzmiankę z kontekstem i listą krajów rozdziału; akceptowana jest wyłącznie pewność `high` i kraj z listy. Cytaty pozostają lokalne.
+- **Test regresyjny:** `backend/tests/unit/test_country_institutions.py` obejmuje trzy wzmianki z rozdziału 9, niejednoznaczność, kilka krajów i ochronę prywatności.
 - **Status:** diagnoza potwierdzona na NAS, poprawka objęta testami regresyjnymi.
