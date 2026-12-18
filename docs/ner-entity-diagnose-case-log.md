@@ -43,7 +43,7 @@ przepływ, a nie tylko treść tabeli).
 ```mermaid
 flowchart TD
     TXT["Tekst dokumentu<br/>(text / text_md)"] --> NER["ner_client.extract_entities()<br/>ner_service: spaCy pl_core_news_lg"]
-    NER --> CANON["ner_client: kanonikalizacja span-ow<br/>country_gazetteer / city_gazetteer /<br/>geo_feature_gazetteer / region_gazetteer<br/>+ preferencja mianownika, guard truncated-lemma"]
+    NER --> CANON["ner_client: kanonikalizacja span-ow<br/>country_gazetteer / city_gazetteer /<br/>geo_feature_gazetteer / region_gazetteer<br/>+ odtworzenie pełnych nazw osób i organizacji<br/>+ preferencja mianownika, guard truncated-lemma"]
     CANON --> AGG["aggregate_entities_detailed()<br/>podział organizacji A na B (T18)<br/>grupowanie po (entity_type, lemma)"]
     AGG --> REFRESH["entity_service.refresh_document_entities()"]
     REFRESH --> EXCL["ner_exclusions<br/>falszywe pozytywy usuwane"]
@@ -1533,3 +1533,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** `SOURCE_ATTRIBUTION_END` traktuje „obwiniono” jako granicę atrybucji. Odświeżenie NER przelicza automatyczne cytowania, zachowując organizację jako encję.
 - **Test regresyjny:** `backend/tests/unit/test_information_provenance.py` obejmuje oryginalne zdanie i prawdziwe przypisania „według AFP” i „za agencją AFP”.
 - **Status:** zdiagnozowane na danych NAS i odtworzone w teście regresyjnym.
+
+### E117 — podzielona pełna nazwa ICE (dok. #11342, 2026-12-18)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** jedna nazwa własna rozbita na kilka encji.
+- **Zdanie źródłowe:** „Do zabójstwa Prettiego doszło niespełna trzy tygodnie po tym, jak funkcjonariusz Urzędu do spraw Imigracji i Ceł zastrzelił Rene Good.”
+- **Przyczyna źródłowa:** NER zapisał urząd, Imigrację i Ceł jako trzy organizacje, obok istniejącego ICE (ID 775).
+- **Poprawka:** `organization_mention_gazetteer.restore_ice_mentions()` odtwarza pełną nazwę, usuwa fragmenty wewnątrz niej i grupuje wzmiankę pod ICE.
+- **Test regresyjny:** `backend/tests/unit/test_ner_client.py` obejmuje zdanie, odmiany nazwy, samodzielny fragment i odrębną agencję celną.
+- **Status:** diagnoza potwierdzona na NAS, poprawka objęta testami regresyjnymi.
