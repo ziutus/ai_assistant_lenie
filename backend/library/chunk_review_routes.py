@@ -2514,6 +2514,8 @@ def _detect_chapter_stage(doc_id: int, position: int, stage: str):
     Body: optional ``{"model": id}`` from the ``chapter_analysis`` allowlist; without it the household default.
     Replaces the stored result of THAT chapter only, and keeps the previous one when the model's answer was unusable.
     """
+    from openai import APIConnectionError, APITimeoutError
+
     from library import chapter_analysis_model as cam
     from library.chapter_fragments import resolve_chapter_scope
     from library.llm_model_registry import is_selectable
@@ -2553,6 +2555,13 @@ def _detect_chapter_stage(doc_id: int, position: int, stage: str):
         session.rollback()
         logger.info("chapter %s refused for document %s chapter %s", stage, doc_id, position, exc_info=True)
         return jsonify({"status": "error", "message": "Chapter not found or document has no usable text"}), 400
+    except (APIConnectionError, APITimeoutError):
+        session.rollback()
+        logger.exception("chapter %s: LLM provider unreachable for document %s chapter %s", stage, doc_id, position)
+        return jsonify({
+            "status": "error",
+            "message": "LLM provider unreachable (connection error); try again in a moment",
+        }), 502
     except Exception:
         session.rollback()
         logger.exception("chapter %s failed for document %s chapter %s", stage, doc_id, position)

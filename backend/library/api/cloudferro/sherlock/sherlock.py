@@ -9,6 +9,11 @@ from library.default_models import BIELIK_MODEL
 # control back promptly rather than blocking the entire analysis queue.
 REQUEST_TIMEOUT_S = 90.0
 
+# The SDK default is 2 retries (~0.4 s and ~0.9 s apart), too little for a provider that resets
+# connections for a few seconds (seen 2026-12-18: "Connection reset by peer" during TLS start).
+# The SDK backs off exponentially (0.5 s .. 8 s) between attempts, so 5 retries cover roughly 15 s.
+MAX_RETRIES = 5
+
 
 def sherlock_get_completion(prompt: str, model: str = BIELIK_MODEL,
                             max_tokens=1000, temperature: float = 0.1,
@@ -34,6 +39,7 @@ def sherlock_get_completion(prompt: str, model: str = BIELIK_MODEL,
         api_key=cfg.require('CLOUDFERRO_SHERLOCK_KEY'),
         base_url="https://api-sherlock.cloudferro.com/openai/v1",
         timeout=REQUEST_TIMEOUT_S,
+        max_retries=MAX_RETRIES,
     )
 
     messages = []
