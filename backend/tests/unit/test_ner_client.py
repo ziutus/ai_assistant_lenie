@@ -113,6 +113,52 @@ class TestHyphenatedPersons:
         assert groups[("persName", name)]["variants"] == [name]
 
 
+class TestIceMentions:
+    def test_document_11342_full_organization(self):
+        text = (
+            "Do zabójstwa Prettiego doszło niespełna trzy tygodnie po tym, jak funkcjonariusz "
+            "Urzędu do spraw Imigracji i Ceł zastrzelił Rene Good. ICE. Imigracji."
+        )
+        names = [("Urzędu", "urząd"), ("Imigracji", "Imigracja"), ("Ceł", "Ceł"), ("ICE", "ICE")]
+        raw = [
+            {"text": name, "lemma": lemma, "label": "orgName", "pos": "PROPN",
+             "start": text.index(name), "end": text.index(name) + len(name)}
+            for name, lemma in names
+        ]
+        standalone = text.rindex("Imigracji")
+        raw.append({**raw[1], "start": standalone, "end": standalone + len("Imigracji")})
+        with (
+            patch("library.ner_client.requests.post", return_value=_response(raw)),
+            patch("library.ner_client._service_url", return_value="http://ner:8090"),
+        ):
+            result = extract_entities(text)
+        groups = aggregate_entities_detailed(result)
+        assert set(groups) == {("orgName", "ICE"), ("orgName", "Imigracja")}
+        assert groups[("orgName", "ICE")]["count"] == 2
+        assert "Urzędu do spraw Imigracji i Ceł" in groups[("orgName", "ICE")]["variants"]
+        assert groups[("orgName", "Imigracja")]["count"] == 1
+
+    @pytest.mark.parametrize("head", ["Urząd", "Urzędu", "Urzędowi", "Urzędem", "Urzędzie"])
+    def test_full_name_inflections(self, head):
+        name = f"{head} do spraw Imigracji i Ceł"
+        with (
+            patch("library.ner_client.requests.post", return_value=_response([])),
+            patch("library.ner_client._service_url", return_value="http://ner:8090"),
+        ):
+            groups = aggregate_entities_detailed(extract_entities(name))
+        assert groups[("orgName", "ICE")]["count"] == 1
+        assert groups[("orgName", "ICE")]["variants"] == [name]
+
+    def test_other_agency_unchanged(self):
+        text = "Urzędu Celnego i Ochrony Granic"
+        raw = [{"text": text, "lemma": text, "label": "orgName", "start": 0, "end": len(text)}]
+        with (
+            patch("library.ner_client.requests.post", return_value=_response(raw)),
+            patch("library.ner_client._service_url", return_value="http://ner:8090"),
+        ):
+            assert extract_entities(text) == raw
+
+
 class TestGluedPersons:
     @staticmethod
     def extract(windows, responses):

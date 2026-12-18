@@ -35,6 +35,7 @@ from library.ner_normalization import (
     strip_wrapping_quotes,
 )
 from library.person_mention_gazetteer import restore_sisi_mentions
+from library.organization_mention_gazetteer import restore_ice_mentions
 
 logger = logging.getLogger(__name__)
 
@@ -428,7 +429,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
         )
         result.extend(annotate_ethnic_groups([
             _extend_country_span(_extend_hyphenated_span(entity, window), window)
-            for entity in restore_sisi_mentions(spans, window)
+            for entity in restore_ice_mentions(restore_sisi_mentions(spans, window), window)
         ], window))
     return result
 
