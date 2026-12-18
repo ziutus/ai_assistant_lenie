@@ -1,4 +1,4 @@
-"""HTTP contract of /ner_gazetteer with the session replaced by a mock."""
+"""HTTP contract of /ner_gazetteer with mocked sessions and in-memory SQLite."""
 
 import datetime
 from types import SimpleNamespace
@@ -10,14 +10,17 @@ pytest.importorskip("sqlalchemy")
 pytest.importorskip("flask")
 
 import flask
+from sqlalchemy import JSON, MetaData, create_engine, event, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from library import ner_gazetteer_routes as routes
-from library.db.models import NerGazetteerEntry
+from library.db.models import GeocodeCache, NerGazetteerEntry
 
 
 @pytest.fixture
-def api(monkeypatch):
+def client():
     app = flask.Flask(__name__)
     app.config["TESTING"] = True
     app.register_blueprint(routes.bp)
@@ -26,17 +29,46 @@ def api(monkeypatch):
     def auth():
         flask.g.auth = SimpleNamespace(kind=flask.request.headers.get("X-Kind", "service"), key_name="test-key")
 
+    return app.test_client()
+
+
+@pytest.fixture
+def api(client, monkeypatch):
     session = MagicMock()
     session.get.return_value = None
     session.scalars.return_value.first.return_value = None
     monkeypatch.setattr(routes, "get_scoped_session", lambda: session)
     invalidate = MagicMock()
     monkeypatch.setattr(routes, "invalidate_cache", invalidate)
-    return app.test_client(), session, invalidate
+    return client, session, invalidate
+
+
+@pytest.fixture
+def db_api(client, monkeypatch):
+    metadata = MetaData()
+    cache_table = GeocodeCache.__table__.to_metadata(metadata)
+    entry_table = NerGazetteerEntry.__table__.to_metadata(metadata)
+    cache_table.c.raw.type = JSON()
+    entry_table.c.patterns.type = JSON()
+    entry_table.c.patterns.server_default = None
+    engine = create_engine("sqlite://")
+    engine.dialect.colspecs = {**engine.dialect.colspecs, JSONB: JSON}
+    try:
+        metadata.create_all(engine)
+        with Session(engine) as session:
+            monkeypatch.setattr(routes, "get_scoped_session", lambda: session)
+            monkeypatch.setattr(routes, "invalidate_cache", MagicMock())
+            yield client, session
+    finally:
+        engine.dispose()
 
 
 def city(**overrides):
     return {"kind": "city", "name_pl": "Teksas", "patterns": ["teksas*"], **overrides}
+
+
+def alias(name_pl="Ras Isa"):
+    return {"kind": "geocode_alias", "name_pl": name_pl, "geocode_alias": "Ras Isa, Yemen"}
 
 
 def stored(**overrides):
@@ -142,3 +174,84 @@ def test_delete(api):
     assert response.get_json()["deleted_entry_id"] == 7
     session.delete.assert_called_once()
     invalidate.assert_called_once()
+
+
+@pytest.mark.parametrize("queries", [("Ras Isa",), ("Ras ISA",), ("Ras ISA", "ras isa")])
+def test_post_alias_clears_matching_negative_rows(db_api, queries):
+    client, session = db_api
+    session.add_all(GeocodeCache(query=query, resolved=False) for query in queries)
+    session.commit()
+
+    response = client.post("/ner_gazetteer", json=alias())
+
+    assert response.status_code == 201
+    assert response.get_json()["geocode_cache_cleared"] == len(queries)
+    assert session.scalars(select(GeocodeCache.query)).all() == []
+
+
+def test_post_alias_preserves_other_names_and_resolved_rows(db_api):
+    client, session = db_api
+    session.add_all([
+        GeocodeCache(query="Lahij", resolved=False),
+        GeocodeCache(query="Ras Isa", resolved=True),
+    ])
+    session.commit()
+
+    response = client.post("/ner_gazetteer", json=alias())
+
+    assert response.status_code == 201
+    assert response.get_json()["geocode_cache_cleared"] == 0
+    assert set(session.execute(select(GeocodeCache.query, GeocodeCache.resolved)).all()) == {
+        ("Lahij", False), ("Ras Isa", True),
+    }
+
+
+def test_post_city_preserves_negative_row(db_api):
+    client, session = db_api
+    session.add(GeocodeCache(query="Teksas", resolved=False))
+    session.commit()
+
+    response = client.post("/ner_gazetteer", json=city())
+
+    assert response.status_code == 201
+    assert response.get_json()["geocode_cache_cleared"] == 0
+    assert session.scalars(select(GeocodeCache.query)).all() == ["Teksas"]
+
+
+@pytest.mark.parametrize("changes,name_pl,cleared", [
+    ({"geocode_alias": "Ras Issa, Yemen"}, "Ras Isa", 1),
+    ({"name_pl": "Ras Issa"}, "Ras Issa", 1),
+    ({"note": "Updated note"}, "Ras Isa", 0),
+    ({"geocode_alias": " Ras Isa, Yemen "}, "Ras Isa", 0),
+])
+def test_patch_alias_clears_negative_row_when_alias_fields_change(db_api, changes, name_pl, cleared):
+    client, session = db_api
+    created = client.post("/ner_gazetteer", json=alias())
+    assert created.status_code == 201
+    entry_id = created.get_json()["entry"]["id"]
+    session.add(GeocodeCache(query=name_pl, resolved=False))
+    session.commit()
+
+    response = client.patch(f"/ner_gazetteer/{entry_id}", json=changes)
+
+    assert response.status_code == 200
+    assert response.get_json()["geocode_cache_cleared"] == cleared
+    assert session.scalars(select(GeocodeCache.query)).all() == ([] if cleared else [name_pl])
+
+
+def test_post_alias_rolls_back_entry_and_cache_deletion_together(db_api):
+    client, session = db_api
+    session.add(GeocodeCache(query="Ras Isa", resolved=False))
+    session.commit()
+
+    @event.listens_for(session, "before_commit", once=True)
+    def reject_commit(session):
+        assert session.scalars(select(NerGazetteerEntry.name_pl)).all() == ["Ras Isa"]
+        assert session.scalars(select(GeocodeCache.query)).all() == []
+        raise RuntimeError("Commit failed")
+
+    with pytest.raises(RuntimeError, match="Commit failed"):
+        client.post("/ner_gazetteer", json=alias())
+
+    assert session.scalars(select(NerGazetteerEntry.name_pl)).all() == []
+    assert session.scalars(select(GeocodeCache.query)).all() == ["Ras Isa"]
