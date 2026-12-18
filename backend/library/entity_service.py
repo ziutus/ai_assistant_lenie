@@ -968,7 +968,10 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # Replaces those NER groups before any organization is resolved by its bare name.
         from library.country_institutions import extract_institutions
 
-        institutions = extract_institutions(groups, scoped_text)
+        institutions = extract_institutions(
+            groups, scoped_text, document_id=document_id,
+            document_type=getattr(doc, "document_type", None), is_private=getattr(doc, "is_private", True),
+        )
 
         folded_places = _merge_lemma_split_places(groups)
         if folded_places:

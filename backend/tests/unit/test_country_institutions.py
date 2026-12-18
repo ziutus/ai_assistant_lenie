@@ -1,5 +1,6 @@
 """Institutions shared by many countries: one entity per (institution, country), decided per mention."""
 
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -119,6 +120,103 @@ def test_extract_replaces_only_whole_institution_groups():
     }
     extract_institutions(groups, "Ministerstwo Obrony Rosji. Ministerstwa Obrony. MSZ.")
     assert {key[1] for key in groups} == {"MSZ", "Telegramie Ministerstwa Obrony Rosji", "Kreml"}
+
+
+def _verdict(number, country, confidence="high"):
+    return {"number": number, "country": country, "confidence": confidence, "rationale": "Kontekst instytucji"}
+
+
+def _response(*verdicts):
+    return MagicMock(response_text=json.dumps({"mentions": verdicts}))
+
+
+def test_document_11342_chapter_9_resolves_us_departments_individually():
+    text = (
+        "## Zarzuty dla funkcjonariusza ICE\n"
+        "Departament Bezpieczeństwa Krajowego określił postawione zarzuty mianem politycznie motywowanego odwetu. "
+        "W oświadczeniu stwierdzono, że nieudana polityka miast azylowych w Minnesocie stworzyła warunki. "
+        "Pod koniec 2025 roku w ramach operacji Metro Search administracja skierowała do Minneapolis ponad "
+        "3000 funkcjonariuszy Departamentu Bezpieczeństwa Krajowego. "
+        "Co więcej, Departament Sprawiedliwości przekazał, że kontynuuje dochodzenie w sprawie śmierci Pretiego. "
+        "Todd Blanche, pełniący wówczas funkcję zastępcy prokuratora generalnego USA, poinformował w styczniu, "
+        "że resort wszczął dochodzenie."
+    )
+    groups = {("orgName", "Departament Sprawiedliwości"): {"count": 1, "variants": []}}
+    with (
+        patch("library.country_institution_context.load_config", return_value={}),
+        patch("library.ai.ai_ask", return_value=_response(*[
+            _verdict(number, "Stany Zjednoczone") for number in range(1, 4)
+        ])) as ask,
+    ):
+        entities = extract_institutions(groups, text, document_id=11342, document_type="youtube", is_private=False)
+    assert groups == {}
+    assert set(entities) == {
+        "Departament Bezpieczeństwa Krajowego (Stany Zjednoczone)",
+        "Departament Sprawiedliwości (Stany Zjednoczone)",
+    }
+    assert [len(entry["mentions"]) for entry in entities.values()] == [2, 1]
+    assert all(not entry["explicit_forms"] for entry in entities.values())
+    request = json.loads(ask.call_args.args[0].removeprefix("DANE JSON:\n"))
+    assert request["countries"] == ["Stany Zjednoczone"]
+    assert "[[Departament Sprawiedliwości]]" in request["mentions"][2]["context"]
+    assert "prokuratora generalnego USA" in request["mentions"][2]["context"]
+    assert ask.call_args.kwargs["document_id"] == 11342
+
+
+@pytest.mark.parametrize("country,confidence", [("uncertain", "high"), ("Polska", "medium"), ("Kanada", "high")])
+def test_context_does_not_force_single_candidate_or_allow_other_countries(country, confidence):
+    text = "Polska została wspomniana. Ministerstwo Obrony wydało komunikat."
+    with (
+        patch("library.country_institution_context.load_config", return_value={}),
+        patch("library.ai.ai_ask", return_value=_response(_verdict(1, country, confidence))),
+    ):
+        entities = extract_institutions({}, text, document_type="youtube", is_private=False)
+    assert list(entities) == ["Ministerstwo Obrony (kraj nieustalony)"]
+
+
+def test_context_is_chapter_local_and_explicit_country_wins():
+    text = "## A\nUSA. Ministerstwo Obrony Rosji.\n## B\nPolska. Ministerstwo Obrony wydało komunikat."
+    with (
+        patch("library.country_institution_context.load_config", return_value={}),
+        patch("library.ai.ai_ask", return_value=_response(_verdict(1, "Polska"))) as ask,
+    ):
+        entities = extract_institutions({}, text, document_type="youtube", is_private=False)
+    assert set(entities) == {"Ministerstwo Obrony (Rosja)", "Ministerstwo Obrony (Polska)"}
+    request = json.loads(ask.call_args.args[0].removeprefix("DANE JSON:\n"))
+    assert request["countries"] == ["Polska"]
+    ask.assert_called_once()
+
+
+@pytest.mark.parametrize("document_type,is_private", [("youtube", True), ("obsidian_note", False)])
+def test_private_content_never_sent_to_country_classifier(document_type, is_private):
+    with patch("library.ai.ai_ask") as ask:
+        entities = extract_institutions({}, "USA. Departament Sprawiedliwości wydał komunikat.",
+                                        document_type=document_type, is_private=is_private)
+    ask.assert_not_called()
+    assert list(entities) == ["Departament Sprawiedliwości (kraj nieustalony)"]
+
+
+def test_incomplete_batch_preserves_unknown_mentions():
+    text = "USA. Departament Sprawiedliwości wydał komunikat. Departament Bezpieczeństwa Krajowego milczy."
+    with (
+        patch("library.country_institution_context.load_config", return_value={}),
+        patch("library.ai.ai_ask", return_value=_response(_verdict(1, "Stany Zjednoczone"))),
+    ):
+        entities = extract_institutions({}, text, document_type="youtube", is_private=False)
+    assert len(entities) == 2
+    assert all(entry["country"] is None for entry in entities.values())
+
+
+def test_same_institution_different_countries_keeps_separate_scoped_mentions():
+    text = "Polska i Rosja. Ministerstwo Obrony wydało komunikat. Ministerstwo Obrony zaprotestowało."
+    with (
+        patch("library.country_institution_context.load_config", return_value={}),
+        patch("library.ai.ai_ask", return_value=_response(_verdict(2, "Rosja"), _verdict(1, "Polska"))),
+    ):
+        entities = extract_institutions({}, text, document_type="youtube", is_private=False)
+    assert set(entities) == {"Ministerstwo Obrony (Polska)", "Ministerstwo Obrony (Rosja)"}
+    assert "wydało komunikat" in entities["Ministerstwo Obrony (Polska)"]["mentions"][0]["quote"]
+    assert "zaprotestowało" in entities["Ministerstwo Obrony (Rosja)"]["mentions"][0]["quote"]
 
 
 def test_refresh_stores_one_row_per_country_with_quotes_and_no_link_for_unknown():
