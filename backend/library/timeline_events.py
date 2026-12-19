@@ -429,6 +429,36 @@ Wynik badania ("badanie wykazało, że...") bez daty zdarzenia też jest "source
 "event" tylko wtedy, gdy jego opublikowanie samo wywołało skutki opisane w tekście (np. dymisję, protesty). Dla "source"
 data jest opcjonalna."""
 
+# A date that only dates the thing something is compared to ("załamanie na wzór kryzysu 2008 roku") is not the date
+# of the event described: without this rule the model took it as such, because it was the only date in the sentence.
+COMPARISON_RULE = """Data z porównania ("na wzór kryzysu 2008 roku", "jak w 1938 roku", "niczym w 1989") należy do
+przywołanego wydarzenia, a nie do opisywanego: nie przypisuj jej do opisywanego wydarzenia. Jeśli opisywane wydarzenie
+nie ma w tekście własnej daty, pomiń je."""
+
+# The same check in code, narrow on purpose: comparison phrases that lead to the date, and a bare "jak" only when the
+# date closes the clause - "po tym jak w 2014 roku Rosja zajęła Krym" and "jak w 2014 roku, kiedy ..." are events.
+_COMPARISON_BEFORE_DATE_RE = re.compile(
+    r"\b(?:na wzor|na miare|w stylu|porownywaln\w* (?:do|z|ze)|przypominajac\w*|niczym) (?:[\w-]+ ){0,4}$"
+)
+_AS_BEFORE_DATE_RE = re.compile(r"\bjak (?:[\w-]+ ){0,3}$")
+_CLAUSE_END_AFTER_DATE_RE = re.compile(r"(?: (?:roku|r\.))?(?:$|[.,;:!?)\"](?! ?(?:kiedy|gdy|gdzie)\b))")
+
+
+def is_comparison_date(date_text: str, quote: str) -> bool:
+    """True when every occurrence of ``date_text`` in ``quote`` only dates something used as a comparison."""
+    needle = " ".join(unidecode(date_text).casefold().split())
+    haystack = " ".join(unidecode(_normalize_quote_typography(quote)).casefold().split())
+    if not needle:
+        return False
+    found = list(re.finditer(rf"(?<!\w){re.escape(needle)}(?!\w)", haystack))
+    return bool(found) and all(
+        _COMPARISON_BEFORE_DATE_RE.search(haystack[:match.start()])
+        or (_AS_BEFORE_DATE_RE.search(haystack[:match.start()])
+            and _CLAUSE_END_AFTER_DATE_RE.match(haystack, match.end()))
+        for match in found
+    )
+
+
 # Statements the model still returns although the rule above forbids them. The check is deliberately narrow:
 # scientific work and books only (the publication of a report or a law may itself be an event), and either a
 # sentence that opens with such a noun and says what it is about / shows / was published, or one that says a
@@ -520,7 +550,9 @@ opisywać wydarzenie i NER może się mylić.
     return f"""Przeanalizuj poniższy fragment dokumentu i wyodrębnij wyłącznie wydarzenia opisywane w tekście,
 którym tekst przypisuje datę albo okres. {outside_knowledge}
 
-{PUBLICATION_RULE}{knowledge_block}
+{PUBLICATION_RULE}
+
+{COMPARISON_RULE}{knowledge_block}
 {hints}
 {reference}
 
@@ -576,7 +608,7 @@ def validate_fragment_events(
     """Use the same grounding and date validation for every timeline prompt."""
     events: list[dict] = []
     sources: list[dict] = []
-    rejected_quote = rejected_date = knowledge_dates = 0
+    rejected_quote = rejected_date = rejected_comparison = knowledge_dates = 0
     for candidate in candidates:
         date_text = str(candidate.get("date_text") or "").strip()
         description = str(candidate.get("description") or "").strip()
@@ -594,6 +626,10 @@ def validate_fragment_events(
                 "description": description,
                 "anchor_quote": quote,
             })
+            continue
+        # In the knowledge mode a recalled event ("Monachium 38") is wanted as an entry of its own.
+        if not knowledge and is_comparison_date(date_text, quote):
+            rejected_comparison += 1
             continue
         normalized_date = normalize_date_text(date_text, reference_date)
         if normalized_date is None and knowledge:
@@ -618,6 +654,7 @@ def validate_fragment_events(
     return events, {
         "rejected_without_quote": rejected_quote,
         "rejected_without_date": rejected_date,
+        "rejected_comparison_date": rejected_comparison,
         "knowledge_dates": knowledge_dates,
         "publications": len(sources),
         "sources": sources,

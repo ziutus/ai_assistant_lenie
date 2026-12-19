@@ -91,7 +91,7 @@ def _prompt(fragment, hints, publication, reference, countries, template):
         "Zachowaj datę w oryginalnym brzmieniu i dodaj krótki dosłowny cytat. "
         f"Datę odniesienia ({reference_text}) stosuj tylko do zapisów bez roku. "
         f"Kandydatury dat z NER do zweryfikowania: {date_hints}.\n"
-        f"{timeline_events.PUBLICATION_RULE}\n\n"
+        f"{timeline_events.PUBLICATION_RULE}\n{timeline_events.COMPARISON_RULE}\n\n"
         f"Reguły dotyczące wyłącznie zawartości listy geopolitics:\n{geopolitical_rules}\n\n"
         f"Schemat całej odpowiedzi:\n{json.dumps(_RESPONSE_FORMAT['json_schema']['schema'], ensure_ascii=False)}\n\n"
         f"WSPÓLNY FRAGMENT:\n{fragment}"

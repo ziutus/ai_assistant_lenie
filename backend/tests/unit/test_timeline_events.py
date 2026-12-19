@@ -593,3 +593,43 @@ def test_an_empty_date_text_falls_back_to_the_year_for_display(monkeypatch):
     events, _report = timeline_events.extract_fragment_events(MUNICH_FRAGMENT, 1, "model", knowledge=True)
 
     assert events[0]["date_text"] == "1938"
+
+
+_NVIDIA_QUOTE = (
+    "jego administracja interweniowała, żeby przywrócić Jensena Huanga na stanowisko dyrektora Nvidii, "
+    "była obawa przed załamaniem finansowym na wzór kryzysu 2008 roku."
+)
+
+
+def test_date_of_a_comparison_is_not_the_event_date():
+    candidate = {"date_text": "2008 roku", "description": "Interwencja w sprawie Nvidii.", "quote": _NVIDIA_QUOTE}
+
+    events, report = timeline_events.validate_fragment_events([candidate], _NVIDIA_QUOTE, 2)
+
+    assert events == []
+    assert report["rejected_comparison_date"] == 1 and report["rejected_without_date"] == 0
+
+
+def test_comparison_date_is_kept_in_the_knowledge_mode():
+    candidate = {"date_text": "2008 roku", "description": "Kryzys finansowy.", "quote": _NVIDIA_QUOTE}
+
+    events, _ = timeline_events.validate_fragment_events([candidate], _NVIDIA_QUOTE, 2, knowledge=True)
+
+    assert len(events) == 1
+
+
+@pytest.mark.parametrize("date_text, quote, expected", [
+    ("2008 roku", "Grozi nam załamanie jak w 2008 roku.", True),
+    ("2008", "kryzys porównywalny z tym z 2008 roku", True),
+    ("1938", "ustępstwo niczym w 1938, mówią krytycy", True),
+    ("2014 roku", "po tym jak w 2014 roku Rosja zajęła Krym", False),
+    ("2014 roku", "tak jak w 2014 roku, kiedy Rosja zajęła Krym", False),
+    ("2008 roku", "W 2008 roku upadł bank, a dziś grozi nam kryzys jak w 2008 roku.", False),
+    ("2008 roku", "Lehman Brothers upadł w 2008 roku.", False),
+])
+def test_is_comparison_date(date_text, quote, expected):
+    assert timeline_events.is_comparison_date(date_text, quote) is expected
+
+
+def test_timeline_prompt_states_the_comparison_rule():
+    assert timeline_events.COMPARISON_RULE in timeline_events._timeline_prompt("Tekst.")
