@@ -1092,6 +1092,29 @@ it("does not count an incomplete combined response as a finished chapter", async
   expect(screen.queryByRole("link", { name: /Dalej: Chunki i embeddingi/ })).toBeNull();
 });
 
+it("lists the problems of a run and retries only those chapters", async () => {
+  vi.stubGlobal("confirm", vi.fn(() => true));
+  const finished = { llm_calls: 1, events_found: 1, geopolitics_proposed: 0, incomplete: [], issues: [], warnings: [] };
+  vi.mocked(axios.post)
+    .mockResolvedValueOnce({ data: finished })
+    .mockResolvedValueOnce({ data: { ...finished, events_found: 0, incomplete: ["events"], issues: [{
+      section: "events", reason: "wszystkie zaproponowane wydarzenia odrzucone przez walidację", fragment: 1,
+      usage_log_id: 77, rejected_count: 1, rejected: [{ why: "nierozpoznana data", date_text: "we wtorek", quote: "q" }],
+    }] } })
+    .mockResolvedValue({ data: finished });
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Uruchom wszystkie analizy" }));
+  const panel = await screen.findByRole("region", { name: "Problemy analizy" });
+  expect(panel.textContent).toContain("Rozdział 3: do ponowienia: wydarzenia");
+  expect(panel.textContent).toContain("/llm_usage/77/payload");
+  expect(panel.textContent).toContain("Ponowienie zwykle da ten sam wynik");
+  vi.mocked(axios.post).mockClear();
+  fireEvent.click(within(panel).getByRole("button", { name: "Ponów problematyczne (1)" }));
+  await screen.findByText(/gotowe rozdziały 1 z 1/);
+  expect(vi.mocked(axios.post).mock.calls.map(([url]) => url)).toEqual(["/document/42/chapter/3/analyse_all"]);
+  expect(screen.queryByRole("region", { name: "Problemy analizy" })).toBeNull();
+});
+
 it("detects offices of one chapter from the chapter button bar", async () => {
   vi.mocked(axios.post).mockResolvedValue({ data: { status: "success", items: [], warnings: [] } });
   await open();

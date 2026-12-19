@@ -1123,7 +1123,7 @@ const NerChapters = () => {
                             style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
                             {renderChapterBar(section, type)}
                           </div>
-                          <AnalysisOutcome result={analyses.result} scope={section.position} />
+                          <AnalysisOutcome analyses={analyses} scope={section.position} />
                           {entityError && entityErrorNote}
                           {renderGroups(entities, { position: section.position, wholeDocument: headless }, {
                             text: (section.sentences ?? []).map((sentence) => sentence.text).join(" "),
