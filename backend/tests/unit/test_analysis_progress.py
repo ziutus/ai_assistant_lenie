@@ -74,7 +74,7 @@ def test_webpage_has_cleanup_instead_of_the_transcript_stages():
     doc = _doc(document_type="webpage", text="")
 
     assert [s["key"] for s in ap.analysis_progress(_session(), doc)] == [
-        "metadata", "cleanup", "countries", "ner", "time_periods", "events", "tones", "offices", "geopolitics",
+        "metadata", "cleanup", "time_periods", "countries", "ner", "events", "tones", "offices", "geopolitics",
         "chunks", "chunk_review", "embeddings",
     ]
 

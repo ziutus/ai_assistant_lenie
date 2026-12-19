@@ -25,7 +25,7 @@ def test_only_temat_chapters_with_text_are_analysed_in_editor_numbering():
 def test_channel_stages_union_in_pipeline_order():
     feeds = [SimpleNamespace(auto_analysis=["tones", "ner"]), SimpleNamespace(auto_analysis=["periods"])]
     with patch("library.document_countries.channel_feeds", return_value=feeds):
-        assert caa.channel_auto_stages(MagicMock(), doc()) == ["ner", "periods", "tones"]
+        assert caa.channel_auto_stages(MagicMock(), doc()) == ["periods", "ner", "tones"]
     with patch("library.document_countries.channel_feeds", return_value=[SimpleNamespace(auto_analysis=[])]):
         assert caa.channel_auto_stages(MagicMock(), doc()) == []
 

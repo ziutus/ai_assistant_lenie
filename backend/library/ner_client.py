@@ -21,7 +21,7 @@ from library.country_gazetteer import strip_leading_oblique_country
 from library.ethnic_groups import ETHNIC_GROUP_TYPE, annotate_ethnic_groups, is_collective_subject
 from library.geo_feature_gazetteer import canonical_geo_feature_name
 from library.geopolitical_region_gazetteer import canonical_geopolitical_region_name
-from library.historical_state_gazetteer import canonical_historical_state_name
+from library.historical_state_gazetteer import canonical_historical_state_name, find_historical_states
 from library.region_gazetteer import canonical_region_name
 from library.ner_normalization import (
     canonical_country_for_demonym_pattern,
@@ -555,11 +555,33 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
                 surnames, nominative_mentions,
             ), window,
         )
-        result.extend(annotate_ethnic_groups([
+        result.extend(_apply_historical_states(annotate_ethnic_groups([
             _extend_country_span(_extend_hyphenated_span(entity, window), window)
             for entity in restore_ice_mentions(restore_sisi_mentions(spans, window), window)
-        ], window))
+        ], window), window))
     return result
+
+
+def _apply_historical_states(entities: list[dict], window: str) -> list[dict]:
+    """Former states, taken from the text itself, each as ONE place.
+
+    spaCy misses them ("Abisynię"), calls them organizations ("III Rzesza") or cuts them apart
+    ("Austro-Węgry" -> "Austro" + a present-day "Węgry"). A longer place around the name
+    ("Prusach Wschodnich") is another place and wins; a longer organization is kept next to the state.
+    """
+    for name, start, end in find_historical_states(window):
+        kept, covered = [], False
+        for entity in entities:
+            begin, stop = entity.get("start"), entity.get("end")
+            if begin is None or stop is None or begin >= end or start >= stop:
+                kept.append(entity)
+            elif begin <= start and stop >= end and (begin, stop) != (start, end):
+                kept.append(entity)
+                covered = covered or entity.get("label") in PLACE_TYPES
+        if not covered:
+            kept.append({"text": window[start:end], "label": "placeName", "lemma": name, "start": start, "end": end})
+        entities = kept
+    return entities
 
 
 def extract_entities(text: str) -> list[dict]:
@@ -926,7 +948,7 @@ def aggregate_entities_detailed(
         # heuristic second-guess it with a differently-cased in-text surface.
         if country is not None:
             group["is_country"] = True
-        elif geo_feature is not None or city is not None or region is not None or geo_region is not None:
+        elif any(match is not None for match in (geo_feature, city, region, geo_region, historical)):
             # Single-word gazetteer matches (cities) are, by construction, a
             # prefix of every inflected surface variant ("Omdurman" is a
             # prefix of "Omdurmanie") — exactly the shape _is_truncated_lemma

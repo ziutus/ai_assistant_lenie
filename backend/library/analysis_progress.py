@@ -28,9 +28,10 @@ STAGES = (
     ("chapter_review", "Poprawienie rozdziałów"),
     ("formatting", "Formatowanie transkrypcji"),
     ("spellcheck", "Błędy transkrypcji"),
+    # Periods come before countries and NER: resolving who is meant in a historical text uses them.
+    ("time_periods", "Okresy historyczne"),
     ("countries", "Państwa"),
     ("ner", "NER"),
-    ("time_periods", "Okresy historyczne"),
     ("events", "Wydarzenia"),
     ("tones", "Ton rozdziału"),
     ("offices", "Stanowiska"),
