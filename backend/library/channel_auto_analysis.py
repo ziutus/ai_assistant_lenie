@@ -1,7 +1,8 @@
 """Automatic analysis of documents from channels that opted in (``feed_sources.auto_analysis``).
 
 Right after a YouTube document's captions are saved, the worker runs the stages that need no human decision:
-NER (entities, places, persons), historical periods, dated events and emotional tone. Everything a person must
+historical periods (first, because NER uses them to tell whom a historical text means), NER (entities, places,
+persons), dated events and emotional tone. Everything a person must
 decide stays manual: transcript spellcheck, chapter division and types, the review queue of persons and places,
 promoting events to the world-event registry.
 
@@ -180,6 +181,25 @@ def execute_channel_auto_analysis(session, job) -> dict:
         result["skipped"]["all"] = "document has no text"
         return result
 
+    chapter_stages = [stage for stage in CHAPTER_STAGES if stage in stages]
+    model = positions = None
+    if chapter_stages:
+        model = chapter_analysis_model.default_model(session)
+        positions = analyzable_chapters(doc)
+        if model is None:
+            result["skipped"]["chapter_stages"] = "no chapter_analysis model available"
+        elif not positions:
+            result["skipped"]["chapter_stages"] = "no TEMAT chapter with text"
+        else:
+            result["model"] = model
+
+    def run_chapter_stage(stage: str) -> None:
+        heartbeat(session, job.id, {"document_id": document_id, "stage": _STAGE_LABELS[stage]})
+        _run_chapter_stage(session, doc, stage, model, positions, result)
+
+    if "model" in result and "periods" in chapter_stages:
+        run_chapter_stage("periods")
+
     ner_unavailable = False
     if "ner" in stages:
         heartbeat(session, job.id, {"document_id": document_id, "stage": _STAGE_LABELS["ner"]})
@@ -194,19 +214,10 @@ def execute_channel_auto_analysis(session, job) -> dict:
             result["warnings"].append(f"ner: {exc}")
             logger.exception("auto analysis NER failed for document %s", document_id)
 
-    chapter_stages = [stage for stage in CHAPTER_STAGES if stage in stages]
-    if chapter_stages:
-        model = chapter_analysis_model.default_model(session)
-        positions = analyzable_chapters(doc)
-        if model is None:
-            result["skipped"]["chapter_stages"] = "no chapter_analysis model available"
-        elif not positions:
-            result["skipped"]["chapter_stages"] = "no TEMAT chapter with text"
-        else:
-            result["model"] = model
-            for stage in chapter_stages:
-                heartbeat(session, job.id, {"document_id": document_id, "stage": _STAGE_LABELS[stage]})
-                _run_chapter_stage(session, doc, stage, model, positions, result)
+    if "model" in result:
+        for stage in chapter_stages:
+            if stage != "periods":
+                run_chapter_stage(stage)
 
     if ner_unavailable:
         # Finished stages are skipped on the retry (their rows exist), so only NER is redone.

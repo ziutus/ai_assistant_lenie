@@ -44,6 +44,14 @@ def refresh_document_enrichment(
             logger.exception("enrichment stage %s failed for document %s", name, doc.id)
             errors[name] = str(exc)
 
+    # Periods first: person and organization resolution use them for historical texts.
+    run_stage(
+        "time_periods", "Rozpoznawanie okresów historycznych…",
+        lambda: __import__(
+            "library.time_periods", fromlist=["refresh_document_periods"],
+        ).refresh_document_periods(session, doc, model),
+    )
+
     if reuse_existing_entities:
         progress("Wykorzystuję wcześniejsze osoby i miejsca…")
         results["entities"] = {"reused": True}
@@ -106,12 +114,6 @@ def refresh_document_enrichment(
         lambda: __import__(
             "library.timeline_events", fromlist=["refresh_document_events"],
         ).refresh_document_events(session, doc, model),
-    )
-    run_stage(
-        "time_periods", "Rozpoznawanie okresów historycznych…",
-        lambda: __import__(
-            "library.time_periods", fromlist=["refresh_document_periods"],
-        ).refresh_document_periods(session, doc, model),
     )
     run_stage(
         "tones", "Analiza tonu i emocji…",
