@@ -22,7 +22,7 @@ def session():
         connection.execute(text("PRAGMA foreign_keys=ON"))
         connection.execute(text("CREATE TABLE persons (id INTEGER PRIMARY KEY)"))
         connection.execute(text("""CREATE TABLE organizations (
-            id INTEGER PRIMARY KEY, uuid TEXT, canonical_name TEXT, organization_type TEXT,
+            founded_on TEXT, dissolved_on TEXT, id INTEGER PRIMARY KEY, uuid TEXT, canonical_name TEXT, organization_type TEXT,
             description TEXT, headquarters_address TEXT, latitude NUMERIC, longitude NUMERIC,
             website TEXT, wikipedia_url TEXT, links JSON, obsidian_note_path TEXT,
             primary_note_document_id INTEGER, created_at DATETIME, updated_at DATETIME)"""))

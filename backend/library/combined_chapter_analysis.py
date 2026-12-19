@@ -91,7 +91,7 @@ def _prompt(fragment, hints, publication, reference, countries, template):
         "Zachowaj datę w oryginalnym brzmieniu i dodaj krótki dosłowny cytat. "
         f"Datę odniesienia ({reference_text}) stosuj tylko do zapisów bez roku. "
         f"Kandydatury dat z NER do zweryfikowania: {date_hints}.\n"
-        f"{timeline_events.PUBLICATION_RULE}\n\n"
+        f"{timeline_events.PUBLICATION_RULE}\n{timeline_events.COMPARISON_RULE}\n\n"
         f"Reguły dotyczące wyłącznie zawartości listy geopolitics:\n{geopolitical_rules}\n\n"
         f"Schemat całej odpowiedzi:\n{json.dumps(_RESPONSE_FORMAT['json_schema']['schema'], ensure_ascii=False)}\n\n"
         f"WSPÓLNY FRAGMENT:\n{fragment}"
@@ -101,6 +101,30 @@ def _prompt(fragment, hints, publication, reference, countries, template):
 def _object_list(payload, key):
     value = payload.get(key)
     return value if isinstance(value, list) and all(isinstance(item, dict) for item in value) else None
+
+
+_MAX_REJECTED_SAMPLES = 5
+
+
+def _rejected_events(candidates, fragment, position, reference):
+    """Why the validator dropped each candidate, so a failed chapter can be diagnosed without the raw answer."""
+    rejected = []
+    for candidate in candidates:
+        _, report = timeline_events.validate_fragment_events(
+            [candidate], fragment, position, reference_date=reference,
+        )
+        if report["rejected_without_quote"]:
+            why = "cytatu nie ma w tekście lub brak opisu"
+        elif report["rejected_without_date"]:
+            why = "nierozpoznana data"
+        else:
+            continue
+        rejected.append({
+            "why": why,
+            "date_text": str(candidate.get("date_text") or "")[:100],
+            "quote": str(candidate.get("quote") or "")[:200],
+        })
+    return rejected
 
 
 def analyse_chapter(session, doc, position: int, model: str, *, user_id: int | None = None) -> dict:
@@ -115,6 +139,15 @@ def analyse_chapter(session, doc, position: int, model: str, *, user_id: int | N
     hints = timeline_events.load_temporal_candidates(session, doc)
     reference = timeline_events.event_reference_date(doc)
     incomplete = set()
+    issues = []
+    event_rejections = []
+
+    def issue(section, reason, number, usage_log_id, rejected=()):
+        return {
+            "section": section, "reason": reason, "fragment": number, "usage_log_id": usage_log_id,
+            "rejected_count": len(rejected), "rejected": list(rejected)[:_MAX_REJECTED_SAMPLES],
+        }
+
     weighted_tones = []
     weighted_periods = []
     timeline = {"events": [], "publication_sources": []}
@@ -122,7 +155,7 @@ def analyse_chapter(session, doc, position: int, model: str, *, user_id: int | N
     model_info = llm_model_registry.model_details(model, chapter_analysis_model.TASK) or {}
     response_format = _RESPONSE_FORMAT if model_info.get("supports_structured_outputs") else None
 
-    for fragment in fragments:
+    for number, fragment in enumerate(fragments, 1):
         response = ai_ask(
             _prompt(fragment, timeline_events.fragment_temporal_hints(fragment, hints),
                     doc.published_on, reference, countries, template),
@@ -130,40 +163,59 @@ def analyse_chapter(session, doc, position: int, model: str, *, user_id: int | N
             operation="combined_chapter_analysis", document_id=doc.id, response_format=response_format,
         )
         payload = tones.parse_tone_response(response.response_text) or {}
+        usage_log_id = getattr(getattr(response, "usage", None), "usage_log_id", None)
+        unreadable = "odpowiedź modelu nie jest obiektem JSON" if not payload else None
+
+        def broken(section, field):
+            incomplete.add(section)
+            issues.append(issue(
+                section, unreadable or f"pole „{field}” jest puste, brakujące lub ma zły format", number, usage_log_id,
+            ))
         raw_tone = payload.get("tone")
         tone = tones.normalize_tone(raw_tone) if isinstance(raw_tone, dict) else None
         if tone is None:
-            incomplete.add("tone")
+            broken("tone", "tone")
         else:
             weighted_tones.append((tone, len(fragment)))
 
         raw_periods = _object_list(payload, "periods")
         periods, _ = time_periods.normalize_periods(raw_periods or [])
         if raw_periods is None or (raw_periods and not periods):
-            incomplete.add("periods")
+            broken("periods", "periods")
         else:
             weighted_periods.append((periods, len(fragment)))
 
         raw_events = _object_list(payload, "events")
         if raw_events is None:
-            incomplete.add("events")
+            broken("events", "events")
         else:
             events, report = timeline_events.validate_fragment_events(
                 raw_events, fragment, position, reference_date=reference,
             )
-            if raw_events and not events and not report["sources"]:
-                incomplete.add("events")
+            rejected = _rejected_events(raw_events, fragment, position, reference)
+            if rejected:
+                event_rejections.append((number, usage_log_id, rejected))
             timeline["events"].extend(events)
             timeline["publication_sources"].extend(report["sources"])
 
         if countries:
             candidates = _object_list(payload, "geopolitics")
             if candidates is None:
-                incomplete.add("geopolitics")
+                broken("geopolitics", "geopolitics")
             else:
                 geopolitical_fragments.append((fragment, candidates))
 
+    # Rejected entries fail the chapter only when nothing at all is left of it: one fragment's unusable dates must
+    # not throw away the events read from the other fragments.
+    if event_rejections and not timeline["events"] and not timeline["publication_sources"]:
+        incomplete.add("events")
+        issues.extend(
+            issue("events", "wszystkie zaproponowane wydarzenia odrzucone przez walidację", number, log_id, rejected)
+            for number, log_id, rejected in event_rejections
+        )
     if skipped or not fragments:
+        reason = f"pominięte fragmenty tekstu: {skipped}" if skipped else "rozdział bez tekstu do analizy"
+        issues.extend(issue(section, reason, None, None) for section in _STAGES)
         incomplete.update(("tone", "periods", "events", "geopolitics"))
     if "tone" not in incomplete:
         tone = tones.merge_tones(weighted_tones)
@@ -194,6 +246,7 @@ def analyse_chapter(session, doc, position: int, model: str, *, user_id: int | N
         "llm_calls": len(fragments),
         "fragments_skipped": skipped,
         "incomplete": sorted(incomplete),
+        "issues": [item for item in issues if item["section"] in incomplete],
         "events_found": len(timeline["events"]) if "events" not in incomplete else 0,
         "geopolitics_proposed": geography["assessments_proposed"],
         "warnings": warnings,

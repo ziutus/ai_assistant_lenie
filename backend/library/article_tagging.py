@@ -150,7 +150,8 @@ def confirm_places_with_llm(text: str, title: str, candidate_names: list[str]) -
 
 
 def confirm_person_with_llm(text: str, title: str, mention: str, candidates: list[dict], *,
-                            reference_date: datetime.date | None = None) -> str | None:
+                            reference_date: datetime.date | None = None,
+                            periods: list[str] | None = None) -> str | None:
     """Wybierz, który kandydat z Wikidaty to osoba wspomniana w artykule.
 
     Kandydaci: [{"qid", "label", "description"}, ...] — opis (zawód/funkcja)
@@ -187,6 +188,12 @@ def confirm_person_with_llm(text: str, title: str, mention: str, candidates: lis
             "Jeśli fragmenty opisują BIEŻĄCĄ funkcję (np. lider większości w senacie, prezydent), "
             "a kandydat tej funkcji nie pełnił lub nie żyje, zwróć NONE.\n"
             "Wzmianka może być przekręcona przez automatyczną transkrypcję; samo podobieństwo imienia nie wystarcza.\n\n"
+        )
+    if periods:
+        date_context += (
+            f"OKRESY, O KTÓRYCH MOWA W ROZDZIAŁACH Z TĄ WZMIANKĄ: {'; '.join(periods)}\n"
+            "Kandydat musi pasować do okresu, o którym mówi fragment: osoba urodzona po jego zakończeniu nie pasuje, "
+            "a osoba zmarła przed datą dokumentu pasuje, jeśli żyła w tym okresie.\n\n"
         )
     prompt = (
         f'Poniżej są fragmenty artykułu wokół wzmianek osoby "{mention}".\n'

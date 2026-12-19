@@ -27,6 +27,7 @@ from library.db.models import (
 )
 from library.ai_abbreviation_forms import normalize_ai_forms
 from library.org_descriptors import identity_variants
+from library.content_period import historical_periods
 from library.ner_channel_glossary import GlossaryEntry, apply_glossary, restore_original_variants
 from library.ner_client import NERServiceUnavailable, aggregate_entities_detailed, extract_entities, is_available
 from library.ner_normalization import normalize_ner_text, strip_content_markers, strip_markdown_emphasis
@@ -43,7 +44,7 @@ from library.organization_registry import (
 logger = logging.getLogger(__name__)
 
 
-def _organization_document_context(doc) -> str:
+def _organization_document_context(doc, periods: list[str] | None = None) -> str:
     """Short cues about the document (channel, publication date, country tags) for resolving
     an ambiguous organization name. Country tags are only a hint: they are missing on many
     documents (doc #11237 is entirely about the USA and has none), so an empty result is normal."""
@@ -61,6 +62,8 @@ def _organization_document_context(doc) -> str:
         countries = [tag.strip() for tag in tags.split(",") if tag.strip().startswith("kraj-")]
         if countries:
             parts.append("tagi krajów: " + ", ".join(countries[:8]))
+    if periods:
+        parts.append("okresy, o których mowa: " + ", ".join(periods))
     return "; ".join(parts)
 
 
@@ -1160,7 +1163,9 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                 )
                 organization = select_ambiguous_alias_candidate_with_llm(
                     text, getattr(doc, "title", "") or "", ambiguous_form or name, candidates,
-                    extra_context=_organization_document_context(doc),
+                    extra_context=_organization_document_context(
+                        doc, historical_periods(session, doc, [name, *identity_variants(group)]),
+                    ),
                 )
                 confidence = CONFIDENCE_CONTEXT_LLM_MATCHED
                 if organization is None and len(candidates) >= 2:

@@ -1839,6 +1839,10 @@ class DocumentEvent(Base):
     # Set when the reader dismissed the proposal ("not an event"): hidden from the list and kept so that a new
     # detection does not bring the same passage back.
     ignored_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
+    # Set when the reader says the analysis is wrong ("Wymaga poprawki LLM"): the row waits for the
+    # /lenie-event-fix skill and a new detection neither deletes nor duplicates it.
+    review_requested_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
+    review_comment: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -2723,6 +2727,9 @@ class Organization(Base):
     links: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'::jsonb"))
     # Vault-relative path of the Obsidian note describing the organization.
     obsidian_note_path: Mapped[str | None] = mapped_column(Text)
+    # Partial ISO dates ("1921", "1921-03", "1921-03-18"), see library/partial_date.py.
+    founded_on: Mapped[str | None] = mapped_column(String(10))
+    dissolved_on: Mapped[str | None] = mapped_column(String(10))
     # The imported obsidian_note Document holding the full note; wins over the path,
     # which only names the vault file and means nothing once notes live in Lenie alone.
     primary_note_document_id: Mapped[int | None] = mapped_column(

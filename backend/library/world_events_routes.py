@@ -14,6 +14,9 @@ Endpoints (x-api-key required via the global before_request; writes are blocked 
   POST /document_events/<id>/to_world_event          — {event_id?, title?, kind?}: timeline entry -> event / source
   POST /document_events/<id>/ignore                  — {ignored?: true}: dismiss a proposal that is no event (false
                                                        restores it); a re-detection keeps it hidden
+  POST /document_events/<id>/review                  — {requested?, comment?}: mark / unmark for a fix
+  GET  /document_events/review_queue                 — marked entries with chapter context
+  PATCH /document_events/<id>                        — approved date / wording fix, {resolved: true}
   POST /document_events/<id>/to_information_source   — {name?, source_type?, role?}: the entry is a publication
                                                        (study, report, book), so it becomes an approved information
                                                        source of the document and leaves the timeline
@@ -26,6 +29,7 @@ from flask import Blueprint, g, jsonify, request
 from library.db.engine import get_scoped_session
 from library.db.models import GeoEventKind
 from library.geo_event_kind_store import bust_cache, check_kind, list_kinds
+from library.document_event_review import apply_fix, request_review, review_queue
 from library.document_event_sources import convert_document_event_to_source, set_document_event_ignored
 from library.geopolitics_service import GeopoliticsError, event_to_dict, resolve_country
 from library.world_events_service import (
@@ -375,6 +379,50 @@ def timeline_entry_ignore(document_event_id: int):
         session.rollback()
         return _error(exc)
     return jsonify({"status": "success", **result}), 200
+
+
+@bp.route("/document_events/<int:document_event_id>/review", methods=["POST"])
+def timeline_entry_review(document_event_id: int):
+    """Mark a wrongly analysed entry for a later fix (``{"requested": false}`` takes the mark off)."""
+    session = get_scoped_session()
+    data = request.get_json(silent=True) or {}
+    try:
+        row = request_review(session, document_event_id, bool(data.get("requested", True)), data.get("comment"))
+        body = {"id": row.id, "review_requested": row.review_requested_at is not None,
+                "review_comment": row.review_comment}
+        session.commit()
+    except GeopoliticsError as exc:
+        session.rollback()
+        return _error(exc)
+    return jsonify({"status": "success", **body}), 200
+
+
+@bp.route("/document_events/review_queue", methods=["GET"])
+def timeline_review_queue():
+    limit = min(max(request.args.get("limit", 50, type=int), 1), 200)
+    offset = max(request.args.get("offset", 0, type=int), 0)
+    items, total = review_queue(get_scoped_session(), limit, offset)
+    return jsonify({"status": "success", "events": items, "total": total}), 200
+
+
+@bp.route("/document_events/<int:document_event_id>", methods=["PATCH"])
+def timeline_entry_fix(document_event_id: int):
+    """Correct the date or wording of an entry after a human approved the new values."""
+    session = get_scoped_session()
+    data = request.get_json(silent=True) or {}
+    try:
+        row = apply_fix(session, document_event_id, data)
+        body = {
+            "id": row.id, "date_text": row.date_text, "description": row.description,
+            "event_date": row.event_date.isoformat() if row.event_date else None,
+            "event_date_end": row.event_date_end.isoformat() if row.event_date_end else None,
+            "date_precision": row.date_precision, "review_requested": row.review_requested_at is not None,
+        }
+        session.commit()
+    except GeopoliticsError as exc:
+        session.rollback()
+        return _error(exc)
+    return jsonify({"status": "success", **body}), 200
 
 
 @bp.route("/document_events/<int:document_event_id>/to_information_source", methods=["POST"])

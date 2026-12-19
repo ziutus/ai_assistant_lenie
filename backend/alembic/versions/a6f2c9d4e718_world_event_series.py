@@ -1,14 +1,14 @@
 """world events: series and parent events (ADR-034 event families)
 
 Revision ID: a6f2c9d4e718
-Revises: d3b8f1a6c92e
+Revises: e4b7c2a91f35
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "a6f2c9d4e718"
-down_revision = "d3b8f1a6c92e"
+down_revision = "e4b7c2a91f35"
 branch_labels = None
 depends_on = None
 

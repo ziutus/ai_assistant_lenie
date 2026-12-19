@@ -1,7 +1,8 @@
 import React from "react";
 import axios from "axios";
-import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
+import AnalysisProblems from "./analysisProblems";
 import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
+import { problemReport, type ChapterProblem } from "./problemReport";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 
 export type AnalysisKind = "events" | "tone" | "period" | "offices" | "combined";
@@ -57,10 +58,14 @@ export interface AnalysisState {
 }
 
 export interface AnalysisResult {
+  kind: AnalysisKind;
   scope: AnalysisScope;
   note: string;
   error: RequestErrorInfo | null;
   incomplete?: boolean;
+  /** Chapters that failed, stayed incomplete or were not tried; `report` is the same, ready to paste to an agent. */
+  problems: ChapterProblem[];
+  report: string;
 }
 
 // After this many failures in a row the rest is not tried: the backend or the model is evidently unavailable.
@@ -107,6 +112,7 @@ export function useChapterAnalyses(
     const failed: number[] = [];
     const warnings: string[] = [];
     let error: RequestErrorInfo | null = null;
+    const problems: ChapterProblem[] = [];
     for (const [index, position] of positions.entries()) {
       if (token.cancelled) break;
       setRunning({ kind, scope, done: index, total: positions.length });
@@ -119,7 +125,10 @@ export function useChapterAnalyses(
         );
         succeeded += 1;
         failuresInARow = 0;
-        if (data?.kept_previous) unreadable += 1;
+        if (data?.kept_previous) {
+          unreadable += 1;
+          problems.push({ position, summary: "nieczytelna odpowiedź modelu (poprzedni wynik bez zmian)" });
+        }
         if (kind === "events") found += data?.events?.length ?? 0;
         if (kind === "offices") {
           found += data?.items?.length ?? 0;
@@ -132,7 +141,12 @@ export function useChapterAnalyses(
           const incomplete = (data.incomplete as string[]).map((name) => combinedSectionLabels[name] ?? name);
           if (incomplete.length) {
             incompleteChapters += 1;
-            warnings.push(`${position === 0 ? "Cały tekst" : `Rozdział ${position}`} — do ponowienia: ${incomplete.join(", ")}.`);
+            problems.push({
+              position, summary: `do ponowienia: ${incomplete.join(", ")}`, model: data.model,
+              issues: (data.issues ?? []).map((issue: { section: string }) => (
+                { ...issue, section: combinedSectionLabels[issue.section] ?? issue.section }
+              )),
+            });
           }
           if (data.fragments_skipped) warnings.push(`Rozdział ${position}. Pominięte fragmenty: ${data.fragments_skipped}.`);
           warnings.push(...data.warnings);
@@ -143,7 +157,13 @@ export function useChapterAnalyses(
         error = describeRequestError(err, `${definition.operation} (rozdział ${position})`, {
           startedAt, context: { dokument: docId, rozdział: position },
         });
-        if (failuresInARow >= MAX_FAILURES_IN_A_ROW) break;
+        problems.push({ position, summary: error.summary, technical: error.details });
+        if (failuresInARow >= MAX_FAILURES_IN_A_ROW) {
+          problems.push(...positions.slice(index + 1).map((skipped) => (
+            { position: skipped, summary: "nie uruchomiono po kolejnych błędach" }
+          )));
+          break;
+        }
       }
     }
     // A cancelled run of another document must not report on the one now shown.
@@ -160,7 +180,13 @@ export function useChapterAnalyses(
     if (unreadable) parts.push(`nieczytelna odpowiedź modelu (poprzedni wynik bez zmian): ${unreadable}`);
     if (failed.length) parts.push(`błąd w rozdziałach: ${failed.join(", ")}`);
     if (token.cancelled) parts.push("przerwano na życzenie");
-    setResult({ scope, error, incomplete: incompleteChapters > 0, note: [`${parts.join("; ")}.`, ...warnings].join(" ") });
+    const note = [`${parts.join("; ")}.`, ...warnings].join(" ");
+    setResult({
+      kind, scope, error, incomplete: incompleteChapters > 0, note, problems,
+      report: problems.length
+        ? problemReport({ operation: definition.operation, docId, apiUrl, note, problems, now: new Date() })
+        : "",
+    });
     if (succeeded > 0) {
       onChanged(kind);
       window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
@@ -173,22 +199,24 @@ export function useChapterAnalyses(
 }
 
 /** What came out of the last run of this scope (a chapter's own, or the whole document's). */
-export const AnalysisOutcome = ({ result, scope }: { result: AnalysisResult | null; scope: AnalysisScope }) => (
-  result && result.scope === scope ? (
+export const AnalysisOutcome = ({ analyses, scope }: {
+  analyses: ReturnType<typeof useChapterAnalyses>; scope: AnalysisScope;
+}) => {
+  const { result, running, run } = analyses;
+  if (!result || result.scope !== scope) return null;
+  return (
     <>
       <p role="status" style={{ color: result.error || result.incomplete ? "#92400e" : "#166534",
         margin: "4px 0", fontSize: "0.85em" }}>
         {result.note}
       </p>
-      {result.error && (
-        <div role="alert" style={{ color: "#a33" }}>
-          <p>{result.error.summary}</p>
-          <RequestErrorDetails details={result.error.details} />
-        </div>
+      {result.problems.length > 0 && (
+        <AnalysisProblems problems={result.problems} report={result.report} disabled={running !== null}
+          onRetry={() => void run(result.kind, scope, result.problems.map((problem) => problem.position))} />
       )}
     </>
-  ) : null
-);
+  );
+};
 
 interface DocumentButtonsProps {
   kinds: AnalysisKind[];
@@ -225,7 +253,7 @@ export const DocumentAnalysisButtons = ({ kinds, positions, analyses, disabled }
 
 /** Progress and outcome of a whole-document run. */
 export const DocumentAnalysisStatus = ({ analyses }: { analyses: ReturnType<typeof useChapterAnalyses> }) => {
-  const { running, result, cancel } = analyses;
+  const { running, cancel } = analyses;
   return (
     <>
       {running?.scope === "all" && (
@@ -234,7 +262,7 @@ export const DocumentAnalysisStatus = ({ analyses }: { analyses: ReturnType<type
           <button type="button" onClick={cancel}>Przerwij po tym rozdziale</button>
         </p>
       )}
-      <AnalysisOutcome result={result} scope="all" />
+      <AnalysisOutcome analyses={analyses} scope="all" />
     </>
   );
 };

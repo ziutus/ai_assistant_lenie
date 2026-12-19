@@ -220,6 +220,54 @@ def test_day_and_month_without_year_uses_reference_date(date_text, reference, ex
     assert result["sort_year"] == expected.year
 
 
+@pytest.mark.parametrize(
+    ("date_text", "precision", "start", "end"),
+    [
+        # Reference: Wednesday 2026-12-16.
+        ("we wtorek", "day", "2026-12-15", "2026-12-15"),
+        ("we wtorek wieczorem czasu miejscowego", "day", "2026-12-15", "2026-12-15"),
+        ("w środę", "day", "2026-12-16", "2026-12-16"),
+        ("w ubiegłą środę", "day", "2026-12-09", "2026-12-09"),
+        ("w czwartek", "day", "2026-12-10", "2026-12-10"),
+        ("wczoraj", "day", "2026-12-15", "2026-12-15"),
+        ("w zeszłym tygodniu", "day", "2026-12-07", "2026-12-13"),
+        ("w listopadzie", "month", "2026-11-01", "2026-11-30"),
+        ("listopadzie", "month", "2026-11-01", "2026-11-30"),
+        ("w styczniu", "month", "2026-01-01", "2026-01-31"),
+        ("od stycznia", "month", "2026-01-01", "2026-01-31"),
+        ("w listopadzie ubiegłego roku", "month", "2025-11-01", "2025-11-30"),
+        ("15 grudnia wieczorem", "day", "2026-12-15", "2026-12-15"),
+        ("od 6 do 12 grudnia", "day", "2026-12-06", "2026-12-12"),
+        ("2-10 grudnia 2026", "day", "2026-12-02", "2026-12-10"),
+        ("między 2 a 10 grudnia", "day", "2026-12-02", "2026-12-10"),
+    ],
+)
+def test_dates_counted_back_from_the_publication_date(date_text, precision, start, end):
+    result = timeline_events.normalize_date_text(date_text, datetime.date(2026, 12, 16))
+
+    assert result is not None
+    assert result["date_precision"] == precision
+    assert (result["event_date"].isoformat(), result["event_date_end"].isoformat()) == (start, end)
+
+
+@pytest.mark.parametrize("date_text", ["w przyszły wtorek", "czerwca", "do czerwca", "wciąż trwa", "od 12 do 6 maja"])
+def test_vague_or_future_expressions_stay_undated(date_text):
+    assert timeline_events.normalize_date_text(date_text, datetime.date(2026, 12, 16)) is None
+
+
+def test_relative_date_needs_a_reference_date():
+    assert timeline_events.normalize_date_text("we wtorek") is None
+
+
+def test_relative_date_is_marked_in_the_description():
+    events, _ = timeline_events.validate_fragment_events(
+        [{"date_text": "we wtorek", "description": "Narada.", "quote": "We wtorek odbyła się narada."}],
+        "We wtorek odbyła się narada.", 1, reference_date=datetime.date(2026, 12, 16),
+    )
+
+    assert events[0]["description"] == "Narada." + timeline_events.DATE_FROM_REFERENCE_NOTE
+
+
 def test_day_and_month_without_year_needs_reference_date():
     assert timeline_events.normalize_date_text("22 listopada") is None
     assert timeline_events.normalize_date_text("31 listopada", datetime.date(2026, 12, 1)) is None
@@ -391,6 +439,8 @@ def test_document_event_orm_model():
         "description",
         "anchor_quote",
         "ignored_at",
+        "review_requested_at",
+        "review_comment",
         "created_at",
     }
     assert isinstance(columns["event_date"].type, Date)
@@ -417,7 +467,9 @@ def test_document_events_endpoint(monkeypatch):
     # document filter, then the filter that hides dismissed proposals
     query.filter.return_value.filter.return_value.order_by.return_value.all.return_value = [row]
     session = MagicMock()
-    session.get.return_value = SimpleNamespace(id=7, enrichment_run_at=None)
+    session.get.return_value = SimpleNamespace(
+        id=7, enrichment_run_at=None, title="Tytuł", published_on=None, text="W 1997 wydarzenie.", text_md=None,
+    )
     session.query.return_value = query
     monkeypatch.setattr(chunk_review_routes, "get_scoped_session", lambda: session)
     app = flask.Flask(__name__)
@@ -439,6 +491,9 @@ def test_document_events_endpoint(monkeypatch):
             "anchor_quote": "W 1997 wydarzenie.",
             "chapter_position": 2,
             "ignored": False,
+            "review_requested": False,
+            "review_comment": None,
+            "context": "",
         }
     ]
 
@@ -545,3 +600,43 @@ def test_an_empty_date_text_falls_back_to_the_year_for_display(monkeypatch):
     events, _report = timeline_events.extract_fragment_events(MUNICH_FRAGMENT, 1, "model", knowledge=True)
 
     assert events[0]["date_text"] == "1938"
+
+
+_NVIDIA_QUOTE = (
+    "jego administracja interweniowała, żeby przywrócić Jensena Huanga na stanowisko dyrektora Nvidii, "
+    "była obawa przed załamaniem finansowym na wzór kryzysu 2008 roku."
+)
+
+
+def test_date_of_a_comparison_is_not_the_event_date():
+    candidate = {"date_text": "2008 roku", "description": "Interwencja w sprawie Nvidii.", "quote": _NVIDIA_QUOTE}
+
+    events, report = timeline_events.validate_fragment_events([candidate], _NVIDIA_QUOTE, 2)
+
+    assert events == []
+    assert report["rejected_comparison_date"] == 1 and report["rejected_without_date"] == 0
+
+
+def test_comparison_date_is_kept_in_the_knowledge_mode():
+    candidate = {"date_text": "2008 roku", "description": "Kryzys finansowy.", "quote": _NVIDIA_QUOTE}
+
+    events, _ = timeline_events.validate_fragment_events([candidate], _NVIDIA_QUOTE, 2, knowledge=True)
+
+    assert len(events) == 1
+
+
+@pytest.mark.parametrize("date_text, quote, expected", [
+    ("2008 roku", "Grozi nam załamanie jak w 2008 roku.", True),
+    ("2008", "kryzys porównywalny z tym z 2008 roku", True),
+    ("1938", "ustępstwo niczym w 1938, mówią krytycy", True),
+    ("2014 roku", "po tym jak w 2014 roku Rosja zajęła Krym", False),
+    ("2014 roku", "tak jak w 2014 roku, kiedy Rosja zajęła Krym", False),
+    ("2008 roku", "W 2008 roku upadł bank, a dziś grozi nam kryzys jak w 2008 roku.", False),
+    ("2008 roku", "Lehman Brothers upadł w 2008 roku.", False),
+])
+def test_is_comparison_date(date_text, quote, expected):
+    assert timeline_events.is_comparison_date(date_text, quote) is expected
+
+
+def test_timeline_prompt_states_the_comparison_rule():
+    assert timeline_events.COMPARISON_RULE in timeline_events._timeline_prompt("Tekst.")
