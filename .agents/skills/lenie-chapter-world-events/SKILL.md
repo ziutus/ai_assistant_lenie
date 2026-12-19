@@ -150,6 +150,11 @@ the missing participants with `POST /geo_events/<id>/participants`
 If the NAS backend answers 404/405 for `/sources`, it has not been deployed with that endpoint yet: report it and
 stop instead of re-posting the event (that would risk a duplicate).
 
+**Editions of a series** (a yearly summit, recurring elections): each year is its own event. Look the series up with
+`GET /geo_events?series=1&q=<name>` and add `"parent_id": <series id>` to the new event (or
+`PATCH /geo_events/<id>` with `parent_id` and `expected_version` for an attach that has no parent yet). Propose a new
+series (`"is_series": true`, no date) only with the user's approval.
+
 Never set the status: confirming or rejecting an event is the reader's decision in `/world-events`
 ("Zatwierdź" / "Odrzuć"). Never delete or rewrite existing events or sources.
 

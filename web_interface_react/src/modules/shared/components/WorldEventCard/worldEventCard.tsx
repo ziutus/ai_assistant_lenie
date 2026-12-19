@@ -27,6 +27,9 @@ export interface WorldEvent {
   detection_method?: string; model?: string | null; prompt_version?: string | null;
   aliases: { id: number; alias: string }[];
   participants: Participant[];
+  is_series?: boolean; parent_id?: number | null;
+  parent?: { id: number; title: string; is_series: boolean } | null;
+  children?: { id: number; title: string; status: string; event_date: string | null }[];
   source_count?: number; document_count?: number; mention_names?: string[];
   documents?: { id: number; title: string | null; via: string }[];
 }
@@ -58,19 +61,21 @@ interface Props {
   kinds: Kind[];
   roles: Role[];
   countries: CountryRef[];
+  series?: { id: number; title: string }[];
   apiUrl: string;
   headers: Record<string, string>;
   onChanged: () => void;
   onMessage: (message: string, isError?: boolean) => void;
 }
 
-const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onChanged, onMessage }: Props) => {
+const WorldEventCard = ({ event, kinds, roles, countries, series = [], apiUrl, headers, onChanged, onMessage }: Props) => {
   const [editing, setEditing] = React.useState(false);
   const [enriching, setEnriching] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [form, setForm] = React.useState({
     title: event.title, description: event.description ?? "", kind: event.kind, event_date: event.event_date ?? "",
     event_date_end: event.event_date_end ?? "", is_ongoing: event.is_ongoing,
+    is_series: event.is_series ?? false, parent_id: event.parent_id ? String(event.parent_id) : "",
   });
   const [alias, setAlias] = React.useState("");
   const [participant, setParticipant] = React.useState({ type: "country", ref: "", role: "location" });
@@ -102,6 +107,8 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
     if (form.event_date !== (event.event_date ?? "")) changes.event_date = form.event_date;
     if (form.event_date_end !== (event.event_date_end ?? "")) changes.event_date_end = form.event_date_end;
     if (form.is_ongoing !== event.is_ongoing) changes.is_ongoing = form.is_ongoing;
+    if (form.is_series !== (event.is_series ?? false)) changes.is_series = form.is_series;
+    if (form.parent_id !== String(event.parent_id ?? "")) changes.parent_id = form.parent_id ? Number(form.parent_id) : null;
     if (Object.keys(changes).length === 0) { setEditing(false); return; }
     void run(async () => {
       await axios.patch(url, { ...changes, expected_version: event.version }, { headers });
@@ -120,6 +127,10 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
     });
   };
 
+  const parentOptions = series.filter((s) => s.id !== event.id);
+  if (event.parent && !parentOptions.some((s) => s.id === event.parent!.id)) parentOptions.push(event.parent);
+  const childrenLabel = event.is_series ? "Edycje" : "Etapy";
+
   const rolesFor = participant.type === "person" ? roles.filter((r) => r.code !== "location") : roles;
   const historical = countries.filter((country) => country.entity_kind === "historical");
   const start = event.event_date;
@@ -136,11 +147,26 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
       <div>
         <strong>{event.title}</strong>{" "}
         <span style={{ color: "#64748b", fontSize: "0.85em" }}>
-          {kindLabel} · {formatDates(event)} · {STATUS_LABEL[event.status] ?? event.status}
+          {event.is_series ? "cykl · " : ""}{kindLabel} · {formatDates(event)} · {STATUS_LABEL[event.status] ?? event.status}
           {event.detection_method === "llm" ? ` · ${event.model ?? "model"}${event.prompt_version ? `, prompt ${event.prompt_version}` : ""}` : ""}
         </span>
       </div>
       {event.description && <div style={{ margin: "4px 0" }}>{event.description}</div>}
+      {event.parent && (
+        <div style={{ fontSize: "0.85em", margin: "4px 0" }}>
+          <span style={{ color: "#64748b" }}>{event.parent.is_series ? "Część cyklu: " : "Część wydarzenia: "}</span>
+          <Link to={`/world-events?parent=${event.parent.id}`}>{event.parent.title}</Link>
+        </div>
+      )}
+      {(event.children?.length ?? 0) > 0 && (
+        <div style={{ fontSize: "0.85em", margin: "4px 0" }} aria-label={childrenLabel}>
+          <Link to={`/world-events?parent=${event.id}`}>{childrenLabel} ({event.children!.length})</Link>
+          <span style={{ color: "#64748b" }}>: </span>
+          {event.children!.map((c) => (
+            <span key={c.id} style={{ marginRight: 10 }}>{c.title}{c.event_date ? ` (${c.event_date})` : ""}</span>
+          ))}
+        </div>
+      )}
 
       <div style={{ fontSize: "0.9em", margin: "4px 0" }} aria-label="Uczestnicy">
         {event.participants.length === 0
@@ -215,6 +241,14 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
             <label>Koniec <input aria-label="Data końca" placeholder="puste = brak" value={form.event_date_end} disabled={form.is_ongoing} onChange={(e) => setForm({ ...form, event_date_end: e.target.value })} /></label>
             <label><input type="checkbox" aria-label="Trwa nadal" checked={form.is_ongoing} onChange={(e) => setForm({ ...form, is_ongoing: e.target.checked, event_date_end: e.target.checked ? "" : form.event_date_end })} /> trwa nadal (koniec nieznany)</label>
             <label>Opis <textarea aria-label="Opis wydarzenia" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} style={{ width: "100%" }} /></label>
+            <label><input type="checkbox" aria-label="To cykl" checked={form.is_series}
+              onChange={(e) => setForm({ ...form, is_series: e.target.checked, parent_id: e.target.checked ? "" : form.parent_id })} /> to cykl (np. coroczny szczyt); jego edycje to osobne wydarzenia</label>
+            {!form.is_series && <label>Należy do{" "}
+              <select aria-label="Należy do" value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })}>
+                <option value="">— nic —</option>
+                {parentOptions.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+              </select>
+            </label>}
             <div><button type="submit" className="button" disabled={busy}>Zapisz</button></div>
           </form>
 
