@@ -3710,8 +3710,8 @@ def organization_update(organization_id: int):
         from library.partial_date import clean_partial_date, ends_before_start
         try:
             dates = {field: clean_partial_date(data[field]) for field in ('founded_on', 'dissolved_on') if field in data}
-        except ValueError as exc:
-            return {"status": "error", "message": str(exc)}, 400
+        except ValueError:
+            return {"status": "error", "message": "Data ma postać RRRR, RRRR-MM albo RRRR-MM-DD."}, 400
         if ends_before_start(dates.get('founded_on', organization.founded_on),
                              dates.get('dissolved_on', organization.dissolved_on)):
             return {"status": "error", "message": "Koniec działalności nie może być przed utworzeniem."}, 400

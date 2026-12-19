@@ -13,12 +13,12 @@ def clean_partial_date(value) -> str | None:
         return None
     match = _PARTIAL_DATE.fullmatch(text)
     if not match:
-        raise ValueError("Data ma postać RRRR, RRRR-MM albo RRRR-MM-DD.")
+        raise ValueError("not a partial ISO date")
     year, month, day = match.groups()
     try:
         datetime.date(int(year), int(month or 1), int(day or 1))
     except ValueError:
-        raise ValueError(f"Nie ma takiej daty: {text}.") from None
+        raise ValueError("no such calendar date") from None
     return text
 
 
