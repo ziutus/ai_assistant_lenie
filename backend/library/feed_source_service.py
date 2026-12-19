@@ -7,7 +7,7 @@ from library.safe_http import validate_public_url
 
 ALLOWED_TYPES = {"rss", "wordpress", "youtube_channel", "json_api"}
 ALLOWED_STATES = {"URL_ADDED", "READY_FOR_EMBEDDING"}
-AUTO_ANALYSIS_STAGES = ("ner", "periods", "events", "tones")
+AUTO_ANALYSIS_STAGES = ("periods", "ner", "events", "tones")
 
 
 def validate_feed_values(values: dict) -> dict:
