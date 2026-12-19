@@ -243,3 +243,18 @@ it("says when every mention is linked, and reports a failed decision", async () 
   fireEvent.click(within(item).getByRole("button", { name: "Tak, powiąż" }));
   expect((await screen.findByRole("alert")).textContent).toContain("Event not found");
 });
+
+it("shows the family on the card and filters the registry to a series' editions", async () => {
+  const series = { ...outage, id: 30, title: "Szczyt G20", is_series: true,
+    children: [{ id: 31, title: "Szczyt G20 2026", status: "confirmed", event_date: "2026-12-14" }] };
+  const edition = { ...outage, id: 31, title: "Szczyt G20 2026", parent_id: 30,
+    parent: { id: 30, title: "Szczyt G20", is_series: true } };
+  respond({ "/world_events": { total: 2, events: [series, edition] } });
+  open("/world-events?parent=30");
+  const list = await screen.findByRole("list", { name: "Wydarzenia" });
+  const [first, second] = list.children as unknown as HTMLElement[];
+  expect(within(first).getByLabelText("Edycje").textContent).toContain("Szczyt G20 2026 (2026-12-14)");
+  expect(second.textContent).toContain("Część cyklu: Szczyt G20");
+  await waitFor(() => expect(axios.get).toHaveBeenCalledWith("/world_events", {
+    ...H, params: { parent: "30", limit: 25, offset: 0 } }));
+});
