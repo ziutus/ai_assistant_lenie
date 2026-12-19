@@ -354,3 +354,26 @@ def test_refresh_keeps_the_stored_tone_when_the_model_failed(monkeypatch):
 
     assert result["kept_previous"] is True
     sess.execute.assert_not_called()
+
+
+@pytest.mark.parametrize(("path", "module", "func"), [
+    ("detect_tone", tones, "refresh_document_tones"),
+    ("detect_time_period", time_periods, "refresh_document_periods"),
+])
+def test_unreachable_llm_provider_answers_502_not_a_generic_500(client, session, monkeypatch, path, module, func):
+    """2026-12-18: CloudFerro reset the connection; the user got "Chapter analysis failed" with no hint."""
+    import httpx
+    from openai import APIConnectionError
+
+    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+
+    def boom(*a, **kw):
+        raise APIConnectionError(request=httpx.Request("POST", "https://example.invalid/chat/completions"))
+
+    monkeypatch.setattr(module, func, boom)
+
+    r = client.post(f"/document/5/chapter/2/{path}", json={})
+
+    assert r.status_code == 502
+    assert "unreachable" in r.get_json()["message"]
+    session.rollback.assert_called()
