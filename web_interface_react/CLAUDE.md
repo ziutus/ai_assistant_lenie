@@ -84,6 +84,10 @@ numbers chapters like the reader. The chapter's events button still goes through
 noise/ad and restore buttons are disabled; finished runs reload the panels (`refreshKey`). On this page `OfficesPanel`
 gets `hideDetect`, so "Wykryj stanowiska" lives only in the bar.
 
+A run that leaves chapters failed, incomplete, unreadable or not tried shows `AnalysisProblems` (`problemReport.ts`):
+the reasons per chapter (from `issues` of `analyse_all`), "Ponów problematyczne (N)" (same analysis, only those
+chapters) and "Kopiuj dla agenta" (plain-text report with `GET /llm_usage/:id/payload` addresses, never the API key).
+
 On `/ner/:id` all document actions sit in the panel's ONE wrapping header row, without group labels (to save space):
 the stage actions follow the stage bar (paragraph split, countries, NER, historical period, events, tone),
 offices, geopolitics, and "Edytuj".

@@ -83,6 +83,11 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
     assert response.json["llm_calls"] == 1
     assert response.json["incomplete"] == ([] if valid_events else ["events"])
     assert response.json["events_found"] == int(valid_events)
+    if valid_events:
+        assert response.json["issues"] == []
+    else:
+        assert response.json["issues"][0]["section"] == "events"
+        assert response.json["issues"][0]["rejected"][0]["why"] == "cytatu nie ma w tekście lub brak opisu"
     ask.assert_called_once()
     assert ask.call_args.args[0].count(doc.text) == 1
     assert ask.call_args.kwargs["model"] == "bielik"
@@ -93,6 +98,40 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
         "tone", "periods", *(["events"] if valid_events else []), "geopolitics", "offices", "office check",
     ]
     session.commit.assert_called_once()
+
+
+@pytest.mark.parametrize("second_has_events", [True, False])
+def test_rejected_events_of_one_fragment_keep_those_of_the_others(monkeypatch, second_has_events):
+    """Doc 11342: one fragment with only relative dates used to discard the whole chapter's events."""
+    from library import combined_chapter_analysis as combined
+    from library import timeline_events
+
+    first, second = "We wtorek Polska wysłała pomoc.", "W 2020 roku Czechy odpowiedziały."
+    doc = Document(id=5, text=first)
+    monkeypatch.setattr(combined, "chapter_fragments", lambda *_: ([first, second], 0))
+    monkeypatch.setattr(combined.geo, "analysis_input", lambda *_: (doc.text, []))
+    monkeypatch.setattr(combined.prompt_templates, "get_active", lambda *_: SimpleNamespace(label="t", system=None))
+    monkeypatch.setattr(timeline_events, "load_temporal_candidates", lambda *_: [])
+    answers = [
+        {"events": [{"date_text": "we wtorek", "description": "pomoc", "quote": first}]},
+        {"events": [{"date_text": "2020", "description": "odpowiedź", "quote": second}] if second_has_events else []},
+    ]
+    monkeypatch.setattr(combined, "ai_ask", MagicMock(side_effect=[
+        SimpleNamespace(response_text=json.dumps(answer)) for answer in answers
+    ]))
+    stored = []
+    monkeypatch.setattr(
+        timeline_events, "store_document_events", lambda s, d, timeline, **k: stored.extend(timeline["events"]),
+    )
+    monkeypatch.setattr(combined.office_mentions_service, "detect", lambda *a, **k: [])
+    monkeypatch.setattr(combined, "record_offices_check", lambda *_: None)
+
+    result = combined.analyse_chapter(MagicMock(), doc, 0, "bielik")
+
+    assert ("events" in result["incomplete"]) is not second_has_events
+    assert len(stored) == int(second_has_events)
+    rejected = [item for item in result["issues"] if item["section"] == "events"]
+    assert [item["rejected"][0]["date_text"] for item in rejected] == ([] if second_has_events else ["we wtorek"])
 
 
 def test_default_is_the_saved_choice_while_allowed(monkeypatch):
