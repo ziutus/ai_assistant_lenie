@@ -9,7 +9,7 @@ Core library for Project Lenie providing document processing, LLM abstraction, e
   replays, using the original transcript. Reader vetoes, existing rows and scoped exclusions win; refresh failures
   roll back to a savepoint. `plan_concept_mentions` provides the read-only backfill preview; no LLM or network.
 
-- **`content_period.py`** — `historical_periods(session, doc, names)`: ranges from `document_time_periods` of the chapters that mention a name, only when one ended at least 10 years before publication (then recent ones add "czasy bieżące"). Passed to `confirm_person_with_llm()` and to the ambiguous-organization context, so the periods stage runs before countries and NER. Contemporary texts keep the previous prompt. Tests: `test_content_period.py`.
+- **`content_period.py`** — `historical_periods(session, doc, names)`: ranges from `document_time_periods` of the chapters that mention a name, only when one ended at least 10 years before publication (then recent ones add "czasy bieżące"). Passed to `confirm_person_with_llm()` only as a second question after it answered NONE (given up front it swapped correct people of today for older namesakes), and to the ambiguous-organization context, so the periods stage runs before countries and NER. Contemporary texts keep the previous prompt. Tests: `test_content_period.py`.
 
 - **`person_mention_gazetteer.py`** — closed, case-sensitive Xi Jinping supplement for missed Polish forms.
   Counts full text mentions, absorbs overlapping spaCy person fragments, and retains standalone Jinping mentions

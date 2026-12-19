@@ -755,3 +755,14 @@ class TestResolveDocumentPersons:
         assert result["linked"] == [("Jimmy Ruston", "Jimmy Rushton", CONFIDENCE_MANUAL_REVIEW)]
         created = [c.args[0] for c in session.add.call_args_list if isinstance(c.args[0], Person)]
         assert created == []  # dopasowany do istniejącego, nie tworzy nowego
+
+
+@pytest.mark.parametrize("first,periods,calls", [(None, ["1939–1945"], 2), (None, [], 1), ("Q946", ["1939–1945"], 1)])
+def test_historical_periods_are_only_a_second_chance(first, periods, calls):
+    # Docs 10480/11321: periods given up front swapped correct people of today for older namesakes.
+    with patch("library.wikidata_client.search_persons", return_value=TUSK_CANDIDATES), \
+            patch("library.content_period.historical_periods", return_value=periods), \
+            patch("library.article_tagging.confirm_person_with_llm", return_value=first) as llm:
+        resolve_document_persons(_session([_entity("Donald Tusk")]), _doc(), "tekst")
+    assert llm.call_count == calls
+    assert "periods" not in llm.call_args_list[0].kwargs

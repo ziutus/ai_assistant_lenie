@@ -515,13 +515,20 @@ def resolve_document_persons(
                     ingested_at = getattr(doc, "ingested_at", None)
                     if not reference_date and ingested_at:
                         reference_date = ingested_at.date()
-                    from library.content_period import historical_periods
-
-                    periods = historical_periods(session, doc, [name, *(ent.variants or [])])
                     qid = confirm_person_with_llm(
                         text, doc.title or "", name, candidates, reference_date=reference_date,
-                        **({"periods": periods} if periods else {}),
                     )
+                    # The historical periods are a second chance only: given up front they replaced correct
+                    # people of today with older namesakes (docs 10480, 11321).
+                    if qid is None:
+                        from library.content_period import historical_periods
+
+                        periods = historical_periods(session, doc, [name, *(ent.variants or [])])
+                        if periods:
+                            qid = confirm_person_with_llm(
+                                text, doc.title or "", name, candidates, reference_date=reference_date,
+                                periods=periods,
+                            )
                 if qid:
                     chosen = next(c for c in candidates if c["qid"] == qid)
                     if not label_matches_mention(name, chosen["label"]):
