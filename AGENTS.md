@@ -171,6 +171,14 @@ obraz, więc liczą się jako jeden serwis.
   zawiera. Taki wpis zamknij sam przez `--mark-done=NAZWA` i wdróż, bez pytania
   użytkownika i bez `--ack-overwrite`. Pytaj tylko o wpisy, których commita
   nie ma w `main` (a mój branch go nie zawiera).
+  Repo scala PR-y squashem, więc commit brancha testowego (np. `deploy-combo-...`) nie
+  jest przodkiem `origin/main`, choć jego PR-y już tam są; skrypt i tak zażąda wtedy
+  `--ack-overwrite`. Jeśli wszystkie PR-y z `powod` wpisu mają stan `MERGED`
+  (`gh pr view <nr> --json state`), a wdrażasz z `origin/main` zawierającego je, napisz w
+  raporcie, że nadpisujesz wpis tylko wersją z `main`, i zapytaj o zgodę jednym zdaniem; po
+  zgodzie wdróż z `--ack-overwrite` i zamknij oba wpisy `--mark-done=NAZWA`. Obraz
+  identyczny z poprzednim nie odtwarza kontenerów (backend `Up` ze starym czasem to
+  normalne): porównaj `sha256sum` plików z kontenera z `git show origin/main:<plik>`.
 - Po wdrożeniu twój wpis zostaje jako `deployed`, dopóki użytkownik nie potwierdzi
   testu. Gdy to potwierdzi (albo zmiana trafiła do `main` i jest wdrożona z niego),
   zamknij wpis: `bash ./infra/docker/nas-deploy.sh --mark-done` (własny branch)
