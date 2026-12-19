@@ -2317,12 +2317,21 @@ def document_events(doc_id: int):
         "status": "success",
         "doc_id": doc_id,
         "enrichment_run_at": doc.enrichment_run_at.isoformat() if doc.enrichment_run_at else None,
+        "title": doc.title,
+        "published_on": doc.published_on.isoformat() if doc.published_on else None,
         "events": [
-            {**_event_to_dict(row), "sort_year": row.sort_year, "world_events": promoted.get(row.id, [])}
+            {**_event_to_dict(row), "sort_year": row.sort_year, "world_events": promoted.get(row.id, []),
+             "context": _event_context(doc, row)}
             for row in rows
         ],
         "registry_sources": _registry_sources(session, doc, chapter_filter),
     })
+
+
+def _event_context(doc, row) -> str:
+    from library.document_event_review import chapter_of, quote_context
+
+    return quote_context(chapter_of(doc.text or doc.text_md or "", row.chapter_position)[1], row.anchor_quote)
 
 
 def _registry_sources(session, doc, chapter_position: int | None) -> list[dict]:
@@ -2413,6 +2422,8 @@ def _event_to_dict(row) -> dict:
         "anchor_quote": row.anchor_quote,
         "chapter_position": row.chapter_position,
         "ignored": getattr(row, "ignored_at", None) is not None,
+        "review_requested": getattr(row, "review_requested_at", None) is not None,
+        "review_comment": getattr(row, "review_comment", None),
     }
 
 
