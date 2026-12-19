@@ -439,6 +439,8 @@ def test_document_event_orm_model():
         "description",
         "anchor_quote",
         "ignored_at",
+        "review_requested_at",
+        "review_comment",
         "created_at",
     }
     assert isinstance(columns["event_date"].type, Date)
@@ -465,7 +467,9 @@ def test_document_events_endpoint(monkeypatch):
     # document filter, then the filter that hides dismissed proposals
     query.filter.return_value.filter.return_value.order_by.return_value.all.return_value = [row]
     session = MagicMock()
-    session.get.return_value = SimpleNamespace(id=7, enrichment_run_at=None)
+    session.get.return_value = SimpleNamespace(
+        id=7, enrichment_run_at=None, title="Tytuł", published_on=None, text="W 1997 wydarzenie.", text_md=None,
+    )
     session.query.return_value = query
     monkeypatch.setattr(chunk_review_routes, "get_scoped_session", lambda: session)
     app = flask.Flask(__name__)
@@ -487,6 +491,9 @@ def test_document_events_endpoint(monkeypatch):
             "anchor_quote": "W 1997 wydarzenie.",
             "chapter_position": 2,
             "ignored": False,
+            "review_requested": False,
+            "review_comment": None,
+            "context": "",
         }
     ]
 

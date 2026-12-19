@@ -7,7 +7,7 @@ import logging
 import re
 
 import dateparser
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from unidecode import unidecode
 
 from library.ai import ai_ask
@@ -824,15 +824,20 @@ def refresh_document_events(
 
 def store_document_events(session, doc, result: dict, *, chapter_position: int | None = None) -> dict:
     """Store already validated timeline events and publication sources."""
-    # Proposals the reader dismissed stay as they are, and a new proposal about the same passage is not stored again.
+    # Proposals the reader dismissed or marked for a fix stay as they are, and a new proposal about the same passage
+    # is not stored again.
     ignored = session.scalars(select(DocumentEvent).where(
-        DocumentEvent.document_id == doc.id, DocumentEvent.ignored_at.is_not(None),
+        DocumentEvent.document_id == doc.id,
+        or_(DocumentEvent.ignored_at.is_not(None), DocumentEvent.review_requested_at.is_not(None)),
     )).all()
     ignored_passages = [passage_key(row.anchor_quote or row.description) for row in ignored]
     kept = [event for event in result["events"] if not is_ignored_passage(event, ignored_passages)]
     result["skipped_ignored"] = len(result["events"]) - len(kept)
     result["events"] = kept
-    statement = delete(DocumentEvent).where(DocumentEvent.document_id == doc.id, DocumentEvent.ignored_at.is_(None))
+    statement = delete(DocumentEvent).where(
+        DocumentEvent.document_id == doc.id, DocumentEvent.ignored_at.is_(None),
+        DocumentEvent.review_requested_at.is_(None),
+    )
     if chapter_position is not None:
         statement = statement.where(DocumentEvent.chapter_position == chapter_position)
     session.execute(statement)
