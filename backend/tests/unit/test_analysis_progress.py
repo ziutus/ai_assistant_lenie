@@ -239,3 +239,41 @@ def test_put_stores_and_withdraws_the_mark(client, monkeypatch, stage):
 ])
 def test_put_refuses_bad_input(client, url, body):
     assert client.put(url, json=body).status_code == 400
+
+
+def _details(session, doc):
+    return {stage["key"]: stage["detail"] for stage in ap.analysis_progress(session, doc)}
+
+
+def test_partial_chapter_stage_names_the_missing_chapters():
+    """Doc 11342: the bar said "8 z 9" and the reader had to compare two endpoints to find the one chapter."""
+    doc = _doc(text=CHAPTERED + "\n\n## Czwarty\n\ntekst", chapter_types=["TEMAT", "TEMAT", "REKLAMA", "TEMAT"])
+
+    detail = _details(_session(positions={"DocumentTone": [1]}), doc)["tones"]
+
+    assert detail == "wyniki w 1 z 3 rozdziałów, brak: 2 (Drugi), 4 (Czwarty)"
+
+
+def test_a_complete_chapter_stage_lists_nothing_missing():
+    doc = _doc(text=CHAPTERED, chapter_types=["TEMAT", "TEMAT", "REKLAMA"])
+
+    detail = _details(_session(positions={"DocumentTone": [1, 2]}), doc)["tones"]
+
+    assert "brak" not in detail
+
+
+def test_missing_chapters_are_shortened_on_a_long_text():
+    text = "\n\n".join(f"## R{n}\n\ntekst" for n in range(1, 13))
+
+    detail = _details(_session(positions={"DocumentTone": [1]}), _doc(text=text))["tones"]
+
+    assert detail.endswith("i 3 kolejnych")
+    assert "9 (R9)" in detail and "10 (R10)" not in detail
+
+
+def test_offices_name_the_missing_chapters_too():
+    doc = _doc(text=CHAPTERED, chapter_types=["TEMAT", "TEMAT", "REKLAMA"])
+
+    detail = _details(_session(positions={"DocumentOfficeMention": [1]}), doc)["offices"]
+
+    assert detail == "sprawdzone rozdziały: 1 z 2, brak: 2 (Drugi)"
