@@ -35,6 +35,7 @@ import json
 import logging
 import re
 
+from library.historical_state_gazetteer import canonical_historical_state_name
 from library.article_tagging import DEFAULT_TAGGING_MODEL
 from library.config_loader import load_config
 
@@ -166,6 +167,9 @@ def _candidate_payloads(text: str, groups: dict[str, dict]) -> list[dict]:
     """
     candidates = []
     for canonical_name, group in groups.items():
+        # A former state is a place by definition; "III Rzesza napadła" must not turn it back into an organization.
+        if canonical_historical_state_name(canonical_name):
+            continue
         surface = group.get("surface") or canonical_name
         terms = list(dict.fromkeys([surface, *(group.get("variants") or [])]))
         surfaces = list(dict.fromkeys(

@@ -3507,6 +3507,8 @@ def _organization_location_fields(organization) -> dict:
         "longitude": float(organization.longitude) if organization.longitude is not None else None,
         "website": organization.website,
         "wikipedia_url": organization.wikipedia_url,
+        "founded_on": organization.founded_on,
+        "dissolved_on": organization.dissolved_on,
         "links": organization.links or [],
         "obsidian_note_path": organization.obsidian_note_path,
         "primary_note_document_id": organization.primary_note_document_id,
@@ -3703,6 +3705,16 @@ def organization_update(organization_id: int):
             wikipedia_url = normalize_wikipedia_url(data['wikipedia_url'])
         except ValueError:
             return {"status": "error", "message": "Adres Wikipedii ma postać https://pl.wikipedia.org/wiki/Tytuł."}, 400
+    dates = {}
+    if 'founded_on' in data or 'dissolved_on' in data:
+        from library.partial_date import clean_partial_date, ends_before_start
+        try:
+            dates = {field: clean_partial_date(data[field]) for field in ('founded_on', 'dissolved_on') if field in data}
+        except ValueError as exc:
+            return {"status": "error", "message": str(exc)}, 400
+        if ends_before_start(dates.get('founded_on', organization.founded_on),
+                             dates.get('dissolved_on', organization.dissolved_on)):
+            return {"status": "error", "message": "Koniec działalności nie może być przed utworzeniem."}, 400
     organization_type = None
     if 'organization_type' in data:
         organization_type, problem = check_organization_type(data.get('organization_type'), session)
@@ -3745,6 +3757,8 @@ def organization_update(organization_id: int):
             setattr(organization, field, (data.get(field) or "").strip() or None)
     if cleaned_links is not None:
         organization.links = cleaned_links
+    for field, value in dates.items():
+        setattr(organization, field, value)
     if 'wikipedia_url' in data:
         organization.wikipedia_url = wikipedia_url
     if 'primary_note_document_id' in data:
