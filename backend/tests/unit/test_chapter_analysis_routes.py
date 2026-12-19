@@ -106,14 +106,14 @@ def test_rejected_events_of_one_fragment_keep_those_of_the_others(monkeypatch, s
     from library import combined_chapter_analysis as combined
     from library import timeline_events
 
-    first, second = "We wtorek Polska wysłała pomoc.", "W 2020 roku Czechy odpowiedziały."
+    first, second = "Ostatnio Polska wysłała pomoc.", "W 2020 roku Czechy odpowiedziały."
     doc = Document(id=5, text=first)
     monkeypatch.setattr(combined, "chapter_fragments", lambda *_: ([first, second], 0))
     monkeypatch.setattr(combined.geo, "analysis_input", lambda *_: (doc.text, []))
     monkeypatch.setattr(combined.prompt_templates, "get_active", lambda *_: SimpleNamespace(label="t", system=None))
     monkeypatch.setattr(timeline_events, "load_temporal_candidates", lambda *_: [])
     answers = [
-        {"events": [{"date_text": "we wtorek", "description": "pomoc", "quote": first}]},
+        {"events": [{"date_text": "ostatnio", "description": "pomoc", "quote": first}]},
         {"events": [{"date_text": "2020", "description": "odpowiedź", "quote": second}] if second_has_events else []},
     ]
     monkeypatch.setattr(combined, "ai_ask", MagicMock(side_effect=[
@@ -131,7 +131,7 @@ def test_rejected_events_of_one_fragment_keep_those_of_the_others(monkeypatch, s
     assert ("events" in result["incomplete"]) is not second_has_events
     assert len(stored) == int(second_has_events)
     rejected = [item for item in result["issues"] if item["section"] == "events"]
-    assert [item["rejected"][0]["date_text"] for item in rejected] == ([] if second_has_events else ["we wtorek"])
+    assert [item["rejected"][0]["date_text"] for item in rejected] == ([] if second_has_events else ["ostatnio"])
 
 
 def test_default_is_the_saved_choice_while_allowed(monkeypatch):

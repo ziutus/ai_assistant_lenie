@@ -63,6 +63,14 @@ _MONTHS = {
     "grudzien": 12,
 }
 _MONTH_PATTERN = "|".join(sorted(_MONTHS, key=len, reverse=True))
+_WEEKDAYS = {"poniedzialek": 0, "wtorek": 1, "srode": 2, "czwartek": 3, "piatek": 4, "sobote": 5, "niedziele": 6}
+_TIME_OF_DAY_RE = re.compile(
+    r"(?:\s+(?:wieczorem|rano|w nocy|po poludniu|przed poludniem))?(?:\s+czasu (?:miejscowego|lokalnego))?$"
+)
+_PAST = r"(?:miniony|miniona|ubiegly|ubiegla|zeszly|zeszla)"
+_LOCATIVE_MONTHS = "|".join(
+    name for name in _MONTHS if name.endswith("u") or name in ("lutym", "listopadzie")
+)
 _DECADE_WORDS = {
     "dziesiate": 10,
     "dwudzieste": 20,
@@ -117,6 +125,57 @@ def _roman_to_int(value: str) -> int | None:
     return total or None
 
 
+def _day_range(first: int, last: int, month: int, year: int | None, reference: datetime.date | None) -> dict | None:
+    if year is None and reference is None:
+        return None
+    try:
+        start = datetime.date(year or reference.year, month, first)
+        if year is None and start > reference:
+            start = start.replace(year=start.year - 1)
+        end = datetime.date(start.year, month, last)
+    except ValueError:
+        return None
+    return _date_result("day", start.year, start, end) if start <= end else None
+
+
+def _relative_date(plain: str, reference: datetime.date) -> dict | None:
+    """Expressions counted back from the publication date: "we wtorek", "w listopadzie", "w zeszłym tygodniu".
+
+    Only whole expressions match, so "w przyszły wtorek" stays undated. A news text is assumed to report the past.
+    """
+    days_back = {"dzis": 0, "dzisiaj": 0, "wczoraj": 1, "przedwczoraj": 2}.get(plain)
+    weekday = re.fullmatch(rf"(?:w|we)\s+(?:{_PAST}\s+)?({'|'.join(_WEEKDAYS)})", plain)
+    if weekday:
+        days_back = (reference.weekday() - _WEEKDAYS[weekday.group(1)]) % 7
+        if days_back == 0 and re.search(_PAST, plain):
+            days_back = 7
+    if days_back is not None:
+        day = reference - datetime.timedelta(days=days_back)
+        return _date_result("day", day.year, day, day)
+
+    if re.fullmatch(r"(?:w\s+)?(?:zeszlym|ubieglym|minionym)\s+tygodniu", plain):
+        start = reference - datetime.timedelta(days=reference.weekday() + 7)
+        return _date_result("day", start.year, start, start + datetime.timedelta(days=6))
+
+    month_match = re.fullmatch(
+        rf"(?:(?:w\s+)?({_LOCATIVE_MONTHS})|od\s+({_MONTH_PATTERN}))"
+        r"(\s+(?:tego|biezacego|ubieglego|zeszlego|minionego)\s+roku)?",
+        plain,
+    )
+    if month_match:
+        month = _MONTHS[month_match.group(1) or month_match.group(2)]
+        qualifier = (month_match.group(3) or "").split()
+        if qualifier:
+            year = reference.year - (qualifier[0] not in ("tego", "biezacego"))
+        else:
+            year = reference.year - (month > reference.month)
+        return _date_result(
+            "month", year, datetime.date(year, month, 1),
+            datetime.date(year, month, calendar.monthrange(year, month)[1]),
+        )
+    return None
+
+
 def normalize_date_text(date_text: str, reference_date: datetime.date | None = None) -> dict | None:
     """Normalize Polish exact and coarse date expressions for storage and sorting."""
     original = " ".join((date_text or "").split())
@@ -132,6 +191,17 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
         except ValueError:
             return None
         return _date_result("day", parsed.year, parsed, parsed)
+
+    plain_without_time = _TIME_OF_DAY_RE.sub("", plain)
+    range_match = re.fullmatch(
+        rf"(?:(?:od|miedzy)\s+)?([0-3]?\d)\s*(?:do|a|-+)\s*([0-3]?\d)\s+({_MONTH_PATTERN})(?:\s+(\d{{4}}))?(?:\s+r\.?)?",
+        plain_without_time,
+    )
+    if range_match:
+        first, last, month_name, year_text = range_match.groups()
+        return _day_range(
+            int(first), int(last), _MONTHS[month_name], int(year_text) if year_text else None, reference_date,
+        )
 
     century_match = re.search(r"\b([ivxlcdm]+)\s+(?:wiek|wieku|w\.)\b", plain, re.IGNORECASE)
     if century_match:
@@ -190,7 +260,7 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
 
     # "22 listopada" with no year: the year comes from the reference date (publication/ingestion date). A day that
     # would fall after the reference date belongs to the previous year (an article from January about "22 listopada").
-    day_month_match = re.fullmatch(rf"\s*(?:w\s+dniu\s+)?([0-3]?\d)\s+({_MONTH_PATTERN})(?:\s+r\.?)?\s*", plain)
+    day_month_match = re.fullmatch(rf"\s*(?:w\s+dniu\s+)?([0-3]?\d)\s+({_MONTH_PATTERN})(?:\s+r\.?)?\s*", plain_without_time)
     if day_month_match and reference_date is not None:
         day, month = int(day_month_match.group(1)), _MONTHS[day_month_match.group(2)]
         year = reference_date.year
@@ -223,6 +293,11 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
         except ValueError:
             return None
         return _date_result("year", year, start, end)
+
+    if reference_date is not None:
+        relative = _relative_date(plain_without_time, reference_date)
+        if relative is not None:
+            return relative
 
     parsed = dateparser.parse(
         original,
@@ -393,6 +468,7 @@ Gdy rok da się odczytać z tekstu, "year" ma być null. Nie zgaduj: jeśli nie 
 odbyło, pomiń je. Pola "description" i "quote" opisują to, co mówi tekst; wiedza służy tylko do ustalenia roku."""
 
 YEAR_FROM_REFERENCE_NOTE = " (rok ustalony z daty publikacji dokumentu, nie podany w tekście)"
+DATE_FROM_REFERENCE_NOTE = " (data ustalona z daty publikacji dokumentu, nie podana w tekście)"
 KNOWLEDGE_YEAR_NOTE =" (rok ustalony przez model z jego wiedzy, nie odczytany z tekstu)"
 _KNOWLEDGE_MIN_YEAR = 500
 _KNOWLEDGE_MAX_YEAR = 2100
@@ -529,8 +605,9 @@ def validate_fragment_events(
         if normalized_date is None:
             rejected_date += 1
             continue
-        if normalized_date["date_precision"] == "day" and not re.search(r"\d{4}", date_text):
-            description += YEAR_FROM_REFERENCE_NOTE
+        if normalized_date["date_precision"] in ("day", "month") and not re.search(r"\d{4}", date_text):
+            stated = re.search(rf"\d|\b(?:{_MONTH_PATTERN})\b", unidecode(date_text).casefold())
+            description += YEAR_FROM_REFERENCE_NOTE if stated else DATE_FROM_REFERENCE_NOTE
         events.append({
             "chapter_position": chapter_position,
             "date_text": date_text,

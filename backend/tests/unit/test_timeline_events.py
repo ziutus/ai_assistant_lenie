@@ -220,6 +220,54 @@ def test_day_and_month_without_year_uses_reference_date(date_text, reference, ex
     assert result["sort_year"] == expected.year
 
 
+@pytest.mark.parametrize(
+    ("date_text", "precision", "start", "end"),
+    [
+        # Reference: Wednesday 2026-12-16.
+        ("we wtorek", "day", "2026-12-15", "2026-12-15"),
+        ("we wtorek wieczorem czasu miejscowego", "day", "2026-12-15", "2026-12-15"),
+        ("w środę", "day", "2026-12-16", "2026-12-16"),
+        ("w ubiegłą środę", "day", "2026-12-09", "2026-12-09"),
+        ("w czwartek", "day", "2026-12-10", "2026-12-10"),
+        ("wczoraj", "day", "2026-12-15", "2026-12-15"),
+        ("w zeszłym tygodniu", "day", "2026-12-07", "2026-12-13"),
+        ("w listopadzie", "month", "2026-11-01", "2026-11-30"),
+        ("listopadzie", "month", "2026-11-01", "2026-11-30"),
+        ("w styczniu", "month", "2026-01-01", "2026-01-31"),
+        ("od stycznia", "month", "2026-01-01", "2026-01-31"),
+        ("w listopadzie ubiegłego roku", "month", "2025-11-01", "2025-11-30"),
+        ("15 grudnia wieczorem", "day", "2026-12-15", "2026-12-15"),
+        ("od 6 do 12 grudnia", "day", "2026-12-06", "2026-12-12"),
+        ("2-10 grudnia 2026", "day", "2026-12-02", "2026-12-10"),
+        ("między 2 a 10 grudnia", "day", "2026-12-02", "2026-12-10"),
+    ],
+)
+def test_dates_counted_back_from_the_publication_date(date_text, precision, start, end):
+    result = timeline_events.normalize_date_text(date_text, datetime.date(2026, 12, 16))
+
+    assert result is not None
+    assert result["date_precision"] == precision
+    assert (result["event_date"].isoformat(), result["event_date_end"].isoformat()) == (start, end)
+
+
+@pytest.mark.parametrize("date_text", ["w przyszły wtorek", "czerwca", "do czerwca", "wciąż trwa", "od 12 do 6 maja"])
+def test_vague_or_future_expressions_stay_undated(date_text):
+    assert timeline_events.normalize_date_text(date_text, datetime.date(2026, 12, 16)) is None
+
+
+def test_relative_date_needs_a_reference_date():
+    assert timeline_events.normalize_date_text("we wtorek") is None
+
+
+def test_relative_date_is_marked_in_the_description():
+    events, _ = timeline_events.validate_fragment_events(
+        [{"date_text": "we wtorek", "description": "Narada.", "quote": "We wtorek odbyła się narada."}],
+        "We wtorek odbyła się narada.", 1, reference_date=datetime.date(2026, 12, 16),
+    )
+
+    assert events[0]["description"] == "Narada." + timeline_events.DATE_FROM_REFERENCE_NOTE
+
+
 def test_day_and_month_without_year_needs_reference_date():
     assert timeline_events.normalize_date_text("22 listopada") is None
     assert timeline_events.normalize_date_text("31 listopada", datetime.date(2026, 12, 1)) is None
