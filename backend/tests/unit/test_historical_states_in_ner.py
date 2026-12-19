@@ -1,6 +1,6 @@
 import pytest
 
-from library.ner_client import _apply_historical_states
+from library.ner_client import _apply_historical_states, aggregate_entities_detailed
 from library.partial_date import clean_partial_date, ends_before_start
 
 
@@ -55,3 +55,9 @@ def test_partial_dates_rejected(value):
 def test_end_before_start():
     assert ends_before_start("1921", "1920-12")
     assert not ends_before_start("1921-03-18", "1921")
+
+
+def test_inflected_multiword_state_is_shown_in_nominative():
+    window = "Sułtan Imperium Osmańskiego."
+    result = aggregate_entities_detailed(_apply_historical_states([], window))
+    assert list(result) == [("placeName", "Imperium Osmańskie")]

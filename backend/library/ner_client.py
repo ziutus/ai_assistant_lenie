@@ -948,7 +948,7 @@ def aggregate_entities_detailed(
         # heuristic second-guess it with a differently-cased in-text surface.
         if country is not None:
             group["is_country"] = True
-        elif geo_feature is not None or city is not None or region is not None or geo_region is not None:
+        elif any(match is not None for match in (geo_feature, city, region, geo_region, historical)):
             # Single-word gazetteer matches (cities) are, by construction, a
             # prefix of every inflected surface variant ("Omdurman" is a
             # prefix of "Omdurmanie") — exactly the shape _is_truncated_lemma
