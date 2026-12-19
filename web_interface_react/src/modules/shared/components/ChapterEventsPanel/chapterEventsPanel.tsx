@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import ChapterModelPicker, { useChapterModel } from "../ChapterModelPicker/chapterModelPicker";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import SkillHint from "../SkillHint";
+import EventReviewControls from "./eventReviewControls";
 import { SOURCE_ROLES, SOURCE_TYPES } from "../ChapterSourcesPanel/sourceOptions";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 
@@ -13,6 +14,12 @@ interface EventProposal {
   id?: number;
   /** The reader dismissed it ("not an event"): hidden from the list, kept so a new detection leaves it out. */
   ignored?: boolean;
+  /** Marked "Wymaga poprawki LLM": waits for the /lenie-event-fix skill, kept by a new detection. */
+  review_requested?: boolean;
+  review_comment?: string | null;
+  /** The quote with some text around it, for the copied context block. */
+  context?: string;
+  date_precision?: string;
   world_events?: RegistryRef[];
   date_text: string;
   event_date: string | null;
@@ -297,6 +304,7 @@ const ChapterEventsPanel = ({
   const [registrySources, setRegistrySources] = React.useState<RegistrySource[]>([]);
   const [note, setNote] = React.useState("");
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);
+  const [documentInfo, setDocumentInfo] = React.useState<{ title?: string; published_on?: string | null }>({});
   const [promoting, setPromoting] = React.useState<number | null>(null);
   const [convertingToSource, setConvertingToSource] = React.useState<number | null>(null);
 
@@ -337,12 +345,15 @@ const ChapterEventsPanel = ({
   // The panel is always expanded: proposals saved by an earlier run are loaded as soon as it appears.
   const load = async () => {
     try {
-      const { data } = await axios.get<{ events: EventProposal[]; registry_sources?: RegistrySource[] }>(
+      const { data } = await axios.get<{
+        events: EventProposal[]; registry_sources?: RegistrySource[]; title?: string; published_on?: string | null;
+      }>(
         `${apiUrl}/document/${docId}/events`,
         { headers, params: { chapter_position: position, include_ignored: 1 } },
       );
       setEvents(Array.isArray(data?.events) ? data.events : []);
       setRegistrySources(Array.isArray(data?.registry_sources) ? data.registry_sources : []);
+      setDocumentInfo({ title: data?.title, published_on: data?.published_on });
     } catch {
       setEvents([]);
       setRegistrySources([]);
@@ -365,7 +376,9 @@ const ChapterEventsPanel = ({
         { headers, timeout: 240000 },
       );
       // The new proposals replace the earlier ones of this chapter; dismissed ones are kept (the server leaves them).
-      setEvents((current) => [...(current ?? []).filter((entry) => entry.ignored), ...data.events]);
+      setEvents((current) => [
+        ...(current ?? []).filter((entry) => entry.ignored || entry.review_requested), ...data.events,
+      ]);
       const publications = data.publications_as_sources ?? 0;
       if (publications > 0) onSourcesChanged?.();
       const rejected = data.rejected_without_quote + data.rejected_without_date;
@@ -375,7 +388,7 @@ const ChapterEventsPanel = ({
         + (publications > 0
           ? `; ${publications} publikacji zapisano jako źródła informacji do potwierdzenia, bo to nie wydarzenia`
           : "")
-        + ((data.skipped_ignored ?? 0) > 0 ? `; pominięto ${data.skipped_ignored} zignorowanych fragmentów` : "")
+        + ((data.skipped_ignored ?? 0) > 0 ? `; pominięto ${data.skipped_ignored} zignorowanych lub oznaczonych fragmentów` : "")
         + ((data.knowledge_dates ?? 0) > 0
           ? `; ${data.knowledge_dates} lat ustalił model z własnej wiedzy (oznaczone w opisie, sprawdź je)` : "")
         + ".");
@@ -488,6 +501,13 @@ const ChapterEventsPanel = ({
                       <Link to={`/world-events?q=${encodeURIComponent(registry.title)}`} target="_blank" rel="noopener noreferrer">#{registry.id} {registry.title}</Link>
                     </div>
                   ))}
+                  {event.id != null && (
+                    <EventReviewControls apiUrl={apiUrl} headers={headers} docId={docId} position={position}
+                      documentInfo={documentInfo} event={{ ...event, id: event.id }}
+                      onChange={(requested, comment) => setEvents((current) => (current ?? []).map((entry) => (
+                        entry.id === event.id ? { ...entry, review_requested: requested, review_comment: comment } : entry
+                      )))} />
+                  )}
                   {event.id != null && promoting !== event.id && (
                     <button type="button" onClick={() => setPromoting(event.id ?? null)}
                       title="Zapisuje to wydarzenie w globalnym rejestrze wydarzeń świata (/world-events)">
