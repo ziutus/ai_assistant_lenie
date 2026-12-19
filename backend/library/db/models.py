@@ -4980,6 +4980,8 @@ class GeoEvent(Base):
             name="ck_geo_events_end_precision",
         ),
         CheckConstraint("NOT (is_ongoing AND event_date_end IS NOT NULL)", name="ck_geo_events_ongoing"),
+        CheckConstraint("parent_id IS NULL OR (parent_id <> id AND NOT is_series)", name="ck_geo_events_parent"),
+        Index("ix_geo_events_parent_id", "parent_id"),
         Index("idx_geo_events_status_date", "status", "event_date"),
         Index("idx_geo_events_kind_date", "kind", "event_date"),
         Index("uq_geo_events_dedup_key", "dedup_key", unique=True, postgresql_where=sa_text("dedup_key IS NOT NULL")),
@@ -5007,7 +5009,12 @@ class GeoEvent(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     decided_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
     decided_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # Event families (ADR-034): a series has editions ("Szczyt G20" -> the 2026 summit), an event has stages.
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("geo_events.id", ondelete="SET NULL"))
+    is_series: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
 
+    parent: Mapped["GeoEvent | None"] = relationship(back_populates="children", remote_side="GeoEvent.id")
+    children: Mapped[list["GeoEvent"]] = relationship(back_populates="parent", passive_deletes=True)
     participants: Mapped[list["GeoEventParticipant"]] = relationship(
         back_populates="event", cascade="all, delete-orphan", lazy="selectin",
     )

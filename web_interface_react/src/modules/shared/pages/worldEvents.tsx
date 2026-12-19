@@ -37,6 +37,7 @@ const WorldEvents = () => {
   const withCountries = params.get("with_countries") ?? "";
   const country = params.get("country") ?? "";
   const status = params.get("status") ?? "";
+  const parent = params.get("parent") ?? "";
   const yearFrom = params.get("year_from") ?? "";
   const yearTo = params.get("year_to") ?? "";
   const requestedSize = Number(params.get("page_size") ?? DEFAULT_PAGE_SIZE);
@@ -49,6 +50,7 @@ const WorldEvents = () => {
   const [countries, setCountries] = React.useState<CountryRef[]>([]);
   const historicalCountries = countries.filter((country) => country.entity_kind === "historical");
   const [events, setEvents] = React.useState<WorldEvent[]>([]);
+  const [series, setSeries] = React.useState<{ id: number; title: string }[]>([]);
   const [mentions, setMentions] = React.useState<MentionGroup[]>([]);
   const [total, setTotal] = React.useState(0);
   const [loading, setLoading] = React.useState(false);
@@ -59,7 +61,7 @@ const WorldEvents = () => {
   const [countryError, setCountryError] = React.useState<RequestErrorInfo | null>(null);
   const [savingCountry, setSavingCountry] = React.useState(false);
   const [showCountryForm, setShowCountryForm] = React.useState(false);
-  const [form, setForm] = React.useState({ title: "", kind: "other", event_date: "", event_date_end: "", is_ongoing: false, description: "", aliases: "" });
+  const [form, setForm] = React.useState({ title: "", kind: "other", event_date: "", event_date_end: "", is_ongoing: false, description: "", aliases: "", is_series: false, parent_id: "" });
 
   const update = (changes: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
@@ -79,6 +81,11 @@ const WorldEvents = () => {
   }, [apiUrl, headers]);
 
   React.useEffect(() => {
+    axios.get(`${apiUrl}/geo_events`, { headers, params: { series: 1, limit: 200 } })
+      .then((r) => setSeries(r.data.events ?? [])).catch(() => undefined);
+  }, [apiUrl, headers, reload]);
+
+  React.useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError("");
@@ -87,7 +94,7 @@ const WorldEvents = () => {
       ? axios.get(`${apiUrl}/world_events`, { headers, params: {
         ...(q && { q }), ...(kind && { kind }), ...(withCountries && { with_countries: withCountries }),
         ...(country && { country }), ...(status && { status }), ...(yearFrom && { year_from: yearFrom }),
-        ...(yearTo && { year_to: yearTo }), ...paging,
+        ...(yearTo && { year_to: yearTo }), ...(parent && { parent }), ...paging,
       } })
       : axios.get(`${apiUrl}/world_events/unlinked`, { headers, params: { ...(q && { q }), ...paging } });
     request
@@ -99,7 +106,7 @@ const WorldEvents = () => {
       .catch((reason) => { if (!cancelled) setError(`Nie udało się pobrać danych: ${errorText(reason)}`); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [apiUrl, headers, tab, q, kind, withCountries, country, status, yearFrom, yearTo, page, pageSize, reload]);
+  }, [apiUrl, headers, tab, q, kind, withCountries, country, status, yearFrom, yearTo, parent, page, pageSize, reload]);
 
   const addCountry = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -140,9 +147,11 @@ const WorldEvents = () => {
         event_date: form.event_date || undefined, event_date_end: form.event_date_end || undefined,
         is_ongoing: form.is_ongoing, status: "confirmed",
         aliases: form.aliases.split(",").map((s) => s.trim()).filter(Boolean),
+        ...(form.is_series && { is_series: true }),
+        ...(!form.is_series && form.parent_id && { parent_id: Number(form.parent_id) }),
       }, { headers });
       message(r.data.created ? "Dodano wydarzenie." : "Takie wydarzenie już jest w rejestrze; dodano nazwy i źródła.");
-      setForm({ title: "", kind: "other", event_date: "", event_date_end: "", is_ongoing: false, description: "", aliases: "" });
+      setForm({ title: "", kind: "other", event_date: "", event_date_end: "", is_ongoing: false, description: "", aliases: "", is_series: false, parent_id: "" });
       refresh();
     } catch (reason: any) {
       message(`Nie udało się dodać wydarzenia: ${errorText(reason)}`, true);
@@ -252,13 +261,25 @@ const WorldEvents = () => {
               <label><input type="checkbox" aria-label="Nowe wydarzenie trwa nadal" checked={form.is_ongoing} onChange={(e) => setForm({ ...form, is_ongoing: e.target.checked, event_date_end: "" })} /> trwa nadal</label>
               <label>Inne nazwy (po przecinku) <input aria-label="Inne nazwy nowego wydarzenia" value={form.aliases} onChange={(e) => setForm({ ...form, aliases: e.target.value })} style={{ width: "100%" }} /></label>
               <label>Opis <textarea aria-label="Opis nowego wydarzenia" rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} style={{ width: "100%" }} /></label>
+              <label><input type="checkbox" aria-label="Nowe wydarzenie to cykl" checked={form.is_series}
+                onChange={(e) => setForm({ ...form, is_series: e.target.checked, parent_id: "" })} /> to cykl (np. coroczny szczyt)</label>
+              {!form.is_series && series.length > 0 && <label>Edycja cyklu{" "}
+                <select aria-label="Cykl nowego wydarzenia" value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })}>
+                  <option value="">— nie —</option>
+                  {series.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+                </select>
+              </label>}
               <div><button type="submit" className="button">Dodaj</button> <span style={{ color: "#64748b", fontSize: "0.85em" }}>Uczestników (kraje, organizacje, osoby) dodasz na karcie wydarzenia.</span></div>
             </form>
           </details>
+          {parent && <p style={{ color: "#667" }}>
+            Pokazuję edycje i etapy{series.find((s) => String(s.id) === parent) ? ` cyklu „${series.find((s) => String(s.id) === parent)!.title}”` : ` wydarzenia #${parent}`}.{" "}
+            <button type="button" className="button" onClick={() => update({ parent: null, page: null })}>Pokaż wszystkie</button>
+          </p>}
           {!loading && !error && events.length === 0 && <p style={{ color: "#667" }}>Brak wydarzeń.</p>}
           <ul aria-label="Wydarzenia" style={{ listStyle: "none", padding: 0, margin: 0 }}>
             {events.map((event) => (
-              <WorldEventCard key={event.id} event={event} kinds={kinds} roles={roles} countries={countries}
+              <WorldEventCard key={event.id} event={event} kinds={kinds} roles={roles} countries={countries} series={series}
                 apiUrl={apiUrl} headers={headers} onChanged={refresh} onMessage={message} />
             ))}
           </ul>

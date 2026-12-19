@@ -341,6 +341,32 @@ def test_period_filter_matches_events_that_overlap_the_requested_year(session):
 # --- evidence: direct needs both countries, context is background -----------------------------------------------
 
 
+def test_a_series_has_editions_and_an_edition_has_stages(session):
+    series = make(session, "Szczyt G20", kind="summit", is_series=True)
+    edition = make(session, "Szczyt G20 2026", kind="summit", event_date="2026-12-14", parent_id=series.id)
+    stage = make(session, "Deklaracja szczytu", parent_id=edition.id)
+    session.commit()
+
+    data = svc.event_to_dict(edition)
+    assert data["parent"] == {"id": series.id, "title": "Szczyt G20", "is_series": True}
+    assert [c["id"] for c in data["children"]] == [stage.id]
+    assert [e.id for e in svc.list_events(session, parent_id=series.id)[0]] == [edition.id]
+    assert [e.id for e in svc.list_events(session, series=True)[0]] == [series.id]
+
+    with pytest.raises(svc.GeopoliticsError, match="levels"):
+        make(session, "Za głęboko", parent_id=stage.id)
+    with pytest.raises(svc.GeopoliticsError, match="part of itself"):
+        svc.update_event(session, edition, parent_id=stage.id)
+    with pytest.raises(svc.GeopoliticsError, match="series cannot"):
+        svc.update_event(session, edition, is_series=True)
+    with pytest.raises(svc.GeopoliticsError, match="not found"):
+        make(session, "Sierota", parent_id=999)
+
+    svc.update_event(session, edition, parent_id=None)
+    session.commit()
+    assert edition.parent_id is None and series.children == []
+
+
 def _pair(**kw):
     return dict(
         from_country="brazylia",
