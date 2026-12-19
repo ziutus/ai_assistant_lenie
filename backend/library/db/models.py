@@ -2723,6 +2723,9 @@ class Organization(Base):
     links: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'::jsonb"))
     # Vault-relative path of the Obsidian note describing the organization.
     obsidian_note_path: Mapped[str | None] = mapped_column(Text)
+    # Partial ISO dates ("1921", "1921-03", "1921-03-18"), see library/partial_date.py.
+    founded_on: Mapped[str | None] = mapped_column(String(10))
+    dissolved_on: Mapped[str | None] = mapped_column(String(10))
     # The imported obsidian_note Document holding the full note; wins over the path,
     # which only names the vault file and means nothing once notes live in Lenie alone.
     primary_note_document_id: Mapped[int | None] = mapped_column(

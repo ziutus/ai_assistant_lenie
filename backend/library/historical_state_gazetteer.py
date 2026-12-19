@@ -160,6 +160,21 @@ def canonical_historical_state_name(mention: str) -> str | None:
     return next(iter(matches)) if len(matches) == 1 else None
 
 
+def find_historical_states(text: str) -> list[tuple[str, int, int]]:
+    """(canonical name, start, end) of every historical state named in the text, in text order.
+
+    Matching runs on a diacritic-free copy with one character per original one, so offsets fit ``text``.
+    """
+    folded = "".join((unidecode(char) or char)[:1] for char in text.lower())
+    found = {
+        (match.start(), match.end(), compiled.state.name_pl)
+        for compiled in _compiled_states()
+        for pattern in compiled.patterns
+        for match in pattern.finditer(folded)
+    }
+    return [(name, start, end) for start, end, name in sorted(found)]
+
+
 def historical_state(canonical_name: str) -> HistoricalState | None:
     """Exact lookup by canonical name (as produced by canonical_historical_state_name)."""
     for state in _HISTORICAL_STATES:
