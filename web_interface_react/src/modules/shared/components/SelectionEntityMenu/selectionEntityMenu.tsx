@@ -1,6 +1,7 @@
 import React from "react";
 import axios from "axios";
 import { copyText } from "../../utils/copyText";
+import { DEBUG_DATA_LABEL } from "../../utils/debugData";
 import { OfficeError, officeError } from "../OfficesPanel/officesPanel";
 import type { RequestErrorInfo } from "../../utils/requestError";
 
@@ -33,6 +34,7 @@ interface Props {
   byline?: string;
   chapterPosition?: number;
   onClose: () => void;
+  onDebugData: () => void;
   onAdded: (message: string) => void;
 }
 
@@ -40,7 +42,7 @@ interface Props {
 // or place (POST /document/:id/entities/add_mention). The name field is the canonical form; typing an
 // existing entity's name adds the fragment to it as a new surface form ("kaliningradzkiej enklawy"
 // -> "Obwód Kaliningradzki").
-const SelectionEntityMenu = ({ x, y, text, apiUrl, docId, headers, byline, chapterPosition, onClose, onAdded }: Props) => {
+const SelectionEntityMenu = ({ x, y, text, apiUrl, docId, headers, byline, chapterPosition, onClose, onDebugData, onAdded }: Props) => {
   const [officeMode, setOfficeMode] = React.useState(false);
   const [officeCode, setOfficeCode] = React.useState("premier");
   const [country, setCountry] = React.useState("");
@@ -302,6 +304,8 @@ const SelectionEntityMenu = ({ x, y, text, apiUrl, docId, headers, byline, chapt
         </>
       )}
       {error && <p role="alert" style={{ color: "#a33", margin: "6px 0 0" }}>{error}</p>}
+      <button type="button" role="menuitem" style={{ marginTop: 6 }}
+        onClick={() => { onClose(); onDebugData(); }}>{DEBUG_DATA_LABEL}</button>
     </div>
   );
 };

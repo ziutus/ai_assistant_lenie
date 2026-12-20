@@ -353,6 +353,8 @@ once the exception — a row of their own on `/ner/:id` with only `×` — which
 other chips had; they now use the same menus. Actions that need a page-owned form go through a callback prop
 (`onShowInText`, `onDescribeEvent`, `onMergeProducts`).
 
+On `/ner/:id[/:chapter]`, chip menus (including cited sources), highlighted-mention menus and the selected-text menu end with "Dane do debug". It copies the page, chapter and available entity details and opens a dialog with the same text and the copy status.
+
 | Chip | Highlight in text | Change type to | Delete | Type-specific entries |
 |---|---|---|---|---|
 | Person | yes | place, organization, product, event, concept | "× Usuń encję", "🚫 To nie jest osoba" | "Uzupełnij opis z LLM…", real name, another registry person, merge within document, topic relevance, transcription slip |
