@@ -12,7 +12,10 @@ type Alert = {
   deprecation_date?: string; currency?: string; error?: string; last_success_at?: string;
   catalog_prices?: Record<string, string>; active_prices?: Record<string, string>;
 };
-type Model = { id: number; model_id: string; provider: string; status: string; retires_on: string | null };
+type Model = {
+  id: number; model_id: string; provider: string; status: string; retires_on: string | null;
+  added_on?: string | null; retired_on?: string | null; note?: string | null;
+};
 const labels = {
   retiring: "Model jest wycofywany", missing: "Model zniknął z katalogu", new: "Nowy model",
   price: "Zmiana ceny", check_failed: "Sprawdzenie katalogu nie powiodło się", stale: "Brak aktualnego sprawdzenia",
@@ -68,6 +71,9 @@ export default function LlmModels() {
     } finally { setBusy(false); }
   }, [apiUrl, apiKey]);
   React.useEffect(() => { void run(); }, [run]);
+  const offered = models.filter(m => m.status !== "retired");
+  const retired = models.filter(m => m.status === "retired")
+    .sort((a, b) => (b.retired_on ?? "").localeCompare(a.retired_on ?? ""));
   return <section>
     <h2>Modele LLM</h2>
     <button disabled={busy} onClick={() => void run("/llm_models/catalog/check")}>Sprawdź teraz</button>
@@ -84,10 +90,16 @@ export default function LlmModels() {
       {a.kind === "new" && <button disabled={busy} onClick={() => void run(`/llm_models/alerts/${a.catalog_id}/ack`)}>Przyjąłem</button>}
     </li>)}</ul>
     <h3>Lista dozwolonych modeli</h3>
-    <table><thead><tr><th>Model</th><th>Dostawca</th><th>Status</th><th>Data wycofania</th></tr></thead>
-      <tbody>{models.map(m => <tr key={m.id}><td>{m.model_id}</td><td>{m.provider}</td>
-        <td>{{ active: "Aktywny", deprecated: "Wycofywany", retired: "Wycofany" }[m.status] ?? m.status}</td>
-        <td>{m.retires_on ?? "—"}</td></tr>)}</tbody>
+    <table><thead><tr><th>Model</th><th>Dostawca</th><th>Status</th><th>Dodany</th><th>Data wycofania</th></tr></thead>
+      <tbody>{offered.map(m => <tr key={m.id}><td>{m.model_id}</td><td>{m.provider}</td>
+        <td>{{ active: "Aktywny", deprecated: "Wycofywany" }[m.status] ?? m.status}</td>
+        <td>{m.added_on ?? "—"}</td><td>{m.retires_on ?? "—"}</td></tr>)}</tbody>
     </table>
+    <h3>Wycofane modele</h3>
+    {loaded && !retired.length && <p>Brak wycofanych modeli.</p>}
+    {retired.length > 0 && <table><thead><tr><th>Model</th><th>Dostawca</th><th>Dodany</th><th>Wycofany</th><th>Uwagi</th></tr></thead>
+      <tbody>{retired.map(m => <tr key={m.id}><td>{m.model_id}</td><td>{m.provider}</td>
+        <td>{m.added_on ?? "—"}</td><td>{m.retired_on ?? "—"}</td><td>{m.note ?? "—"}</td></tr>)}</tbody>
+    </table>}
   </section>;
 }

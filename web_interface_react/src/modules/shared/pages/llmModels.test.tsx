@@ -37,6 +37,20 @@ it("shows the allowlist and alerts, checks now and acknowledges new models", asy
     { headers: { "x-api-key": "test-key" } }));
 });
 
+it("lists withdrawn models apart from the allowlist, with both dates", async () => {
+  vi.mocked(axios.get).mockImplementation(async url => ({ data: String(url).endsWith("/alerts") ? { alerts: [] } : { models: [
+    { id: 1, model_id: "current", provider: "openrouter", status: "active", retires_on: null, added_on: "2026-12-20" },
+    { id: 2, model_id: "old", provider: "cloudferro", status: "retired", retires_on: null, added_on: "2025-01-05",
+      retired_on: "2026-11-19", note: "Zastąpiony." },
+  ] } }));
+  show(<LlmModels />);
+  await screen.findByText("Zastąpiony.");
+  const [offered, retired] = screen.getAllByRole("table");
+  expect(offered.textContent).toContain("2026-12-20");
+  expect(offered.textContent).not.toContain("old");
+  expect(retired.textContent).toContain("2025-01-052026-11-19");
+});
+
 it("links a visible shared warning to the model page", async () => {
   show(<ModelCatalogWarning />);
   const link = await screen.findByRole("link", { name: "Sprawdź modele LLM" });

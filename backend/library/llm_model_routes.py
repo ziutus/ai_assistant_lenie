@@ -84,6 +84,9 @@ def add_model():
     if session.scalars(select(LlmModel.id).where(LlmModel.model_id == values["model_id"])).first() is not None:
         return _error("Model o tym identyfikatorze już istnieje", 409)
     model = LlmModel(**values)
+    model.added_on = datetime.date.today()
+    if values["status"] == "retired":
+        model.retired_on = datetime.date.today()
     try:
         session.add(model)
         session.commit()
@@ -115,6 +118,10 @@ def patch_model(model_pk: int):
     if problem:
         return _error(problem, 400)
     try:
+        if values["status"] != "retired":
+            model.retired_on = None
+        elif model.status != "retired":
+            model.retired_on = datetime.date.today()
         for key in _PATCHABLE:
             setattr(model, key, values[key])
         model.updated_at = datetime.datetime.now()

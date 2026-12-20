@@ -3635,6 +3635,9 @@ class LlmModel(Base):
     verified: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     status: Mapped[str] = mapped_column(String(12), nullable=False, server_default=sa_text("'active'"))
     retires_on: Mapped[datetime.date | None] = mapped_column(Date)
+    # History shown on /llm-models: when Lenie got the model and when it stopped offering it.
+    added_on: Mapped[datetime.date | None] = mapped_column(Date, server_default=sa_text("CURRENT_DATE"))
+    retired_on: Mapped[datetime.date | None] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(Text)
     # Provider limits in tokens, NULL = unknown. OpenRouter models take theirs from the live catalog instead.
     context_length: Mapped[int | None] = mapped_column(Integer)
