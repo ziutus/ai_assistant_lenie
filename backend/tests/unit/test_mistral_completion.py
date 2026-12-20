@@ -1,3 +1,6 @@
+import importlib.util
+import pathlib
+import sqlite3
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -48,3 +51,27 @@ def test_chunked_answer_keeps_only_text():
 def test_missing_key_is_an_error():
     with patch("library.config_loader.load_config", return_value={}), pytest.raises(RuntimeError, match="MISTRAL"):
         mc.mistral_get_completion("pytanie", "mistral-5-nano")
+
+
+def test_migration_sql_respects_unique_pricing_version():
+    """Run the migration's own SQL: each llm_pricing row needs its own pricing_version."""
+    alembic_op = pytest.importorskip("alembic.op")
+    path = next(pathlib.Path(__file__).resolve().parents[2].glob("alembic/versions/c5a9e1f3b7d2_*.py"))
+    spec = importlib.util.spec_from_file_location("mistral_migration", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    db = sqlite3.connect(":memory:")
+    db.executescript("""
+        CREATE TABLE llm_models (model_id TEXT UNIQUE, label TEXT, provider TEXT, external, verified, status TEXT,
+                                 context_length, max_output_tokens, added_on TEXT);
+        CREATE TABLE llm_pricing (pricing_version TEXT UNIQUE, provider TEXT, model TEXT, pricing_mode TEXT,
+                                  input_price_per_million, output_price_per_million, currency TEXT,
+                                  effective_from TEXT, effective_to TEXT, notes TEXT);
+        CREATE TABLE llm_usage_logs (pricing_version TEXT);
+    """)
+    with patch.object(alembic_op, "execute", lambda sql: db.execute(sql.replace("DATE '", "'"))):
+        migration.upgrade()
+        assert db.execute("SELECT count(*) FROM llm_pricing").fetchone() == (2,)
+        assert db.execute("SELECT count(*) FROM llm_models").fetchone() == (2,)
+        migration.downgrade()
+    assert db.execute("SELECT count(*) FROM llm_pricing").fetchone() == (0,)
