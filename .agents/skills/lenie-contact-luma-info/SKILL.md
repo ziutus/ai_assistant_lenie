@@ -1,6 +1,6 @@
 ---
 name: 'lenie-contact-luma-info'
-description: 'Pull a contact''s public Luma (luma.com) profile - photo, short bio, LinkedIn and website links - and save it to Lenie''s private contact book; in event mode match a Luma event''s guest list to contacts'
+description: 'Pull a contact''s public Luma (luma.com) profile - photo, short bio, LinkedIn and website links - and save it to Lenie''s private contact book; in event mode import a Luma event and its guest list: event record, matching against contacts and the WhatsApp group, new contacts, duplicate reconciliation'
 ---
 
 Give a contact in Lenie's private contact book (`backend/library/contact_routes.py`) the data from their public Luma profile page (`https://luma.com/user/usr-...`): profile photo, short bio (`bio_short`, e.g. "Product developer"), and the social links the person entered (LinkedIn, website, X, Instagram, YouTube, TikTok). Useful for people met at events (e.g. contacts created from a WhatsApp community group) where Luma is often the only profile you have.
@@ -75,7 +75,7 @@ Report in Polish: what was added (photo, each link, bio), what was already prese
 - All communication with the user in **Polish**.
 - Read-only on Luma: public page, no login, no follow/register actions. Fetch only `luma.com` / `lu.ma` profile URLs the user gave or the contact already stores.
 - Writes go only to the private contact book via the REST API.
-- Works one contact at a time.
+- Outside event mode, works one contact at a time.
 
 ## Event mode (guest list of a Luma event)
 
@@ -88,7 +88,20 @@ Input: a Luma event URL (`https://luma.com/<slug>`) and, if it exists, the Lenie
    const j = await r.json();   // j.entries[].user: api_id, name, bio_short, linkedin_handle, website; j.has_more / j.next_cursor
    ```
    `<evt-…>` is `props.pageProps.initialData.data.event.api_id` of the public page. Return only id, name, bio and LinkedIn handle - never e-mail addresses. Luma shows who **registered / was approved**, not who actually came; say so in the report.
-3. **Match to contacts.** For each guest: (a) a contact with a `luma` link containing that `usr-…` id → sure match; (b) a contact with the same LinkedIn handle → sure; (c) a unique full-name match among the event's group and chat senders → propose, ask before saving; (d) first name only → never match without confirmation (a past false match came from exactly this). Guests with no match are proposed as new contacts (name, Luma link, bio; photo via the profile procedure above).
+3. **Match to contacts.** Every member of the community's WhatsApp group already has a contact (or gets one later), often named only by a phone number, so check WhatsApp **before** proposing any new contact:
+   - Load all contacts (`GET /contacts?limit=500&offset=N` - the page is capped at 500, read until `total`).
+   - Load the group members: `GET /whatsapp_groups` (find the community's chat), then `GET /whatsapp_groups/<id>/members?limit=200`. `members[].display_name` is the WhatsApp push name, `members[].contact` the contact it belongs to, `contact_group_name` the contact group of the channel.
+
+   Then, for each guest:
+   - (a) a contact with a `luma` link containing that `usr-…` id (or the id in its `notes`) → sure match;
+   - (b) a contact with the same LinkedIn handle → sure;
+   - (c) a unique full-name match among contacts, WhatsApp push names and chat senders → match; if the contact is named only by a phone number, fill in `first_name` / `last_name` on it instead of creating a second contact;
+   - (d) first name only, or several candidates → never match without confirmation (a past false match came from exactly this). List the candidates in the report.
+   Guests with no match are proposed as new contacts (name, Luma link, bio; photo via the profile procedure above), all confirmed by the user in one question.
+
+   **New contacts and the group.** Add every new contact to the channel's contact group (`contact_group_name`, e.g. `WhatsApp: AI JAM ŁÓDŹ`) with `POST /contacts/<id>/groups` (`{"group_id": ...}`). Do not rename that group: the WhatsApp sync derives the name from the channel, so a renamed group would be created again. Put `Poznany(-a) przez Luma: <event> (<date>), profil Luma: <url>` in `notes`.
+
 4. **Save** (after confirmation for anything not sure): add the matched contact ids to the event (`PATCH /contact_group_events/<id>` with the **full** `participant_contact_ids` list - it replaces, so read the current list first), add the `luma` link to every matched contact that lacks it, then run Steps 2-4 above for **every** matched guest, not only the new ones - attaching just the `luma` link leaves the profile's LinkedIn, website and bio unsaved (a host's profile was once left that way). An avatar that is an illustration or logo rather than a photo of the person is not uploaded as the contact photo.
 5. **After the event** run the same procedure again: the diff against the stored participants is who joined late and which profiles changed.
-6. **Report** in Polish: sure matches, proposed matches, new people, guests the Luma page hides behind a name only, and the link `http://192.168.200.7:3000/contact-events/<id>`.
+6. **Reconcile duplicates** (every run). A contact created from Luma has no phone number; the same person may later appear as a WhatsApp member with their own contact. Compare the two sets (`luma` link and no phone ↔ WhatsApp members without a `luma` link) by full name and push name, and show the candidate pairs. After the user confirms a pair: `POST /contacts/merge` (`{"primary_contact_id": <WhatsApp contact>, "duplicate_contact_id": <Luma contact>, "field_choices": {...}}`). Links, groups and event participation move to the primary; fields follow `field_choices`, so take the duplicate's `first_name` / `last_name` when the primary is only a phone number, and keep both `notes` (PATCH the primary first, since a merge keeps one). Never merge on a first name alone.
+7. **Report** in Polish: sure matches, proposed matches, new people, guests the Luma page hides behind a name only, and the link `http://192.168.200.7:3000/contact-events/<id>`.
