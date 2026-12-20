@@ -1,6 +1,6 @@
 import axios from "axios";
-import { cleanup, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import NextStageButton from "./nextStageButton";
 import { nextStage } from "../../utils/analysisProgress";
@@ -33,14 +33,46 @@ it("skips a blocked stage", () => {
   expect(nextStage(blocked, "chapters")?.key).toBe("spellcheck");
 });
 
-const renderButton =(page: "chapters" | "chunks") => render(
-  <MemoryRouter><NextStageButton apiUrl="http://api" apiKey="k" docId="5" page={page} /></MemoryRouter>);
+const renderButton = (page: "chapters" | "formatting" | "chunks") => render(
+  <MemoryRouter>
+    <Routes>
+      <Route path="/" element={<NextStageButton apiUrl="http://api" apiKey="k" docId="5" page={page} />} />
+      <Route path="*" element={<p>next page</p>} />
+    </Routes>
+  </MemoryRouter>);
 
 it("links to the page of the next stage", async () => {
   vi.mocked(axios.get).mockResolvedValue({ data: { stages } });
+  renderButton("formatting");
+  const link = await screen.findByRole("link", { name: "Dalej: etap spellcheck →" });
+  expect(link.getAttribute("href")).toBe("/spellcheck/5");
+  expect(axios.put).not.toHaveBeenCalled();
+});
+
+it("marks the chapter review as done when leaving the chapters page", async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: { stages } });
+  vi.mocked(axios.put).mockResolvedValue({ data: {} });
   renderButton("chapters");
-  const link = await screen.findByRole("link", { name: "Dalej: etap formatting →" });
-  expect(link.getAttribute("href")).toBe("/formatting/5");
+  fireEvent.click(await screen.findByRole("button", { name: "Dalej: etap formatting →" }));
+  await screen.findByText("next page");
+  expect(axios.put).toHaveBeenCalledWith("http://api/document/5/analysis_progress/chapter_review", { done: true },
+    { headers: { "x-api-key": "k" } });
+});
+
+it("stays on the chapters page when the mark cannot be saved", async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: { stages } });
+  vi.mocked(axios.put).mockRejectedValue(new Error("down"));
+  renderButton("chapters");
+  fireEvent.click(await screen.findByRole("button", { name: "Dalej: etap formatting →" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Nie udało się zapisać");
+  expect(screen.queryByText("next page")).toBeNull();
+});
+
+it("does not mark the review of a text without chapters", async () => {
+  const blocked = stages.map((stage) => stage.key === "formatting" ? { ...stage, blocked_reason: "Najpierw rozdziały" } : stage);
+  vi.mocked(axios.get).mockResolvedValue({ data: { stages: blocked } });
+  renderButton("chapters");
+  await screen.findByRole("link", { name: "Dalej: etap spellcheck →" });
 });
 
 it("shows nothing on the page that holds the last stage or when the stages cannot be read", async () => {
@@ -53,4 +85,5 @@ it("shows nothing on the page that holds the last stage or when the stages canno
   renderButton("chapters");
   await vi.waitFor(() => expect(axios.get).toHaveBeenCalledTimes(2));
   expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
 });
