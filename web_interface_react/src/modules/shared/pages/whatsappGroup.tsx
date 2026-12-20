@@ -2,7 +2,7 @@ import React from "react";
 import axios from "axios";
 import { NavLink, useParams, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
-import { Pagination } from "../components/Pagination/pagination";
+import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
 import { formatGroupDate, groupTableStyle, WhatsappGroupInfo } from "./whatsappGroups";
 
 interface Person {
@@ -30,6 +30,14 @@ interface MembersResponse {
   total: number;
   summary: { active: number; in_contacts: number; missing: number; unverified: number };
 }
+const PAGE_SIZE_KEY = "lenie.whatsappGroup.pageSize";
+const DEFAULT_PAGE_SIZE = 50;
+const storedPageSize = () => {
+  try {
+    const value = Number(window.localStorage.getItem(PAGE_SIZE_KEY));
+    return PAGE_SIZES.includes(value) ? value : DEFAULT_PAGE_SIZE;
+  } catch { return DEFAULT_PAGE_SIZE; }
+};
 const statusLabels = { in_contacts: "W kontaktach", missing: "Brak w kontaktach", unverified: "Do weryfikacji" };
 const controlsStyle: React.CSSProperties = { display: "flex", gap: 16, flexWrap: "wrap", margin: "20px 0" };
 const contactLink = (person: Person) => person.contact && <div><NavLink to={`/contacts/${person.contact.id}`}>
@@ -51,6 +59,8 @@ function GroupDetails({ id }: { id: string }) {
   const status = ["in_contacts", "missing", "unverified"].includes(searchParams.get("status") || "") ? searchParams.get("status")! : "";
   const query = searchParams.get("q") || "";
   const type = ["join", "leave"].includes(searchParams.get("type") || "") ? searchParams.get("type")! : "";
+  const requestedSize = Number(searchParams.get("page_size"));
+  const pageSize = PAGE_SIZES.includes(requestedSize) ? requestedSize : storedPageSize();
   const [data, setData] = React.useState<MembersResponse | null>(null);
   const [events, setEvents] = React.useState<{ events: GroupEvent[]; total: number } | null>(null);
   const [selected, setSelected] = React.useState<number[]>([]);
@@ -71,6 +81,11 @@ function GroupDetails({ id }: { id: string }) {
     }, { replace: true });
   };
 
+  const changePageSize = (value: number) => {
+    try { window.localStorage.setItem(PAGE_SIZE_KEY, String(value)); } catch { /* storage unavailable: keep for this visit */ }
+    updateParam("page_size", String(value));
+  };
+
   React.useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError(""); setSelected([]); setConfirming(false);
@@ -81,17 +96,17 @@ function GroupDetails({ id }: { id: string }) {
         const [membersResponse, eventsResponse] = await Promise.all([
           axios.get<MembersResponse>(`${apiUrl}/whatsapp_groups/${id}/members`, {
             ...config, params: tab === "members"
-              ? { state, status: status || undefined, q: query, offset: (page - 1) * 50, limit: 50 }
+              ? { state, status: status || undefined, q: query, offset: (page - 1) * pageSize, limit: pageSize }
               : { limit: 1 },
           }),
           tab === "changes" ? axios.get<{ events: GroupEvent[]; total: number }>(`${apiUrl}/whatsapp_groups/${id}/events`, {
-            ...config, params: { type: type || undefined, offset: (page - 1) * 50, limit: 50 },
+            ...config, params: { type: type || undefined, offset: (page - 1) * pageSize, limit: pageSize },
           }) : Promise.resolve(null),
         ]);
         if (!controller.signal.aborted) {
           setData(membersResponse.data); setEvents(eventsResponse?.data ?? null);
           const total = eventsResponse?.data.total ?? membersResponse.data.total;
-          const lastPage = Math.max(1, Math.ceil(total / 50));
+          const lastPage = Math.max(1, Math.ceil(total / pageSize));
           if (page > lastPage) setSearchParams((prev) => {
             const next = new URLSearchParams(prev); next.set("page", String(lastPage)); return next;
           }, { replace: true });
@@ -101,10 +116,10 @@ function GroupDetails({ id }: { id: string }) {
       } finally { if (!controller.signal.aborted) setLoading(false); }
     }, 200);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [id, apiUrl, apiKey, tab, page, state, status, query, type, revision, setSearchParams]);
+  }, [id, apiUrl, apiKey, tab, page, pageSize, state, status, query, type, revision, setSearchParams]);
 
   const addContacts = async () => {
-    if (busy || loading || !selected.length || selected.length > 50) return;
+    if (busy || loading || !selected.length || selected.length > 100) return;
     setBusy(true); setError(""); setResult("");
     try {
       const { data: response } = await axios.post(`${apiUrl}/whatsapp_groups/${id}/members/add_contacts`,
@@ -140,6 +155,9 @@ function GroupDetails({ id }: { id: string }) {
       </> : <label>Typ: <select value={type} disabled={busy} onChange={(e) => updateParam("type", e.target.value)}>
         <option value="">Wszystkie</option><option value="join">Dołączył(a)</option><option value="leave">Odszedł(-ęła)</option>
       </select></label>}
+      <label>Na stronie: <select value={pageSize} disabled={busy} onChange={(e) => changePageSize(Number(e.target.value))}>
+        {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+      </select></label>
       <button type="button" className="button" disabled={disabled} onClick={() => setRevision((v) => v + 1)}>Odśwież</button>
     </div>
     {error && <p role="alert">{error}</p>}{result && <p role="status">{result}</p>}
@@ -158,8 +176,8 @@ function GroupDetails({ id }: { id: string }) {
         </tr>)}</tbody>
       </table></div>
       {!data.members.length && <p>Brak osób pasujących do filtrów.</p>}
-      <Pagination page={page} pageSize={50} total={data.total} isLoading={disabled} label="osób" onPageChange={(p) => updateParam("page", String(p))} />
-      <p>Zaznaczanie obejmuje bieżącą stronę (do 50 osób).</p>
+      <Pagination page={page} pageSize={pageSize} total={data.total} isLoading={disabled} label="osób" onPageChange={(p) => updateParam("page", String(p))} />
+      <p>Zaznaczanie obejmuje bieżącą stronę (do {pageSize} osób).</p>
       <div style={controlsStyle}>
         <button type="button" className="button" disabled={disabled} onClick={() => { setSelected(data.members.filter((m) => m.can_add).map((m) => m.id)); setConfirming(false); }}>Zaznacz wszystkich brakujących</button>
         <button type="button" className="button" disabled={disabled} onClick={() => { setSelected([]); setConfirming(false); }}>Wyczyść</button>
@@ -187,7 +205,7 @@ function GroupDetails({ id }: { id: string }) {
         </tr>)}</tbody>
       </table></div>
       {!events.events.length && <p>Brak zmian pasujących do filtra.</p>}
-      <Pagination page={page} pageSize={50} total={events.total} isLoading={disabled} label="zmian" onPageChange={(p) => updateParam("page", String(p))} />
+      <Pagination page={page} pageSize={pageSize} total={events.total} isLoading={disabled} label="zmian" onPageChange={(p) => updateParam("page", String(p))} />
     </>}
   </section>;
 }
