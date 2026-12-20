@@ -713,6 +713,44 @@ it("copies the selected fragment from the context menu", async () => {
   await waitFor(() => expect(screen.queryByRole("menu", { name: "Dodaj encję z zaznaczenia" })).toBeNull());
 });
 
+it("copies debug data for selected text and keeps it available after closing the menu", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const previousUrl = window.location.href;
+  window.history.replaceState(null, "", "/ner/42");
+  try {
+    await open();
+    vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "  Nic   więcej " } as Selection);
+    fireEvent.contextMenu(sentenceBlock());
+    const menu = screen.getByRole("menu", { name: "Dodaj encję z zaznaczenia" });
+    const debug = within(menu).getByRole("menuitem", { name: "Dane do debug" });
+    expect(within(menu).getAllByRole("menuitem").at(-1)).toBe(debug);
+    fireEvent.click(debug);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    const dialog = within(screen.getByRole("dialog", { name: "Dane do debug" }));
+    const text = [
+      `Strona: ${window.location.href}`,
+      "Dokument: 42",
+      "Rozdział: 1 „Wstęp”",
+      "Element: Zaznaczony tekst",
+      "Nazwa elementu: Nic więcej",
+    ].join("\n");
+    const preview = dialog.getByRole("textbox") as HTMLTextAreaElement;
+    expect(preview.value).toBe(text);
+    expect(preview.readOnly).toBe(true);
+    expect(await dialog.findByText("Skopiowano do schowka.")).toBeTruthy();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(text);
+    fireEvent.click(dialog.getByRole("button", { name: "Kopiuj" }));
+    await waitFor(() => expect(dialog.getByRole("status").textContent).toBe("Skopiowano do schowka."));
+    expect(writeText.mock.calls).toEqual([[text], [text]]);
+    fireEvent.click(dialog.getByRole("button", { name: "Zamknij" }));
+    expect(screen.queryByRole("dialog", { name: "Dane do debug" })).toBeNull();
+  } finally {
+    window.history.replaceState(null, "", previousUrl);
+  }
+});
+
 it("searches the selected fragment in Google from the context menu", async () => {
   const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
   await open();

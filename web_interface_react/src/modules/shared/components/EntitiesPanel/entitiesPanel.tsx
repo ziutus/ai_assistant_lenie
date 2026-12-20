@@ -6,7 +6,8 @@ import axios from "axios";
 import { Link } from "react-router-dom";
 import { AuthorizationContext } from "../../context/authorizationContext";
 import { copyText } from "../../utils/copyText";
-import { entityDescription } from "../../utils/entityHighlight";
+import { DEBUG_DATA_LABEL, type DebugData } from "../../utils/debugData";
+import { entityDescription, KIND_LABELS } from "../../utils/entityHighlight";
 import { describeRequestError } from "../../utils/requestError";
 import { probeBackend } from "../../utils/backendProbe";
 import { attributionBadge, type AttributionCounts } from "../../utils/sourceAttribution";
@@ -618,7 +619,7 @@ export const EntityChips = ({
   );
 };
 
-type StoredDescriptionText = { position: number; wholeDocument: boolean };
+type StoredDescriptionText = { position: number; title?: string; wholeDocument: boolean };
 
 const EntitiesPanel = ({
   docId,
@@ -640,6 +641,7 @@ const EntitiesPanel = ({
   onMergeProducts,
   mentionMenu,
   onMentionMenuClose,
+  onDebugData,
 }: {
   docId?: string | number;
   // A click on a highlighted mention in the text (the /ner/:id page): opens the same action menu a
@@ -649,6 +651,7 @@ const EntitiesPanel = ({
     storedText?: StoredDescriptionText;
   } | null;
   onMentionMenuClose?: () => void;
+  onDebugData?: (data: DebugData) => void;
   // When set, every chip menu offers "Podświetl w tekście" and calls this with the chip's entity
   // and its kind (the /ner/:id page marks that entity's mentions in the transcript).
   onShowInText?: (item: EntityItem, kind: ShownInTextKind) => void;
@@ -2226,6 +2229,16 @@ const EntitiesPanel = ({
     </>
   );
 
+  const debugEntries = (item: EntityItem, element: string, entityType?: string, chapter?: StoredDescriptionText): MenuEntry[] =>
+    onDebugData ? [{
+      label: DEBUG_DATA_LABEL,
+      action: () => onDebugData({ chapter, element, name: entityLabel(item), entityType: item.entity_type ?? entityType, item }),
+    }] : [];
+
+  const withDebugData = (menuActions: (item: EntityItem) => MenuEntry[], element: string,
+    entityType?: string, chapter?: StoredDescriptionText) =>
+    (item: EntityItem) => [...menuActions(item), ...debugEntries(item, element, entityType, chapter)];
+
   // Same grouping, filters and actions as the document-level chips below, applied to any
   // subset of entities (chapter mode). Items keep their ids, so every action still acts on
   // the document's entity rows.
@@ -2243,25 +2256,25 @@ const EntitiesPanel = ({
     return (
       <>
         <EntityChips label={"Osoby"} items={source?.persName ?? []}
-          menuActions={(item) => personMenuActions(item, source?.persName, storedText)}
+          menuActions={withDebugData((item) => personMenuActions(item, source?.persName, storedText), "Osoby", "persName", storedText)}
           actions={editMode ? editActions("persName") : undefined} />
         {chapterSources && docId ? (
           <ChapterSourcesPanel apiUrl={apiUrl} apiKey={apiKey ?? ""} docId={docId}
             chapterText={chapterSources.text} refreshKey={chapterSources.refreshKey} editMode={editMode}
             organizationSourceIds={citedOrganizations.map((item) => item.information_source_id).filter((id) => id != null)}
-            renderOrganization={(sourceId) => {
+            renderOrganization={(sourceId, sectionLabel) => {
               const item = citedOrganizations.find((candidate) => candidate.information_source_id === sourceId);
               return item && <EntityChips items={[item]} linkInformationSources
-                menuActions={(candidate) => organizationMenuActions(candidate, storedText)}
+                menuActions={withDebugData((candidate) => organizationMenuActions(candidate, storedText), sectionLabel, "orgName", storedText)}
                 actions={editMode ? editActions("orgName") : undefined} />;
             }} />
         ) : <EntityChips label={"Źródła cytowane"} items={citedOrganizations}
-          linkInformationSources menuActions={(item) => organizationMenuActions(item, storedText)}
+          linkInformationSources menuActions={withDebugData((item) => organizationMenuActions(item, storedText), "Źródła cytowane", "orgName", storedText)}
           actions={editMode ? editActions("orgName") : undefined} />}
         <EntityChips label={"Organizacje"} items={scopedOrganizations.filter((item) => item.information_source_id == null)}
-          linkOrganizations menuActions={(item) => organizationMenuActions(item, storedText)}
+          linkOrganizations menuActions={withDebugData((item) => organizationMenuActions(item, storedText), "Organizacje", "orgName", storedText)}
           actions={editMode ? editActions("orgName") : undefined} />
-        <EntityChips label={"Miejsca"} items={scopedPlaces} menuActions={placeMenuActions}
+        <EntityChips label={"Miejsca"} items={scopedPlaces} menuActions={withDebugData(placeMenuActions, "Miejsca", undefined, storedText)}
           actions={(item) => <>
             {item.place_verification_status === "needs_review" && item.proposed_geocode_id != null
               && item.proposed_lat != null && item.proposed_lon != null && (
@@ -2274,10 +2287,14 @@ const EntitiesPanel = ({
             )}
             {editMode && editActions("placeName")(item)}
           </>} />
-        <EntityChips label={"Nazwy wydarzeń"} items={source?.eventName ?? []} menuActions={eventMenuActions} />
-        <EntityChips label={"Produkty i systemy"} items={source?.productName ?? []} menuActions={productMenuActions} />
-        <EntityChips label={"Pojęcia i ideologie"} items={source?.conceptName ?? []} menuActions={conceptMenuActions} />
-        <EntityChips label={"Grupy etniczne"} items={source?.ethnicGroup ?? []} menuActions={ethnicGroupMenuActions} />
+        <EntityChips label={"Nazwy wydarzeń"} items={source?.eventName ?? []}
+          menuActions={withDebugData(eventMenuActions, "Nazwy wydarzeń", "eventName", storedText)} />
+        <EntityChips label={"Produkty i systemy"} items={source?.productName ?? []}
+          menuActions={withDebugData(productMenuActions, "Produkty i systemy", "productName", storedText)} />
+        <EntityChips label={"Pojęcia i ideologie"} items={source?.conceptName ?? []}
+          menuActions={withDebugData(conceptMenuActions, "Pojęcia i ideologie", "conceptName", storedText)} />
+        <EntityChips label={"Grupy etniczne"} items={source?.ethnicGroup ?? []}
+          menuActions={withDebugData(ethnicGroupMenuActions, "Grupy etniczne", "ethnicGroup", storedText)} />
       </>
     );
   };
@@ -2287,6 +2304,9 @@ const EntitiesPanel = ({
     ...(mentionMenu.kind === "persName" ? personMenuActions(mentionMenu.item, mentionMenu.chapterPersons, mentionMenu.storedText)
       : mentionMenu.kind === "orgName" ? organizationMenuActions(mentionMenu.item, mentionMenu.storedText)
         : placeMenuActions(mentionMenu.item)),
+    ...debugEntries(mentionMenu.item,
+      `Wzmianka w tekście (${KIND_LABELS[mentionMenu.item.is_country ? "country" : mentionMenu.kind]})`,
+      mentionMenu.kind === "place" ? undefined : mentionMenu.kind, mentionMenu.storedText),
   ];
   const mentionItemStyle: React.CSSProperties = { display: "block", width: "100%", textAlign: "left",
     padding: "6px 8px", boxSizing: "border-box", background: "transparent", border: 0, cursor: "pointer" };
@@ -2447,23 +2467,23 @@ const EntitiesPanel = ({
         </div>
       )}
       {chapterRenderer ? chapterRenderer(renderGroups) : <>
-      <EntityChips label={"Osoby"} items={persons} menuActions={personMenuActions}
+      <EntityChips label={"Osoby"} items={persons} menuActions={withDebugData(personMenuActions, "Osoby", "persName")}
         actions={editMode ? editActions("persName") : undefined} />
       <EntityChips
         label={"Źródła cytowane"}
         items={citedSources}
         linkInformationSources
-        menuActions={organizationMenuActions}
+        menuActions={withDebugData(organizationMenuActions, "Źródła cytowane", "orgName")}
         actions={editMode ? editActions("orgName") : undefined}
       />
       <EntityChips
         label={"Organizacje"}
         items={otherOrganizations}
         linkOrganizations
-        menuActions={organizationMenuActions}
+        menuActions={withDebugData(organizationMenuActions, "Organizacje", "orgName")}
         actions={editMode ? editActions("orgName") : undefined}
       />
-      <EntityChips label={"Miejsca"} items={places} menuActions={placeMenuActions}
+      <EntityChips label={"Miejsca"} items={places} menuActions={withDebugData(placeMenuActions, "Miejsca")}
         actions={(item) => <>
           {item.place_verification_status === "needs_review" && item.proposed_geocode_id != null
             && item.proposed_lat != null && item.proposed_lon != null && (
