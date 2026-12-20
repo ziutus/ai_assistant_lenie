@@ -3,13 +3,13 @@
 Prices are USD per 1M tokens from docs.mistral.ai/inference/pricing, checked 2026-12-20.
 
 Revision ID: c5a9e1f3b7d2
-Revises: a6f2c9d4e718
+Revises: b4d9e2a7c1f6
 """
 
 from alembic import op
 
 revision = "c5a9e1f3b7d2"
-down_revision = "a6f2c9d4e718"
+down_revision = "b4d9e2a7c1f6"
 branch_labels = None
 depends_on = None
 
@@ -27,8 +27,8 @@ def upgrade() -> None:
     for model_id, label, input_price, output_price in MODELS:
         op.execute(f"""
             INSERT INTO llm_models (model_id, label, provider, external, verified, status, context_length,
-                                    max_output_tokens)
-            VALUES ('{model_id}', '{label}', 'mistral', true, false, 'active', {CONTEXT_LENGTH}, {MAX_OUTPUT_TOKENS})
+                                    max_output_tokens, added_on)
+            VALUES ('{model_id}', '{label}', 'mistral', true, false, 'active', {CONTEXT_LENGTH}, {MAX_OUTPUT_TOKENS}, DATE '2026-12-20')
             ON CONFLICT (model_id) DO NOTHING
         """)
         op.execute(f"""
