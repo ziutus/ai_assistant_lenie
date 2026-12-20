@@ -130,7 +130,7 @@ it("puts both cited sources from document 11346 under a single heading and keeps
   fireEvent.click(organization);
   expect(panel.getByRole("menuitem", { name: /Dane źródła/ })).toBeTruthy();
   const debug = panel.getByRole("menuitem", { name: "Dane do debug" });
-  expect(panel.getAllByRole("menuitem").at(-1)).toBe(debug);
+  expect(panel.getAllByRole("menuitem").slice(-1)[0]).toBe(debug);
   fireEvent.click(debug);
   expect(onDebugData.mock.results[0]?.value).toBe([
     `Strona: ${page}`,
@@ -1176,7 +1176,7 @@ it.each(["alias_matched", "manual_review"])("uses the appropriate person label i
   await act(async () => { fireEvent.click(within(menu).getByRole("menuitem", { name: "Kopiuj nazwę" })); });
   expect(writeText).toHaveBeenCalledExactlyOnceWith(expectedLabel);
   const debug = within(menu).getByRole("menuitem", { name: "Dane do debug" });
-  expect(within(menu).getAllByRole("menuitem").at(-1)).toBe(debug);
+  expect(within(menu).getAllByRole("menuitem").slice(-1)[0]).toBe(debug);
   fireEvent.click(debug);
   expect(onDebugData).toHaveBeenCalledWith({
     chapter: { position: 0, wholeDocument: false },

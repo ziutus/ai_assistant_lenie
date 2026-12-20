@@ -724,7 +724,7 @@ it("copies debug data for selected text and keeps it available after closing the
     fireEvent.contextMenu(sentenceBlock());
     const menu = screen.getByRole("menu", { name: "Dodaj encję z zaznaczenia" });
     const debug = within(menu).getByRole("menuitem", { name: "Dane do debug" });
-    expect(within(menu).getAllByRole("menuitem").at(-1)).toBe(debug);
+    expect(within(menu).getAllByRole("menuitem").slice(-1)[0]).toBe(debug);
     fireEvent.click(debug);
     expect(screen.queryByRole("menu")).toBeNull();
 
