@@ -55,7 +55,13 @@ Embeddingi `e5-mistral-7b-instruct` (`docs/embeddings.md`) to inna rodzina i Mis
   wersja ogólnodostępna.
 - Dodanie modeli do `llm_models` i zmiana domyślnego to zmiany produkcyjne: wymagają zgody użytkownika.
 
-## Następny krok (niewykonany)
+## Wyniki pierwszych testów (2026-12-20)
 
-Dodać Flash i Nano jako kandydatów, puścić porównania relacji, zdarzeń i kuracji feedów, wyniki dopisać do
-istniejących dokumentów porównawczych.
+- Ekstrakcja relacji: Nano 35 i 29, Flash 31 i 24 z 57; Gemma 4 31B 46 i 49
+  ([tabela](relation-extraction-model-comparison.md#mistral-5-2026-12-20-podpowiedź-i-wzorzec-jak-w-porównaniu-z-dnia---max-tokens-8000)).
+  Nadal co piąta odpowiedź (29 ze 150 przez API Mistrala) jest nieczytelna. Nie jest kandydatem do tego zadania.
+- API Mistrala (`mistral/<model>` w Lenie) działa lepiej niż OpenRouter, gdy ustawiony jest
+  `reasoning_effort=low`. Rozumowania nie da się wyłączyć, `temperature` jest odrzucane.
+- Niesprawdzone: zdarzenia, kuracja feedów, długie teksty, `--max-tokens` powyżej 8000.
+
+`entity_sense_classifier.py` bierze model z konfiguracji `ENTITY_SENSE_FALLBACK_MODELS`, nie z `llm_models`.
