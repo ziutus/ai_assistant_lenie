@@ -1,0 +1,48 @@
+"""Mistral 5 Flash and Nano called directly at Mistral, with their prices.
+
+Prices are USD per 1M tokens from docs.mistral.ai/inference/pricing, checked 2026-12-20.
+
+Revision ID: c5a9e1f3b7d2
+Revises: a6f2c9d4e718
+"""
+
+from alembic import op
+
+revision = "c5a9e1f3b7d2"
+down_revision = "a6f2c9d4e718"
+branch_labels = None
+depends_on = None
+
+CONTEXT_LENGTH = 1048576
+MAX_OUTPUT_TOKENS = 262144
+PRICING_VERSION = "mistral-5-2026-12-20"
+# (model_id, label, input price, output price)
+MODELS = (
+    ("mistral/mistral-5-flash", "Mistral 5 Flash (Mistral)", "0.21", "0.60"),
+    ("mistral/mistral-5-nano", "Mistral 5 Nano (Mistral)", "0.105", "0.30"),
+)
+
+
+def upgrade() -> None:
+    for model_id, label, input_price, output_price in MODELS:
+        op.execute(f"""
+            INSERT INTO llm_models (model_id, label, provider, external, verified, status, context_length,
+                                    max_output_tokens)
+            VALUES ('{model_id}', '{label}', 'mistral', true, false, 'active', {CONTEXT_LENGTH}, {MAX_OUTPUT_TOKENS})
+            ON CONFLICT (model_id) DO NOTHING
+        """)
+        op.execute(f"""
+            INSERT INTO llm_pricing (pricing_version, provider, model, pricing_mode, input_price_per_million,
+                                     output_price_per_million, currency, effective_from, notes)
+            SELECT '{PRICING_VERSION}', 'mistral', '{model_id}', 'per_token', {input_price}, {output_price}, 'USD',
+                   DATE '2026-12-20', 'Cennik Mistral sprawdzony 2026-12-20.'
+            WHERE NOT EXISTS (SELECT 1 FROM llm_pricing WHERE provider = 'mistral' AND model = '{model_id}'
+                              AND effective_to IS NULL)
+        """)
+
+
+def downgrade() -> None:
+    op.execute(f"UPDATE llm_usage_logs SET pricing_version = NULL WHERE pricing_version = '{PRICING_VERSION}'")
+    op.execute(f"DELETE FROM llm_pricing WHERE pricing_version = '{PRICING_VERSION}'")
+    for model_id, *_ in MODELS:
+        op.execute(f"DELETE FROM llm_models WHERE model_id = '{model_id}'")

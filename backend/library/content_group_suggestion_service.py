@@ -310,7 +310,7 @@ def build_request(target_type: str, target, model: str, catalog: list[dict], tem
     return {
         "prompt": prompt_templates.render(template.user, **variables),
         "system_prompt": system,
-        "system_sent": bool(system) and (structured or model.startswith("openrouter/")),
+        "system_sent": bool(system) and (structured or model.startswith(("openrouter/", "mistral/"))),
         "response_format": schema if structured else None,
         "structured": structured,
     }

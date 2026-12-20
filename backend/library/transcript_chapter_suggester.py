@@ -24,6 +24,8 @@ def default_model(session):
     preferred = "openrouter/mistralai/mistral-small-3.2-24b-instruct"
     if preferred in ids:
         return preferred
+    # Direct Mistral has no enable flag of its own: only a person picks it, never a fallback.
+    ids = [item for item in ids if not item.startswith("mistral/")]
     return next((item for item in ids if "bielik" not in item.lower()), ids[0] if ids else None)
 
 

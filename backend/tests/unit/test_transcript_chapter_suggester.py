@@ -138,4 +138,4 @@ def test_default_model_respects_allowlist(saved, enabled, expected):
         patch.object(registry, "selectable_models", side_effect=registry._base_models),
     ):
         assert s.default_model(None) == expected
-        assert all(not m["external"] or enabled for m in registry.selectable_models(s.TASK))
+        assert all(m["provider"] != "openrouter" or enabled for m in registry.selectable_models(s.TASK))
