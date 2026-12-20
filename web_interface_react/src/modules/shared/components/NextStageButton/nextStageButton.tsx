@@ -19,10 +19,13 @@ interface Props {
 /**
  * "Dalej: <next stage> →" opens the page of the stage that follows the
  * work of this one, in the order the server lists them. An editor can save before navigating.
+ * Leaving the chapter boundaries page this way also marks the chapter review as done: that stage leaves no
+ * trace in the data, so it would otherwise need a separate click on the stage bar.
  */
 export default function NextStageButton({ apiUrl, apiKey, docId, page, refreshKey, editorPath, saveBeforeContinue, disabled }: Props) {
   const navigate = useNavigate();
   const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState("");
   const [stages, setStages] = React.useState<{ key: string; label: string; blocked_reason?: string | null }[]>([]);
   React.useEffect(() => {
     let cancelled = false;
@@ -40,15 +43,34 @@ export default function NextStageButton({ apiUrl, apiKey, docId, page, refreshKe
   if (!next) return null;
   const path = analysisPagePath(STAGE_PAGE[next.key], docId, editorPath);
   const label = `${saveBeforeContinue ? "Zapisz i dalej" : "Dalej"}: ${next.label} →`;
-  if (disabled || saveBeforeContinue) {
-    return <button type="button" className="button" disabled={disabled || saving} onClick={async () => {
-      setSaving(true);
-      try {
-        if (await saveBeforeContinue?.()) navigate(path);
-      } finally {
-        setSaving(false);
-      }
-    }}>{label}</button>;
+  // A blocked stage means the text has no chapters yet, so there is nothing that could have been reviewed.
+  const marksReview = page === "chapters" && stages.some((stage) => stage.key === "chapter_review")
+    && !stages.some((stage) => stage.blocked_reason);
+  const markReview = async () => {
+    try {
+      await axios.put(`${apiUrl}/document/${docId}/analysis_progress/chapter_review`, { done: true },
+        { headers: { "x-api-key": apiKey ?? "" } });
+      return true;
+    } catch {
+      setError("Nie udało się zapisać oznaczenia etapu.");
+      return false;
+    }
+  };
+  if (disabled || saveBeforeContinue || marksReview) {
+    return <>
+      <button type="button" className="button" disabled={disabled || saving} onClick={async () => {
+        setSaving(true);
+        setError("");
+        try {
+          if (saveBeforeContinue && !await saveBeforeContinue()) return;
+          if (marksReview && !await markReview()) return;
+          navigate(path);
+        } finally {
+          setSaving(false);
+        }
+      }}>{label}</button>
+      {error && <div role="alert" style={{ color: "#a33", fontSize: "0.85rem" }}>{error}</div>}
+    </>;
   }
   return <Link className="button" to={path}>{label}</Link>;
 }
