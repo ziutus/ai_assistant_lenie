@@ -20,9 +20,10 @@ from dataclasses import dataclass
 logger = logging.getLogger(__name__)
 
 # Providers a model of the allowlist can belong to (what ``ai_ask`` can dispatch for an arbitrary model id).
-PROVIDERS = ("cloudferro", "openai", "google-vertexai", "openrouter")
+PROVIDERS = ("cloudferro", "openai", "google-vertexai", "openrouter", "mistral")
 STATUSES = ("active", "deprecated", "retired")
 OPENROUTER_PREFIX = "openrouter/"
+MISTRAL_PREFIX = "mistral/"
 SOURCE_DATABASE = "database"
 SOURCE_SEED = "seed"
 TTL_SECONDS = 60
@@ -77,6 +78,11 @@ SEED_MODELS: tuple[ModelEntry, ...] = (
     # Successor of Bielik v3.0 (migration e7a3c9d15b24); last, because the database orders rows by id.
     ModelEntry("Bielik-11B-v3.2-Instruct", "Bielik 11B v3.2 (CloudFerro)", "cloudferro", verified=True,
                context_length=32768),
+    # Mistral called directly (migration c5a9e1f3b7d2); public preview, so external until its data terms are checked.
+    ModelEntry("mistral/mistral-5-flash", "Mistral 5 Flash (Mistral)", "mistral", external=True,
+               context_length=1048576, max_output_tokens=262144),
+    ModelEntry("mistral/mistral-5-nano", "Mistral 5 Nano (Mistral)", "mistral", external=True,
+               context_length=1048576, max_output_tokens=262144),
 )
 
 
@@ -196,6 +202,8 @@ def check_model(*, model_id, label, provider, external=None, verified=False, sta
             return None, "model OpenRouter musi mieć postać openrouter/<dostawca>/<model>"
     elif model_id.startswith(OPENROUTER_PREFIX):
         return None, "prefiks openrouter/ jest zarezerwowany dla providera openrouter"
+    if (provider == "mistral") != model_id.startswith(MISTRAL_PREFIX):
+        return None, "model Mistral musi mieć postać mistral/<model>, a ten prefiks jest tylko dla providera mistral"
     label, error = _clean_text(label, "label", MAX_LABEL_LENGTH)
     if error:
         return None, error

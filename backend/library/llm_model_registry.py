@@ -54,6 +54,14 @@ def _provider_problem(provider: str) -> str | None:
 
     Only Google Vertex AI has a local check today; every other provider is assumed to be reachable.
     """
+    if provider == "mistral":
+        try:
+            from library.config_loader import load_config
+
+            configured = bool(load_config().get("MISTRAL_API_KEY"))
+        except (Exception, SystemExit):
+            configured = False
+        return None if configured else "Brak klucza MISTRAL_API_KEY w konfiguracji."
     if provider != "google-vertexai":
         return None
     from library.api.google import google_vertexai

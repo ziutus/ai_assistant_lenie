@@ -169,3 +169,18 @@ Czas i koszt dotyczą wywołań zdalnych dla wszystkich czterech artykułów.
 Bielik 11B z tą samą podpowiedzią: średnio 35/57 (trzy przebiegi). Wniosek roboczy: najlepszy wynik dała Gemma 4
 31B; modele ok. 120B nie były lepsze. Przed decyzją: powtórzyć Gemma 4 kilka razy i zatwierdzić wzorzec.
 
+### Mistral 5, 2026-12-20 (podpowiedź i wzorzec jak w porównaniu z dnia, `--max-tokens 8000`)
+
+Te same cztery artykuły (57 wymaganych zależności), dwa przebiegi na model.
+
+| Model i droga | Znalezione (przebieg 1 / 2) | Precyzja | Zakazane | Odpowiedzi nieczytelne | Czas przebiegu |
+|---|---|---|---|---|---|
+| Gemma 4 31B (OpenRouter) | 46/57 / 49/57 | 0,41 / 0,41 | 1 / 1 | 1 z 81 | 2-4 min |
+| Mistral 5 Nano (API Mistrala, `reasoning_effort=low`) | 35/57 / 29/57 | 0,39 / 0,43 | 0 / 0 | 12 z 76 | 8-10 min |
+| Mistral 5 Flash (API Mistrala, `reasoning_effort=low`) | 31/57 / 24/57 | 0,33 / 0,29 | 0 / 0 | 17 z 74 | 14 min |
+| Mistral 5 Nano (OpenRouter) | 1/57 / 4/57 | 0,08 / 0,31 | 0 / 0 | 29 z 55 | 10-12 min |
+| Mistral 5 Flash (OpenRouter) | 2/57 / 2/57 | 0,12 / 0,18 | 0 / 0 | 29 z 53 | 16-17 min |
+
+Przez OpenRouter Mistral 5 zużywał często cały limit odpowiedzi na rozumowanie i zwracał pustą treść; rozumowania
+nie da się wyłączyć. Porównanie obu dróg nie jest czyste: przez OpenRouter nie ustawiano poziomu rozumowania.
+Wniosek: dla ekstrakcji relacji Mistral 5 nie zastępuje Gemmy 4.

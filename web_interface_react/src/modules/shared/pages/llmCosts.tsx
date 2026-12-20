@@ -42,7 +42,7 @@ const OPERATION_LABELS: Record<string, string> = {
 const operationLabel = (operation: string) => OPERATION_LABELS[operation] ?? operation;
 
 const PROVIDER_LABELS: Record<string, string> = {
-  openai: "OpenAI", "google-vertexai": "Google (Vertex AI, Gemini)", openrouter: "OpenRouter", cloudferro: "CloudFerro (Bielik)",
+  openai: "OpenAI", "google-vertexai": "Google (Vertex AI, Gemini)", openrouter: "OpenRouter", cloudferro: "CloudFerro (Bielik)", mistral: "Mistral (bezpośrednio)",
   arklabs: "ARK Labs", "aws-bedrock": "AWS Bedrock",
 };
 const providerLabel = (provider: string) => PROVIDER_LABELS[provider] ?? provider;
