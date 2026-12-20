@@ -9,12 +9,13 @@ from types import SimpleNamespace
 from sqlalchemy import or_, select, text, update
 
 from library.chat_contact_service import (
-    _default_category_id, channel_change_note, enrich_whatsapp_contact, group_community_name, sender_nickname,
+    _channel_group, _default_category_id, channel_change_note, channel_group_name, enrich_whatsapp_contact,
+    group_community_name, sender_nickname,
 )
 from library.contact_change_log import record_contact_change
 from library.contact_phones import phone_search_digits
 from library.db.models import (
-    ChatMessage, Contact, WhatsappGroup, WhatsappGroupMember, WhatsappGroupMemberEvent, WhatsappSyncChat,
+    ChatMessage, Contact, ContactGroup, WhatsappGroup, WhatsappGroupMember, WhatsappGroupMemberEvent, WhatsappSyncChat,
 )
 from library.whatsapp_sync_service import BridgeClient, BridgeError
 
@@ -74,6 +75,7 @@ def sync_groups(session, bridge, now=None):
         raise BridgeError("empty groups snapshot")
     conversations = dict(session.execute(select(WhatsappSyncChat.jid, WhatsappSyncChat.conversation_id)).all())
     counts = {"groups": len(snapshots), "new": 0, "joins": 0, "leaves": 0, "skipped": []}
+    processed = []
     for raw in snapshots:
         participants, reason = _participants(raw)
         group = groups.get(raw["jid"])
@@ -143,12 +145,14 @@ def sync_groups(session, bridge, now=None):
                 counts["leaves"] += 1
         group.baseline_at = group.baseline_at or now
         group.last_synced_at = now
+        processed.append(group)
     # An incomplete response is not evidence that other groups disappeared.
     if not counts["skipped"]:
         for jid, group in groups.items():
             if jid not in jids:
                 group.is_active = False
     session.flush()
+    counts["tagged"] = tag_known_members(session, processed)
     return counts
 
 
@@ -189,6 +193,46 @@ class ContactIndex:
     def resolve(self, member):
         return (self.contacts.get(member.contact_id) or self.phones.get(member.phone) or
                 self.jids.get(member.jid) or self.jids.get(member.lid))
+
+
+def tag_known_members(session, groups, *, create=False):
+    """Give members already in the contact book the channel's contact group and a note.
+
+    Without ``create`` only channels the owner has added somebody from (their contact group
+    exists) are touched. A note that already names the channel means the contact was tagged
+    before, so a group removed by hand is not put back."""
+    targets = []
+    for group in groups:
+        community = group_community_name(session, group)
+        contact_group = session.scalars(select(ContactGroup).where(
+            ContactGroup.name == channel_group_name(group.name, community))).first()
+        if contact_group is None and create:
+            contact_group = _channel_group(session, group.name, community)
+        if contact_group is not None:
+            targets.append((group, community, contact_group))
+    if not targets:
+        return 0
+    members = list(session.scalars(select(WhatsappGroupMember).where(
+        WhatsappGroupMember.group_id.in_([group.id for group, _, _ in targets]),
+        WhatsappGroupMember.left_at.is_(None))))
+    index = ContactIndex(session, members)
+    tagged = 0
+    for group, community, contact_group in targets:
+        origin = f" (społeczność „{community}”)" if community else ""
+        marker = f"WhatsApp „{group.name}”{origin}."
+        for member in members:
+            contact = index.resolve(member) if member.group_id == group.id else None
+            if contact is None or contact_group in contact.groups or marker in (contact.notes or ""):
+                continue
+            note = f"Jest na kanale {marker}"
+            contact.notes = f"{contact.notes}\n{note}" if contact.notes else note
+            contact.groups.append(contact_group)
+            contact.updated_at = dt.datetime.now()
+            record_contact_change(session, contact, "other", changed_fields=["linked_to_whatsapp"],
+                                  note=channel_change_note(group.name, community))
+            tagged += 1
+    session.flush()
+    return tagged
 
 
 def contact_dict(contact):
