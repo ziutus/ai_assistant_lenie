@@ -715,6 +715,18 @@ def test_world_events_index_filters_by_country_and_status(client):
     assert client.get("/world_events?status=nonsense").status_code == 400
 
 
+def test_world_events_and_geo_events_filter_by_id(client):
+    first = client.post("/geo_events", json={"title": "Halving Bitcoina", "kind": "market"}).get_json()["event"]["id"]
+    second = client.post("/geo_events", json={"title": "Wybory w Izraelu", "kind": "election"}).get_json()["event"]["id"]
+    for path in ("/world_events", "/geo_events"):
+        body = client.get(f"{path}?id={second}").get_json()
+        assert body["total"] == 1 and [e["id"] for e in body["events"]] == [second]
+        assert client.get(f"{path}?id=999999").get_json()["total"] == 0
+        # a malformed id does not narrow the list (same as the other numeric filters)
+        assert client.get(f"{path}?id=abc").get_json()["total"] == 2
+    assert first != second
+
+
 def test_the_mention_queue_and_decisions_over_http(client, session):
     add_event_mention(session, 1, 1, "Wybory w Izraelu", None, 2)
     add_event_mention(session, 2, 2, "Wybory w Izraelu", None, 1)

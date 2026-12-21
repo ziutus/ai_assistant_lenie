@@ -927,7 +927,7 @@ it("marks an event name that is linked to a registry event and offers open / cha
     "Odłącz od wydarzenia z rejestru", "Zmień na… ▸", "× Usuń encję", "Dane do debug",
   ]);
   const open = screen.getByRole("menuitem", { name: /W rejestrze: #68/ });
-  expect(open.getAttribute("href")).toBe("/world-events?q=" + encodeURIComponent("Krajowa Konwencja Demokratów 2024 (Chicago)"));
+  expect(open.getAttribute("href")).toBe("/world-events?id=68");
   fireEvent.click(screen.getByRole("menuitem", { name: "Zmień powiązanie z rejestrem…" }));
   expect(onLinkEvent).toHaveBeenCalledWith(expect.objectContaining({ id: 77 }));
 });
