@@ -72,8 +72,8 @@ def test_royal_court_mentions_in_document_11355():
     assert [mention["form"] for mention in unknown["mentions"]] == forms
 
     def resolve_unknown(_section, mentions):
-        assert [mention["institution"].key for mention in mentions] == ["royal_court", "royal_court"]
-        return ["Norwegia"] * len(mentions)
+        assert [mention["institution"].key for mention in mentions] == ["royal_court", "royal_court", "police"]
+        return ["Norwegia", "Norwegia", None]
 
     resolved = detect_institutions(text, resolve_unknown=resolve_unknown)["Dwór królewski (Norwegia)"]
     assert resolved["country"] == "Norwegia"
@@ -81,13 +81,73 @@ def test_royal_court_mentions_in_document_11355():
 
     with (
         patch("library.country_institution_context.load_config", return_value={}),
-        patch("library.ai.ai_ask", return_value=_response(_verdict(1, "Norwegia"), _verdict(2, "Norwegia"))) as ask,
+        patch("library.ai.ai_ask", return_value=_response(
+            _verdict(1, "Norwegia"), _verdict(2, "Norwegia"), _verdict(3, "uncertain"),
+        )) as ask,
     ):
         entities = extract_institutions({}, text, document_id=11355, document_type="webpage", is_private=False)
     assert entities["Dwór królewski (Norwegia)"] == resolved
     request = json.loads(ask.call_args.args[0].removeprefix("DANE JSON:\n"))
     assert request["countries"] == ["Norwegia"]
-    assert [mention["institution"] for mention in request["mentions"]] == ["Dwór królewski"] * 2
+    assert [mention["institution"] for mention in request["mentions"]] == ["Dwór królewski", "Dwór królewski", "Policja"]
+    assert [mention["named"] for mention in request["mentions"]] == [True, True, False]
+
+
+def test_police_mentions_in_document_11355():
+    text = (
+        "Według ustaleń policja usunęła raporty. "
+        "Na spotkanie wezwano komendanta policji w Oslo oraz szefa norweskiej policji. "
+        "Jak ustaliła NRK, policja początkowo zamierzała zachować raporty z 2016 r. "
+        "To ustalenia norweskiej policji."
+    )
+
+    def resolve_unknown(_section, mentions):
+        assert [mention["institution"].key for mention in mentions] == ["police"] * 3
+        return ["Norwegia"] * 3
+
+    entities = detect_institutions(text, resolve_unknown=resolve_unknown)
+    assert set(entities) == {"Policja (Norwegia)"}
+    entry = entities["Policja (Norwegia)"]
+    assert entry["explicit_forms"] == ["norweskiej policji"]
+    expected_mentions = [
+        ("policja", "policja usunęła raporty"),
+        ("policji", "komendanta policji w Oslo"),
+        ("norweskiej policji", "szefa norweskiej policji"),
+        ("policja", "policja początkowo zamierzała"),
+        ("norweskiej policji", "ustalenia norweskiej policji"),
+    ]
+    for (form, fragment), mention in zip(expected_mentions, entry["mentions"], strict=True):
+        assert mention["form"] == form
+        assert fragment in mention["quote"]
+        assert mention["quote"] in text
+
+
+@pytest.mark.parametrize("text", [
+    "Norwegia. Policja wydała komunikat.",
+    "Norwegia i Polska. Norweska policja wydała komunikat. Policja rozpoczęła śledztwo.",
+])
+def test_unresolved_common_nouns_are_ignored(text):
+    resolve = MagicMock(return_value=[None])
+    assert detect_institutions(text, resolve_unknown=resolve) == detect_institutions(text)
+    resolve.assert_called_once()
+
+
+def test_common_noun_candidate_limit_is_per_chapter():
+    body = "Europejski parlament obraduje. Norweska policja milczy. " + "Policja odpowiada. " * 41
+    text = f"## Pierwszy\n{body}MSZ milczy.\n## Drugi\n{body}"
+
+    def resolve_unknown(_section, mentions):
+        return ["Norwegia"] * len(mentions)
+
+    resolve = MagicMock(side_effect=resolve_unknown)
+    entities = detect_institutions(text, resolve_unknown=resolve)
+
+    candidate_keys = [
+        [mention["institution"].key for mention in call.args[1]]
+        for call in resolve.call_args_list
+    ]
+    assert candidate_keys == [["police"] * 40 + ["foreign"], ["police"] * 40]
+    assert len(entities["Policja (Norwegia)"]["mentions"]) == 82
 
 
 def test_royal_courts_stay_separate_and_bare_forms_inherit_the_country():
@@ -259,7 +319,7 @@ def test_context_is_chapter_local_and_explicit_country_wins():
 @pytest.mark.parametrize("document_type,is_private", [("youtube", True), ("obsidian_note", False)])
 def test_private_content_never_sent_to_country_classifier(document_type, is_private):
     with patch("library.ai.ai_ask") as ask:
-        entities = extract_institutions({}, "USA. Departament Sprawiedliwości wydał komunikat.",
+        entities = extract_institutions({}, "USA. Departament Sprawiedliwości wydał komunikat. Policja milczy.",
                                         document_type=document_type, is_private=is_private)
     ask.assert_not_called()
     assert list(entities) == ["Departament Sprawiedliwości (kraj nieustalony)"]
