@@ -38,6 +38,9 @@ def _countries(text):
     ("Głosował Senat Filipin.", "Senat (Filipiny)"),
     ("Uchwalił to amerykański Senat.", "Senat (Stany Zjednoczone)"),
     ("Senat Stanów Zjednoczonych odrzucił ustawę.", "Senat (Stany Zjednoczone)"),
+    ("dwór królewski Norwegii", "Dwór królewski (Norwegia)"),
+    ("norweski dwór królewski", "Dwór królewski (Norwegia)"),
+    ("Dwór królewski Hiszpanii", "Dwór królewski (Hiszpania)"),
 ])
 def test_country_of_one_mention(text, expected):
     assert list(_countries(text)) == [expected]
@@ -54,6 +57,64 @@ def test_country_of_one_mention(text, expected):
 ])
 def test_no_entity(text):
     assert _countries(text) == {}
+
+
+def test_royal_court_mentions_in_document_11355():
+    text = (
+        "Dwór królewski przedstawił inną wersję: o ochronę prywatności rodziny zabiegał ówczesny król Harald V. "
+        "Po wydaniu tej opinii dwór królewski wezwał na spotkanie komendanta policji w Oslo oraz szefa norweskiej policji."
+    )
+    forms = ["Dwór królewski", "dwór królewski"]
+    unknown = detect_institutions(text)["Dwór królewski (kraj nieustalony)"]
+    assert unknown["institution"].key == "royal_court"
+    assert unknown["institution"].organization_type == "state_body"
+    assert unknown["country"] is None
+    assert [mention["form"] for mention in unknown["mentions"]] == forms
+
+    def resolve_unknown(_section, mentions):
+        assert [mention["institution"].key for mention in mentions] == ["royal_court", "royal_court"]
+        return ["Norwegia"] * len(mentions)
+
+    resolved = detect_institutions(text, resolve_unknown=resolve_unknown)["Dwór królewski (Norwegia)"]
+    assert resolved["country"] == "Norwegia"
+    assert [mention["form"] for mention in resolved["mentions"]] == forms
+
+    with (
+        patch("library.country_institution_context.load_config", return_value={}),
+        patch("library.ai.ai_ask", return_value=_response(_verdict(1, "Norwegia"), _verdict(2, "Norwegia"))) as ask,
+    ):
+        entities = extract_institutions({}, text, document_id=11355, document_type="webpage", is_private=False)
+    assert entities["Dwór królewski (Norwegia)"] == resolved
+    request = json.loads(ask.call_args.args[0].removeprefix("DANE JSON:\n"))
+    assert request["countries"] == ["Norwegia"]
+    assert [mention["institution"] for mention in request["mentions"]] == ["Dwór królewski"] * 2
+
+
+def test_royal_courts_stay_separate_and_bare_forms_inherit_the_country():
+    text = (
+        "Norweski dwór królewski wydał komunikat. Oświadczenie dworu królewskiego. "
+        "Hiszpański dwór królewski odpowiedział. Mówiono o dworze królewskim."
+    )
+    assert _countries(text) == {
+        "Dwór królewski (Norwegia)": ["Norweski dwór królewski", "dworu królewskiego"],
+        "Dwór królewski (Hiszpania)": ["Hiszpański dwór królewski", "dworze królewskim"],
+    }
+
+
+def test_royal_court_leaves_a_longer_proper_name_to_ner():
+    name = "Dwór Królewski w Warszawie"
+    groups = {("orgName", name): {"count": 1, "variants": [name]}}
+    text = f"Polska. Dwór królewski Norwegii wydał komunikat. {name} otwarto dla zwiedzających."
+    with patch("library.country_institution_context.classify_institution_countries") as classify:
+        entities = extract_institutions(groups, text, document_type="webpage", is_private=False)
+
+    classify.assert_not_called()
+    assert parse_name(name) is None
+    assert ("orgName", name) in groups
+    assert list(entities) == ["Dwór królewski (Norwegia)"]
+    assert [mention["form"] for mention in entities["Dwór królewski (Norwegia)"]["mentions"]] == [
+        "Dwór królewski Norwegii",
+    ]
 
 
 def test_mivd_description_and_acronym_are_one_mention_in_document_11345():
@@ -104,6 +165,8 @@ def test_context_does_not_cross_chapters_distance_or_another_qualifier():
     ("Chińskie Ministerstwo Spraw Zagranicznych", "Chiny"),
     ("Brytyjskie Ministerstwo Obrony", "Wielka Brytania"),
     ("MSZ", None),
+    ("Dwór królewski", None),
+    ("hiszpański dwór królewski", "Hiszpania"),
 ])
 def test_parse_name(name, country):
     assert parse_name(name)[1] == country

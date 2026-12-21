@@ -1608,3 +1608,15 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_country_gazetteer.py::TestNorwayAdjectiveRegression` (trzy zdania z dok. #11355 → 3 wzmianki; „Oslo” bez dopasowania; „w Norwegii” nadal pasuje).
 - **Status:** wdrożone na NAS 2026-12-21 (PR #1237); państwa dok. #11355 wykryte ponownie, tag `kraj-norwegia` dodany i potwierdzony przez użytkownika.
 
+### E124 — pominięty „dwór królewski” (dok. #11355, rozdz. 0, PR n/d, 2026-12-21)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** T21 — wzmianka, której spaCy nie zgłasza.
+- **Zdanie źródłowe:** „Dwór królewski przedstawił inną wersję: o ochronę prywatności rodziny zabiegał ówczesny król Harald V.” oraz „Po wydaniu tej opinii dwór królewski wezwał na spotkanie komendanta policji w Oslo oraz szefa norweskiej policji.”
+- **Objaw:** w rozdziale 0 brakuje obu wzmianek o norweskim dworze królewskim.
+- **Przyczyna źródłowa:** spaCy rozpoznaje rzeczownik i przymiotnik (`NOUN` i `ADJ`) bez etykiety encji. `aggregate_entities_detailed()` odrzuciłoby też drugą wzmiankę ze względu na małą literę na początku.
+- **Poprawka:** `country_institutions.py` wykrywa odmiany frazy jako instytucję `royal_court` i tworzy jedną encję na kraj, np. „Dwór królewski (Norwegia)”. Kraj wynika ze wzmianki lub z wcześniejszej wzmianki w rozdziale. W dokumentach publicznych pozostałe wzmianki może rozstrzygnąć kontekstowy LLM. Bez rozstrzygnięcia nazwa to „Dwór królewski (kraj nieustalony)”.
+- **Stare dane:** odświeżenie NER dokumentu. Osobne naprawy rejestru to zmiana nazwy organizacji 2949 na „Dwór królewski (Norwegia)” i usunięcie jej nieaktualnego globalnego aliasu „Dwór królewski”.
+- **Test regresyjny:** `backend/tests/unit/test_country_institutions.py` sprawdza oba cytaty z dokumentu, wariant bez rozstrzygniętego kraju, jawne wskazanie kraju, dziedziczenie kraju w rozdziale, rozdzielenie dworów Norwegii i Hiszpanii oraz zachowanie dłuższej nazwy własnej.
+- **Status:** implemented, not deployed
+
