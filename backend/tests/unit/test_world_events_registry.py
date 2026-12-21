@@ -748,6 +748,13 @@ def test_a_source_is_anchored_to_its_chapter_and_offset(session):
     assert sources["Druga część tekstu."]["chapter_position"] == 2
     index, _ = world.world_events_index(session)
     assert [d["chapter_position"] for d in index[0]["documents"] if d["id"] == 1] == [1]
+    # no heading in text_md ("x"): the reader chapter is unknown and the UI falls back to the anchor
+    assert [d["reader_chapter"] for d in index[0]["documents"] if d["id"] == 1] == [None]
+    # the reader numbers differently: "(wstęp)" is its chapter 1, so editor chapter 1 is reader chapter 2
+    session.get(StubDocument, 1).text_md = "Wstęp.\n\n## Pierwszy\nTrump skrytykował Ukrainę w tym dniu.\n\n## Drugi\nDruga część tekstu.\n"
+    session.commit()
+    index, _ = world.world_events_index(session)
+    assert [d["reader_chapter"] for d in index[0]["documents"] if d["id"] == 1] == [2]
 
 
 def test_backfill_anchors_is_a_dry_run_unless_applied(session, monkeypatch):

@@ -29,6 +29,29 @@ def locate_quote(text: str | None, quote: str | None) -> tuple[int | None, int |
     return position, offset
 
 
+def reader_chapter(text_md: str | None, quote: str | None) -> int | None:
+    """Chapter number as ``/read/:id`` counts it (``detect_chapters`` over ``text_md``, 1-based), or None.
+
+    The reader shows ``text_md``, whose chapters are numbered differently from the editor text the anchor is
+    stored on (H1 vs H2 level choice, "(wstęp)" counted as chapter 1), so it is looked up in ``text_md`` itself;
+    a quote that is not there (a transcript has no ``text_md``) gives None and the caller falls back to the anchor.
+    """
+    from library.text_functions import detect_chapters
+
+    if not text_md or not quote or not quote.strip():
+        return None
+    offset = text_md.find(quote)
+    if offset < 0:
+        match = re.search(r"\s+".join(re.escape(word) for word in quote.split()), text_md, re.IGNORECASE)
+        if match is None:
+            return None
+        offset = match.start()
+    for chapter in detect_chapters(text_md):
+        if chapter["char_start"] <= offset < chapter["char_end"]:
+            return chapter["position"]
+    return None
+
+
 def backfill_anchors(session, *, apply: bool = False, event_id: int | None = None) -> dict:
     """Fill ``chapter_position`` / ``char_offset`` of sources that have none yet.
 

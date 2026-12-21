@@ -276,6 +276,7 @@ it("opens a cited document at the chapter that holds the quote, else in the read
     { id: 11205, title: "Artykuł o wyborach", via: "source", chapter_position: 2 },
     { id: 7, title: "Wstęp", via: "source", chapter_position: 0 },
     { id: 9, title: "Bez kotwicy", via: "source", chapter_position: null },
+    { id: 12, title: "Książka", via: "source", chapter_position: 1, reader_chapter: 3 },
   ] };
   respond({ "/world_events": { total: 1, events: [anchored] } });
   open();
@@ -284,4 +285,5 @@ it("opens a cited document at the chapter that holds the quote, else in the read
   expect(link(/Artykuł o wyborach/)).toBe("/ner/11205/2");
   expect(link(/Wstęp/)).toBe("/ner/7/0");
   expect(link(/Bez kotwicy/)).toBe("/read/9");
+  expect(link(/Książka/)).toBe("/read/12?chapter=3");  // the reader's own numbering wins when text_md has the quote
 });
