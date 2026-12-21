@@ -346,6 +346,14 @@ def event_from_mention():
     return jsonify(body), 201 if created else 200
 
 
+def _participant_specs(value) -> list[dict]:
+    """The ``participants`` of a request body: a list of ``{type, ref, role}`` objects (same shape as ``POST /geo_events``)."""
+    value = value or []
+    if not isinstance(value, list) or not all(isinstance(entry, dict) for entry in value):
+        raise GeopoliticsError("participants must be a list of objects")
+    return value
+
+
 @bp.route("/document_events/<int:document_event_id>/to_world_event", methods=["POST"])
 def timeline_entry_to_event(document_event_id: int):
     session = get_scoped_session()
@@ -357,6 +365,7 @@ def timeline_entry_to_event(document_event_id: int):
             event_id=data.get("event_id"),
             title=data.get("title"),
             kind=data.get("kind") or "other",
+            participants=_participant_specs(data.get("participants")),
             user_id=_user_id(),
         )
         session.commit()
