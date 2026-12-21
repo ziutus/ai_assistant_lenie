@@ -116,18 +116,16 @@ it("keeps the metadata step pending if saving the edited fields fails", async ()
   expect(axios.put).not.toHaveBeenCalled();
 });
 
-it("approves only the edited Markdown without generating chunks or navigating", async () => {
+it("approves the edited Markdown and moves on without generating chunks", async () => {
   mount(true);
   const markdown = await screen.findByLabelText("Markdown");
   await waitFor(() => expect((markdown as HTMLTextAreaElement).value).toBe("Tekst artykułu"));
   fireEvent.change(markdown, { target: { value: "Poprawiony Markdown" } });
-  fireEvent.click(await screen.findByRole("button", { name: "Zatwierdź Markdown" }));
-  await screen.findByText("Zapisano");
-  expect(axios.post).toHaveBeenCalledTimes(1);
+  fireEvent.click(await screen.findByRole("button", { name: "Zatwierdź Markdown i dalej: Chunki →" }));
+  await waitFor(() => expect(axios.post).toHaveBeenCalledTimes(1));
   expect(axios.post).toHaveBeenCalledWith("/website_save", {
     id: 11336, url: "", text_md: "Poprawiony Markdown", processing_status: "MD_SIMPLIFIED",
   }, expect.anything());
-  expect(screen.queryByText("Strona chunków")).toBeNull();
 });
 
 it("keeps Markdown on the cleanup screen when saving before navigation fails", async () => {
@@ -136,7 +134,7 @@ it("keeps Markdown on the cleanup screen when saving before navigation fails", a
   await waitFor(() => expect((markdown as HTMLTextAreaElement).value).toBe("Tekst artykułu"));
   vi.mocked(axios.post).mockRejectedValue(new Error("Zapis odrzucony"));
   fireEvent.change(markdown, { target: { value: "Nie zgub tego" } });
-  fireEvent.click(await screen.findByRole("button", { name: "Zapisz i dalej: Chunki →" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Zatwierdź Markdown i dalej: Chunki →" }));
   await screen.findByText("Nie udało się zapisać dokumentu: Zapis odrzucony");
   expect(screen.queryByText("Strona chunków")).toBeNull();
   expect((markdown as HTMLTextAreaElement).value).toBe("Nie zgub tego");
@@ -164,7 +162,7 @@ it("can edit metadata with embeddings while the cleanup screen stays locked", as
   fireEvent.click(await screen.findByRole("button", { name: "Zapisz i dalej: Czyszczenie tekstu →" }));
   await screen.findByText(/Treść i dane pochodne są zablokowane/);
   fireEvent.click(await screen.findByRole("button", { name: "Czyszczenie tekstu: do zrobienia" }));
-  expect(screen.queryByRole("button", { name: "Zatwierdź Markdown" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Zatwierdź Markdown/ })).toBeNull();
   expect(axios.post).toHaveBeenCalledTimes(1);
   expect(axios.post).toHaveBeenCalledWith("/website_save", {
     id: 11336, url: "", title: "Tytuł przy zablokowanej treści",

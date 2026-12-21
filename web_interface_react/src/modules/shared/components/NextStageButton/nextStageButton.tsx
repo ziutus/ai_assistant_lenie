@@ -14,6 +14,8 @@ interface Props {
   editorPath?: string;
   saveBeforeContinue?: () => Promise<boolean>;
   disabled?: boolean;
+  /** Replaces "Zapisz i dalej" when the action before navigating is more than a save (e.g. approving Markdown). */
+  continueLabel?: string;
 }
 
 /**
@@ -22,7 +24,7 @@ interface Props {
  * Leaving the chapter boundaries page this way also marks the chapter review as done: that stage leaves no
  * trace in the data, so it would otherwise need a separate click on the stage bar.
  */
-export default function NextStageButton({ apiUrl, apiKey, docId, page, refreshKey, editorPath, saveBeforeContinue, disabled }: Props) {
+export default function NextStageButton({ apiUrl, apiKey, docId, page, refreshKey, editorPath, saveBeforeContinue, disabled, continueLabel }: Props) {
   const navigate = useNavigate();
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -42,7 +44,7 @@ export default function NextStageButton({ apiUrl, apiKey, docId, page, refreshKe
   const next = nextStage(stages, page);
   if (!next) return null;
   const path = analysisPagePath(STAGE_PAGE[next.key], docId, editorPath);
-  const label = `${saveBeforeContinue ? "Zapisz i dalej" : "Dalej"}: ${next.label} →`;
+  const label = `${saveBeforeContinue ? (continueLabel ?? "Zapisz i dalej") : "Dalej"}: ${next.label} →`;
   // A blocked stage means the text has no chapters yet, so there is nothing that could have been reviewed.
   const marksReview = page === "chapters" && stages.some((stage) => stage.key === "chapter_review")
     && !stages.some((stage) => stage.blocked_reason);

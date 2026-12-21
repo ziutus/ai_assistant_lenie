@@ -84,7 +84,7 @@ const ArticlePreparationPanel = ({ formik, section }: { formik: any; section: "m
   };
 
   const saveCleanup = async () => {
-    if (!window.confirm("Zapisać oczyszczony Markdown jako kanoniczną treść artykułu?")) return;
+    if (!window.confirm("Zastosować reguły czyszczenia i zapisać wynik jako treść artykułu? Etap zakończy dopiero „Zatwierdź Markdown”.")) return;
     setBusy("cleanup"); setMessage("");
     try {
       const response = await axios.post(
@@ -216,7 +216,7 @@ const ArticlePreparationPanel = ({ formik, section }: { formik: any; section: "m
         {section === "content" ? <>
         <button type="button" className="button" onClick={loadPreview} disabled={!!busy}>Sprawdź czyszczenie</button>
         <button type="button" className="button" onClick={saveCleanup} disabled={!!busy || !preview}>
-          {busy === "cleanup" ? "Czyszczę…" : "Zapisz oczyszczony Markdown"}
+          {busy === "cleanup" ? "Czyszczę…" : "Zastosuj reguły czyszczenia"}
         </button>
         </> : <>
         <button type="button" className="button" onClick={() => extract("author")} disabled={!!busy}>
