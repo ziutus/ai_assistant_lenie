@@ -1606,5 +1606,5 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** wpis „Norwegia” w `country_gazetteer._COUNTRY_DATA` miał jedynie wzorzec `norweg*`, który nie pasuje do rdzenia „norwesk-”. Rzeczownik „Norwegia” w tekście nie padł, więc kraj nie był kandydatem i nie trafił do LLM (`GET /document/11355/country_detections`: kandydat tylko Stany Zjednoczone). „Oslo” jest celowo poza gazetteerem.
 - **Poprawka:** kod. Dodano wzorzec `norwesk*` do wpisu Norwegii; dotyczy wszystkich dokumentów z przymiotnikową Norwegią. Stary dokument wymaga ponownego wykrycia państw.
 - **Test regresyjny:** `backend/tests/unit/test_country_gazetteer.py::TestNorwayAdjectiveRegression` (trzy zdania z dok. #11355 → 3 wzmianki; „Oslo” bez dopasowania; „w Norwegii” nadal pasuje).
-- **Status:** kod w PR, wdrożenie na NAS i ponowne wykrycie państw dok. #11355 w toku.
+- **Status:** wdrożone na NAS 2026-12-21 (PR #1237); państwa dok. #11355 wykryte ponownie, tag `kraj-norwegia` dodany i potwierdzony przez użytkownika.
 
