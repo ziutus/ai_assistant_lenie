@@ -1630,4 +1630,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** kod. Wzorzec dodaje `-ej` dla zamkniętej listy końcówek przymiotnikowych i `-iej` po `k` dla końcówek `-ska`, `-cka`, `-dzka`. Dla wyrazów na `-ina` dodaje miejscownik na `-inie`. Istniejące dokumenty można sprawdzić przez `imports/backfill_concept_mentions.py` w trybie podglądu.
 - **Test regresyjny:** `backend/tests/unit/test_concept_detection.py` sprawdza cztery formy „Rodziny królewskiej” bez aliasów oraz odrzucenie „rodziny ministerialnej” i „rodzinej królewskiej”.
 - **Status:** poprawka lokalna, oczekuje na wdrożenie.
+### E125 — pominięte wzmianki o norweskiej policji (dok. #11355, 2026-12-21)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** pominięcie rzeczownika pospolitego przed klasyfikacją kraju z kontekstu.
+- **Zdanie źródłowe:** „Jak ustaliła NRK, policja początkowo zamierzała zachować raporty z 2016 r.”
+- **Objaw:** „Policja (Norwegia)” miała dwie wzmianki z przymiotnikiem, a formy bez jawnego określenia kraju zostały pominięte.
+- **Przyczyna źródłowa:** `detect_institutions()` odrzucało wzmianki `named=False` bez kraju przed wywołaniem `resolve_unknown`.
+- **Poprawka:** w dokumentach publicznych klasyfikator ocenia do 40 takich nieblokowanych wzmianek na rozdział. Wymaga jednoznacznego kontekstu i pewności `high` dla kraju obecnego w rozdziale. Potwierdzone wzmianki trafiają do `scoped_mentions` z cytatem. Wzmianki bez rozstrzygniętego kraju są pomijane.
+- **Test regresyjny:** `backend/tests/unit/test_country_institutions.py::test_police_mentions_in_document_11355` sprawdza pięć wzmianek z cytatami. Pozostałe testy obejmują brak rozstrzygnięcia, dokument prywatny i limit kandydatów na rozdział.
+- **Status:** poprawka kodu, niewdrożone.
 
