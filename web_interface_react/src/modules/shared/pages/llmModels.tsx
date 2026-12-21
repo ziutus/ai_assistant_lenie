@@ -72,7 +72,7 @@ export default function LlmModels() {
     } finally { setBusy(false); }
   }, [apiUrl, apiKey]);
   React.useEffect(() => { void run(); }, [run]);
-  const restore = React.useCallback(async (model: Model) => {
+  const resume = React.useCallback(async (model: Model) => {
     setBusy(true); setError(null);
     const startedAt = Date.now();
     try {
@@ -80,7 +80,7 @@ export default function LlmModels() {
       await run();
     } catch (cause) {
       console.error(cause);
-      setError(describeRequestError(cause, `Nie udało się przywrócić modelu ${model.model_id}`, { startedAt }));
+      setError(describeRequestError(cause, `Nie udało się wznowić modelu ${model.model_id}`, { startedAt }));
       setBusy(false);
     }
   }, [apiUrl, apiKey, run]);
@@ -115,14 +115,13 @@ export default function LlmModels() {
     {suspended.length > 0 && <table><thead><tr><th>Model</th><th>Dostawca</th><th>Zawieszony</th><th>Powód</th><th></th></tr></thead>
       <tbody>{suspended.map(m => <tr key={m.id}><td>{m.model_id}</td><td>{m.provider}</td>
         <td>{m.suspended_at ?? "—"}</td><td>{m.suspended_reason ?? "—"}</td>
-        <td><button disabled={busy} onClick={() => void restore(m)}>Wznów</button></td></tr>)}</tbody>
+        <td><button disabled={busy} onClick={() => void resume(m)}>Wznów</button></td></tr>)}</tbody>
     </table>}
     <h3>Wycofane modele</h3>
     {loaded && !retired.length && <p>Brak wycofanych modeli.</p>}
-    {retired.length > 0 && <table><thead><tr><th>Model</th><th>Dostawca</th><th>Dodany</th><th>Wycofany</th><th>Uwagi</th><th></th></tr></thead>
+    {retired.length > 0 && <table><thead><tr><th>Model</th><th>Dostawca</th><th>Dodany</th><th>Wycofany</th><th>Uwagi</th></tr></thead>
       <tbody>{retired.map(m => <tr key={m.id}><td>{m.model_id}</td><td>{m.provider}</td>
-        <td>{m.added_on ?? "—"}</td><td>{m.retired_on ?? "—"}</td><td>{m.note ?? "—"}</td>
-        <td><button disabled={busy} onClick={() => void restore(m)}>Przywróć</button></td></tr>)}</tbody>
+        <td>{m.added_on ?? "—"}</td><td>{m.retired_on ?? "—"}</td><td>{m.note ?? "—"}</td></tr>)}</tbody>
     </table>}
   </section>;
 }

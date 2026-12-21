@@ -51,7 +51,7 @@ it("lists withdrawn models apart from the allowlist, with both dates", async () 
   expect(retired.textContent).toContain("2025-01-052026-11-19");
 });
 
-it("lists suspended models with the reason and resumes or restores them", async () => {
+it("lists suspended models with the reason and resumes only the suspended ones", async () => {
   vi.mocked(axios.patch).mockResolvedValue({ data: {} });
   vi.mocked(axios.get).mockImplementation(async url => ({ data: String(url).endsWith("/alerts") ? { alerts: [] } : { models: [
     { id: 1, model_id: "current", provider: "openrouter", status: "active", retires_on: null },
@@ -65,9 +65,8 @@ it("lists suspended models with the reason and resumes or restores them", async 
   fireEvent.click(screen.getByRole("button", { name: "Wznów" }));
   await waitFor(() => expect(axios.patch).toHaveBeenCalledWith("http://api.test/llm_models/2", { status: "active" },
     { headers: { "x-api-key": "test-key" } }));
-  fireEvent.click(await screen.findByRole("button", { name: "Przywróć" }));
-  await waitFor(() => expect(axios.patch).toHaveBeenCalledWith("http://api.test/llm_models/3", { status: "active" },
-    { headers: { "x-api-key": "test-key" } }));
+  expect(screen.queryByRole("button", { name: "Przywróć" })).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Wznów" })).toHaveLength(1);
 });
 
 it("links a visible shared warning to the model page", async () => {
