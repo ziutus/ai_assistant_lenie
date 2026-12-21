@@ -642,6 +642,14 @@ def test_timeline_prompt_states_the_comparison_rule():
     assert timeline_events.COMPARISON_RULE in timeline_events._timeline_prompt("Tekst.")
 
 
+def test_timeline_prompt_states_the_future_target_rule():
+    # Doc 11351: "zamknąć jej drogę do prezydentury w wyborach w 2028 roku" dated the Senate verdict to 2028.
+    rule = timeline_events.FUTURE_TARGET_RULE
+    assert "do wyborów w 2028 roku" in rule
+    assert rule in timeline_events._timeline_prompt("Tekst.")
+    assert rule in timeline_events._timeline_prompt("Tekst.", knowledge=True)
+
+
 def test_fraction_taken_from_another_sentence_is_not_a_date():
     # Doc 11351: "2/3" came from "wymaganej większości 2/3", not from the quote of the verdict.
     fragment = "Senat pozbawił Sarę Duterte urzędu. Wymagana była większość 2/3 głosów."
