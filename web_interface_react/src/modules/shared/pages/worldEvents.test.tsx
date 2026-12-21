@@ -302,7 +302,8 @@ it("opens links that leave the page in a new tab, but keeps the series filter in
 it("marks the links that open in a new tab with an arrow that does not change their name", async () => {
   open();
   const doc = await screen.findByRole("link", { name: /Artykuł o wyborach/ });
-  expect(doc.textContent).toContain("↗");
-  expect(doc.querySelector("[aria-hidden='true']")?.getAttribute("title")).toBe("Otwiera się w nowej karcie");
-  expect(screen.getByRole("link", { name: "Geopolitykę" }).textContent).toContain("↗");
+  expect(doc.querySelector("[aria-hidden='true']")?.getAttribute("title")).toBe("Otwiera stronę Lenie w nowej karcie");
+  expect(doc.textContent).toContain("⧉");  // a Lenie page in a new tab
+  expect(doc.querySelector("[data-new-tab]")?.getAttribute("data-new-tab")).toBe("lenie");
+  expect(screen.getByRole("link", { name: "Geopolitykę" }).textContent).toContain("⧉");
 });
