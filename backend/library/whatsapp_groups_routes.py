@@ -199,8 +199,8 @@ def add_contacts(group_id):
     if not isinstance(body, dict):
         return _error("Expected an object")
     ids = body.get("member_ids")
-    if not isinstance(ids, list) or not 1 <= len(ids) <= 50 or any(type(i) is not int for i in ids):
-        return _error("Expected 1 to 50 integer member_ids")
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 100 or any(type(i) is not int for i in ids):
+        return _error("Expected 1 to 100 integer member_ids")
     if ("category_id" in body and type(body["category_id"]) is not int or
             "fetch_photo" in body and type(body["fetch_photo"]) is not bool):
         return _error("Invalid category_id or fetch_photo")
