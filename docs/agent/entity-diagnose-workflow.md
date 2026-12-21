@@ -249,8 +249,10 @@ SELECT * FROM organization_ambiguous_aliases WHERE alias ILIKE '%fragment%';
 
 ### Pojęcia (`conceptName`)
 
-`library/concept_detection.py`: odświeżenie NER szuka w tekście nazw i aliasów z rejestru pojęć (z polską odmianą,
-bez LLM). Brak chipa: sprawdź alias w `concept_aliases`, wcześniejszą decyzję czytelnika w
+`library/concept_detection.py`: odświeżenie NER szuka w tekście nazw i aliasów z rejestru pojęć bez LLM,
+na podstawie zamkniętego zestawu końcówek fleksyjnych. Przy braku chipa sprawdź, czy wzorzec obejmuje
+odmianę z tekstu (np. „Rodzina królewska” → „w rodzinie królewskiej”, z `-ie` dla `-ina` oraz `-iej`
+po `k` w wybranych przymiotnikach żeńskich). Sprawdź też alias w `concept_aliases`, wcześniejszą decyzję czytelnika w
 `entity_review_decisions`, odrzucone powiązanie i `ner_exclusions`. Stare dokumenty:
 `imports/backfill_concept_mentions.py` (domyślnie dry-run).
 
