@@ -1206,3 +1206,14 @@ it("highlights the wording about an unnamed informant and lets it be switched of
   fireEvent.click(screen.getByRole("checkbox", { name: "Anonimowe źródła" }));
   expect(screen.queryByText("anonimowych urzędników", { selector: "mark" })).toBeNull();
 });
+
+it("backs and scrolls to the sentence a registry link quotes (?quote=), and only that one", async () => {
+  mockApi();
+  Element.prototype.scrollIntoView = vi.fn();
+  const first = (sections[0].sentences as { text: string }[])[1].text;
+  render(<MemoryRouter initialEntries={[`/ner/42?quote=${encodeURIComponent(first)}`]}><Routes><Route path="/ner/:id" element={<NerChapters />} /></Routes></MemoryRouter>);
+  await screen.findByRole("region", { name: "#1 Wstęp" });
+  await waitFor(() => expect(document.querySelectorAll("[data-source-quote]").length).toBe(1));
+  expect(document.querySelector("[data-source-quote]")?.textContent).toContain(first.slice(0, 10));
+  await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
+});

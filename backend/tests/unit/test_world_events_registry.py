@@ -755,6 +755,7 @@ def test_a_source_is_anchored_to_its_chapter_and_offset(session):
     session.commit()
     index, _ = world.world_events_index(session)
     assert [d["reader_chapter"] for d in index[0]["documents"] if d["id"] == 1] == [2]
+    assert [d["quote"] for d in index[0]["documents"] if d["id"] == 1] == ["trump skrytykował Ukrainę w tym dniu."]
 
 
 def test_backfill_anchors_is_a_dry_run_unless_applied(session, monkeypatch):

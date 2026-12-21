@@ -31,7 +31,7 @@ export interface WorldEvent {
   parent?: { id: number; title: string; is_series: boolean } | null;
   children?: { id: number; title: string; status: string; event_date: string | null }[];
   source_count?: number; document_count?: number; mention_names?: string[];
-  documents?: { id: number; title: string | null; via: string; chapter_position?: number | null; reader_chapter?: number | null }[];
+  documents?: { id: number; title: string | null; via: string; chapter_position?: number | null; reader_chapter?: number | null; quote?: string | null }[];
 }
 
 export const STATUS_LABEL: Record<string, string> = { proposed: "propozycja", confirmed: "zatwierdzone", rejected: "odrzucone" };
@@ -54,9 +54,16 @@ export const formatDates = (event: Pick<WorldEvent, "event_date" | "event_date_e
 /** A cited document opens at the chapter that holds the quote: in the reader (`/read/:id?chapter=N`, its own
  *  numbering) when `text_md` has the quote, else in the editor view (`/ner/:id/:n`, anchor numbering, 0 = preamble),
  *  else at the reader's own place. Never the whole book: both views show one chapter. */
-export const documentLink = (d: { id: number; chapter_position?: number | null; reader_chapter?: number | null }): string =>
-  d.reader_chapter != null ? `/read/${d.id}?chapter=${d.reader_chapter}`
-    : d.chapter_position != null ? `/ner/${d.id}/${d.chapter_position}` : `/read/${d.id}`;
+export const documentLink = (d: {
+  id: number; chapter_position?: number | null; reader_chapter?: number | null; quote?: string | null;
+}): string => {
+  // The quote travels with the link: `/ner` backs and scrolls to its sentences (`?quote=`), the reader marks it
+  // (`?highlight=`), so nobody has to read the whole chapter to find the passage.
+  const quote = d.quote ? encodeURIComponent(d.quote.slice(0, 400)) : "";
+  if (d.reader_chapter != null) return `/read/${d.id}?chapter=${d.reader_chapter}${quote ? `&highlight=${quote}` : ""}`;
+  if (d.chapter_position != null) return `/ner/${d.id}/${d.chapter_position}${quote ? `?quote=${quote}` : ""}`;
+  return `/read/${d.id}`;
+};
 
 export const participantName = (p: Participant): string =>
   p.country?.name_pl ?? p.organization?.name ?? p.person?.name ?? "?";

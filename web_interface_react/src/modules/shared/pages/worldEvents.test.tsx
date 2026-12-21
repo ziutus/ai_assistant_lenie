@@ -273,17 +273,17 @@ it("shows a single event for ?id= and lets the reader return to the whole list",
 
 it("opens a cited document at the chapter that holds the quote, else in the reader", async () => {
   const anchored = { ...election, documents: [
-    { id: 11205, title: "Artykuł o wyborach", via: "source", chapter_position: 2 },
+    { id: 11205, title: "Artykuł o wyborach", via: "source", chapter_position: 2, quote: "Drugi cytat." },
     { id: 7, title: "Wstęp", via: "source", chapter_position: 0 },
     { id: 9, title: "Bez kotwicy", via: "source", chapter_position: null },
-    { id: 12, title: "Książka", via: "source", chapter_position: 1, reader_chapter: 3 },
+    { id: 12, title: "Książka", via: "source", chapter_position: 1, reader_chapter: 3, quote: "Cytat z książki" },
   ] };
   respond({ "/world_events": { total: 1, events: [anchored] } });
   open();
   const link = (name: RegExp) => screen.getByRole("link", { name }).getAttribute("href");
   await screen.findByRole("link", { name: /Artykuł o wyborach/ });
-  expect(link(/Artykuł o wyborach/)).toBe("/ner/11205/2");
+  expect(link(/Artykuł o wyborach/)).toBe("/ner/11205/2?quote=Drugi%20cytat.");
   expect(link(/Wstęp/)).toBe("/ner/7/0");
   expect(link(/Bez kotwicy/)).toBe("/read/9");
-  expect(link(/Książka/)).toBe("/read/12?chapter=3");  // the reader's own numbering wins when text_md has the quote
+  expect(link(/Książka/)).toBe("/read/12?chapter=3&highlight=Cytat%20z%20ksi%C4%85%C5%BCki");  // the reader's own numbering wins when text_md has the quote
 });

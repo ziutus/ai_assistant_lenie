@@ -155,6 +155,7 @@ def world_events_index(
                 "via": via,
                 "chapter_position": chapters.get((event.id, doc_id)),
                 "reader_chapter": reader_chapters.get((event.id, doc_id)),
+                "quote": quotes.get((event.id, doc_id)),
             }
             for doc_id, via in list(documents.items())[:MAX_DOCUMENTS_LISTED]
         ]
