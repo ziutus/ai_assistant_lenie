@@ -2034,7 +2034,7 @@ const EntitiesPanel = ({
       action: () => { resetFlows(); onDescribeEvent(item); } }] : []),
     ...(item.registry_event ? [
       { label: `🔗 W rejestrze: #${item.registry_event.id} ${item.registry_event.title}`,
-        to: `/world-events?q=${encodeURIComponent(item.registry_event.title)}`, newTab: true },
+        to: `/world-events?id=${item.registry_event.id}`, newTab: true },
       ...(onLinkEvent ? [{ label: "Zmień powiązanie z rejestrem…", action: () => { resetFlows(); onLinkEvent(item); } }] : []),
       { label: "Odłącz od wydarzenia z rejestru", action: () => { resetFlows(); void unlinkEventName(item); } },
     ] : onLinkEvent ? [{ label: "Dodaj do rejestru wydarzeń…", action: () => { resetFlows(); onLinkEvent(item); } }] : []),
