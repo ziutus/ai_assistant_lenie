@@ -287,3 +287,14 @@ it("opens a cited document at the chapter that holds the quote, else in the read
   expect(link(/Bez kotwicy/)).toBe("/read/9");
   expect(link(/Książka/)).toBe("/read/12?chapter=3&highlight=Cytat%20z%20ksi%C4%85%C5%BCki");  // the reader's own numbering wins when text_md has the quote
 });
+
+it("opens links that leave the page in a new tab, but keeps the series filter in this one", async () => {
+  const child = { ...outage, id: 31, title: "Szczyt G20 2026", parent_id: 30, parent: { id: 30, title: "Szczyt G20", is_series: true } };
+  respond({ "/world_events": { total: 2, events: [election, child] } });
+  open();
+  const doc = await screen.findByRole("link", { name: /Artykuł o wyborach/ });
+  expect(doc.getAttribute("target")).toBe("_blank");
+  expect(doc.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(screen.getByRole("link", { name: "Geopolitykę" }).getAttribute("target")).toBe("_blank");
+  expect(screen.getByRole("link", { name: "Szczyt G20" }).getAttribute("target")).toBeNull();
+});
