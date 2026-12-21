@@ -133,7 +133,11 @@ movies, plain text, email and social posts. Saving in either editor sends only c
 The metadata stage comes first and is marked by hand after review. Marking it saves pending metadata edits first.
 At the top of the metadata screen, “Dalej” opens the next step from the progress bar order. Pending edits change the
 action to “Zapisz i dalej”; it opens the next screen after saving successfully. Document types without a stage bar
-use the same action labels to open their content screen directly.
+use the same action labels to open their content screen directly. The same control is repeated at the bottom of the
+metadata screen, next to "Zapisz metadane" (`FormButtons` `afterSaveButton`: `NextStageButton` for webpage articles,
+YouTube and movies, `DocumentEditorSwitch` for text, email and social posts), so a long form never needs a scroll back
+up; the content screens already end with their own forward action. The rule for agents lives in
+[AGENTS.md](AGENTS.md#next-step-button-at-the-bottom-of-a-flow-screen); keep the two in sync.
 Metadata edits are available after embeddings exist. YouTube caption fetching and chapter lists are on the
 content screen, with a link to chapter review once the transcript has Markdown headings. A webpage’s source
 metadata tools and publication date are on the metadata screen. Its Markdown approval and cleanup tools, source

@@ -234,6 +234,8 @@ const Email = ({ content = false }: { content?: boolean }) => {
           <FormButtons
             saveOnly={!content}
             saveLabel={content ? "Zapisz treść" : "Zapisz metadane"}
+            afterSaveButton={id && !content && <DocumentEditorSwitch editorPath={editorPath} content={false}
+              dirty={formik.dirty} disabled={isLoading || !documentLoaded} beforeNavigate={beforeNavigate} />}
             message={message}
             errorDetails={errorDetails}
             formik={formik}

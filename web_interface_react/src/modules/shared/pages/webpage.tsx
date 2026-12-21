@@ -239,12 +239,17 @@ const Webpage = ({ content = false, documentType = "webpage" }: { content?: bool
           <FormButtons
             saveOnly={isArticle || !content}
             saveLabel={content ? "Zapisz edycje tekstu" : "Zapisz metadane"}
-            afterSaveButton={id && isArticle && content && !contentLocked && (
+            afterSaveButton={id && !content && (isArticle
+              ? <NextStageButton apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor" editorPath={editorPath}
+                  disabled={pageBusy || !documentLoaded} saveBeforeContinue={formik.dirty ? beforeNavigate : undefined} />
+              : <DocumentEditorSwitch editorPath={editorPath} content={false} dirty={formik.dirty}
+                  disabled={pageBusy || !documentLoaded} beforeNavigate={beforeNavigate} />)
+              || (id && isArticle && content && !contentLocked && (
               <NextStageButton key={id} apiUrl={apiUrl} apiKey={apiKey} docId={id} page="content" editorPath={editorPath}
                 refreshKey={refreshKey} disabled={pageBusy || !documentLoaded || !markdown.trim()}
                 continueLabel="Zatwierdź Markdown i dalej"
                 saveBeforeContinue={markdownApproved ? (formik.dirty ? beforeNavigate : undefined) : approveMarkdown} />
-            )}
+              ))}
             message={message}
             errorDetails={errorDetails}
             formik={formik}

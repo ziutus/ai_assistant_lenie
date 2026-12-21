@@ -54,11 +54,50 @@ function mount(content = false) {
 it("continues from the metadata header without writing when the form is unchanged", async () => {
   mount();
   await screen.findByRole("heading", { name: "Metadane · Artykuł" });
-  fireEvent.click(await screen.findByRole("link", { name: "Dalej: Czyszczenie tekstu →" }));
+  const links = await screen.findAllByRole("link", { name: "Dalej: Czyszczenie tekstu →" });
+  expect(links).toHaveLength(2);
+  fireEvent.click(links[0]);
 
   await screen.findByLabelText("Markdown");
   expect(axios.post).not.toHaveBeenCalled();
   expect(axios.put).not.toHaveBeenCalled();
+});
+
+it("offers the next step again at the bottom of the metadata screen, next to the save button", async () => {
+  mount();
+  await screen.findByRole("heading", { name: "Metadane · Artykuł" });
+  const save = screen.getByRole("button", { name: "Zapisz metadane" });
+  const bottom = (await screen.findAllByRole("link", { name: "Dalej: Czyszczenie tekstu →" }))[1];
+  expect(save.closest("form")).toBe(bottom.closest("form"));
+  expect(save.compareDocumentPosition(bottom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(bottom);
+  await screen.findByLabelText("Markdown");
+});
+
+it("saves edited metadata before the bottom button opens the next step", async () => {
+  mount();
+  fireEvent.change(await screen.findByLabelText("Tytuł"), { target: { value: "Zmieniony na dole" } });
+  const buttons = await screen.findAllByRole("button", { name: "Zapisz i dalej: Czyszczenie tekstu →" });
+  expect(buttons).toHaveLength(2);
+  fireEvent.click(buttons[1]);
+
+  await screen.findByLabelText("Markdown");
+  expect(axios.post).toHaveBeenCalledWith("/website_save", {
+    id: 11336, url: "", title: "Zmieniony na dole",
+  }, expect.anything());
+});
+
+it("offers the content screen at the bottom of a text document's metadata screen", async () => {
+  loadedDocument = { ...document, document_type: "text" };
+  render(<MemoryRouter initialEntries={["/text/11336"]}><Routes>
+    <Route path="/text/:id" element={<Webpage documentType="text" />} />
+    <Route path="/text/:id/content" element={<div>Ekran treści</div>} />
+  </Routes></MemoryRouter>);
+  await screen.findByLabelText("Tytuł");
+  const buttons = await screen.findAllByRole("button", { name: "Dalej: Treść →" });
+  expect(buttons).toHaveLength(2);
+  fireEvent.click(buttons[1]);
+  await screen.findByText("Ekran treści");
 });
 
 it("saves only edited metadata before opening the cleanup screen", async () => {
@@ -159,7 +198,7 @@ it("can edit metadata with embeddings while the cleanup screen stays locked", as
   const title = await screen.findByLabelText("Tytuł");
   await waitFor(() => expect((title as HTMLInputElement).value).toBe("Artykuł"));
   fireEvent.change(title, { target: { value: "Tytuł przy zablokowanej treści" } });
-  fireEvent.click(await screen.findByRole("button", { name: "Zapisz i dalej: Czyszczenie tekstu →" }));
+  fireEvent.click((await screen.findAllByRole("button", { name: "Zapisz i dalej: Czyszczenie tekstu →" }))[0]);
   await screen.findByText(/Treść i dane pochodne są zablokowane/);
   fireEvent.click(await screen.findByRole("button", { name: "Czyszczenie tekstu: do zrobienia" }));
   expect(screen.queryByRole("button", { name: /Zatwierdź Markdown/ })).toBeNull();
