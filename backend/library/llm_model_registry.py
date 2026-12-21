@@ -89,7 +89,7 @@ def _base_models(task: str) -> list[dict]:
     problems: dict[str, str | None] = {}
     models = []
     for m in llm_model_store.get_models():
-        if m.status == "retired" or (m.provider == "openrouter" and not show_openrouter):
+        if m.status in llm_model_store.HIDDEN_STATUSES or (m.provider == "openrouter" and not show_openrouter):
             continue
         if needs_json and m.provider not in _RESPONSE_FORMAT_PROVIDERS:
             continue

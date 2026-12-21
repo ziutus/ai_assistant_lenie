@@ -582,6 +582,25 @@ def test_a_timeline_entry_becomes_an_event_with_its_source(session):
     assert vague.event_date is None and vague.date_precision == "unknown" and "Data w tekście" in vague.description
 
 
+def test_a_promoted_timeline_entry_takes_the_participants_it_is_given(session):
+    add_document_event(session, 10, 1, "Izrael i Brazylia zerwały rozmowy.", "2026-03-10")
+    session.commit()
+    event, created = world.promote_document_event(
+        session,
+        10,
+        participants=[
+            {"type": "country", "ref": "izrael", "role": "actor"},
+            {"type": "person", "ref": "donald tusk", "role": "subject"},
+        ],
+    )
+    session.commit()
+    assert created
+    assert [(p["type"], p["role"]) for p in svc.event_to_dict(event)["participants"]] == [
+        ("country", "actor"),
+        ("person", "subject"),
+    ]
+
+
 def test_a_timeline_entry_can_back_an_existing_event_from_another_document(session):
     event = make(session, "Podwyżka stóp", event_date="2026-03-10")
     add_document_event(session, 10, 2, "Bank podniósł stopy.", "2026-03-10")
@@ -751,6 +770,24 @@ def test_a_timeline_entry_is_promoted_over_http(client, session):
     body = promoted.get_json()["event"]
     assert body["date_precision"] == "month" and body["sources"][0]["document_id"] == 1
     assert client.post("/document_events/999/to_world_event", json={}).status_code == 404
+
+
+def test_a_timeline_entry_is_promoted_with_participants_over_http(client, session):
+    add_document_event(session, 10, 1, "Bank podniósł stopy.", "2026-03-01", precision="month")
+    session.commit()
+    promoted = client.post(
+        "/document_events/10/to_world_event",
+        json={"kind": "market", "participants": [{"type": "country", "ref": "brazylia", "role": "location"}]},
+    )
+    assert promoted.status_code == 201
+    assert [p["role"] for p in promoted.get_json()["event"]["participants"]] == ["location"]
+    bad = client.post("/document_events/10/to_world_event", json={"participants": "brazylia"})
+    assert bad.status_code == 400
+    unknown = client.post(
+        "/document_events/10/to_world_event",
+        json={"participants": [{"type": "country", "ref": "atlantyda", "role": "location"}]},
+    )
+    assert unknown.status_code == 404
 
 
 def test_context_evidence_over_http(client, session):

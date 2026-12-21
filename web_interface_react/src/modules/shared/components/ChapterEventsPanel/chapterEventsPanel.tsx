@@ -7,6 +7,7 @@ import SkillHint from "../SkillHint";
 import EventReviewControls from "./eventReviewControls";
 import { SOURCE_ROLES, SOURCE_TYPES } from "../ChapterSourcesPanel/sourceOptions";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
+import { countryLabel, type CountryRef } from "../../utils/countryDisplay";
 
 interface RegistryRef { id: number; title: string }
 
@@ -40,6 +41,13 @@ const STATUS_LABEL: Record<string, string> = { confirmed: "zatwierdzone", propos
 
 interface Candidate { reason: string; score: number; event: { id: number; title: string; event_date: string | null } }
 interface Kind { code: string; label: string }
+interface Role { code: string; label: string }
+/** A country, organization or person the new registry event is about (`POST /document_events/:id/to_world_event`). */
+interface PickedParticipant { type: "country" | "organization" | "person"; ref: string | number; role: string; label: string }
+
+const PARTICIPANT_TYPE_LABEL: Record<PickedParticipant["type"], string> = {
+  country: "kraj", organization: "organizacja", person: "osoba",
+};
 
 interface PromoteProps {
   apiUrl: string;
@@ -60,6 +68,13 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
   const [kinds, setKinds] = React.useState<Kind[]>([]);
   const [candidates, setCandidates] = React.useState<Candidate[]>([]);
   const [target, setTarget] = React.useState<number | null>(null);
+  const [countries, setCountries] = React.useState<CountryRef[]>([]);
+  const [roles, setRoles] = React.useState<Role[]>([]);
+  const [participants, setParticipants] = React.useState<PickedParticipant[]>([]);
+  const [pick, setPick] = React.useState<{ type: PickedParticipant["type"]; ref: string; role: string }>(
+    { type: "country", ref: "", role: "location" },
+  );
+  const [withoutEntities, setWithoutEntities] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);
 
@@ -67,7 +82,24 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
     axios.get<{ kinds: Kind[] }>(`${apiUrl}/geo_event_kinds`, { headers })
       .then(({ data }) => setKinds(data.kinds ?? []))
       .catch(() => setKinds([]));
+    axios.get<{ countries: CountryRef[] }>(`${apiUrl}/countries`, { headers })
+      .then(({ data }) => setCountries(data.countries ?? []))
+      .catch(() => setCountries([]));
+    axios.get<{ roles: Role[] }>(`${apiUrl}/geo_event_roles`, { headers })
+      .then(({ data }) => setRoles(data.roles ?? []))
+      .catch(() => setRoles([]));
   }, [apiUrl, headers]);
+
+  const addParticipant = () => {
+    const raw = pick.ref.trim();
+    if (!raw) return;
+    const country = pick.type === "country" ? countries.find((c) => c.slug === raw) : undefined;
+    const label = country ? countryLabel(country) : raw;
+    const ref = pick.type !== "country" && /^\d+$/.test(raw) ? Number(raw) : raw;
+    if (participants.some((p) => p.type === pick.type && p.ref === ref && p.role === pick.role)) return;
+    setParticipants([...participants, { type: pick.type, ref, role: pick.role, label }]);
+    setPick({ ...pick, ref: "" });
+  };
 
   const lookup = async () => {
     const name = title.trim();
@@ -83,7 +115,10 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
     }
   };
 
-  const canSubmit = !busy && event.id != null && (target !== null || title.trim() !== "");
+  // A NEW event must say who or where it is about, or the reviewer states that it has no country or person
+  // (an outage, a product launch); attaching a source to an existing event needs neither.
+  const entitiesDecided = target !== null || participants.length > 0 || withoutEntities;
+  const canSubmit = !busy && event.id != null && (target !== null || title.trim() !== "") && entitiesDecided;
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -91,7 +126,15 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
     setError(null);
     const startedAt = Date.now();
     try {
-      const body = target !== null ? { event_id: target } : { title: title.trim(), kind };
+      const body = target !== null
+        ? { event_id: target }
+        : {
+          title: title.trim(),
+          kind,
+          ...(participants.length > 0
+            ? { participants: participants.map(({ type, ref, role }) => ({ type, ref, role })) }
+            : {}),
+        };
       const { data } = await axios.post<{ event: RegistryRef }>(
         `${apiUrl}/document_events/${event.id}/to_world_event`, body, { headers },
       );
@@ -119,6 +162,52 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
           {kinds.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}
         </select>
       </label>
+      {target === null && (
+        <fieldset style={{ margin: "4px 0 8px", border: "1px solid #e2e8f0" }}>
+          <legend>Kogo i gdzie dotyczy wydarzenie</legend>
+          {participants.length > 0 && (
+            <ul aria-label="Wybrani uczestnicy" style={{ margin: "0 0 6px", paddingLeft: 18 }}>
+              {participants.map((p, i) => (
+                <li key={`${p.type}-${p.ref}-${p.role}`}>
+                  {PARTICIPANT_TYPE_LABEL[p.type]}: {p.label} ({roles.find((r) => r.code === p.role)?.label ?? p.role}){" "}
+                  <button type="button" aria-label={`Usuń uczestnika ${p.label}`}
+                    onClick={() => setParticipants(participants.filter((_, j) => j !== i))}>×</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            <select aria-label="Typ uczestnika" value={pick.type}
+              onChange={(e) => setPick({
+                type: e.target.value as PickedParticipant["type"], ref: "", role: e.target.value === "person" ? "subject" : "location",
+              })}>
+              {Object.entries(PARTICIPANT_TYPE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            {pick.type === "country"
+              ? (
+                <select aria-label="Kraj uczestnika" value={pick.ref} onChange={(e) => setPick({ ...pick, ref: e.target.value })}>
+                  <option value="">— kraj —</option>
+                  {countries.map((c) => <option key={c.id} value={c.slug}>{countryLabel(c)}</option>)}
+                </select>
+              )
+              : (
+                <input type="text" aria-label="Uczestnik (id lub dokładna nazwa)" placeholder="id lub dokładna nazwa z rejestru"
+                  value={pick.ref} onChange={(e) => setPick({ ...pick, ref: e.target.value })} />
+              )}
+            <select aria-label="Rola uczestnika" value={pick.role} onChange={(e) => setPick({ ...pick, role: e.target.value })}>
+              {(pick.type === "person" ? roles.filter((r) => r.code !== "location") : roles)
+                .map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
+            </select>
+            <button type="button" disabled={!pick.ref.trim()} onClick={addParticipant}>Dodaj uczestnika</button>
+          </div>
+          {participants.length === 0 && (
+            <label style={{ display: "block", marginTop: 6 }}>
+              <input type="checkbox" checked={withoutEntities} onChange={(e) => setWithoutEntities(e.target.checked)} />
+              {" "}To wydarzenie nie dotyczy żadnego kraju ani osoby (np. awaria, premiera produktu)
+            </label>
+          )}
+        </fieldset>
+      )}
       <button type="button" onClick={() => void lookup()} style={{ marginBottom: 6 }}>
         🔎 Sprawdź, czy już jest w rejestrze
       </button>
@@ -147,6 +236,11 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
         </button>
         <button type="button" disabled={busy} onClick={onCancel}>Anuluj</button>
       </div>
+      {!entitiesDecided && title.trim() !== "" && (
+        <small style={{ color: "#64748b" }}>
+          Wskaż kraj lub osobę, której dotyczy wydarzenie, albo zaznacz, że nie dotyczy żadnej.
+        </small>
+      )}
       {error && (
         <div role="alert" style={{ color: "#a33" }}>
           <p>{error.summary}</p>

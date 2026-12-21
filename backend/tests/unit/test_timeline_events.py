@@ -648,3 +648,26 @@ def test_timeline_prompt_states_the_future_target_rule():
     assert "do wyborów w 2028 roku" in rule
     assert rule in timeline_events._timeline_prompt("Tekst.")
     assert rule in timeline_events._timeline_prompt("Tekst.", knowledge=True)
+
+
+def test_fraction_taken_from_another_sentence_is_not_a_date():
+    # Doc 11351: "2/3" came from "wymaganej większości 2/3", not from the quote of the verdict.
+    fragment = "Senat pozbawił Sarę Duterte urzędu. Wymagana była większość 2/3 głosów."
+    events, report = timeline_events.validate_fragment_events(
+        [{"date_text": "2/3", "description": "Senat pozbawił Sarę Duterte urzędu.",
+          "quote": "Senat pozbawił Sarę Duterte urzędu."}],
+        fragment, 12, reference_date=datetime.date(2026, 12, 18),
+    )
+
+    assert events == []
+    assert report["rejected_without_date"] == 1
+
+
+def test_numeric_date_written_in_the_quote_is_kept():
+    fragment = "Spotkanie odbędzie się 2/3 w Brukseli."
+    events, _ = timeline_events.validate_fragment_events(
+        [{"date_text": "2/3", "description": "Spotkanie w Brukseli.", "quote": "Spotkanie odbędzie się 2/3 w Brukseli."}],
+        fragment, 1, reference_date=datetime.date(2026, 1, 10),
+    )
+
+    assert events[0]["event_date"] == datetime.date(2026, 3, 2)

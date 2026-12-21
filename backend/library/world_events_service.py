@@ -367,9 +367,14 @@ def promote_document_event(
     event_id: int | None = None,
     title: str | None = None,
     kind: str = "other",
+    participants=(),
     user_id=None,
 ) -> tuple[GeoEvent, bool]:
-    """Turn a timeline entry of one document into a registry event, or into a source of an existing one."""
+    """Turn a timeline entry of one document into a registry event, or into a source of an existing one.
+
+    ``participants`` (countries, organizations, persons; same specs as ``create_event``) are attached to a NEW
+    event only: a timeline entry carries none, so without them the event would have no country or person.
+    """
     row = session.get(DocumentEvent, document_event_id)
     if row is None:
         raise GeopoliticsError("Timeline entry not found", 404)
@@ -394,6 +399,7 @@ def promote_document_event(
         event_date=date_text,
         description=description or None,
         kind=kind,
+        participants=participants,
         source=source,
         user_id=user_id,
     )

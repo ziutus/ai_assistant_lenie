@@ -108,6 +108,24 @@ class TestAdd:
         assert api[0].post("/llm_models", data="[]", content_type="application/json").status_code == 400
 
 
+class TestSuspend:
+    def test_suspending_needs_a_reason(self, api):
+        client, session, _ = api
+        session.get.return_value = stored()
+        response = client.patch("/llm_models/7", json={"status": "suspended"})
+        assert response.status_code == 400 and "powodu" in response.get_json()["message"]
+
+    def test_suspend_and_resume_keep_retired_history_clean(self, api):
+        client, session, _ = api
+        model = stored()
+        session.get.return_value = model
+        client.patch("/llm_models/7", json={"status": "suspended", "suspended_reason": "Puste odpowiedzi"})
+        assert (model.status, model.suspended_reason) == ("suspended", "Puste odpowiedzi")
+        assert model.suspended_at == datetime.date.today() and model.retired_on is None
+        client.patch("/llm_models/7", json={"status": "active"})
+        assert (model.status, model.suspended_reason, model.suspended_at) == ("active", None, None)
+
+
 class TestPatch:
     def test_retiring_a_model_is_one_patch(self, api):
         client, session, invalidate = api

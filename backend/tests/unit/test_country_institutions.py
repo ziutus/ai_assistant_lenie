@@ -35,6 +35,9 @@ def _countries(text):
     ("Tak działają rosyjskie służby specjalne.", "Służby specjalne (Rosja)"),
     ("Ujawnił to wywiad ukraiński.", "Wywiad (Ukraina)"),
     ("MSZ milczy.", "Ministerstwo Spraw Zagranicznych (kraj nieustalony)"),
+    ("Głosował Senat Filipin.", "Senat (Filipiny)"),
+    ("Uchwalił to amerykański Senat.", "Senat (Stany Zjednoczone)"),
+    ("Senat Stanów Zjednoczonych odrzucił ustawę.", "Senat (Stany Zjednoczone)"),
 ])
 def test_country_of_one_mention(text, expected):
     assert list(_countries(text)) == [expected]
@@ -45,6 +48,9 @@ def test_country_of_one_mention(text, expected):
     "Udzielił wywiadu dla telewizji, a w wywiadzie dodał więcej.",
     "Pisze Ministerstwo Obrony Talibów.",
     "Zdecydował europejski parlament.",
+    "Senat uczelni zebrał się wczoraj.",
+    "Senat zdecyduje jutro.",
+    "Senat Uniwersytetu Warszawskiego przyjął uchwałę.",
 ])
 def test_no_entity(text):
     assert _countries(text) == {}
