@@ -99,7 +99,7 @@ the reasons per chapter (from `issues` of `analyse_all`), "Ponów problematyczne
 chapters) and "Kopiuj dla agenta" (plain-text report with `GET /llm_usage/:id/payload` addresses, never the API key).
 
 On `/ner/:id` all document actions sit in the panel's ONE wrapping header row, without group labels (to save space):
-the stage actions follow the stage bar (paragraph split, countries, NER, historical period, events, tone),
+"Uruchom wszystkie analizy" comes first (`actionGroups.first`), then the stage actions follow the stage bar (paragraph split, countries, NER, historical period, events, tone),
 offices, geopolitics, and "Edytuj".
 The page's buttons go in through `EntitiesPanel`'s `actionGroups` prop, which only decides their position.
 

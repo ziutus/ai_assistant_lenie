@@ -21,7 +21,7 @@ vi.mock("../components/EntitiesPanel/entitiesPanel", async () => {
       return <div data-testid="panel" data-hide-countries={hideCountriesRow ? "yes" : "no"}
         data-external-disabled={externalDisabled ? "yes" : "no"}>
         <div role="group" aria-label="Akcje dla całego dokumentu">
-          {actionGroups?.detection}{actionGroups?.analysis}{actionGroups?.text}
+          {actionGroups?.first}{actionGroups?.text}{actionGroups?.analysis}{actionGroups?.detection}
         </div>
         {actionGroups?.status}
         {headerExtra}
