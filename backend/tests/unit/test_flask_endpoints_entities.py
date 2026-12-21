@@ -1916,6 +1916,56 @@ class TestDocumentCountries:
         extract.assert_called_once_with(expected_text, "", audit={})
         session.commit.assert_called_once()
 
+    def test_detect_skips_advertisement_and_noise_chapters(self, client):
+        from library.db.models import Document
+
+        text = "## Temat\nIran i Izrael.\n\n## Sponsor\nKup VPN w Chinach.\n\n## Szum\nNawigacja Kuby."
+        doc = Document(id=42, title=None, text=text, tags="topic",
+                       chapter_types=["TEMAT", "REKLAMA", "SZUM"])
+        session = MagicMock()
+        with patch("server.get_scoped_session", return_value=session), patch.object(
+            Document, "get_by_id", return_value=doc
+        ), patch("library.article_tagging.extract_countries_hybrid", return_value=[]) as extract:
+            response = client.post("/document/42/countries/detect", headers=API_HEADERS)
+        assert response.status_code == 200
+        sent = extract.call_args.args[0]
+        assert "Iran" in sent
+        assert "VPN" not in sent and "Nawigacja" not in sent
+
+    def test_detect_with_only_skipped_chapters_is_a_bad_request(self, client):
+        from library.db.models import Document
+
+        doc = Document(id=42, title=None, text="## Sponsor\nKup VPN.", tags=None, chapter_types=["REKLAMA"])
+        session = MagicMock()
+        with patch("server.get_scoped_session", return_value=session), patch.object(
+            Document, "get_by_id", return_value=doc
+        ), patch("library.article_tagging.extract_countries_hybrid") as extract:
+            response = client.post("/document/42/countries/detect", headers=API_HEADERS)
+        assert response.status_code == 400
+        extract.assert_not_called()
+
+    @pytest.mark.parametrize("body,status,trigger", [
+        ({"trigger": "combined_analysis"}, 200, "combined_analysis"),
+        (None, 200, "detect_button"),
+        ({"trigger": "whatever"}, 400, None),
+    ])
+    def test_detect_records_the_trigger(self, client, body, status, trigger):
+        from library.db.models import Document
+
+        doc = Document(id=42, title=None, text="Text", tags=None)
+        session = MagicMock()
+        with patch("server.get_scoped_session", return_value=session), patch.object(
+            Document, "get_by_id", return_value=doc
+        ), patch("library.article_tagging.extract_countries_hybrid", return_value=[]), patch(
+            "library.country_detection_audit.record_detection", return_value=7
+        ) as record:
+            response = client.post("/document/42/countries/detect", json=body, headers=API_HEADERS)
+        assert response.status_code == status
+        if trigger:
+            assert record.call_args.kwargs["trigger"] == trigger
+        else:
+            record.assert_not_called()
+
     @pytest.mark.parametrize("case,status", [("missing", 404), ("empty", 400), ("whitespace", 400)])
     def test_invalid_document(self, client, case, status):
         from library.db.models import Document

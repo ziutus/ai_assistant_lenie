@@ -22,7 +22,7 @@ interface AnalysisDefinition {
 export const ANALYSES: Record<AnalysisKind, AnalysisDefinition> = {
   combined: {
     label: "Uruchom wszystkie analizy", operation: "Wspólna analiza", path: "analyse_all", body: {}, timeout: 600000,
-    title: "Okresy historyczne, wydarzenia, ton, stanowiska i relacje geopolityczne. Jedno zapytanie do modelu na fragment.",
+    title: "Państwa (raz dla dokumentu), okresy historyczne, wydarzenia, ton, stanowiska i relacje geopolityczne. Jedno zapytanie do modelu na fragment.",
     usesModel: true,
   },
   events: {
@@ -70,6 +70,7 @@ export interface AnalysisResult {
 
 // After this many failures in a row the rest is not tried: the backend or the model is evidently unavailable.
 const MAX_FAILURES_IN_A_ROW = 2;
+const COUNTRIES_TIMEOUT = 600000;
 const combinedSectionLabels: Record<string, string> = {
   tone: "ton", periods: "okresy historyczne", events: "wydarzenia", geopolitics: "relacje geopolityczne",
 };
@@ -96,7 +97,9 @@ export function useChapterAnalyses(
     };
   }, [docId]);
 
-  const run = async (kind: AnalysisKind, scope: AnalysisScope, positions: number[]) => {
+  const run = async (
+    kind: AnalysisKind, scope: AnalysisScope, positions: number[], options: { skipCountries?: boolean } = {},
+  ) => {
     if (current.current || !docId || positions.length === 0) return;
     const definition = ANALYSES[kind];
     const token = { cancelled: false };
@@ -113,6 +116,23 @@ export function useChapterAnalyses(
     const warnings: string[] = [];
     let error: RequestErrorInfo | null = null;
     const problems: ChapterProblem[] = [];
+    let addedCountries: string[] | null = null;
+    // Countries belong to the whole document, so they are detected once before the chapter loop, never per chapter.
+    // A failure here only adds a warning: the chapter analyses do not depend on the country tags.
+    if (kind === "combined" && scope === "all" && !options.skipCountries) {
+      setRunning({ kind, scope, done: 0, total: positions.length });
+      const startedAt = Date.now();
+      try {
+        const { data } = await axios.post(
+          `${apiUrl}/document/${docId}/countries/detect`, { trigger: "combined_analysis" },
+          { headers: { "x-api-key": apiKey ?? "" }, timeout: COUNTRIES_TIMEOUT },
+        );
+        addedCountries = data?.added ?? [];
+      } catch (err) {
+        const info = describeRequestError(err, "Wykrywanie państw", { startedAt, context: { dokument: docId } });
+        warnings.push(`Państwa nie zostały wykryte (analiza rozdziałów trwała dalej): ${info.summary}`);
+      }
+    }
     for (const [index, position] of positions.entries()) {
       if (token.cancelled) break;
       setRunning({ kind, scope, done: index, total: positions.length });
@@ -176,6 +196,7 @@ export function useChapterAnalyses(
     if (kind === "combined") {
       parts.push(`zapytania do modelu: ${llmCalls}`, `wydarzenia: ${found}`,
         `nowe propozycje relacji geopolitycznych: ${geopoliticalProposals}`);
+      if (addedCountries !== null) parts.push(`nowe państwa: ${addedCountries.length}`);
     }
     if (unreadable) parts.push(`nieczytelna odpowiedź modelu (poprzedni wynik bez zmian): ${unreadable}`);
     if (failed.length) parts.push(`błąd w rozdziałach: ${failed.join(", ")}`);
@@ -187,7 +208,7 @@ export function useChapterAnalyses(
         ? problemReport({ operation: definition.operation, docId, apiUrl, note, problems, now: new Date() })
         : "",
     });
-    if (succeeded > 0) {
+    if (succeeded > 0 || (addedCountries?.length ?? 0) > 0) {
       onChanged(kind);
       window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
     }
@@ -212,7 +233,8 @@ export const AnalysisOutcome = ({ analyses, scope }: {
       </p>
       {result.problems.length > 0 && (
         <AnalysisProblems problems={result.problems} report={result.report} disabled={running !== null}
-          onRetry={() => void run(result.kind, scope, result.problems.map((problem) => problem.position))} />
+          onRetry={() => void run(result.kind, scope, result.problems.map((problem) => problem.position),
+            { skipCountries: true })} />
       )}
     </>
   );
@@ -231,7 +253,7 @@ export const DocumentAnalysisButtons = ({ kinds, positions, analyses, disabled }
   const start = (kind: AnalysisKind) => {
     const { operation, usesModel } = ANALYSES[kind];
     const modelNote = kind === "combined"
-      ? "Wspólne zapytanie do modelu dla każdego fragmentu tekstu (możliwy koszt). Relacje pozostaną propozycjami. "
+      ? "Najpierw wykrycie państw w całym dokumencie (bez reklam i szumu), potem wspólne zapytanie do modelu dla każdego fragmentu tekstu (możliwy koszt). Relacje pozostaną propozycjami. "
       : usesModel ? "Każdy rozdział to wywołanie modelu (możliwy koszt). " : "";
     if (!window.confirm(
       `${operation} dla całego dokumentu: ${positions.length} rozdz., po kolei (reklama, szum i źródła są pomijane). `

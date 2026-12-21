@@ -795,7 +795,9 @@ def detect_countries_for_document(doc_id: int):
     session = get_scoped_session()
     try:
         with claim_document(doc_id, "wykrywanie państw"):
-            result = detect_document_countries(session, doc_id)
+            body = request.get_json(silent=True)
+            trigger = body.get("trigger", "detect_button") if isinstance(body, dict) else "detect_button"
+            result = detect_document_countries(session, doc_id, trigger)
     except DocumentBusy as busy:
         return busy_response(busy)
     except LookupError as exc:
