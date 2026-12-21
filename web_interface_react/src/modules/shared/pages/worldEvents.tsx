@@ -2,6 +2,7 @@ import React from "react";
 import axios from "axios";
 import { Link, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
+import { NewTabMark } from "../components/NewTabMark";
 import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
 import WorldEventCard, {
   errorText, type Kind, type Role, type WorldEvent,
@@ -175,7 +176,7 @@ const WorldEvents = () => {
       <p style={{ color: "#667", marginBottom: 10 }}>
         Rejestr wydarzeń z datą (albo bez niej), z krajami, organizacjami i osobami (albo bez nich), z kilkoma nazwami i dokumentami, które o nich mówią.
         Nazwa zaznaczona w tekście tylko <strong>podpowiada</strong> wydarzenie — powiązanie zatwierdzasz Ty.
-        Wydarzenia z krajami zasilają <Link to="/geopolitics?tab=events">Geopolitykę</Link>. To nie są prywatne wydarzenia z książki kontaktów (<Link to="/contact-events">Wydarzenia kontaktów</Link>).
+        Wydarzenia z krajami zasilają <Link to="/geopolitics?tab=events" target="_blank" rel="noopener noreferrer">Geopolitykę<NewTabMark to="/geopolitics?tab=events" /></Link>. To nie są prywatne wydarzenia z książki kontaktów (<Link to="/contact-events" target="_blank" rel="noopener noreferrer">Wydarzenia kontaktów<NewTabMark to="/contact-events" /></Link>).
       </p>
       <div role="tablist" style={{ display: "flex", gap: 8, marginBottom: 12 }}>
         <button role="tab" aria-selected={tab === "events"} className="button" style={{ fontWeight: tab === "events" ? 700 : 400 }}
@@ -322,7 +323,7 @@ const MentionItem = ({ mention, kinds, onDecide }: {
       {mention.description && <div style={{ margin: "4px 0" }}>{mention.description}</div>}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: "0.85em", margin: "4px 0" }}>
         {mention.documents.map((d) => (
-          <Link key={d.entity_id} to={`/ner/${d.id}`}>{d.title || `Dokument ${d.id}`} ×{d.mentions}</Link>
+          <Link key={d.entity_id} to={`/ner/${d.id}`} target="_blank" rel="noopener noreferrer">{d.title || `Dokument ${d.id}`} ×{d.mentions}<NewTabMark to={`/ner/${d.id}`} /></Link>
         ))}
       </div>
 
