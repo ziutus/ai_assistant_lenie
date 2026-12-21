@@ -22,7 +22,10 @@ const renderPage = (url = "/whatsapp-groups/1") => render(
     </MemoryRouter>
   </AuthorizationContext.Provider>,
 );
-const lastParams = () => vi.mocked(axios.get).mock.calls.at(-1)![1]!.params;
+const lastParams = () => {
+  const calls = vi.mocked(axios.get).mock.calls;
+  return calls[calls.length - 1][1]!.params;
+};
 
 afterEach(() => { window.localStorage.clear(); vi.clearAllMocks(); });
 
