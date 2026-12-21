@@ -132,6 +132,10 @@ const mockGets = (candidates: unknown[]) => {
       return { data: { kinds: [{ code: "other", label: "inne" }, { code: "market", label: "rynek" }] } };
     }
     if (url.endsWith("/world_events/candidates")) return { data: { candidates } };
+    if (url.endsWith("/countries")) return { data: { countries: [{ id: 1, slug: "polska", name_pl: "Polska" }] } };
+    if (url.endsWith("/geo_event_roles")) {
+      return { data: { roles: [{ code: "location", label: "miejsce" }, { code: "actor", label: "sprawca" }] } };
+    }
     return { data: {} };
   });
 };
@@ -143,14 +147,39 @@ it("promotes a proposal under a corrected title and marks it as registered", asy
 
   const input = await screen.findByLabelText(/Tytuł wydarzenia/);
   fireEvent.change(input, { target: { value: "Nord Stream 2 wybuchł" } });
-  fireEvent.click(screen.getByRole("button", { name: "Dodaj do rejestru" }));
+  const submit = screen.getByRole("button", { name: "Dodaj do rejestru" }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  expect(screen.getByText(/Wskaż kraj lub osobę/)).toBeTruthy();
+
+  await screen.findByRole("option", { name: "Polska" });
+  fireEvent.change(screen.getByLabelText("Kraj uczestnika"), { target: { value: "polska" } });
+  fireEvent.click(screen.getByRole("button", { name: "Dodaj uczestnika" }));
+  expect(screen.getByLabelText("Wybrani uczestnicy").textContent).toContain("Polska");
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
 
   await waitFor(() => expect(screen.getByText(/W rejestrze wydarzeń/)).toBeTruthy());
   expect(mocked.post).toHaveBeenCalledWith(
     "http://api/document_events/77/to_world_event",
-    { title: "Nord Stream 2 wybuchł", kind: "other" },
+    { title: "Nord Stream 2 wybuchł", kind: "other", participants: [{ type: "country", ref: "polska", role: "location" }] },
     expect.anything(),
   );
+});
+
+it("lets the reviewer state that a new event has no country or person, then sends no participants", async () => {
+  mockGets([]);
+  mocked.post.mockResolvedValue({ data: { created: true, event: { id: 10, title: "Awaria CrowdStrike" } } });
+  await renderOpen();
+
+  fireEvent.change(await screen.findByLabelText(/Tytuł wydarzenia/), { target: { value: "Awaria CrowdStrike" } });
+  const submit = screen.getByRole("button", { name: "Dodaj do rejestru" }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(/nie dotyczy żadnego kraju ani osoby/));
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
+
+  await waitFor(() => expect(mocked.post).toHaveBeenCalled());
+  expect(mocked.post.mock.calls[0][1]).toEqual({ title: "Awaria CrowdStrike", kind: "other" });
 });
 
 it("attaches the proposal as a source of an existing event the reviewer confirms", async () => {
