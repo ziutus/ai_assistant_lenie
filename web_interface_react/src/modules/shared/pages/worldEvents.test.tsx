@@ -269,6 +269,8 @@ it("shows a date at the precision it was recorded with (a year is not '1 January
   expect(screen.getByText(/· 2022 ·/)).toBeTruthy();
   expect(screen.queryByText(/2022-01-01/)).toBeNull();
   expect(screen.getByText(/· 2026-06 – 2026-08 ·/)).toBeTruthy();
+});
+
 it("shows a single event for ?id= and lets the reader return to the whole list", async () => {
   respond({ "/world_events": { total: 1, events: [election] } });
   open("/world-events?id=1&q=Knesetu");
