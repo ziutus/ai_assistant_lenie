@@ -46,10 +46,19 @@ export const errorText = (reason: any): string => {
   return reason?.message || "nieznany błąd";
 };
 
-export const formatDates = (event: Pick<WorldEvent, "event_date" | "event_date_end" | "is_ongoing">): string => {
+/** A date at the precision it was recorded with: "2022" for a year, "2026-06" for a month (never "2022-01-01"). */
+export const formatPrecise = (date: string, precision?: string | null): string => {
+  if (precision === "year") return date.slice(0, 4);
+  if (precision === "month") return date.slice(0, 7);
+  return date;
+};
+
+export const formatDates = (event: Pick<WorldEvent, "event_date" | "event_date_end" | "is_ongoing"> &
+  Partial<Pick<WorldEvent, "date_precision" | "end_date_precision">>): string => {
   if (!event.event_date) return "bez daty";
-  if (event.event_date_end) return `${event.event_date} – ${event.event_date_end}`;
-  return event.is_ongoing ? `${event.event_date} – trwa` : event.event_date;
+  const start = formatPrecise(event.event_date, event.date_precision);
+  if (event.event_date_end) return `${start} – ${formatPrecise(event.event_date_end, event.end_date_precision)}`;
+  return event.is_ongoing ? `${start} – trwa` : start;
 };
 
 /** A cited document opens at the chapter that holds the quote: in the reader (`/read/:id?chapter=N`, its own

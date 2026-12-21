@@ -259,6 +259,18 @@ it("shows the family on the card and filters the registry to a series' editions"
     ...H, params: { parent: "30", limit: 25, offset: 0 } }));
 });
 
+it("shows a date at the precision it was recorded with (a year is not '1 January')", async () => {
+  const yearOnly = { ...outage, id: 5, title: "Wybory prezydenckie", event_date: "2022-01-01", date_precision: "year" };
+  const monthOnly = { ...outage, id: 6, title: "Wyrok sądu", event_date: "2026-06-01", date_precision: "month",
+    event_date_end: "2026-08-01", end_date_precision: "month" };
+  respond({ "/world_events": { total: 2, events: [yearOnly, monthOnly] } });
+  open();
+  await screen.findByText("Wybory prezydenckie");
+  expect(screen.getByText(/· 2022 ·/)).toBeTruthy();
+  expect(screen.queryByText(/2022-01-01/)).toBeNull();
+  expect(screen.getByText(/· 2026-06 – 2026-08 ·/)).toBeTruthy();
+});
+
 it("shows a single event for ?id= and lets the reader return to the whole list", async () => {
   respond({ "/world_events": { total: 1, events: [election] } });
   open("/world-events?id=1&q=Knesetu");
