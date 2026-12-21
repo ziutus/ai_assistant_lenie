@@ -435,6 +435,13 @@ COMPARISON_RULE = """Data z porównania ("na wzór kryzysu 2008 roku", "jak w 19
 przywołanego wydarzenia, a nie do opisywanego: nie przypisuj jej do opisywanego wydarzenia. Jeśli opisywane wydarzenie
 nie ma w tekście własnej daty, pomiń je."""
 
+# Doc 11351 ("Senat pozbawił Sarę Duterte urzędu ... drogę do prezydentury w wyborach w 2028 roku"): the only date in the
+# sentence was the year of the elections the decision closes off, so the verdict landed in 2028, after the publication.
+FUTURE_TARGET_RULE = """Data przyszłego celu, planu lub skutku ("zamknął drogę do wyborów w 2028 roku", "zakaz
+obowiązuje do 2030 roku", "plan na 2035 rok") nie jest datą opisanego zdarzenia: zdarzenie już się stało albo trwa, a ta
+data mówi tylko, czego dotyczy. Nie przypisuj jej do tego zdarzenia. Jeśli tekst nie podaje innej daty zdarzenia,
+pomiń je. Zapowiedź lub prognozę wprost ("w 2030 roku Chiny zaatakują") zapisz jak zwykle, z jej datą."""
+
 # The same check in code, narrow on purpose: comparison phrases that lead to the date, and a bare "jak" only when the
 # date closes the clause - "po tym jak w 2014 roku Rosja zajęła Krym" and "jak w 2014 roku, kiedy ..." are events.
 _COMPARISON_BEFORE_DATE_RE = re.compile(
@@ -552,7 +559,9 @@ którym tekst przypisuje datę albo okres. {outside_knowledge}
 
 {PUBLICATION_RULE}
 
-{COMPARISON_RULE}{knowledge_block}
+{COMPARISON_RULE}
+
+{FUTURE_TARGET_RULE}{knowledge_block}
 {hints}
 {reference}
 
