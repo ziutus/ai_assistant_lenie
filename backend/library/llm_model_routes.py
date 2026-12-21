@@ -1,6 +1,6 @@
 """REST for the database-backed model allowlist (ADR-032); writes need a service key.
 
-A retired model disappears from every picker (``PATCH {"status": "retired"}``), a new one is offered
+A retired or suspended model (temporary, needs ``suspended_reason``) disappears from every picker (``PATCH {"status": "retired"}``), a new one is offered
 after ``POST``; both take effect within the store's cache TTL, without a deploy.
 """
 
@@ -18,7 +18,7 @@ from library.llm_model_store import check_model, invalidate_cache
 bp = Blueprint("llm_models", __name__)
 
 _PATCHABLE = ("label", "external", "verified", "status", "retires_on", "note", "context_length",
-              "max_output_tokens")
+              "max_output_tokens", "suspended_reason")
 
 
 def _require_service() -> None:
@@ -77,6 +77,7 @@ def add_model():
         external=data.get("external"), verified=data.get("verified", False),
         status=data.get("status", "active"), retires_on=data.get("retires_on"), note=data.get("note"),
         context_length=data.get("context_length"), max_output_tokens=data.get("max_output_tokens"),
+        suspended_reason=data.get("suspended_reason"),
     )
     if problem:
         return _error(problem, 400)
@@ -87,6 +88,8 @@ def add_model():
     model.added_on = datetime.date.today()
     if values["status"] == "retired":
         model.retired_on = datetime.date.today()
+    elif values["status"] == "suspended":
+        model.suspended_at = datetime.date.today()
     try:
         session.add(model)
         session.commit()
@@ -122,6 +125,10 @@ def patch_model(model_pk: int):
             model.retired_on = None
         elif model.status != "retired":
             model.retired_on = datetime.date.today()
+        if values["status"] != "suspended":
+            model.suspended_at = None
+        elif model.status != "suspended":
+            model.suspended_at = datetime.date.today()
         for key in _PATCHABLE:
             setattr(model, key, values[key])
         model.updated_at = datetime.datetime.now()

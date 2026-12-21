@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AuthorizationContext } from "../context/authorizationContext";
 import LlmModels, { ModelCatalogWarning } from "./llmModels";
 
-vi.mock("axios", () => ({ default: { get: vi.fn(), post: vi.fn() } }));
+vi.mock("axios", () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
 const auth = {};
 
 function show(component: React.ReactNode) {
@@ -49,6 +49,24 @@ it("lists withdrawn models apart from the allowlist, with both dates", async () 
   expect(offered.textContent).toContain("2026-12-20");
   expect(offered.textContent).not.toContain("old");
   expect(retired.textContent).toContain("2025-01-052026-11-19");
+});
+
+it("lists suspended models with the reason and resumes only the suspended ones", async () => {
+  vi.mocked(axios.patch).mockResolvedValue({ data: {} });
+  vi.mocked(axios.get).mockImplementation(async url => ({ data: String(url).endsWith("/alerts") ? { alerts: [] } : { models: [
+    { id: 1, model_id: "current", provider: "openrouter", status: "active", retires_on: null },
+    { id: 2, model_id: "paused", provider: "openrouter", status: "suspended", retires_on: null,
+      suspended_at: "2026-12-21", suspended_reason: "Puste odpowiedzi" },
+    { id: 3, model_id: "old", provider: "cloudferro", status: "retired", retires_on: null, retired_on: "2026-11-19" },
+  ] } }));
+  show(<LlmModels />);
+  await screen.findByText("Puste odpowiedzi");
+  expect(screen.getAllByRole("table")[0].textContent).not.toContain("paused");
+  fireEvent.click(screen.getByRole("button", { name: "Wznów" }));
+  await waitFor(() => expect(axios.patch).toHaveBeenCalledWith("http://api.test/llm_models/2", { status: "active" },
+    { headers: { "x-api-key": "test-key" } }));
+  expect(screen.queryByRole("button", { name: "Przywróć" })).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Wznów" })).toHaveLength(1);
 });
 
 it("links a visible shared warning to the model page", async () => {

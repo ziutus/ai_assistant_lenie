@@ -106,7 +106,7 @@ def check_catalogs(session):
                     setattr(row, field, value)
                 if row.deprecation_date:
                     for model in models:
-                        if model.status != "retired" and matches(provider, key, model.model_id):
+                        if model.status not in llm_model_store.HIDDEN_STATUSES and matches(provider, key, model.model_id):
                             model.retires_on = row.deprecation_date
                             model.status = "deprecated"
                             model.updated_at = now
@@ -152,7 +152,7 @@ def alerts(session):
     retiring = set()
     watched = watched_models()
     for model in models:
-        used = model.status != "retired" or model.model_id == default_models.DEFAULT_LLM_MODEL
+        used = model.status not in llm_model_store.HIDDEN_STATUSES or model.model_id == default_models.DEFAULT_LLM_MODEL
         if not used:
             continue
         found = next((row for row in rows if row.provider == model.provider

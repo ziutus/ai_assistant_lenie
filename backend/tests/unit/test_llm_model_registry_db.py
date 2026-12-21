@@ -27,6 +27,13 @@ def test_a_retired_model_disappears_from_every_picker(monkeypatch):
     assert not registry.is_selectable("openrouter/google/gemini-2.5-flash-lite", TASK)
 
 
+def test_a_suspended_model_disappears_from_every_picker(monkeypatch):
+    _use(monkeypatch, [ModelEntry("gpt-4o-mini", "GPT", "openai"),
+                       ModelEntry("openrouter/a/b", "AB", "openrouter", status="suspended", suspended_reason="x")])
+    assert _ids() == ["gpt-4o-mini"]
+    assert not registry.is_selectable("openrouter/a/b", TASK)
+
+
 def test_a_deprecated_model_is_still_offered_with_its_retirement_date(monkeypatch):
     _use(monkeypatch, [ModelEntry("gpt-4o-mini", "GPT", "openai", status="deprecated", retires_on=datetime.date(2027, 3, 1))])
     (item,) = registry._base_models(TASK)
