@@ -185,9 +185,8 @@ say so. Report in Polish:
 - a table: n -> event `#id` (nowe / dopięte jako źródło), title, kind, countries, persons;
 - what was dropped and why, what was already in the registry;
 - open questions (unsure duplicates, inferred countries the user may want to drop);
-- the link `http://192.168.200.7:3000/world-events?q=<title>` for review (once the registry accepts `?id=<id>`,
-  use that instead - a title is a fragile address), and a reminder that the events are
-  `proposed` until confirmed.
+- one link per event, `http://192.168.200.7:3000/world-events?id=<id>` (a single-event view; never `?q=<title>`,
+  a title is a fragile address), and a reminder that the events are `proposed` until confirmed.
 
 If the user later wants a title, kind or date changed, use `PATCH /geo_events/<id>` with `expected_version` from
 the last read (a 409 means somebody changed it - re-read and retry).

@@ -733,10 +733,13 @@ def list_events(
     year_to: str | None = None,
     parent_id: int | None = None,
     series: bool | None = None,
+    event_id: int | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[GeoEvent], int]:
     query = select(GeoEvent)
+    if event_id is not None:
+        query = query.where(GeoEvent.id == event_id)
     if status:
         if status not in STATUSES:
             raise GeopoliticsError("invalid status")

@@ -38,6 +38,7 @@ const WorldEvents = () => {
   const country = params.get("country") ?? "";
   const status = params.get("status") ?? "";
   const parent = params.get("parent") ?? "";
+  const eventId = params.get("id") ?? "";
   const yearFrom = params.get("year_from") ?? "";
   const yearTo = params.get("year_to") ?? "";
   const requestedSize = Number(params.get("page_size") ?? DEFAULT_PAGE_SIZE);
@@ -94,7 +95,7 @@ const WorldEvents = () => {
       ? axios.get(`${apiUrl}/world_events`, { headers, params: {
         ...(q && { q }), ...(kind && { kind }), ...(withCountries && { with_countries: withCountries }),
         ...(country && { country }), ...(status && { status }), ...(yearFrom && { year_from: yearFrom }),
-        ...(yearTo && { year_to: yearTo }), ...(parent && { parent }), ...paging,
+        ...(yearTo && { year_to: yearTo }), ...(parent && { parent }), ...(eventId && { id: eventId }), ...paging,
       } })
       : axios.get(`${apiUrl}/world_events/unlinked`, { headers, params: { ...(q && { q }), ...paging } });
     request
@@ -106,7 +107,7 @@ const WorldEvents = () => {
       .catch((reason) => { if (!cancelled) setError(`Nie udało się pobrać danych: ${errorText(reason)}`); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [apiUrl, headers, tab, q, kind, withCountries, country, status, yearFrom, yearTo, parent, page, pageSize, reload]);
+  }, [apiUrl, headers, tab, q, kind, withCountries, country, status, yearFrom, yearTo, parent, eventId, page, pageSize, reload]);
 
   const addCountry = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -272,6 +273,10 @@ const WorldEvents = () => {
               <div><button type="submit" className="button">Dodaj</button> <span style={{ color: "#64748b", fontSize: "0.85em" }}>Uczestników (kraje, organizacje, osoby) dodasz na karcie wydarzenia.</span></div>
             </form>
           </details>
+          {eventId && <p style={{ color: "#667" }}>
+            Pokazuję jedno wydarzenie (#{eventId}).{" "}
+            <button type="button" className="button" onClick={() => update({ id: null, page: null })}>Pokaż wszystkie</button>
+          </p>}
           {parent && <p style={{ color: "#667" }}>
             Pokazuję edycje i etapy{series.find((s) => String(s.id) === parent) ? ` cyklu „${series.find((s) => String(s.id) === parent)!.title}”` : ` wydarzenia #${parent}`}.{" "}
             <button type="button" className="button" onClick={() => update({ parent: null, page: null })}>Pokaż wszystkie</button>

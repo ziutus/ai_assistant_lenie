@@ -258,3 +258,15 @@ it("shows the family on the card and filters the registry to a series' editions"
   await waitFor(() => expect(axios.get).toHaveBeenCalledWith("/world_events", {
     ...H, params: { parent: "30", limit: 25, offset: 0 } }));
 });
+
+it("shows a single event for ?id= and lets the reader return to the whole list", async () => {
+  respond({ "/world_events": { total: 1, events: [election] } });
+  open("/world-events?id=1&q=Knesetu");
+  expect(await screen.findByText(/Pokazuję jedno wydarzenie \(#1\)/)).toBeTruthy();
+  await waitFor(() => expect(axios.get).toHaveBeenCalledWith("/world_events", {
+    ...H, params: { q: "Knesetu", id: "1", limit: 25, offset: 0 } }));
+  fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie" }));
+  await waitFor(() => expect(axios.get).toHaveBeenLastCalledWith("/world_events", {
+    ...H, params: { q: "Knesetu", limit: 25, offset: 0 } }));
+  expect(screen.queryByText(/Pokazuję jedno wydarzenie/)).toBeNull();
+});

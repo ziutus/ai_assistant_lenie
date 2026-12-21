@@ -76,6 +76,7 @@ def world_events_index(
     year_to: str | None = None,
     parent_id: int | None = None,
     series: bool | None = None,
+    event_id: int | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[dict], int]:
@@ -91,6 +92,7 @@ def world_events_index(
         year_to=year_to,
         parent_id=parent_id,
         series=series,
+        event_id=event_id,
         limit=limit,
         offset=offset,
     )
