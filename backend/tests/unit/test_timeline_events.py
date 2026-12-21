@@ -671,3 +671,32 @@ def test_numeric_date_written_in_the_quote_is_kept():
     )
 
     assert events[0]["event_date"] == datetime.date(2026, 3, 2)
+
+
+def test_year_from_ingestion_date_is_not_called_a_publication_date():
+    """Doc 11354 had no published_on: the year came from the ingestion day, and the note said "publikacji"."""
+    quote = "do pierwszego zdarzenia miało dojść 17 października w Hammersmith"
+    candidate = {"date_text": "17 października", "description": "Zgłoszenie gwałtu.", "quote": quote}
+    events, _ = timeline_events.validate_fragment_events(
+        [candidate], quote, 0, reference_date=datetime.date(2026, 12, 21),
+        reference_source=timeline_events.REFERENCE_INGESTED,
+    )
+    assert events[0]["event_date"] == datetime.date(2026, 10, 17)
+    assert events[0]["description"].endswith(timeline_events.YEAR_FROM_INGESTION_NOTE)
+    assert "publikacji" not in events[0]["description"].split(". ", 1)[-1].replace("brak daty publikacji", "")
+
+    events, _ = timeline_events.validate_fragment_events(
+        [candidate], quote, 0, reference_date=datetime.date(2026, 12, 21),
+    )
+    assert events[0]["description"].endswith(timeline_events.YEAR_FROM_REFERENCE_NOTE)
+
+
+def test_reference_source_follows_published_on():
+    from types import SimpleNamespace
+
+    assert timeline_events.event_reference_source(SimpleNamespace(published_on=datetime.date(2026, 12, 20))) == "published"
+    assert timeline_events.event_reference_source(SimpleNamespace(published_on=None)) == "ingested"
+    prompt = timeline_events._timeline_prompt(
+        "x", None, datetime.date(2026, 12, 21), False, timeline_events.REFERENCE_INGESTED,
+    )
+    assert "data dodania dokumentu do bazy" in prompt

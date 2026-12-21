@@ -506,6 +506,12 @@ odbyło, pomiń je. Pola "description" i "quote" opisują to, co mówi tekst; wi
 
 YEAR_FROM_REFERENCE_NOTE = " (rok ustalony z daty publikacji dokumentu, nie podany w tekście)"
 DATE_FROM_REFERENCE_NOTE = " (data ustalona z daty publikacji dokumentu, nie podana w tekście)"
+# A document without ``published_on`` falls back to the day it was ingested (``event_reference_date``); the note must
+# not claim a publication date then, because the ingestion day can lie far after the real publication.
+YEAR_FROM_INGESTION_NOTE = " (rok ustalony z daty dodania dokumentu do bazy, brak daty publikacji; nie podany w tekście)"
+DATE_FROM_INGESTION_NOTE = " (data ustalona z daty dodania dokumentu do bazy, brak daty publikacji; nie podana w tekście)"
+REFERENCE_PUBLISHED = "published"
+REFERENCE_INGESTED = "ingested"
 KNOWLEDGE_YEAR_NOTE =" (rok ustalony przez model z jego wiedzy, nie odczytany z tekstu)"
 _KNOWLEDGE_MIN_YEAR = 500
 _KNOWLEDGE_MAX_YEAR = 2100
@@ -530,6 +536,7 @@ def _timeline_prompt(
     temporal_hints: list[dict] | None = None,
     reference_date: datetime.date | None = None,
     knowledge: bool = False,
+    reference_source: str = REFERENCE_PUBLISHED,
 ) -> str:
     hints = ""
     if temporal_hints:
@@ -544,7 +551,7 @@ Traktuj je wyłącznie jako wskazówki do sprawdzenia. Nie każda wzmianka musi
 opisywać wydarzenie i NER może się mylić.
 """
     reference = (
-        f"\nDatą odniesienia jest data publikacji dokumentu: {reference_date.isoformat()}. "
+        f"\nDatą odniesienia jest {'data dodania dokumentu do bazy (brak daty publikacji)' if reference_source == REFERENCE_INGESTED else 'data publikacji dokumentu'}: {reference_date.isoformat()}. "
         "Użyj jej tylko do interpretacji zapisów bez roku; zachowaj oryginalny zapis w date_text.\n"
         if reference_date else ""
     )
@@ -587,13 +594,14 @@ def extract_fragment_events(
     temporal_hints: list[dict] | None = None,
     reference_date: datetime.date | None = None,
     knowledge: bool = False,
+    reference_source: str = REFERENCE_PUBLISHED,
 ) -> tuple[list[dict], dict]:
     """Make one LLM call and retain only grounded events with normalizable dates.
 
     ``knowledge`` lets the model supply the year of a historical event the text only names (see ``KNOWLEDGE_RULE``).
     """
     response = ai_ask(
-        _timeline_prompt(fragment, temporal_hints, reference_date, knowledge),
+        _timeline_prompt(fragment, temporal_hints, reference_date, knowledge, reference_source),
         model=model, temperature=0.1, max_token_count=4000,
         operation="timeline_event_extraction",
         document_id=document_id,
@@ -601,6 +609,7 @@ def extract_fragment_events(
     candidates, invalid_json = _parse_events_response(response.response_text)
     events, report = validate_fragment_events(
         candidates, fragment, chapter_position, reference_date=reference_date, knowledge=knowledge,
+        reference_source=reference_source,
     )
     return events, {
         **report,
@@ -626,6 +635,7 @@ def _is_ungrounded_numeric_date(date_text: str, quote: str) -> bool:
 def validate_fragment_events(
     candidates: list[dict], fragment: str, chapter_position: int | None, *,
     reference_date: datetime.date | None = None, knowledge: bool = False,
+    reference_source: str = REFERENCE_PUBLISHED,
 ) -> tuple[list[dict], dict]:
     """Use the same grounding and date validation for every timeline prompt."""
     events: list[dict] = []
@@ -669,7 +679,11 @@ def validate_fragment_events(
             continue
         if normalized_date["date_precision"] in ("day", "month") and not re.search(r"\d{4}", date_text):
             stated = re.search(rf"\d|\b(?:{_MONTH_PATTERN})\b", unidecode(date_text).casefold())
-            description += YEAR_FROM_REFERENCE_NOTE if stated else DATE_FROM_REFERENCE_NOTE
+            ingested = reference_source == REFERENCE_INGESTED
+            if stated:
+                description += YEAR_FROM_INGESTION_NOTE if ingested else YEAR_FROM_REFERENCE_NOTE
+            else:
+                description += DATE_FROM_INGESTION_NOTE if ingested else DATE_FROM_REFERENCE_NOTE
         events.append({
             "chapter_position": chapter_position,
             "date_text": date_text,
@@ -748,6 +762,7 @@ def extract_document_events(
     publication_sources: list[dict] = []
     chapter_reports: list[dict] = []
     reference_date = event_reference_date(doc)
+    reference_source = event_reference_source(doc)
     for chapter in _chapters_for_document(doc, chapter_position, editor_numbering=editor_numbering):
         chapter_events: list[dict] = []
         fragment_reports: list[dict] = []
@@ -756,6 +771,7 @@ def extract_document_events(
             extracted, report = extract_fragment_events(
                 fragment, chapter["position"], selected_model, document_id=getattr(doc, "id", None),
                 temporal_hints=temporal_hints, reference_date=reference_date, knowledge=knowledge,
+                reference_source=reference_source,
             )
             chapter_events.extend(extracted)
             publication_sources.extend(report.get("sources", []))
@@ -784,6 +800,11 @@ def event_reference_date(doc) -> datetime.date | None:
     return getattr(doc, "published_on", None) or (
         ingested_at.date() if isinstance(ingested_at, datetime.datetime) else ingested_at
     )
+
+
+def event_reference_source(doc) -> str:
+    """``published`` when the reference date is the document's publication date, else ``ingested``."""
+    return REFERENCE_PUBLISHED if getattr(doc, "published_on", None) else REFERENCE_INGESTED
 
 
 def load_temporal_candidates(session, doc) -> list:

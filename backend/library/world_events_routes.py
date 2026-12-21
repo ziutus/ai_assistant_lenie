@@ -12,6 +12,9 @@ Endpoints (x-api-key required via the global before_request; writes are blocked 
   POST /world_events/mentions/unlink                 — {name, event_id, document_id?}
   POST /world_events/from_mention                    — {name, kind?, event_date?, description?}: create + link
   POST /document_events/<id>/to_world_event          — {event_id?, title?, kind?}: timeline entry -> event / source
+  POST /document_events/<id>/suggest_participants    — {model?}: LLM proposal of kind, title, countries and roles (stores nothing)
+  GET/PUT /world_events/participants/model           — models offered for it (with prices) and the household default
+  GET  /document_events/<id>/country_suggestions     — countries named in the entry / most mentioned in its document
   POST /document_events/<id>/ignore                  — {ignored?: true}: dismiss a proposal that is no event (false
                                                        restores it); a re-detection keeps it hidden
   POST /document_events/<id>/review                  — {requested?, comment?}: mark / unmark for a fix
@@ -39,6 +42,7 @@ from library.world_events_service import (
     link_mentions,
     promote_document_event,
     reject_suggestion,
+    suggest_countries,
     unlink_mentions,
     unlinked_mentions,
     world_events_index,
@@ -375,6 +379,70 @@ def timeline_entry_to_event(document_event_id: int):
         return _error(exc)
     session.refresh(event)
     return jsonify({"status": "success", "created": created, "event": event_to_dict(event)}), 201 if created else 200
+
+
+@bp.route("/document_events/<int:document_event_id>/country_suggestions", methods=["GET"])
+def timeline_entry_country_suggestions(document_event_id: int):
+    session = get_scoped_session()
+    try:
+        return jsonify({"status": "success", **suggest_countries(session, document_event_id)}), 200
+    except GeopoliticsError as exc:
+        return _error(exc)
+
+
+@bp.route("/document_events/<int:document_event_id>/suggest_participants", methods=["POST"])
+def timeline_entry_suggest_participants(document_event_id: int):
+    from library.event_participants_suggest import TASK, suggest_participants
+    from library.llm_model_registry import is_selectable
+
+    session = get_scoped_session()
+    data = request.get_json(silent=True) or {}
+    model = data.get("model")
+    if model is not None and (not isinstance(model, str) or not is_selectable(model, TASK)):
+        return jsonify({"status": "error", "message": "Model is not available"}), 400
+    try:
+        result = suggest_participants(session, document_event_id, model=model)
+        session.commit()  # the usage row of the call
+    except GeopoliticsError as exc:
+        session.rollback()
+        return _error(exc)
+    except Exception:  # noqa: BLE001 - provider failures must not leak details
+        session.rollback()
+        logger.exception("suggest_participants failed for %s", document_event_id)
+        return jsonify({"status": "error", "message": "Nie udało się uzyskać propozycji od modelu"}), 502
+    return jsonify({"status": "success", **result}), 200
+
+
+@bp.route("/world_events/participants/model", methods=["GET"])
+def get_participants_model():
+    from library import app_settings
+    from library.event_participants_suggest import SETTING_KEY, TASK, default_model
+    from library.llm_model_registry import selectable_models
+
+    session = get_scoped_session()
+    return jsonify({
+        "status": "success",
+        "default_model": default_model(session),
+        "saved": isinstance(app_settings.get_setting(session, SETTING_KEY), str),
+        "models": selectable_models(TASK),
+    })
+
+
+@bp.route("/world_events/participants/model", methods=["PUT"])
+def put_participants_model():
+    from library import app_settings
+    from library.event_participants_suggest import SETTING_KEY, TASK, default_model
+    from library.llm_model_registry import is_selectable
+
+    body = request.get_json(silent=True) or {}
+    if "model" not in body:
+        return jsonify({"status": "error", "message": "model is required"}), 400
+    model = body["model"]
+    if model is not None and (not isinstance(model, str) or not is_selectable(model, TASK)):
+        return jsonify({"status": "error", "message": "Model is not available"}), 400
+    session = get_scoped_session()
+    app_settings.set_setting(session, SETTING_KEY, model)
+    return jsonify({"status": "success", "default_model": default_model(session), "saved": model is not None})
 
 
 @bp.route("/document_events/<int:document_event_id>/ignore", methods=["POST"])

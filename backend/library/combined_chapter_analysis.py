@@ -106,12 +106,12 @@ def _object_list(payload, key):
 _MAX_REJECTED_SAMPLES = 5
 
 
-def _rejected_events(candidates, fragment, position, reference):
+def _rejected_events(candidates, fragment, position, reference, reference_source=timeline_events.REFERENCE_PUBLISHED):
     """Why the validator dropped each candidate, so a failed chapter can be diagnosed without the raw answer."""
     rejected = []
     for candidate in candidates:
         _, report = timeline_events.validate_fragment_events(
-            [candidate], fragment, position, reference_date=reference,
+            [candidate], fragment, position, reference_date=reference, reference_source=reference_source,
         )
         if report["rejected_without_quote"]:
             why = "cytatu nie ma w tekście lub brak opisu"
@@ -138,6 +138,7 @@ def analyse_chapter(session, doc, position: int, model: str, *, user_id: int | N
     geography = geo.detection_summary(doc.id, model, f"combined-v2/{template.label}")
     hints = timeline_events.load_temporal_candidates(session, doc)
     reference = timeline_events.event_reference_date(doc)
+    reference_source = timeline_events.event_reference_source(doc)
     incomplete = set()
     issues = []
     event_rejections = []
@@ -190,9 +191,9 @@ def analyse_chapter(session, doc, position: int, model: str, *, user_id: int | N
             broken("events", "events")
         else:
             events, report = timeline_events.validate_fragment_events(
-                raw_events, fragment, position, reference_date=reference,
+                raw_events, fragment, position, reference_date=reference, reference_source=reference_source,
             )
-            rejected = _rejected_events(raw_events, fragment, position, reference)
+            rejected = _rejected_events(raw_events, fragment, position, reference, reference_source)
             if rejected:
                 event_rejections.append((number, usage_log_id, rejected))
             timeline["events"].extend(events)

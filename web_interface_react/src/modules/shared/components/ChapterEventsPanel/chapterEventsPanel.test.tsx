@@ -333,3 +333,71 @@ it("exports the detect button for hosts that keep it among their own buttons", (
   fireEvent.click(screen.getByRole("button", { name: "🔎 Wykryj wydarzenia" }));
   expect(onClick).toHaveBeenCalledTimes(1);
 });
+
+it("fills the promote form from the model's proposal and sends it only after Dodaj", async () => {
+  mockGets([]);
+  const baseGet = mocked.get.getMockImplementation()!;
+  mocked.get.mockImplementation(async (url: string, ...rest: unknown[]) => {
+    if (url.endsWith("/world_events/participants/model")) {
+      return { data: { default_model: "m-cheap", models: [{ id: "m-cheap", label: "Tani model" }] } };
+    }
+    if (url.endsWith("/country_suggestions")) return { data: { in_entry: [], in_document: [] } };
+    return (baseGet as (u: string, ...r: unknown[]) => Promise<unknown>)(url, ...rest);
+  });
+  mocked.post.mockImplementation(async (url: string) => {
+    if (url.endsWith("/suggest_participants")) {
+      return {
+        data: {
+          proposal: {
+            title: "Nord Stream 2 wybuchł", kind: "market", no_entities: false,
+            participants: [{ ref: "polska", role: "actor", label: "Polska" }],
+          },
+          rejected: { unknown_country: 1 },
+          usage: { llm_cost_amount: "0.0001", llm_cost_currency: "USD" },
+        },
+      };
+    }
+    return { data: { created: true, event: { id: 9, title: "Nord Stream 2 wybuchł" } } };
+  });
+  await renderOpen();
+
+  fireEvent.click(await screen.findByRole("button", { name: /Zaproponuj \(LLM\)/ }));
+
+  await waitFor(() => expect(screen.getByLabelText("Wybrani uczestnicy").textContent).toContain("Polska"));
+  expect((screen.getByLabelText(/Tytuł wydarzenia/) as HTMLInputElement).value).toBe("Nord Stream 2 wybuchł");
+  expect(mocked.post).toHaveBeenCalledWith(
+    "http://api/document_events/77/suggest_participants", { model: "m-cheap" }, expect.anything(),
+  );
+  expect(screen.getByRole("status").textContent).toContain("Odrzucono 1");
+  expect(mocked.post).toHaveBeenCalledTimes(1); // nothing is promoted before "Dodaj"
+
+  fireEvent.click(screen.getByRole("button", { name: "Dodaj do rejestru" }));
+  await waitFor(() => expect(mocked.post).toHaveBeenCalledTimes(2));
+  expect(mocked.post.mock.calls[1][1]).toEqual({
+    title: "Nord Stream 2 wybuchł", kind: "market", participants: [{ type: "country", ref: "polska", role: "actor" }],
+  });
+});
+
+it("offers the countries of the entry and the document as buttons, selects none, and keeps the manual row folded after a proposal", async () => {
+  mockGets([]);
+  const baseGet = mocked.get.getMockImplementation()!;
+  mocked.get.mockImplementation(async (url: string, ...rest: unknown[]) => {
+    if (url.endsWith("/country_suggestions")) {
+      return { data: { in_entry: [{ slug: "arabia-saudyjska", name: "Arabia Saudyjska" }], in_document: [{ slug: "wielka-brytania", name: "Wielka Brytania", mentions: 10 }] } };
+    }
+    return (baseGet as (u: string, ...r: unknown[]) => Promise<unknown>)(url, ...rest);
+  });
+  await renderOpen();
+
+  const group = await screen.findByLabelText("Podpowiedziane kraje");
+  expect(group.textContent).toContain("Arabia Saudyjska");
+  expect(group.textContent).toContain("Wielka Brytania");
+  expect(screen.queryByLabelText("Wybrani uczestnicy")).toBeNull(); // nothing pre-selected
+  expect(screen.getByLabelText("Typ uczestnika")).toBeTruthy(); // no participants yet: manual row is open
+
+  fireEvent.click(screen.getByRole("button", { name: "+ Arabia Saudyjska" }));
+  expect(screen.getByLabelText("Wybrani uczestnicy").textContent).toContain("Arabia Saudyjska");
+  expect(screen.queryByLabelText("Typ uczestnika")).toBeNull(); // folded once something is selected
+  fireEvent.click(screen.getByRole("button", { name: /Dodaj kolejny kraj/ }));
+  expect(screen.getByLabelText("Typ uczestnika")).toBeTruthy();
+});

@@ -436,3 +436,33 @@ def promote_document_event(
         source=source,
         user_id=user_id,
     )
+
+
+def suggest_countries(session, document_event_id: int, *, document_limit: int = 5) -> dict:
+    """Countries a timeline entry probably concerns, so the reviewer confirms instead of searching a list.
+
+    ``in_entry``: countries named in the entry itself (quote, description, date text) - the strong signal.
+    ``in_document``: the countries most mentioned in the whole document (by count, at most ``document_limit``),
+    without those already in ``in_entry`` - a weaker hint, e.g. "komendant policji w Oslo" names no country but the
+    document talks about Norway. Nothing is stored; the reader picks.
+    """
+    from library.country_gazetteer import count_country_mentions, detect_countries
+    from library.entity_text import document_ner_text
+    from library.db.models import Document
+
+    row = session.get(DocumentEvent, document_event_id)
+    if row is None:
+        raise GeopoliticsError("Timeline entry not found", 404)
+    entry_text = " ".join(filter(None, (row.anchor_quote, row.description, row.date_text)))
+    in_entry = [{"slug": c.slug, "name": c.name_pl} for c in detect_countries(entry_text)]
+    seen = {c["slug"] for c in in_entry}
+    in_document: list[dict] = []
+    doc = session.get(Document, row.document_id)
+    if doc is not None:
+        for entry, count in count_country_mentions(document_ner_text(doc)):
+            if entry.slug in seen:
+                continue
+            in_document.append({"slug": entry.slug, "name": entry.name_pl, "mentions": count})
+            if len(in_document) >= document_limit:
+                break
+    return {"in_entry": in_entry, "in_document": in_document}

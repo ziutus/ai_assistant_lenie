@@ -8,6 +8,7 @@ import EventReviewControls from "./eventReviewControls";
 import { SOURCE_ROLES, SOURCE_TYPES } from "../ChapterSourcesPanel/sourceOptions";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 import { countryLabel, type CountryRef } from "../../utils/countryDisplay";
+import { modelOptionText, isModelUnavailable, type ModelOption } from "../../utils/modelDetails";
 
 interface RegistryRef { id: number; title: string }
 
@@ -75,8 +76,23 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
     { type: "country", ref: "", role: "location" },
   );
   const [withoutEntities, setWithoutEntities] = React.useState(false);
+  const [documentCountries, setDocumentCountries] = React.useState<{ slug: string; name: string; mentions?: number }[]>([]);
+  const [showManual, setShowManual] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);
+  const [llmModels, setLlmModels] = React.useState<ModelOption[]>([]);
+  const [llmModel, setLlmModel] = React.useState("");
+  const [proposing, setProposing] = React.useState(false);
+  const [proposalNote, setProposalNote] = React.useState("");
+
+  React.useEffect(() => {
+    axios.get<{ default_model: string | null; models: ModelOption[] }>(
+      `${apiUrl}/world_events/participants/model`, { headers },
+    ).then(({ data }) => {
+      setLlmModels(data.models ?? []);
+      setLlmModel(data.default_model ?? "");
+    }).catch(() => setLlmModels([]));
+  }, [apiUrl, headers]);
 
   React.useEffect(() => {
     axios.get<{ kinds: Kind[] }>(`${apiUrl}/geo_event_kinds`, { headers })
@@ -90,6 +106,63 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
       .catch(() => setRoles([]));
   }, [apiUrl, headers]);
 
+  // Countries named in the entry, then the most mentioned ones of the document, are offered as one-click buttons;
+  // nothing is selected or saved before the reviewer clicks. Nothing is saved before "Dodaj".
+  React.useEffect(() => {
+    if (event.id == null) return;
+    axios.get<{ in_entry: { slug: string; name: string }[]; in_document: { slug: string; name: string; mentions: number }[] }>(
+      `${apiUrl}/document_events/${event.id}/country_suggestions`, { headers },
+    ).then(({ data }) => {
+      // Hints only (the role of a country is the model's or the reviewer's call): countries named in the entry first.
+      setDocumentCountries([...(data.in_entry ?? []), ...(data.in_document ?? [])]);
+    }).catch(() => setDocumentCountries([]));
+  }, [apiUrl, headers, event.id]);
+
+  // One short, cheap model call fills kind, title and countries with roles; the reviewer corrects and confirms.
+  const proposeWithModel = async () => {
+    if (event.id == null || proposing) return;
+    setProposing(true);
+    setError(null);
+    setProposalNote("");
+    const startedAt = Date.now();
+    try {
+      const { data } = await axios.post<{
+        proposal: { title: string | null; kind: string | null; no_entities: boolean;
+          participants: { ref: string; role: string; label: string }[] } | null;
+        rejected: Record<string, number>;
+        usage?: { llm_cost_amount?: string | null; llm_cost_currency?: string | null };
+      }>(`${apiUrl}/document_events/${event.id}/suggest_participants`, llmModel ? { model: llmModel } : {}, { headers });
+      const proposal = data.proposal;
+      if (!proposal) {
+        setProposalNote("Model nie zwrócił użytecznej odpowiedzi.");
+        return;
+      }
+      if (proposal.title) setTitle(proposal.title);
+      if (proposal.kind) setKind(proposal.kind);
+      setParticipants(proposal.participants.map((p) => ({ type: "country" as const, ref: p.ref, role: p.role, label: p.label })));
+      setWithoutEntities(proposal.no_entities);
+      setShowManual(false);
+      void lookup(proposal.title ?? title);
+      const cost = data.usage?.llm_cost_amount;
+      const dropped = Object.values(data.rejected ?? {}).reduce((a, b) => a + b, 0);
+      setProposalNote(
+        `Propozycja modelu — sprawdź przed „Dodaj”. Rodzaj: ${proposal.kind ? (kinds.find((k) => k.code === proposal.kind)?.label ?? proposal.kind) : "model nie wybrał (zostaje bieżący)"}.${cost ? ` Koszt: ${cost} ${data.usage?.llm_cost_currency ?? ""}.` : ""}`
+        + (dropped > 0 ? ` Odrzucono ${dropped} niepoprawnych pozycji.` : ""),
+      );
+    } catch (err) {
+      setError(describeRequestError(err, "Propozycja uczestników wydarzenia", {
+        startedAt, context: { wpis: event.id },
+      }));
+    } finally {
+      setProposing(false);
+    }
+  };
+
+  const addSuggestedCountry = (slug: string, name: string) => {
+    if (participants.some((p) => p.type === "country" && p.ref === slug)) return;
+    setParticipants([...participants, { type: "country", ref: slug, role: "location", label: name }]);
+  };
+
   const addParticipant = () => {
     const raw = pick.ref.trim();
     if (!raw) return;
@@ -101,8 +174,8 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
     setPick({ ...pick, ref: "" });
   };
 
-  const lookup = async () => {
-    const name = title.trim();
+  const lookup = async (nameOverride?: string) => {
+    const name = (nameOverride ?? title).trim();
     if (!name) { setCandidates([]); return; }
     try {
       const { data } = await axios.get<{ candidates: Candidate[] }>(
@@ -163,6 +236,19 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
         </select>
       </label>
       {target === null && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", margin: "4px 0" }}>
+          <button type="button" disabled={proposing || event.id == null || !llmModel} onClick={() => void proposeWithModel()}>
+            {proposing ? "Model pracuje…" : "✨ Zaproponuj (LLM)"}
+          </button>
+          <select aria-label="Model propozycji" value={llmModel} onChange={(e) => setLlmModel(e.target.value)}>
+            {llmModels.map((m) => (
+              <option key={m.id} value={m.id} disabled={isModelUnavailable(m)}>{modelOptionText(m)}</option>
+            ))}
+          </select>
+          {proposalNote && <span role="status">{proposalNote}</span>}
+        </div>
+      )}
+      {target === null && (
         <fieldset style={{ margin: "4px 0 8px", border: "1px solid #e2e8f0" }}>
           <legend>Kogo i gdzie dotyczy wydarzenie</legend>
           {participants.length > 0 && (
@@ -176,7 +262,21 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
               ))}
             </ul>
           )}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {documentCountries.filter((c) => !participants.some((p) => p.type === "country" && p.ref === c.slug)).length > 0 && (
+            <div aria-label="Podpowiedziane kraje" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
+              <span>Podpowiedź krajów:</span>
+              {documentCountries
+                .filter((c) => !participants.some((p) => p.type === "country" && p.ref === c.slug))
+                .map((c) => (
+                  <button key={c.slug} type="button" title={c.mentions ? `${c.mentions} wzmianek w dokumencie` : "wymieniony we wpisie"}
+                    onClick={() => addSuggestedCountry(c.slug, c.name)}>+ {c.name}</button>
+                ))}
+            </div>
+          )}
+          {!(showManual || participants.length === 0) && (
+            <button type="button" onClick={() => setShowManual(true)}>+ Dodaj kolejny kraj, osobę lub organizację</button>
+          )}
+          {(showManual || participants.length === 0) && <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             <select aria-label="Typ uczestnika" value={pick.type}
               onChange={(e) => setPick({
                 type: e.target.value as PickedParticipant["type"], ref: "", role: e.target.value === "person" ? "subject" : "location",
@@ -199,7 +299,7 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
                 .map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
             </select>
             <button type="button" disabled={!pick.ref.trim()} onClick={addParticipant}>Dodaj uczestnika</button>
-          </div>
+          </div>}
           {participants.length === 0 && (
             <label style={{ display: "block", marginTop: 6 }}>
               <input type="checkbox" checked={withoutEntities} onChange={(e) => setWithoutEntities(e.target.checked)} />
