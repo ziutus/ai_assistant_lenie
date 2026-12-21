@@ -103,6 +103,9 @@ const Movie = ({ content = false }: { content?: boolean }) => {
           <FormButtons
             saveOnly={!content}
             saveLabel={content ? "Zapisz treść" : "Zapisz metadane"}
+            afterSaveButton={id && !content && <NextStageButton apiUrl={apiUrl} apiKey={apiKey} docId={id}
+              page="editor" editorPath={editorPath} disabled={isLoading || !documentLoaded}
+              saveBeforeContinue={formik.dirty ? beforeNavigate : undefined} />}
             message={message}
             errorDetails={errorDetails}
             formik={formik}

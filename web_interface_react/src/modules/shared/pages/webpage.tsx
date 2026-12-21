@@ -232,7 +232,12 @@ const Webpage = ({ content = false, documentType = "webpage" }: { content?: bool
           <FormButtons
             saveOnly={isArticle || !content}
             saveLabel={content ? "Zapisz treść" : "Zapisz metadane"}
-            afterSaveButton={id && isArticle && content && !contentLocked && <>
+            afterSaveButton={id && !content && (isArticle
+              ? <NextStageButton apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor" editorPath={editorPath}
+                  disabled={pageBusy || !documentLoaded} saveBeforeContinue={formik.dirty ? beforeNavigate : undefined} />
+              : <DocumentEditorSwitch editorPath={editorPath} content={false} dirty={formik.dirty}
+                  disabled={pageBusy || !documentLoaded} beforeNavigate={beforeNavigate} />)
+              || (id && isArticle && content && !contentLocked && <>
               <button type="button" className="button" style={{ marginRight: 15 }}
                 disabled={pageBusy || !documentLoaded || !markdown.trim()}
                 onClick={() => void approveMarkdown()}>
@@ -241,7 +246,7 @@ const Webpage = ({ content = false, documentType = "webpage" }: { content?: bool
               <NextStageButton key={id} apiUrl={apiUrl} apiKey={apiKey} docId={id} page="content" editorPath={editorPath}
                 refreshKey={refreshKey} disabled={pageBusy || !documentLoaded}
                 saveBeforeContinue={formik.dirty ? beforeNavigate : undefined} />
-            </>}
+            </>)}
             message={message}
             errorDetails={errorDetails}
             formik={formik}
