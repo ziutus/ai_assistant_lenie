@@ -32,6 +32,7 @@ from library.ner_channel_glossary import GlossaryEntry, apply_glossary, restore_
 from library.ner_client import NERServiceUnavailable, aggregate_entities_detailed, extract_entities, is_available
 from library.ner_normalization import normalize_ner_text, strip_content_markers, strip_markdown_emphasis
 from library.org_compound_names import merge_compound_org_names
+from library.org_generic_nouns import is_generic_group
 from library.organization_registry import (
     CONFIDENCE_CANONICAL_MATCHED,
     CONFIDENCE_CONTEXT_LLM_MATCHED,
@@ -1174,6 +1175,9 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     # The entity is kept (unlinked) so a reviewer can pick the meaning.
                     logger.info("Organization %r left unresolved in doc %s: ambiguous alias %r",
                                 name, document_id, ambiguous_form)
+                elif organization is None and is_generic_group(name, identity_variants(group)):
+                    # A bare common noun ("trybunał") names no one organization: never a registry row or alias.
+                    logger.info("Organization %r left unresolved in doc %s: generic noun", name, document_id)
                 elif organization is None:
                     organization, confidence = resolve_or_create(session, name, identity_variants(group))
                 canonical_name = organization.canonical_name if organization is not None else name

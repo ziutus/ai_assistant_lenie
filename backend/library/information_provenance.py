@@ -14,6 +14,7 @@ from library.db.models import (
     InformationSource,
     InformationSourceAlias,
 )
+from library.org_generic_nouns import is_generic_group
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +128,9 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
             ]
             organization_id = organization.get("organization_id")
         if not canonical_name:
+            continue
+        if organization_id is None and is_generic_group(canonical_name, variants):
+            # "trybunał" alone is no source: it would become a global alias of whichever tribunal came first.
             continue
         for sentence in sentences:
             match = next((

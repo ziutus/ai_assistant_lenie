@@ -601,6 +601,19 @@ def extract_fragment_events(
     }
 
 
+_COMPACT_NUMERIC_DATE_RE = re.compile(r"\s*[0-3]?\d[./-][01]?\d[.]?\s*")
+
+
+def _is_ungrounded_numeric_date(date_text: str, quote: str) -> bool:
+    """A bare ``d/m`` date (``2/3``, ``2.03``) that the event's own quote does not contain.
+
+    The model sometimes lifts a fraction from another sentence ("większość 2/3 głosów") as the event's date.
+    """
+    if not _COMPACT_NUMERIC_DATE_RE.fullmatch(date_text or ""):
+        return False
+    return date_text.strip().rstrip(".") not in (quote or "")
+
+
 def validate_fragment_events(
     candidates: list[dict], fragment: str, chapter_position: int | None, *,
     reference_date: datetime.date | None = None, knowledge: bool = False,
@@ -630,6 +643,10 @@ def validate_fragment_events(
         # In the knowledge mode a recalled event ("Monachium 38") is wanted as an entry of its own.
         if not knowledge and is_comparison_date(date_text, quote):
             rejected_comparison += 1
+            continue
+        if _is_ungrounded_numeric_date(date_text, quote):
+            # "2/3" taken from "większości 2/3" is a fraction, not 2 March: a bare d/m must stand in the quote.
+            rejected_date += 1
             continue
         normalized_date = normalize_date_text(date_text, reference_date)
         if normalized_date is None and knowledge:
