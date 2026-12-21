@@ -66,6 +66,12 @@ class TestAdd:
         invalidate.assert_called_once()
         assert "llm_pricing" in response.get_json()["warnings"][0]
 
+    def test_records_when_the_model_was_added(self, api):
+        client, session, _ = api
+        client.post("/llm_models", json=vertex())
+        added = session.add.call_args.args[0]
+        assert (added.added_on, added.retired_on) == (datetime.date.today(), None)
+
     def test_creates_a_model_with_its_token_limits(self, api):
         client, session, _ = api
         response = client.post("/llm_models", json=vertex(context_length=1048576, max_output_tokens=65536))
@@ -110,6 +116,18 @@ class TestPatch:
         response = client.patch("/llm_models/7", json={"status": "retired", "note": "Przestał działać"})
         assert response.status_code == 200 and model.status == "retired" and model.note == "Przestał działać"
         invalidate.assert_called_once()
+
+    def test_retiring_records_the_date_and_reactivating_clears_it(self, api):
+        client, session, _ = api
+        model = stored()
+        session.get.return_value = model
+        client.patch("/llm_models/7", json={"status": "retired"})
+        assert model.retired_on == datetime.date.today()
+        model.retired_on = datetime.date(2026, 1, 1)
+        client.patch("/llm_models/7", json={"note": "x"})  # already retired: the date stays
+        assert model.retired_on == datetime.date(2026, 1, 1)
+        client.patch("/llm_models/7", json={"status": "active"})
+        assert model.retired_on is None
 
     def test_unknown_model_is_a_404(self, api):
         assert api[0].patch("/llm_models/99", json={"status": "retired"}).status_code == 404

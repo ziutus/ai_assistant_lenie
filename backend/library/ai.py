@@ -31,10 +31,10 @@ GOOGLE_MODELS = ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite")
 _FREQUENCY_PENALTY = {(BIELIK_MODEL, "relation_extraction"): 0.2, (BIELIK_MODEL, "relation_extraction_trial"): 0.2}
 
 # Providers whose API accepts a separate system-role message.
-_SYSTEM_PROMPT_PROVIDERS = ("cloudferro", "arklabs", "openrouter", "google-vertexai")
+_SYSTEM_PROMPT_PROVIDERS = ("cloudferro", "arklabs", "openrouter", "google-vertexai", "mistral")
 # Providers accepting response_format; Sherlock enforces json_schema
 # (verified live 2026-07-18) but rejects json_object with HTTP 400.
-_RESPONSE_FORMAT_PROVIDERS = ("cloudferro", "openrouter", "google-vertexai")
+_RESPONSE_FORMAT_PROVIDERS = ("cloudferro", "openrouter", "google-vertexai", "mistral")
 
 
 def _registry_provider(model: str) -> str | None:
@@ -44,7 +44,7 @@ def _registry_provider(model: str) -> str | None:
     a new Bielik) is routed by the provider recorded in ``llm_models`` — no code change. Never raises.
     """
     known = OPENAI_MODELS + BEDROCK_MODELS + SHERLOCK_MODELS + SHERLOCK_VISION_MODELS + GOOGLE_MODELS
-    if model in known or model.startswith(("arklabs/", "openrouter/")):
+    if model in known or model.startswith(("arklabs/", "openrouter/", "mistral/")):
         return None
     from library import llm_model_store
 
@@ -173,6 +173,16 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
             return openrouter_get_completion(query, model=actual_model, temperature=temperature,
                                              max_tokens=max_token_count, system_prompt=system_prompt,
                                              response_format=response_format)
+
+    elif model.startswith("mistral/"):
+        provider = "mistral"
+
+        def call():
+            from library.api.mistral.mistral_completion import mistral_get_completion
+
+            return mistral_get_completion(query, model=model.removeprefix("mistral/"), temperature=temperature,
+                                          max_tokens=max_token_count, system_prompt=system_prompt,
+                                          response_format=response_format)
 
     elif model in GOOGLE_MODELS or registry_provider == "google-vertexai":
         provider = "google-vertexai"

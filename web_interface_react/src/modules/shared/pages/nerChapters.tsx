@@ -18,6 +18,9 @@ import ToneSpansPanel, { useToneSpans } from "../components/ToneSpansPanel/toneS
 import { type GlossaryInfo, glossaryHint, glossarySwaps, GLOSSARY_UNDERLINE } from "../utils/channelGlossary";
 import type { RegionDictionaryInfo } from "../utils/regionDictionary";
 import SelectionEntityMenu, { selectedFragment } from "../components/SelectionEntityMenu/selectionEntityMenu";
+import DebugDataDialog from "../components/DebugDataDialog/debugDataDialog";
+import { copyText } from "../utils/copyText";
+import { buildDebugData, type DebugData } from "../utils/debugData";
 import EventDescriptionDialog from "../components/EventDescriptionDialog/eventDescriptionDialog";
 import EventRegistryDialog from "../components/EventRegistryDialog/eventRegistryDialog";
 import ConceptRegistryDialog from "../components/ConceptRegistryDialog/conceptRegistryDialog";
@@ -516,6 +519,7 @@ const NerChapters = () => {
     setEntityFocus(null); // a `?glossary=` highlight stays in the address across chapters
     setMentionMenu(null);
     setSelectionMenu(null);
+    setDebugData(null);
     setDescribing(null);
   }, [id, chapter]);
 
@@ -622,7 +626,7 @@ const NerChapters = () => {
   // (retype, rename, delete, ...) right there, so the reviewer does not have to look for the chip in the side column.
   const [mentionMenu, setMentionMenu] = React.useState<React.ComponentProps<typeof EntitiesPanel>["mentionMenu"]>(null);
   const closeMentionMenu = React.useCallback(() => setMentionMenu(null), []);
-  const openMentionMenu = (position: number, segment: { kind?: HighlightKind; label?: string }) => (event: React.MouseEvent) => {
+  const openMentionMenu = ({ position, title }: Section, segment: { kind?: HighlightKind; label?: string }) => (event: React.MouseEvent) => {
     // Selecting text (to add an entity) must not pop the menu.
     if (!segment.kind || selectedFragment(window.getSelection())) return;
     const raw = entityData?.sections.find((section) => section.position === position)?.entities;
@@ -645,12 +649,20 @@ const NerChapters = () => {
     event.stopPropagation();
     setAddedMessage("");
     setMentionMenu({ ...found, x: event.clientX, y: event.clientY, chapterPersons: raw?.persName ?? [],
-      storedText: { position, wholeDocument: headless } });
+      storedText: { position, title, wholeDocument: headless } });
   };
 
   // Right click on a selected fragment of the text opens the "add entity" menu; without a selection
   // (or over the chips, buttons and fields) the browser's own menu stays.
-  const [selectionMenu, setSelectionMenu] = React.useState<{ x: number; y: number; text: string; chapterPosition: number } | null>(null);
+  const [selectionMenu, setSelectionMenu] = React.useState<{
+    x: number; y: number; text: string; chapterPosition: number; chapterTitle: string;
+  } | null>(null);
+  const [debugData, setDebugData] = React.useState<{ text: string; initialCopy: Promise<boolean> } | null>(null);
+  const openDebugData = (data: DebugData) => {
+    if (!id) return;
+    const text = buildDebugData(window.location.href, id, data);
+    setDebugData({ text, initialCopy: copyText(text) });
+  };
   const [panelKey, setPanelKey] = React.useState(0);
   const [officeVersion, setOfficeVersion] = React.useState(0);
   const offices = useOffices(id, officeVersion + panelKey);
@@ -684,12 +696,12 @@ const NerChapters = () => {
   };
   const [addedMessage, setAddedMessage] = React.useState("");
   const closeSelectionMenu = React.useCallback(() => setSelectionMenu(null), []);
-  const openSelectionMenu = (event: React.MouseEvent, chapterPosition: number) => {
+  const openSelectionMenu = (event: React.MouseEvent, { position, title }: Section) => {
     const text = selectedFragment(window.getSelection());
     if (!text) return;
     event.preventDefault();
     setAddedMessage("");
-    setSelectionMenu({ x: event.clientX, y: event.clientY, text, chapterPosition });
+    setSelectionMenu({ x: event.clientX, y: event.clientY, text, chapterPosition: position, chapterTitle: title });
   };
 
   const toggleKind = (kind: HighlightKind) => setKinds((current) => {
@@ -849,6 +861,7 @@ const NerChapters = () => {
 
   return (
     <div>
+      {debugData && <DebugDataDialog {...debugData} onClose={() => setDebugData(null)} />}
       <h2 style={{ marginBottom: 4 }}>{chaptered ? "NER per rozdział" : "Przegląd NER"}</h2>
       <div style={{ color: "#475569", marginBottom: 8 }}>
         {doc?.title ? <strong>{doc.title}</strong> : `Dokument ${id}`}
@@ -979,6 +992,10 @@ const NerChapters = () => {
           {selectionMenu && (
             <SelectionEntityMenu {...selectionMenu} apiUrl={apiUrl} docId={id} headers={headers} byline={doc?.byline}
               onClose={closeSelectionMenu}
+              onDebugData={() => openDebugData({
+                chapter: { position: selectionMenu.chapterPosition, title: selectionMenu.chapterTitle },
+                element: "Zaznaczony tekst", name: selectionMenu.text,
+              })}
               onAdded={(message) => { setSelectionMenu(null); setAddedMessage(message); setPanelKey((current) => current + 1); setVersion((current) => current + 1); }} />
           )}
           <EntitiesPanel
@@ -1009,6 +1026,7 @@ const NerChapters = () => {
             onMergeProducts={(item) => void openProductMerge(item)}
             mentionMenu={mentionMenu}
             onMentionMenuClose={closeMentionMenu}
+            onDebugData={openDebugData}
             onEntitiesChanged={() => setVersion((current) => current + 1)}
             onNerRefreshed={() => setSourcesVersion((current) => current + 1)}
             chapterRenderer={noText ? undefined : (renderGroups) => (
@@ -1080,7 +1098,7 @@ const NerChapters = () => {
                       </>
                     ) : (
                       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap: 14, marginTop: 8 }}>
-                        <div style={{ lineHeight: 1.65, fontSize: "0.9em" }} onContextMenu={e => openSelectionMenu(e, section.position)}>
+                        <div style={{ lineHeight: 1.65, fontSize: "0.9em" }} onContextMenu={e => openSelectionMenu(e, section)}>
                           {section.sentences?.map((sentence) => (
                             <React.Fragment key={sentence.index}>
                             {sentence.paragraph_start && <div aria-hidden="true" style={{ height: "0.8em" }} />}
@@ -1106,7 +1124,7 @@ const NerChapters = () => {
                                   {...(focused ? { "data-focus-mark": "" } : {})}
                                   {...(segment.kind === "event"
                                     ? { onContextMenu: describeFromText(entities.eventName?.find((item) => itemName(item) === segment.label)) }
-                                    : segment.kind === "office" || segment.kind === "anonymous" ? {} : { onClick: openMentionMenu(section.position, segment) })}
+                                    : segment.kind === "office" || segment.kind === "anonymous" ? {} : { onClick: openMentionMenu(section, segment) })}
                                   style={{
                                     cursor: segment.kind === "event" || segment.kind === "product" || segment.kind === "concept" || segment.kind === "glossary" || segment.kind === "office" || segment.kind === "anonymous" ? undefined : "pointer",
                                     background: focused ? "#fde047" : KIND_COLORS[segment.kind], padding: "0 2px", borderRadius: 3,
@@ -1125,7 +1143,7 @@ const NerChapters = () => {
                           </div>
                           <AnalysisOutcome analyses={analyses} scope={section.position} />
                           {entityError && entityErrorNote}
-                          {renderGroups(entities, { position: section.position, wholeDocument: headless }, {
+                          {renderGroups(entities, { position: section.position, title: section.title, wholeDocument: headless }, {
                             text: (section.sentences ?? []).map((sentence) => sentence.text).join(" "),
                             refreshKey: sourcesVersion,
                           })}

@@ -512,6 +512,16 @@ groups:
         type: secret
         required: false
         used_by: [local]
+      MISTRAL_API_KEY:
+        description: "Mistral API key (direct mistral/<model> calls, OCR experiments)"
+        type: secret
+        required: false
+        used_by: [docker, local]
+      MISTRAL_REASONING_EFFORT:
+        description: "reasoning_effort for Mistral 5 models: low (default), high, max"
+        type: config
+        required: false
+        used_by: [docker, local]
       NOTION_API_TOKEN:
         description: "Notion integration token for API access"
         type: secret

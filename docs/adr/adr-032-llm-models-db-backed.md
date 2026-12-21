@@ -52,6 +52,11 @@ Option 3.
   (`openrouter/<vendor>/<model>` only for provider `openrouter`) and returns a warning when a non-OpenRouter
   model has no active `llm_pricing` row, because its calls would then have an unknown cost.
 
+- **History.** `added_on` and `retired_on` record when Lenie got a model and when it stopped offering it
+  (`created_at` is only the day of the row). `POST` and a status `PATCH` set them. Retire a model, do not delete
+  its row: retired rows are the history shown on `/llm-models`. Migration `b4d9e2a7c1f6` reconstructed the past
+  from git and `llm_usage_logs`; history rows of providers outside `PROVIDERS` cannot be edited or reactivated.
+
 What stays in code, on purpose:
 
 - **Provider adapters** (how to call OpenAI, Vertex, OpenRouter, CloudFerro) and the capabilities that are

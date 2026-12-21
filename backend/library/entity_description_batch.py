@@ -149,7 +149,7 @@ def supports_structured_output(model: str) -> bool:
     """Whether a JSON-schema ``response_format`` may be sent to ``model`` (checked against what is known)."""
     from library.ai import SHERLOCK_MODELS
 
-    if model in SHERLOCK_MODELS:
+    if model in SHERLOCK_MODELS or model.startswith("mistral/"):
         return True
     if model.startswith("openrouter/"):
         from library.api.openrouter.openrouter_catalog import get_model_info

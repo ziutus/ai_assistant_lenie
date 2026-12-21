@@ -49,7 +49,7 @@ interface Props {
   chapterText: string;
   editMode?: boolean;
   organizationSourceIds?: number[];
-  renderOrganization?: (sourceId: number) => React.ReactNode;
+  renderOrganization?: (sourceId: number, sectionLabel: string) => React.ReactNode;
   /** Bump to reload (e.g. after a timeline entry was turned into a source). */
   refreshKey?: number;
 }
@@ -199,7 +199,8 @@ const ChapterSourcesPanel = ({
         <ul style={{ margin: "6px 0", paddingLeft: 18 }}>
           {group.entries.map((entry) => (
             <li key={entry.id} style={{ marginBottom: 6 }}>
-              {(entry.organization_id != null && renderOrganization?.(entry.source_id)) ||
+              {(entry.organization_id != null && renderOrganization?.(entry.source_id,
+                citedSources.length > 0 && otherSources.length > 0 ? group.heading : sourceHeading)) ||
                 <strong>{entry.canonical_name}</strong>}
               <small style={{ color: "#64748b" }}>
                 {" "}({sourceTypeLabel(entry.source_type)}, {sourceRoleLabel(entry.role)})
