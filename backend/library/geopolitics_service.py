@@ -35,6 +35,7 @@ from library.db.models import (
     Organization,
     Person,
 )
+from library.geo_event_source_anchor import locate_quote
 from library.partial_dates import format_partial_date
 
 # axis -> (label, what -2 and +2 mean). Scores are -2..+2 on every axis.
@@ -618,6 +619,8 @@ def _add_source(session, event: GeoEvent, source: dict) -> GeoEventSource | None
     for existing in event.sources:
         if existing.document_id == document_id and existing.content_hash == digest:
             return existing
+    document = session.get(Document, document_id)
+    chapter_position, char_offset = locate_quote(document.text, quote)
     row = GeoEventSource(
         event_id=event.id,
         document_id=document_id,
@@ -625,6 +628,8 @@ def _add_source(session, event: GeoEvent, source: dict) -> GeoEventSource | None
         content_hash=digest,
         stance=stance,
         document_event_id=document_event_id,
+        chapter_position=chapter_position,
+        char_offset=char_offset,
     )
     session.add(row)
     session.flush()
@@ -707,6 +712,8 @@ def event_to_dict(event: GeoEvent, *, with_documents: bool = True) -> dict:
                 "document_id": s.document_id,
                 "quote": s.anchor_quote,
                 "stance": s.stance,
+                "chapter_position": s.chapter_position,
+                "char_offset": s.char_offset,
             }
             for s in event.sources
         ]
@@ -726,10 +733,13 @@ def list_events(
     year_to: str | None = None,
     parent_id: int | None = None,
     series: bool | None = None,
+    event_id: int | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[GeoEvent], int]:
     query = select(GeoEvent)
+    if event_id is not None:
+        query = query.where(GeoEvent.id == event_id)
     if status:
         if status not in STATUSES:
             raise GeopoliticsError("invalid status")

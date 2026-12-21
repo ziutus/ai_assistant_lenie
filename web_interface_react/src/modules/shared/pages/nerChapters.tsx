@@ -545,6 +545,7 @@ const NerChapters = () => {
   const focus = React.useMemo<Focus | null>(
     () => entityFocus ?? (glossaryPhrase ? { kind: "glossary", label: glossaryPhrase, variants: [glossaryPhrase] } : null),
     [entityFocus, glossaryPhrase]);
+  const sourceQuote = searchParams.get("quote");
   const setGlossaryPhrase = (phrase: string | null) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
@@ -743,6 +744,12 @@ const NerChapters = () => {
     const countryHighlights = type === "TEMAT" ? [...highlightCountries(raw?.entities, kinds, query), ...groupHighlights(groups)] : [];
     // sentence.index -> tooltip of the dated events quoted in it; the sentence is wrapped, so entity marks stay on top.
     const datedSentences = new Map<number, string>();
+    // sentences that hold the quote a registry link points at (`?quote=`): backed yellow, the view scrolls to them
+    const quoteSentences = new Set<number>();
+    if (sourceQuote && type === "TEMAT" && section.sentences) {
+      const texts = section.sentences.map((sentence) => sentence.text);
+      for (const at of sentenceIndexesForQuote(texts, sourceQuote)) quoteSentences.add(section.sentences[at].index);
+    }
     if (type === "TEMAT" && kinds.has("dated_event") && section.sentences) {
       const texts = section.sentences.map((sentence) => sentence.text);
       for (const mark of datedMarks[section.position] ?? []) {
@@ -753,10 +760,18 @@ const NerChapters = () => {
       }
     }
     return {
-      section, type, entities, count: entityCount(entities), countryHighlights, groups, datedSentences,
+      section, type, entities, count: entityCount(entities), countryHighlights, groups, datedSentences, quoteSentences,
       countries: type === "TEMAT" ? chapterCountries(raw?.entities) : [],
     };
   });
+  // jump to the quoted passage once its sentences are on the page (a link from the world-events registry)
+  const quoteFound = chapters.some((chapter) => chapter.quoteSentences.size > 0);
+  React.useEffect(() => {
+    if (!quoteFound) return;
+    const timer = window.setTimeout(
+      () => document.querySelector("[data-source-quote]")?.scrollIntoView?.({ behavior: "smooth", block: "center" }), 300);
+    return () => window.clearTimeout(timer);
+  }, [quoteFound, sourceQuote]);
   const lastPosition = Math.max(0, ...sections.map((section) => section.position));
   const analysablePositions = chapters.filter((item) => item.type === "TEMAT" && item.section.sentence_count > 0)
     .map((item) => item.section.position);
@@ -1046,7 +1061,7 @@ const NerChapters = () => {
                 {/* A failed request is reported where its data would be. */}
                 {loadError && <p role="alert" style={{ color: "#a33" }}>{loadError}</p>}
                 {entityError && (sections.length === 0 || (!chapterMode && visible.length === 0)) && entityErrorNote}
-                {visible.map(({ section, type, entities, count, countries, countryHighlights, groups, datedSentences }) => (
+                {visible.map(({ section, type, entities, count, countries, countryHighlights, groups, datedSentences, quoteSentences }) => (
                   <section key={section.position} id={`ner-chapter-${section.position}`}
                     aria-label={headless ? "Cały tekst" : chapterTitle(section)}
                     style={{ marginTop: 12, padding: 10, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
@@ -1102,7 +1117,11 @@ const NerChapters = () => {
                           {section.sentences?.map((sentence) => (
                             <React.Fragment key={sentence.index}>
                             {sentence.paragraph_start && <div aria-hidden="true" style={{ height: "0.8em" }} />}
-                            <span {...(datedSentences.has(sentence.index) ? {
+                            <span {...(quoteSentences.has(sentence.index) ? {
+                              "data-source-quote": "",
+                              title: "Cytat z rejestru wydarzeń",
+                              style: { background: "#fef08a", borderBottom: "2px solid #eab308" },
+                            } : datedSentences.has(sentence.index) ? {
                               "data-dated-event": "",
                               title: `Wydarzenie z datą: ${datedSentences.get(sentence.index)}`,
                               style: { background: "#eff6ff", borderBottom: `2px solid #60a5fa` },

@@ -80,6 +80,20 @@ Never add a separate Zwiń/Rozwiń button. After an action completes a section
 (description fetched, chapter marked as noise/advertisement), start it collapsed.
 Keep actions that must remain readily accessible outside the collapsible content.
 
+## Links that open in a new tab
+
+A link that leaves the current list or workflow (a cited document, a registry page, another module, an outside
+site) opens in a new tab: `target="_blank" rel="noopener noreferrer"` AND `<NewTabMark to={same address} />`
+(`components/NewTabMark`) after its text, so nobody is surprised by a new window. The mark tells two kinds apart,
+chosen from the address, never by hand:
+
+- "↗" = an external site (absolute `http(s)://` on another host), tooltip "Otwiera zewnętrzną stronę w nowej karcie";
+- "⧉" = another Lenie page in a new tab (a path such as `/ner/1`), tooltip "Otwiera stronę Lenie w nowej karcie".
+
+A link that only changes the filter or the view of the same page (`?parent=`, pagination, tabs) stays in the same
+tab and has no mark. A menu entry with `to` and `newTab` gets the same mark. Never open in a new tab without the
+mark, and never put the mark on a link that opens in the same tab. A test asserts `target` and the mark.
+
 ## Document workflow screens and the progress bar
 
 When adding a screen that is a distinct step in the document workflow, add or assign

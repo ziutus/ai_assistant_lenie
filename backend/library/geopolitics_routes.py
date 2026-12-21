@@ -154,6 +154,7 @@ def get_geo_events():
             year_to=request.args.get("year_to"),
             parent_id=_int_arg("parent", 0, 2_000_000_000) or None,
             series=_flag("series"),
+            event_id=_int_arg("id", 0, 2_000_000_000) or None,
             limit=_int_arg("limit", 50, 200) or 50,
             offset=_int_arg("offset", 0, 1_000_000),
         )

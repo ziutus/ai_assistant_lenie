@@ -2,6 +2,7 @@ import React from "react";
 import axios from "axios";
 import { Link, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
+import { NewTabMark } from "../components/NewTabMark";
 import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
 import WorldEventCard, {
   errorText, type Kind, type Role, type WorldEvent,
@@ -38,6 +39,7 @@ const WorldEvents = () => {
   const country = params.get("country") ?? "";
   const status = params.get("status") ?? "";
   const parent = params.get("parent") ?? "";
+  const eventId = params.get("id") ?? "";
   const yearFrom = params.get("year_from") ?? "";
   const yearTo = params.get("year_to") ?? "";
   const requestedSize = Number(params.get("page_size") ?? DEFAULT_PAGE_SIZE);
@@ -94,7 +96,7 @@ const WorldEvents = () => {
       ? axios.get(`${apiUrl}/world_events`, { headers, params: {
         ...(q && { q }), ...(kind && { kind }), ...(withCountries && { with_countries: withCountries }),
         ...(country && { country }), ...(status && { status }), ...(yearFrom && { year_from: yearFrom }),
-        ...(yearTo && { year_to: yearTo }), ...(parent && { parent }), ...paging,
+        ...(yearTo && { year_to: yearTo }), ...(parent && { parent }), ...(eventId && { id: eventId }), ...paging,
       } })
       : axios.get(`${apiUrl}/world_events/unlinked`, { headers, params: { ...(q && { q }), ...paging } });
     request
@@ -106,7 +108,7 @@ const WorldEvents = () => {
       .catch((reason) => { if (!cancelled) setError(`Nie udało się pobrać danych: ${errorText(reason)}`); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [apiUrl, headers, tab, q, kind, withCountries, country, status, yearFrom, yearTo, parent, page, pageSize, reload]);
+  }, [apiUrl, headers, tab, q, kind, withCountries, country, status, yearFrom, yearTo, parent, eventId, page, pageSize, reload]);
 
   const addCountry = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -174,7 +176,7 @@ const WorldEvents = () => {
       <p style={{ color: "#667", marginBottom: 10 }}>
         Rejestr wydarzeń z datą (albo bez niej), z krajami, organizacjami i osobami (albo bez nich), z kilkoma nazwami i dokumentami, które o nich mówią.
         Nazwa zaznaczona w tekście tylko <strong>podpowiada</strong> wydarzenie — powiązanie zatwierdzasz Ty.
-        Wydarzenia z krajami zasilają <Link to="/geopolitics?tab=events">Geopolitykę</Link>. To nie są prywatne wydarzenia z książki kontaktów (<Link to="/contact-events">Wydarzenia kontaktów</Link>).
+        Wydarzenia z krajami zasilają <Link to="/geopolitics?tab=events" target="_blank" rel="noopener noreferrer">Geopolitykę<NewTabMark to="/geopolitics?tab=events" /></Link>. To nie są prywatne wydarzenia z książki kontaktów (<Link to="/contact-events" target="_blank" rel="noopener noreferrer">Wydarzenia kontaktów<NewTabMark to="/contact-events" /></Link>).
       </p>
       <div role="tablist" style={{ display: "flex", gap: 8, marginBottom: 12 }}>
         <button role="tab" aria-selected={tab === "events"} className="button" style={{ fontWeight: tab === "events" ? 700 : 400 }}
@@ -272,6 +274,10 @@ const WorldEvents = () => {
               <div><button type="submit" className="button">Dodaj</button> <span style={{ color: "#64748b", fontSize: "0.85em" }}>Uczestników (kraje, organizacje, osoby) dodasz na karcie wydarzenia.</span></div>
             </form>
           </details>
+          {eventId && <p style={{ color: "#667" }}>
+            Pokazuję jedno wydarzenie (#{eventId}).{" "}
+            <button type="button" className="button" onClick={() => update({ id: null, page: null })}>Pokaż wszystkie</button>
+          </p>}
           {parent && <p style={{ color: "#667" }}>
             Pokazuję edycje i etapy{series.find((s) => String(s.id) === parent) ? ` cyklu „${series.find((s) => String(s.id) === parent)!.title}”` : ` wydarzenia #${parent}`}.{" "}
             <button type="button" className="button" onClick={() => update({ parent: null, page: null })}>Pokaż wszystkie</button>
@@ -317,7 +323,7 @@ const MentionItem = ({ mention, kinds, onDecide }: {
       {mention.description && <div style={{ margin: "4px 0" }}>{mention.description}</div>}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: "0.85em", margin: "4px 0" }}>
         {mention.documents.map((d) => (
-          <Link key={d.entity_id} to={`/ner/${d.id}`}>{d.title || `Dokument ${d.id}`} ×{d.mentions}</Link>
+          <Link key={d.entity_id} to={`/ner/${d.id}`} target="_blank" rel="noopener noreferrer">{d.title || `Dokument ${d.id}`} ×{d.mentions}<NewTabMark to={`/ner/${d.id}`} /></Link>
         ))}
       </div>
 

@@ -25,6 +25,7 @@ from library.db.models import (
     GeoEventAlias,
     GeoEventMentionLink,
 )
+from library.geo_event_source_anchor import reader_chapter
 from library.geopolitics_service import (
     GeopoliticsError,
     _add_source,
@@ -64,6 +65,23 @@ def _document_titles(session, ids) -> dict[int, str | None]:
     }
 
 
+def _reader_chapters(session, quotes: dict[tuple[int, int], str]) -> dict[tuple[int, int], int]:
+    """Chapter of ``/read/:id`` holding each quote, for the (event, document) pairs where ``text_md`` has it."""
+    if not quotes:
+        return {}
+    ids = {document_id for _, document_id in quotes}
+    texts = {
+        doc_id: text_md
+        for doc_id, text_md in session.execute(select(Document.id, Document.text_md).where(Document.id.in_(ids)))
+    }
+    found = {}
+    for key, quote in quotes.items():
+        chapter = reader_chapter(texts.get(key[1]), quote)
+        if chapter is not None:
+            found[key] = chapter
+    return found
+
+
 def world_events_index(
     session,
     *,
@@ -76,6 +94,7 @@ def world_events_index(
     year_to: str | None = None,
     parent_id: int | None = None,
     series: bool | None = None,
+    event_id: int | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[dict], int]:
@@ -91,6 +110,7 @@ def world_events_index(
         year_to=year_to,
         parent_id=parent_id,
         series=series,
+        event_id=event_id,
         limit=limit,
         offset=offset,
     )
@@ -104,10 +124,15 @@ def world_events_index(
         ):
             links[event_id].append((document_id, surface))
     per_event_documents: dict[int, dict[int, str]] = {}
+    chapters: dict[tuple[int, int], int] = {}  # (event, document) -> chapter of the first located quote
+    quotes: dict[tuple[int, int], str] = {}  # (event, document) -> the quote behind it
     for event in events:
         documents: dict[int, str] = {}
         for source in event.sources:
             documents.setdefault(source.document_id, "source")
+            if source.chapter_position is not None:
+                chapters.setdefault((event.id, source.document_id), source.chapter_position)
+                quotes.setdefault((event.id, source.document_id), source.anchor_quote)
         for document_id, _surface in links[event.id]:
             documents.setdefault(document_id, "mention")
         per_event_documents[event.id] = documents
@@ -115,6 +140,7 @@ def world_events_index(
         session,
         {doc_id for documents in per_event_documents.values() for doc_id in list(documents)[:MAX_DOCUMENTS_LISTED]},
     )
+    reader_chapters = _reader_chapters(session, quotes)
     items = []
     for event in events:
         documents = per_event_documents[event.id]
@@ -123,7 +149,14 @@ def world_events_index(
         item["document_count"] = len(documents)
         item["mention_names"] = sorted({surface for _doc, surface in links[event.id]})
         item["documents"] = [
-            {"id": doc_id, "title": titles.get(doc_id), "via": via}
+            {
+                "id": doc_id,
+                "title": titles.get(doc_id),
+                "via": via,
+                "chapter_position": chapters.get((event.id, doc_id)),
+                "reader_chapter": reader_chapters.get((event.id, doc_id)),
+                "quote": quotes.get((event.id, doc_id)),
+            }
             for doc_id, via in list(documents.items())[:MAX_DOCUMENTS_LISTED]
         ]
         items.append(item)

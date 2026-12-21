@@ -5158,6 +5158,10 @@ class GeoEventSource(Base):
     stance: Mapped[str] = mapped_column(String(20), nullable=False, server_default="supports")
     # Where the passage came from; SET NULL because the timeline extraction deletes and recreates its rows.
     document_event_id: Mapped[int | None] = mapped_column(ForeignKey("document_events.id", ondelete="SET NULL"))
+    # Where the quote sits in ``documents.text``: chapter as ``/ner/:id`` numbers it (0 = preamble) and character
+    # offset. NULL = not located (see ``library/geo_event_source_anchor.py``).
+    chapter_position: Mapped[int | None] = mapped_column(Integer)
+    char_offset: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
     event: Mapped["GeoEvent"] = relationship(back_populates="sources")
