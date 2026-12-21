@@ -45,6 +45,12 @@ instead of duplicating navigation controls. Views that intentionally load a
 single document progressively (for example, chunk review) may use a
 "load more" interaction instead.
 
+### Links that open in a new tab
+
+Links that leave the page open in a new tab and end with `components/NewTabMark` ("↗"); links that only
+change the view of the same page stay in the tab. The short rule for agents lives in
+[AGENTS.md](AGENTS.md#links-that-open-in-a-new-tab); keep the two in sync.
+
 ### Voice of status labels
 
 Labels that record a decision are worded by who made it: first person when the
