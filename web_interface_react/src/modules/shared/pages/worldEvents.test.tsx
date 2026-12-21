@@ -298,3 +298,11 @@ it("opens links that leave the page in a new tab, but keeps the series filter in
   expect(screen.getByRole("link", { name: "Geopolitykę" }).getAttribute("target")).toBe("_blank");
   expect(screen.getByRole("link", { name: "Szczyt G20" }).getAttribute("target")).toBeNull();
 });
+
+it("marks the links that open in a new tab with an arrow that does not change their name", async () => {
+  open();
+  const doc = await screen.findByRole("link", { name: /Artykuł o wyborach/ });
+  expect(doc.textContent).toContain("↗");
+  expect(doc.querySelector("[aria-hidden='true']")?.getAttribute("title")).toBe("Otwiera się w nowej karcie");
+  expect(screen.getByRole("link", { name: "Geopolitykę" }).textContent).toContain("↗");
+});

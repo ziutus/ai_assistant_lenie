@@ -1,6 +1,7 @@
 import React from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
+import { NewTabMark } from "../NewTabMark";
 import WorldEventWebEnrichDialog from "../WorldEventWebEnrichDialog/worldEventWebEnrichDialog";
 import { countryLabel, historicalCountryDetails, type CountryRef } from "../../utils/countryDisplay";
 
@@ -226,6 +227,7 @@ const WorldEventCard = ({ event, kinds, roles, countries, series = [], apiUrl, h
               title={d.chapter_position != null ? `Cytat w rozdziale ${d.chapter_position === 0 ? "wstępnym" : d.chapter_position}` : undefined}>
               {d.title || `Dokument ${d.id}`}{d.via === "mention" ? " ⟲" : ""}
               {d.chapter_position != null && d.chapter_position > 0 ? ` (rozdz. ${d.chapter_position})` : ""}
+              <NewTabMark />
             </Link>
           ))}
         </div>
