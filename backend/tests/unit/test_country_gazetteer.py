@@ -217,6 +217,28 @@ class TestUnitedStatesFullNameRegression:
         assert country_gazetteer.canonical_country_name(mention) is None
 
 
+class TestNorwayAdjectiveRegression:
+    """Doc #11355: Norway is mentioned only through adjectives."""
+
+    def test_source_excerpts(self):
+        text = (
+            "… szefa norweskiej policji. "
+            "… jednostka kontroli wewnętrznej norweskiej policji. "
+            "… w marcowej rozmowie z norweską telewizją publiczną."
+        )
+        assert [c.name_pl for c in country_gazetteer.detect_countries(text)] == ["Norwegia"]
+        assert [(c.name_pl, n) for c, n in country_gazetteer.count_country_mentions(text)] == [("Norwegia", 3)]
+
+    def test_oslo_alone(self):
+        assert country_gazetteer.detect_countries("Oslo") == []
+        assert country_gazetteer.count_country_mentions("Oslo") == []
+
+    def test_inflected_noun(self):
+        text = "w Norwegii"
+        assert [c.name_pl for c in country_gazetteer.detect_countries(text)] == ["Norwegia"]
+        assert [(c.name_pl, n) for c, n in country_gazetteer.count_country_mentions(text)] == [("Norwegia", 1)]
+
+
 class TestStripCountryEdge:
     """doc #9394: NER merged "Al-Faszirze" (place) with "Emiraty" (country,
     start of the next glued-on clause) into one span because the source

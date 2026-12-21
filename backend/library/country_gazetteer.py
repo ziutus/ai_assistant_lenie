@@ -59,7 +59,7 @@ _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     ("Szwajcaria", ("szwajcar*",)),
     ("Austria", ("austri*",)),
     ("Szwecja", ("szwecj*", "szwedz*")),
-    ("Norwegia", ("norweg*",)),
+    ("Norwegia", ("norweg*", "norwesk*")),
     ("Dania", ("dani*", "dunsk*", "dunczy*")),
     ("Finlandia", ("finland*", "fins*")),
     ("Islandia", ("island*",)),
