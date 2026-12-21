@@ -12,6 +12,7 @@ Endpoints (x-api-key required via the global before_request; writes are blocked 
   POST /world_events/mentions/unlink                 — {name, event_id, document_id?}
   POST /world_events/from_mention                    — {name, kind?, event_date?, description?}: create + link
   POST /document_events/<id>/to_world_event          — {event_id?, title?, kind?}: timeline entry -> event / source
+  GET  /document_events/<id>/country_suggestions     — countries named in the entry / most mentioned in its document
   POST /document_events/<id>/ignore                  — {ignored?: true}: dismiss a proposal that is no event (false
                                                        restores it); a re-detection keeps it hidden
   POST /document_events/<id>/review                  — {requested?, comment?}: mark / unmark for a fix
@@ -39,6 +40,7 @@ from library.world_events_service import (
     link_mentions,
     promote_document_event,
     reject_suggestion,
+    suggest_countries,
     unlink_mentions,
     unlinked_mentions,
     world_events_index,
@@ -375,6 +377,15 @@ def timeline_entry_to_event(document_event_id: int):
         return _error(exc)
     session.refresh(event)
     return jsonify({"status": "success", "created": created, "event": event_to_dict(event)}), 201 if created else 200
+
+
+@bp.route("/document_events/<int:document_event_id>/country_suggestions", methods=["GET"])
+def timeline_entry_country_suggestions(document_event_id: int):
+    session = get_scoped_session()
+    try:
+        return jsonify({"status": "success", **suggest_countries(session, document_event_id)}), 200
+    except GeopoliticsError as exc:
+        return _error(exc)
 
 
 @bp.route("/document_events/<int:document_event_id>/ignore", methods=["POST"])

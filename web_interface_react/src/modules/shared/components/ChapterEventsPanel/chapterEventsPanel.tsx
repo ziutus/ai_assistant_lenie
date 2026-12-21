@@ -75,6 +75,7 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
     { type: "country", ref: "", role: "location" },
   );
   const [withoutEntities, setWithoutEntities] = React.useState(false);
+  const [documentCountries, setDocumentCountries] = React.useState<{ slug: string; name: string; mentions: number }[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);
 
@@ -89,6 +90,25 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
       .then(({ data }) => setRoles(data.roles ?? []))
       .catch(() => setRoles([]));
   }, [apiUrl, headers]);
+
+  // Countries the entry itself names are pre-selected (the reviewer can remove them); the most mentioned
+  // countries of the whole document are offered as one-click buttons. Nothing is saved before "Dodaj".
+  React.useEffect(() => {
+    if (event.id == null) return;
+    axios.get<{ in_entry: { slug: string; name: string }[]; in_document: { slug: string; name: string; mentions: number }[] }>(
+      `${apiUrl}/document_events/${event.id}/country_suggestions`, { headers },
+    ).then(({ data }) => {
+      setParticipants((current) => current.length > 0 ? current : (data.in_entry ?? []).map((c) => (
+        { type: "country" as const, ref: c.slug, role: "location", label: c.name }
+      )));
+      setDocumentCountries(data.in_document ?? []);
+    }).catch(() => setDocumentCountries([]));
+  }, [apiUrl, headers, event.id]);
+
+  const addSuggestedCountry = (slug: string, name: string) => {
+    if (participants.some((p) => p.type === "country" && p.ref === slug)) return;
+    setParticipants([...participants, { type: "country", ref: slug, role: "location", label: name }]);
+  };
 
   const addParticipant = () => {
     const raw = pick.ref.trim();
@@ -175,6 +195,17 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
                 </li>
               ))}
             </ul>
+          )}
+          {documentCountries.filter((c) => !participants.some((p) => p.type === "country" && p.ref === c.slug)).length > 0 && (
+            <div aria-label="Podpowiedziane kraje" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
+              <span>Kraje z dokumentu:</span>
+              {documentCountries
+                .filter((c) => !participants.some((p) => p.type === "country" && p.ref === c.slug))
+                .map((c) => (
+                  <button key={c.slug} type="button" title={`${c.mentions} wzmianek w dokumencie`}
+                    onClick={() => addSuggestedCountry(c.slug, c.name)}>+ {c.name}</button>
+                ))}
+            </div>
           )}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             <select aria-label="Typ uczestnika" value={pick.type}
