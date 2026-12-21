@@ -120,6 +120,10 @@ def _institutions():
                     _p(r"(?:sąd|sądu|sądowi|sądem|sądzie)\s+najwyższ(?:y|ego|emu|ym)")),
         Institution("constitutional_court", "Trybunał Konstytucyjny",
                     _p(r"trybuna(?:ł|łu|łowi|łem|le)\s+konstytucyjn(?:y|ego|emu|ym)")),
+        # Leave title-cased names with a place qualifier ("Dwór Królewski w Warszawie") to NER.
+        Institution("royal_court", "Dwór królewski",
+                    _p(r"(?:dwór|dwor(?:u|owi|em|ze))\s+"
+                       r"(?!(?-i:K)\w+\s+(?:w|we)\s+(?-i:[A-ZĄĆĘŁŃÓŚŹŻ]))królewsk(?:i|iego|iemu|im)")),
         Institution("government", "Rząd", _p(r"rząd(?:u|owi|em|zie)?"), named=False),
         # "senat" is also a university or a Roman body: only with a country ("Senat Filipin", "filipiński senat").
         Institution("senate", "Senat", _p(r"senat(?:u|owi|em)?|senacie"), named=False),

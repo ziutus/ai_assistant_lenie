@@ -1615,7 +1615,8 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Zdanie źródłowe:** „Dwór królewski przedstawił inną wersję: o ochronę prywatności rodziny zabiegał ówczesny król Harald V.” oraz „Po wydaniu tej opinii dwór królewski wezwał na spotkanie komendanta policji w Oslo oraz szefa norweskiej policji.”
 - **Objaw:** w rozdziale 0 brakuje obu wzmianek o norweskim dworze królewskim.
 - **Przyczyna źródłowa:** spaCy rozpoznaje rzeczownik i przymiotnik (`NOUN` i `ADJ`) bez etykiety encji. `aggregate_entities_detailed()` odrzuciłoby też drugą wzmiankę ze względu na małą literę na początku.
-- **Poprawka:** kod. `organization_mention_gazetteer.detect_org_mentions()` wykrywa zamkniętą listę form frazy w odległości do 1500 znaków od sygnału norweskiego kontekstu i pomija wystąpienia zgłoszone przez spaCy. `entity_service._add_org_mentions()` po agregacji dodaje do grupy „Dwór królewski Norwegii” oba warianty i licznik wzmianek. Stare dane wymagają odświeżenia NER albo ręcznego `add_mention`.
-- **Test regresyjny:** `backend/tests/unit/test_org_mention_gazetteer.py` sprawdza oba cytaty, odmianę, granicę kontekstu, przykład hiszpański, deduplikację i scalanie grup.
+- **Poprawka:** `country_institutions.py` wykrywa odmiany frazy jako instytucję `royal_court` i tworzy jedną encję na kraj, np. „Dwór królewski (Norwegia)”. Kraj wynika ze wzmianki lub z wcześniejszej wzmianki w rozdziale. W dokumentach publicznych pozostałe wzmianki może rozstrzygnąć kontekstowy LLM. Bez rozstrzygnięcia nazwa to „Dwór królewski (kraj nieustalony)”.
+- **Stare dane:** odświeżenie NER dokumentu. Osobne naprawy rejestru to zmiana nazwy organizacji 2949 na „Dwór królewski (Norwegia)” i usunięcie jej nieaktualnego globalnego aliasu „Dwór królewski”.
+- **Test regresyjny:** `backend/tests/unit/test_country_institutions.py` sprawdza oba cytaty z dokumentu, wariant bez rozstrzygniętego kraju, jawne wskazanie kraju, dziedziczenie kraju w rozdziale, rozdzielenie dworów Norwegii i Hiszpanii oraz zachowanie dłuższej nazwy własnej.
 - **Status:** implemented, not deployed
 
