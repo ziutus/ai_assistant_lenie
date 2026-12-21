@@ -1608,3 +1608,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_country_gazetteer.py::TestNorwayAdjectiveRegression` (trzy zdania z dok. #11355 → 3 wzmianki; „Oslo” bez dopasowania; „w Norwegii” nadal pasuje).
 - **Status:** wdrożone na NAS 2026-12-21 (PR #1237); państwa dok. #11355 wykryte ponownie, tag `kraj-norwegia` dodany i potwierdzony przez użytkownika.
 
+### E124 — pominięty „dwór królewski” (dok. #11355, rozdz. 0, PR n/d, 2026-12-21)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** T21 — wzmianka, której spaCy nie zgłasza.
+- **Zdanie źródłowe:** „Dwór królewski przedstawił inną wersję: o ochronę prywatności rodziny zabiegał ówczesny król Harald V.” oraz „Po wydaniu tej opinii dwór królewski wezwał na spotkanie komendanta policji w Oslo oraz szefa norweskiej policji.”
+- **Objaw:** w rozdziale 0 brakuje obu wzmianek o norweskim dworze królewskim.
+- **Przyczyna źródłowa:** spaCy rozpoznaje rzeczownik i przymiotnik (`NOUN` i `ADJ`) bez etykiety encji. `aggregate_entities_detailed()` odrzuciłoby też drugą wzmiankę ze względu na małą literę na początku.
+- **Poprawka:** kod. `organization_mention_gazetteer.detect_org_mentions()` wykrywa zamkniętą listę form frazy w odległości do 1500 znaków od sygnału norweskiego kontekstu i pomija wystąpienia zgłoszone przez spaCy. `entity_service._add_org_mentions()` po agregacji dodaje do grupy „Dwór królewski Norwegii” oba warianty i licznik wzmianek. Stare dane wymagają odświeżenia NER albo ręcznego `add_mention`.
+- **Test regresyjny:** `backend/tests/unit/test_org_mention_gazetteer.py` sprawdza oba cytaty, odmianę, granicę kontekstu, przykład hiszpański, deduplikację i scalanie grup.
+- **Status:** implemented, not deployed
+

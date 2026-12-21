@@ -234,6 +234,25 @@ def _add_place_mentions(groups: dict[tuple[str, str], dict], text: str, raw: lis
     _merge_place_mentions(groups, detect_place_mentions(text, raw))
 
 
+def _add_org_mentions(groups: dict[tuple[str, str], dict], text: str, raw: list[dict]) -> None:
+    """Merge text-grounded organization counts and unique surface variants."""
+    from library.organization_mention_gazetteer import detect_org_mentions
+
+    for name, surfaces in detect_org_mentions(text, raw).items():
+        count = sum(surfaces.values())
+        folded_name = name.casefold()
+        existing_key = next(
+            (key for key in groups if key[0] == "orgName" and key[1].casefold() == folded_name),
+            None,
+        )
+        if existing_key is None:
+            groups[("orgName", name)] = {"count": count, "variants": list(surfaces), "raw_lemmas": [name]}
+            continue
+        group = groups[existing_key]
+        group["count"] += count
+        group["variants"].extend(surface for surface in surfaces if surface not in group["variants"])
+
+
 def _add_country_waters(groups: dict[tuple[str, str], dict], text: str, raw: list[dict]) -> None:
     """Fold lowercase water/country phrases into the document's place groups."""
     from library.country_waters import detect_country_waters
@@ -859,6 +878,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # Places spaCy never reports (lowercase "królewca", the adjective-only
         # "obwód kaliningradzki", "przesmyk suwalski"): a closed, text-grounded list.
         _add_place_mentions(groups, text, raw)
+        _add_org_mentions(groups, text, raw)
         _add_country_waters(groups, text, raw)
         _add_person_mentions(groups, text, raw)
         _extend_places_to_registry_names(session, groups, text, raw)
