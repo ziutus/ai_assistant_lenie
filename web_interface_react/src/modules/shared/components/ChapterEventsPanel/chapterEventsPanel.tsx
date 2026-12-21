@@ -8,6 +8,7 @@ import EventReviewControls from "./eventReviewControls";
 import { SOURCE_ROLES, SOURCE_TYPES } from "../ChapterSourcesPanel/sourceOptions";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 import { countryLabel, type CountryRef } from "../../utils/countryDisplay";
+import { modelOptionText, isModelUnavailable, type ModelOption } from "../../utils/modelDetails";
 
 interface RegistryRef { id: number; title: string }
 
@@ -78,6 +79,19 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
   const [documentCountries, setDocumentCountries] = React.useState<{ slug: string; name: string; mentions: number }[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);
+  const [llmModels, setLlmModels] = React.useState<ModelOption[]>([]);
+  const [llmModel, setLlmModel] = React.useState("");
+  const [proposing, setProposing] = React.useState(false);
+  const [proposalNote, setProposalNote] = React.useState("");
+
+  React.useEffect(() => {
+    axios.get<{ default_model: string | null; models: ModelOption[] }>(
+      `${apiUrl}/world_events/participants/model`, { headers },
+    ).then(({ data }) => {
+      setLlmModels(data.models ?? []);
+      setLlmModel(data.default_model ?? "");
+    }).catch(() => setLlmModels([]));
+  }, [apiUrl, headers]);
 
   React.useEffect(() => {
     axios.get<{ kinds: Kind[] }>(`${apiUrl}/geo_event_kinds`, { headers })
@@ -104,6 +118,44 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
       setDocumentCountries(data.in_document ?? []);
     }).catch(() => setDocumentCountries([]));
   }, [apiUrl, headers, event.id]);
+
+  // One short, cheap model call fills kind, title and countries with roles; the reviewer corrects and confirms.
+  const proposeWithModel = async () => {
+    if (event.id == null || proposing) return;
+    setProposing(true);
+    setError(null);
+    setProposalNote("");
+    const startedAt = Date.now();
+    try {
+      const { data } = await axios.post<{
+        proposal: { title: string | null; kind: string | null; no_entities: boolean;
+          participants: { ref: string; role: string; label: string }[] } | null;
+        rejected: Record<string, number>;
+        usage?: { llm_cost_amount?: string | null; llm_cost_currency?: string | null };
+      }>(`${apiUrl}/document_events/${event.id}/suggest_participants`, llmModel ? { model: llmModel } : {}, { headers });
+      const proposal = data.proposal;
+      if (!proposal) {
+        setProposalNote("Model nie zwrócił użytecznej odpowiedzi.");
+        return;
+      }
+      if (proposal.title) setTitle(proposal.title);
+      if (proposal.kind) setKind(proposal.kind);
+      setParticipants(proposal.participants.map((p) => ({ type: "country" as const, ref: p.ref, role: p.role, label: p.label })));
+      setWithoutEntities(proposal.no_entities);
+      const cost = data.usage?.llm_cost_amount;
+      const dropped = Object.values(data.rejected ?? {}).reduce((a, b) => a + b, 0);
+      setProposalNote(
+        `Propozycja modelu — sprawdź przed „Dodaj”.${cost ? ` Koszt: ${cost} ${data.usage?.llm_cost_currency ?? ""}.` : ""}`
+        + (dropped > 0 ? ` Odrzucono ${dropped} niepoprawnych pozycji.` : ""),
+      );
+    } catch (err) {
+      setError(describeRequestError(err, "Propozycja uczestników wydarzenia", {
+        startedAt, context: { wpis: event.id },
+      }));
+    } finally {
+      setProposing(false);
+    }
+  };
 
   const addSuggestedCountry = (slug: string, name: string) => {
     if (participants.some((p) => p.type === "country" && p.ref === slug)) return;
@@ -182,6 +234,19 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
           {kinds.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}
         </select>
       </label>
+      {target === null && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", margin: "4px 0" }}>
+          <button type="button" disabled={proposing || event.id == null || !llmModel} onClick={() => void proposeWithModel()}>
+            {proposing ? "Model pracuje…" : "✨ Zaproponuj (LLM)"}
+          </button>
+          <select aria-label="Model propozycji" value={llmModel} onChange={(e) => setLlmModel(e.target.value)}>
+            {llmModels.map((m) => (
+              <option key={m.id} value={m.id} disabled={isModelUnavailable(m)}>{modelOptionText(m)}</option>
+            ))}
+          </select>
+          {proposalNote && <span role="status">{proposalNote}</span>}
+        </div>
+      )}
       {target === null && (
         <fieldset style={{ margin: "4px 0 8px", border: "1px solid #e2e8f0" }}>
           <legend>Kogo i gdzie dotyczy wydarzenie</legend>

@@ -29,11 +29,12 @@ _TASKS = {
     "entity_research",  # person name and description from pasted source material
     "chapter_analysis",  # tone, historical period and dated events of one chapter (library/chapter_analysis_model.py)
     "search_answer",
+    "world_event_participants",  # kind, title and countries with roles for the registry form (library/event_participants_suggest.py)
 }
 
 # Tasks whose answer must be structured JSON: models that cannot honour a JSON-schema ``response_format`` are not
 # offered (and, where it is known without a network call, not accepted) for them.
-_STRUCTURED_OUTPUT_TASKS = {"content_group_suggestion", "world_event_web_enrich"}
+_STRUCTURED_OUTPUT_TASKS = {"content_group_suggestion", "world_event_web_enrich", "world_event_participants"}
 
 _OPENROUTER_PREFIX = "openrouter/"
 PRICE_SOURCE_OPENROUTER = "openrouter_api"
