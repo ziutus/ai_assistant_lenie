@@ -1113,7 +1113,26 @@ it("runs all analyses with one request per content chapter and reports the model
   fireEvent.click(within(screen.getByRole("group", { name: "Akcje dla całego dokumentu" }))
     .getByRole("button", { name: "Uruchom wszystkie analizy" }));
   await screen.findByText(/zapytania do modelu: 2/);
+  // Countries belong to the whole document: one detection before the chapters, not one per chapter.
   expect(vi.mocked(axios.post).mock.calls.map(([url]) => url)).toEqual([
+    "/document/42/countries/detect",
+    "/document/42/chapter/1/analyse_all",
+    "/document/42/chapter/3/analyse_all",
+  ]);
+  expect(vi.mocked(axios.post).mock.calls[0][1]).toEqual({ trigger: "combined_analysis" });
+});
+
+it("goes on with the chapter analyses when the country detection fails", async () => {
+  vi.stubGlobal("confirm", vi.fn(() => true));
+  vi.mocked(axios.post).mockImplementation(async (url: string) => {
+    if (url.endsWith("/countries/detect")) throw new Error("boom");
+    return { data: { llm_calls: 1, events_found: 0, geopolitics_proposed: 0, incomplete: [], warnings: [] } };
+  });
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Uruchom wszystkie analizy" }));
+  expect(await screen.findByText(/gotowe rozdziały 2 z 2.*Państwa nie zostały wykryte/)).toBeTruthy();
+  expect(vi.mocked(axios.post).mock.calls.map(([url]) => url)).toEqual([
+    "/document/42/countries/detect",
     "/document/42/chapter/1/analyse_all",
     "/document/42/chapter/3/analyse_all",
   ]);
@@ -1134,6 +1153,7 @@ it("lists the problems of a run and retries only those chapters", async () => {
   vi.stubGlobal("confirm", vi.fn(() => true));
   const finished = { llm_calls: 1, events_found: 1, geopolitics_proposed: 0, incomplete: [], issues: [], warnings: [] };
   vi.mocked(axios.post)
+    .mockResolvedValueOnce({ data: { added: ["polska"] } })
     .mockResolvedValueOnce({ data: finished })
     .mockResolvedValueOnce({ data: { ...finished, events_found: 0, incomplete: ["events"], issues: [{
       section: "events", reason: "wszystkie zaproponowane wydarzenia odrzucone przez walidację", fragment: 1,
