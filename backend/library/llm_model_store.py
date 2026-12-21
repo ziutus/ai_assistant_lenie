@@ -21,7 +21,9 @@ logger = logging.getLogger(__name__)
 
 # Providers a model of the allowlist can belong to (what ``ai_ask`` can dispatch for an arbitrary model id).
 PROVIDERS = ("cloudferro", "openai", "google-vertexai", "openrouter", "mistral")
-STATUSES = ("active", "deprecated", "retired")
+STATUSES = ("active", "deprecated", "retired", "suspended")
+# Statuses hidden from every picker and rejected by the endpoints.
+HIDDEN_STATUSES = ("retired", "suspended")
 OPENROUTER_PREFIX = "openrouter/"
 MISTRAL_PREFIX = "mistral/"
 SOURCE_DATABASE = "database"
@@ -49,6 +51,7 @@ class ModelEntry:
     # Provider limits in tokens (None = unknown); OpenRouter models read theirs from the live catalog instead.
     context_length: int | None = None
     max_output_tokens: int | None = None
+    suspended_reason: str | None = None
 
 
 # Same content as the seed of migration f2c8a4d6b190 plus the limits of a4c8e2f6b913 (a unit test keeps them in step).
@@ -108,7 +111,7 @@ def _fetch_rows() -> list[ModelEntry]:
     try:
         return [
             ModelEntry(r.model_id, r.label, r.provider, r.external, r.verified, r.status, r.retires_on, r.note,
-                       r.context_length, r.max_output_tokens)
+                       r.context_length, r.max_output_tokens, r.suspended_reason)
             for r in session.scalars(select(LlmModel).order_by(LlmModel.id))
         ]
     finally:
@@ -149,7 +152,7 @@ def invalidate_cache() -> None:
 
 def provider_of(model_id: str) -> str | None:
     """Provider of a non-retired allowlisted model (how ``ai_ask`` routes an id it has no built-in rule for)."""
-    return next((m.provider for m in get_models() if m.model_id == model_id and m.status != "retired"), None)
+    return next((m.provider for m in get_models() if m.model_id == model_id and m.status not in HIDDEN_STATUSES), None)
 
 
 def _clean_text(value, name: str, max_length: int, *, required: bool = True) -> tuple[str | None, str | None]:
@@ -185,7 +188,8 @@ def _clean_limit(value, name: str) -> tuple[int | None, str | None]:
 
 
 def check_model(*, model_id, label, provider, external=None, verified=False, status="active", retires_on=None,
-                note=None, context_length=None, max_output_tokens=None) -> tuple[dict | None, str | None]:
+                note=None, context_length=None, max_output_tokens=None,
+                suspended_reason=None) -> tuple[dict | None, str | None]:
     """Validate a row without raising: ``(normalized fields, None)`` or ``(None, Polish message)``.
 
     The REST layer uses this form, so no exception object ever reaches an HTTP response.
@@ -209,6 +213,13 @@ def check_model(*, model_id, label, provider, external=None, verified=False, sta
         return None, error
     if status not in STATUSES:
         return None, f"status musi być jednym z: {', '.join(STATUSES)}"
+    suspended_reason, error = _clean_text(suspended_reason or None, "suspended_reason", MAX_NOTE_LENGTH, required=False)
+    if error:
+        return None, error
+    if status == "suspended" and not suspended_reason:
+        return None, "Zawieszenie modelu wymaga podania powodu (suspended_reason)"
+    if status != "suspended":
+        suspended_reason = None
     if external is None:
         external = provider == "openrouter"  # an intermediary that receives the text
     if not isinstance(external, bool) or not isinstance(verified, bool):
@@ -227,7 +238,7 @@ def check_model(*, model_id, label, provider, external=None, verified=False, sta
         return None, error
     return {"model_id": model_id, "label": label, "provider": provider, "external": external, "verified": verified,
             "status": status, "retires_on": retires, "note": note, "context_length": context,
-            "max_output_tokens": max_output}, None
+            "max_output_tokens": max_output, "suspended_reason": suspended_reason}, None
 
 
 def validate_model(**fields) -> dict:

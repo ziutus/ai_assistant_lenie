@@ -3638,6 +3638,9 @@ class LlmModel(Base):
     # History shown on /llm-models: when Lenie got the model and when it stopped offering it.
     added_on: Mapped[datetime.date | None] = mapped_column(Date, server_default=sa_text("CURRENT_DATE"))
     retired_on: Mapped[datetime.date | None] = mapped_column(Date)
+    # ``suspended`` is temporary: hidden like ``retired`` but not history; the reason is required.
+    suspended_reason: Mapped[str | None] = mapped_column(Text)
+    suspended_at: Mapped[datetime.date | None] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(Text)
     # Provider limits in tokens, NULL = unknown. OpenRouter models take theirs from the live catalog instead.
     context_length: Mapped[int | None] = mapped_column(Integer)
@@ -3646,7 +3649,7 @@ class LlmModel(Base):
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
     __table_args__ = (
-        CheckConstraint("status IN ('active', 'deprecated', 'retired')", name="ck_llm_models_status"),
+        CheckConstraint("status IN ('active', 'deprecated', 'retired', 'suspended')", name="ck_llm_models_status"),
         CheckConstraint("context_length IS NULL OR context_length > 0", name="ck_llm_models_context_length"),
         CheckConstraint("max_output_tokens IS NULL OR max_output_tokens > 0", name="ck_llm_models_max_output_tokens"),
     )
