@@ -15,6 +15,7 @@ type Alert = {
 type Model = {
   id: number; model_id: string; provider: string; status: string; retires_on: string | null;
   added_on?: string | null; retired_on?: string | null; note?: string | null;
+  suspended_reason?: string | null; suspended_at?: string | null;
 };
 const labels = {
   retiring: "Model jest wycofywany", missing: "Model zniknął z katalogu", new: "Nowy model",
@@ -71,7 +72,21 @@ export default function LlmModels() {
     } finally { setBusy(false); }
   }, [apiUrl, apiKey]);
   React.useEffect(() => { void run(); }, [run]);
-  const offered = models.filter(m => m.status !== "retired");
+  const restore = React.useCallback(async (model: Model) => {
+    setBusy(true); setError(null);
+    const startedAt = Date.now();
+    try {
+      await axios.patch(`${apiUrl}/llm_models/${model.id}`, { status: "active" }, { headers: { "x-api-key": apiKey ?? "" } });
+      await run();
+    } catch (cause) {
+      console.error(cause);
+      setError(describeRequestError(cause, `Nie udało się przywrócić modelu ${model.model_id}`, { startedAt }));
+      setBusy(false);
+    }
+  }, [apiUrl, apiKey, run]);
+  const offered = models.filter(m => m.status !== "retired" && m.status !== "suspended");
+  const suspended = models.filter(m => m.status === "suspended")
+    .sort((a, b) => (b.suspended_at ?? "").localeCompare(a.suspended_at ?? ""));
   const retired = models.filter(m => m.status === "retired")
     .sort((a, b) => (b.retired_on ?? "").localeCompare(a.retired_on ?? ""));
   return <section>
@@ -95,11 +110,19 @@ export default function LlmModels() {
         <td>{{ active: "Aktywny", deprecated: "Wycofywany" }[m.status] ?? m.status}</td>
         <td>{m.added_on ?? "—"}</td><td>{m.retires_on ?? "—"}</td></tr>)}</tbody>
     </table>
+    <h3>Zawieszone modele</h3>
+    {loaded && !suspended.length && <p>Brak zawieszonych modeli.</p>}
+    {suspended.length > 0 && <table><thead><tr><th>Model</th><th>Dostawca</th><th>Zawieszony</th><th>Powód</th><th></th></tr></thead>
+      <tbody>{suspended.map(m => <tr key={m.id}><td>{m.model_id}</td><td>{m.provider}</td>
+        <td>{m.suspended_at ?? "—"}</td><td>{m.suspended_reason ?? "—"}</td>
+        <td><button disabled={busy} onClick={() => void restore(m)}>Wznów</button></td></tr>)}</tbody>
+    </table>}
     <h3>Wycofane modele</h3>
     {loaded && !retired.length && <p>Brak wycofanych modeli.</p>}
-    {retired.length > 0 && <table><thead><tr><th>Model</th><th>Dostawca</th><th>Dodany</th><th>Wycofany</th><th>Uwagi</th></tr></thead>
+    {retired.length > 0 && <table><thead><tr><th>Model</th><th>Dostawca</th><th>Dodany</th><th>Wycofany</th><th>Uwagi</th><th></th></tr></thead>
       <tbody>{retired.map(m => <tr key={m.id}><td>{m.model_id}</td><td>{m.provider}</td>
-        <td>{m.added_on ?? "—"}</td><td>{m.retired_on ?? "—"}</td><td>{m.note ?? "—"}</td></tr>)}</tbody>
+        <td>{m.added_on ?? "—"}</td><td>{m.retired_on ?? "—"}</td><td>{m.note ?? "—"}</td>
+        <td><button disabled={busy} onClick={() => void restore(m)}>Przywróć</button></td></tr>)}</tbody>
     </table>}
   </section>;
 }

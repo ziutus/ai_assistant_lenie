@@ -34,7 +34,7 @@ Option 3.
 
 - Table `llm_models` (`model_id` unique, `label`, `provider`, `external`, `verified`, `status`, `retires_on`,
   `note`). `status` is `active`, `deprecated` (still offered, with `status` and `retires_on` in the picker
-  data) or `retired` (hidden from every picker and no longer routed). The first migration seeds it with the
+  data) or `retired` (hidden from every picker and no longer routed) or `suspended` (the same, but temporary: requires a reason, shown apart with a resume button). The first migration seeds it with the
   list that was in code.
 - `library/llm_model_store.py` reads the rows through a short own session with a 60 s cache (REST writes bust
   it). **An LLM call never fails because of this lookup:** any database error, including the `SystemExit` of
