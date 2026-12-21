@@ -121,6 +121,8 @@ def _institutions():
         Institution("constitutional_court", "Trybunał Konstytucyjny",
                     _p(r"trybuna(?:ł|łu|łowi|łem|le)\s+konstytucyjn(?:y|ego|emu|ym)")),
         Institution("government", "Rząd", _p(r"rząd(?:u|owi|em|zie)?"), named=False),
+        # "senat" is also a university or a Roman body: only with a country ("Senat Filipin", "filipiński senat").
+        Institution("senate", "Senat", _p(r"senat(?:u|owi|em)?|senacie"), named=False),
         Institution("parliament", "Parlament", _p(r"parlament(?:u|owi|em)?|parlamencie"), named=False),
         Institution("prosecutor", "Prokuratura", _p(r"prokuratur(?:a|y|ze|ę|ą)(?:\s+generaln(?:a|ej|ą))?"), named=False),
         Institution("police", "Policja", _p(r"policj(?:a|i|ę|ą)"), named=False),
