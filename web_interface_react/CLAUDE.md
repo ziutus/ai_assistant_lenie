@@ -10,7 +10,7 @@ The frontend displays the version from `package.json`.
 
 All protected routes wrapped in `RequireAuth` → `Layout` → `Authorization`. Unauthenticated users redirected to `/connect`.
 
-`/whatsapp-groups` lists communities and their groups; `/whatsapp-groups/:id` shows members and membership changes with URL tabs, filters and pagination, plus confirmed bulk contact creation without photo fetching.
+`/whatsapp-groups` lists communities and their groups; `/whatsapp-groups/:id` shows members and membership changes with URL tabs, filters and pagination (page size 25/50/100 in `page_size`, the last choice remembered in localStorage), plus confirmed bulk contact creation without photo fetching.
 
 `/feeds` supports adding and editing feed sources (including renaming) with shared configuration fields. The name field has a "Pobierz tytuł" button (`POST /feed_sources/fetch_title`) that fills it from the feed's own title once the URL or YouTube channel ID is entered; the name stays editable and is still required on save.
 
