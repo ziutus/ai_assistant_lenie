@@ -337,6 +337,79 @@ def test_grounded_quote_normalizes_typographic_quotes_and_apostrophes(quote, fra
     assert timeline_events._quote_is_grounded(quote, fragment)
 
 
+@pytest.mark.parametrize(
+    ("quote", "fragment"),
+    [
+        # doc #11355: the text carries reader markers, the model quotes the sentence without them
+        (
+            "W grudniu 2012 r. Epstein przyjechał do Oslo na zaproszenie księżnej.",
+            "W grudniu 2012 r. Epstein [link3] przyjechał do Oslo na zaproszenie księżnej.",
+        ),
+        (
+            "kiedy Mette-Marit utrzymywała kontakty z Jeffreyem Epsteinem.",
+            "2016 r., kiedy Mette-Marit utrzymywała kontakty z Jeffreyem Epsteinem [link1].",
+        ),
+        ("Zdjęcie z wizyty.", "Zdjęcie [img2] z wizyty."),
+    ],
+)
+def test_quote_is_grounded_ignoring_reader_markers(quote, fragment):
+    assert timeline_events._quote_is_grounded(quote, fragment)
+
+
+def test_quote_with_a_marker_is_still_compared_to_the_text():
+    assert not timeline_events._quote_is_grounded(
+        "Epstein wyjechał z Oslo.", "Epstein [link3] przyjechał do Oslo."
+    )
+
+
+@pytest.mark.parametrize(
+    ("date_text", "precision", "event_date", "event_date_end"),
+    [
+        ("2012-12", "month", datetime.date(2012, 12, 1), datetime.date(2012, 12, 31)),
+        ("2026-02", "month", datetime.date(2026, 2, 1), datetime.date(2026, 2, 28)),
+        ("2026-02-14", "day", datetime.date(2026, 2, 14), datetime.date(2026, 2, 14)),
+    ],
+)
+def test_iso_date_text_is_normalized(date_text, precision, event_date, event_date_end):
+    result = timeline_events.normalize_date_text(date_text)
+
+    assert result is not None
+    assert result["date_precision"] == precision
+    assert result["event_date"] == event_date
+    assert result["event_date_end"] == event_date_end
+    assert result["sort_year"] == event_date.year
+
+
+@pytest.mark.parametrize("date_text", ["2026-13", "2026-02-30", "2026-00"])
+def test_impossible_iso_date_stays_undated(date_text):
+    assert timeline_events.normalize_date_text(date_text) is None
+
+
+def test_event_with_markers_in_text_and_iso_date_is_kept(monkeypatch):
+    fragment = "W grudniu 2012 r. Epstein [link3] przyjechał do Oslo na zaproszenie księżnej."
+    payload = json.dumps([
+        {
+            "type": "event",
+            "date_text": "2012-12",
+            "description": "Jeffrey Epstein przyjechał do Oslo na zaproszenie księżnej.",
+            "quote": "W grudniu 2012 r. Epstein przyjechał do Oslo na zaproszenie księżnej.",
+        }
+    ], ensure_ascii=False)
+    monkeypatch.setattr(
+        timeline_events,
+        "ai_ask",
+        lambda *_args, **_kwargs: SimpleNamespace(response_text=payload, usage=fake_usage()),
+    )
+
+    events, report = timeline_events.extract_fragment_events(fragment, 0, "model")
+
+    assert len(events) == 1
+    assert events[0]["date_precision"] == "month"
+    assert events[0]["event_date"] == datetime.date(2012, 12, 1)
+    assert report["rejected_without_quote"] == 0
+    assert report["rejected_without_date"] == 0
+
+
 def test_extract_events_configures_stdout_as_utf8(monkeypatch):
     stdout = MagicMock()
     monkeypatch.setattr(extract_events.sys, "stdout", stdout)

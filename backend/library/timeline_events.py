@@ -183,7 +183,22 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
         return None
     plain = unidecode(original).casefold()
 
-    compact_day_match = re.fullmatch(r"\s*([0-3]?\d)[./-]([01]?\d)[.]?\s*", plain)
+    # ISO spelling the model sometimes returns instead of the text's own wording: "2012-12", "2026-02-14".
+    iso_match = re.fullmatch(r"\s*(\d{4})-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?\s*", plain)
+    if iso_match:
+        year, month = int(iso_match.group(1)), int(iso_match.group(2))
+        try:
+            if iso_match.group(3):
+                parsed = datetime.date(year, month, int(iso_match.group(3)))
+                return _date_result("day", year, parsed, parsed)
+            return _date_result(
+                "month", year, datetime.date(year, month, 1),
+                datetime.date(year, month, calendar.monthrange(year, month)[1]),
+            )
+        except ValueError:
+            return None
+
+    compact_day_match =re.fullmatch(r"\s*([0-3]?\d)[./-]([01]?\d)[.]?\s*", plain)
     if compact_day_match and reference_date is not None:
         day, month = int(compact_day_match.group(1)), int(compact_day_match.group(2))
         try:
@@ -386,8 +401,17 @@ def _normalize_quote_typography(value: str) -> str:
     return " ".join(value.translate(_TYPOGRAPHY_TRANSLATION).split())
 
 
+# Reader markers the cleaner leaves in `text_md`/`text` ("Epstein [link3] przyjechał"). A model quotes the sentence
+# without them, so both sides are compared with the marker (and the space before it) removed.
+_REFERENCE_MARKER_RE = re.compile(r"\s*\[(?:link|img)\d+\]")
+
+
+def _comparable_quote_text(value: str) -> str:
+    return _normalize_quote_typography(_REFERENCE_MARKER_RE.sub("", value))
+
+
 def _quote_is_grounded(quote: str, fragment: str) -> bool:
-    return bool(quote.strip()) and _normalize_quote_typography(quote) in _normalize_quote_typography(fragment)
+    return bool(quote.strip()) and _comparable_quote_text(quote) in _comparable_quote_text(fragment)
 
 
 def split_timeline_fragments(text: str, max_chars: int = MAX_FRAGMENT_CHARS) -> list[str]:
