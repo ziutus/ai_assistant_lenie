@@ -107,10 +107,12 @@ const Webpage = ({ content = false, documentType = "webpage" }: { content?: bool
   const documentLoaded = Boolean(!id || String(formik.values.id) === id);
   const beforeNavigate = async () => (content && contentLocked) || !formik.dirty || await saveEdits();
   const markdown = String(formik.values.text_md || formik.values.text || "");
-  const approveMarkdown = async () => {
-    if (pageBusy || contentLocked || !formik.values.id || !markdown.trim()) return;
-    await handleSaveWebsiteToCorrect({ ...formik.values, text_md: markdown }, true);
+  const approveMarkdown = async (): Promise<boolean> => {
+    if (pageBusy || contentLocked || !formik.values.id || !markdown.trim()) return false;
+    return handleSaveWebsiteToCorrect({ ...formik.values, text_md: markdown }, true);
   };
+  const markdownApproved = ["MD_SIMPLIFIED", "READY_FOR_EMBEDDING", "EMBEDDING_EXIST"]
+    .includes(String(formik.values.processing_status));
 
   const deleteDocument = () => {
     if (pageBusy || !formik.values.id) return;
@@ -176,6 +178,11 @@ const Webpage = ({ content = false, documentType = "webpage" }: { content?: bool
         beforeMarkDone={!content ? beforeNavigate : undefined}
         stageActions={{ cleanup: null }} />}
       <form onSubmit={formik.handleSubmit} style={{ width: "min(1600px, calc(100vw - 48px))", maxWidth: "100%" }}>
+        {content && isArticle && !contentLocked && !markdownApproved && markdown.trim() && (
+          <div role="status" style={{ marginBottom: 12, fontSize: "0.9em", color: "#475569" }}>
+            Etap „Czyszczenie tekstu” czeka na zatwierdzenie: sprawdź tekst, a potem użyj „Zatwierdź Markdown i dalej”.
+          </div>
+        )}
         {content && contentLocked && (
           <div style={{
             marginBottom: 12, padding: 10, borderRadius: 6,
@@ -231,22 +238,18 @@ const Webpage = ({ content = false, documentType = "webpage" }: { content?: bool
           />
           <FormButtons
             saveOnly={isArticle || !content}
-            saveLabel={content ? "Zapisz treść" : "Zapisz metadane"}
+            saveLabel={content ? "Zapisz edycje tekstu" : "Zapisz metadane"}
             afterSaveButton={id && !content && (isArticle
               ? <NextStageButton apiUrl={apiUrl} apiKey={apiKey} docId={id} page="editor" editorPath={editorPath}
                   disabled={pageBusy || !documentLoaded} saveBeforeContinue={formik.dirty ? beforeNavigate : undefined} />
               : <DocumentEditorSwitch editorPath={editorPath} content={false} dirty={formik.dirty}
                   disabled={pageBusy || !documentLoaded} beforeNavigate={beforeNavigate} />)
-              || (id && isArticle && content && !contentLocked && <>
-              <button type="button" className="button" style={{ marginRight: 15 }}
-                disabled={pageBusy || !documentLoaded || !markdown.trim()}
-                onClick={() => void approveMarkdown()}>
-                Zatwierdź Markdown
-              </button>
+              || (id && isArticle && content && !contentLocked && (
               <NextStageButton key={id} apiUrl={apiUrl} apiKey={apiKey} docId={id} page="content" editorPath={editorPath}
-                refreshKey={refreshKey} disabled={pageBusy || !documentLoaded}
-                saveBeforeContinue={formik.dirty ? beforeNavigate : undefined} />
-            </>)}
+                refreshKey={refreshKey} disabled={pageBusy || !documentLoaded || !markdown.trim()}
+                continueLabel="Zatwierdź Markdown i dalej"
+                saveBeforeContinue={markdownApproved ? (formik.dirty ? beforeNavigate : undefined) : approveMarkdown} />
+              ))}
             message={message}
             errorDetails={errorDetails}
             formik={formik}
