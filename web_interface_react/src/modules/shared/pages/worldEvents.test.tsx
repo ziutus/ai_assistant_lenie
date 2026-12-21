@@ -270,3 +270,18 @@ it("shows a single event for ?id= and lets the reader return to the whole list",
     ...H, params: { q: "Knesetu", limit: 25, offset: 0 } }));
   expect(screen.queryByText(/Pokazuję jedno wydarzenie/)).toBeNull();
 });
+
+it("opens a cited document at the chapter that holds the quote, else in the reader", async () => {
+  const anchored = { ...election, documents: [
+    { id: 11205, title: "Artykuł o wyborach", via: "source", chapter_position: 2 },
+    { id: 7, title: "Wstęp", via: "source", chapter_position: 0 },
+    { id: 9, title: "Bez kotwicy", via: "source", chapter_position: null },
+  ] };
+  respond({ "/world_events": { total: 1, events: [anchored] } });
+  open();
+  const link = (name: RegExp) => screen.getByRole("link", { name }).getAttribute("href");
+  await screen.findByRole("link", { name: /Artykuł o wyborach/ });
+  expect(link(/Artykuł o wyborach/)).toBe("/ner/11205/2");
+  expect(link(/Wstęp/)).toBe("/ner/7/0");
+  expect(link(/Bez kotwicy/)).toBe("/read/9");
+});

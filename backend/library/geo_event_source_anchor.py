@@ -27,3 +27,35 @@ def locate_quote(text: str | None, quote: str | None) -> tuple[int | None, int |
         offset = match.start()
     position = sum(1 for heading in _HEADING.finditer(text) if heading.start() <= offset)
     return position, offset
+
+
+def backfill_anchors(session, *, apply: bool = False, event_id: int | None = None) -> dict:
+    """Fill ``chapter_position`` / ``char_offset`` of sources that have none yet.
+
+    Read-only unless ``apply``; never touches a source that is already anchored. Returns counts and the sources
+    whose quote was not found in ``documents.text`` (``unmatched``), so a reviewer can look at them.
+    """
+    from sqlalchemy import select
+
+    from library.db.models import Document, GeoEventSource
+
+    query = select(GeoEventSource).where(GeoEventSource.chapter_position.is_(None))
+    if event_id is not None:
+        query = query.where(GeoEventSource.event_id == event_id)
+    texts: dict[int, str | None] = {}
+    result = {"checked": 0, "located": 0, "unmatched": [], "applied": apply}
+    for source in session.scalars(query.order_by(GeoEventSource.id)):
+        result["checked"] += 1
+        if source.document_id not in texts:
+            document = session.get(Document, source.document_id)
+            texts[source.document_id] = document.text if document else None
+        position, offset = locate_quote(texts[source.document_id], source.anchor_quote)
+        if position is None:
+            result["unmatched"].append({"id": source.id, "event_id": source.event_id, "document_id": source.document_id})
+            continue
+        result["located"] += 1
+        if apply:
+            source.chapter_position, source.char_offset = position, offset
+    if apply:
+        session.commit()
+    return result

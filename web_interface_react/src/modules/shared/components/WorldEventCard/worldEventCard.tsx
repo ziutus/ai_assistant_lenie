@@ -31,7 +31,7 @@ export interface WorldEvent {
   parent?: { id: number; title: string; is_series: boolean } | null;
   children?: { id: number; title: string; status: string; event_date: string | null }[];
   source_count?: number; document_count?: number; mention_names?: string[];
-  documents?: { id: number; title: string | null; via: string }[];
+  documents?: { id: number; title: string | null; via: string; chapter_position?: number | null }[];
 }
 
 export const STATUS_LABEL: Record<string, string> = { proposed: "propozycja", confirmed: "zatwierdzone", rejected: "odrzucone" };
@@ -50,6 +50,10 @@ export const formatDates = (event: Pick<WorldEvent, "event_date" | "event_date_e
   if (event.event_date_end) return `${event.event_date} – ${event.event_date_end}`;
   return event.is_ongoing ? `${event.event_date} – trwa` : event.event_date;
 };
+
+/** A cited document opens at the chapter that holds the quote (`/ner/:id/:n`, numbered like the anchor; 0 = preamble). */
+export const documentLink = (d: { id: number; chapter_position?: number | null }): string =>
+  d.chapter_position != null ? `/ner/${d.id}/${d.chapter_position}` : `/read/${d.id}`;
 
 export const participantName = (p: Participant): string =>
   p.country?.name_pl ?? p.organization?.name ?? p.person?.name ?? "?";
@@ -208,8 +212,10 @@ const WorldEventCard = ({ event, kinds, roles, countries, series = [], apiUrl, h
         <div style={{ fontSize: "0.85em", margin: "4px 0" }} aria-label="Dokumenty">
           <span style={{ color: "#64748b" }}>Dokumenty ({event.document_count}): </span>
           {event.documents!.map((d) => (
-            <Link key={d.id} to={`/read/${d.id}`} style={{ marginRight: 10 }}>
+            <Link key={d.id} to={documentLink(d)} style={{ marginRight: 10 }}
+              title={d.chapter_position != null ? `Cytat w rozdziale ${d.chapter_position === 0 ? "wstępnym" : d.chapter_position}` : undefined}>
               {d.title || `Dokument ${d.id}`}{d.via === "mention" ? " ⟲" : ""}
+              {d.chapter_position != null && d.chapter_position > 0 ? ` (rozdz. ${d.chapter_position})` : ""}
             </Link>
           ))}
         </div>

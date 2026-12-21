@@ -106,10 +106,13 @@ def world_events_index(
         ):
             links[event_id].append((document_id, surface))
     per_event_documents: dict[int, dict[int, str]] = {}
+    chapters: dict[tuple[int, int], int] = {}  # (event, document) -> chapter of the first located quote
     for event in events:
         documents: dict[int, str] = {}
         for source in event.sources:
             documents.setdefault(source.document_id, "source")
+            if source.chapter_position is not None:
+                chapters.setdefault((event.id, source.document_id), source.chapter_position)
         for document_id, _surface in links[event.id]:
             documents.setdefault(document_id, "mention")
         per_event_documents[event.id] = documents
@@ -125,7 +128,12 @@ def world_events_index(
         item["document_count"] = len(documents)
         item["mention_names"] = sorted({surface for _doc, surface in links[event.id]})
         item["documents"] = [
-            {"id": doc_id, "title": titles.get(doc_id), "via": via}
+            {
+                "id": doc_id,
+                "title": titles.get(doc_id),
+                "via": via,
+                "chapter_position": chapters.get((event.id, doc_id)),
+            }
             for doc_id, via in list(documents.items())[:MAX_DOCUMENTS_LISTED]
         ]
         items.append(item)
