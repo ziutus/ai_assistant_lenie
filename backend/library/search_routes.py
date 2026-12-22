@@ -8,6 +8,7 @@ import logging
 
 from flask import Blueprint, g, jsonify, request
 
+from library import search_answer
 from library.browse_event_transport import browse_execution
 
 from library.db.engine import get_scoped_session
@@ -197,6 +198,42 @@ def execute_search():
         "ambiguities": [],
     })
     return jsonify(response), 200
+
+
+@bp.get("/search/answer/models")
+def search_answer_models():
+    return jsonify(search_answer.model_options())
+
+
+@bp.post("/search/answer")
+def answer_search():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or set(payload) != {"question", "document_ids", "model"}:
+        return jsonify({"message": "Podaj pytanie, źródła i model odpowiedzi."}), 400
+    question, document_ids, model = payload["question"], payload["document_ids"], payload["model"]
+    if not isinstance(question, str) or not 1 <= len(question.strip()) <= search_answer.MAX_QUESTION_LENGTH:
+        return jsonify({"message": "Pytanie musi zawierać od 1 do 2000 znaków."}), 400
+    if (
+        not isinstance(document_ids, list)
+        or not 1 <= len(document_ids) <= search_answer.MAX_SOURCES
+        or any(type(doc_id) is not int or not 0 < doc_id <= 2**31 - 1 for doc_id in document_ids)
+        or len(set(document_ids)) != len(document_ids)
+    ):
+        return jsonify({"message": f"Wybierz od 1 do {search_answer.MAX_SOURCES} różnych źródeł."}), 400
+    if not isinstance(model, str) or not model.strip():
+        return jsonify({"message": "Wybierz model odpowiedzi."}), 400
+    try:
+        return jsonify(search_answer.answer(get_scoped_session(), question.strip(), document_ids, model))
+    except search_answer.ModelUnavailable:
+        return jsonify({"message": "Wybierz dostępny model odpowiedzi."}), 400
+    except search_answer.NoSourceText:
+        return jsonify({"message": "Brak dostępnego tekstu w wybranych źródłach dla tego modelu."}), 422
+    except search_answer.InvalidAnswer:
+        return jsonify({"message": "Model zwrócił odpowiedź bez poprawnych odwołań do dokumentów. "
+                                   "Spróbuj ponownie."}), 502
+    except Exception:
+        logger.exception("Search answer failed")
+        return jsonify({"message": "Przygotowanie odpowiedzi się nie powiodło. Spróbuj ponownie."}), 502
 
 
 @bp.post("/search/<int:search_id>/feedback")

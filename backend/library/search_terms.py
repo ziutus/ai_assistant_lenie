@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import re
 
+from library import prompt_templates
 
+
+TASK = prompt_templates.TASK_SEARCH_TERMS
+MAX_TEXT_CHARS = 5000
 MAX_TERMS = 6
 MAX_TERM_LENGTH = 80
 
 
-def generate_search_terms(text: str, title: str) -> list[str]:
-    """Return a compact set of likely future search phrases.
+def generate_search_terms(text: str, title: str) -> tuple[list[str], str]:
+    """Return retrieval phrases and the label of the prompt that produced them.
 
     These are retrieval aliases (including synonyms and user intent), not a
     taxonomy.  They are deliberately stored separately from ``Document.tags``.
@@ -18,22 +22,16 @@ def generate_search_terms(text: str, title: str) -> list[str]:
     from library.article_tagging import _tagging_model
     from library.ai import ai_ask
 
-    prompt = (
-        "Na podstawie tytułu i treści podaj 3-6 krótkich fraz, po których użytkownik "
-        "mógłby później chcieć znaleźć ten dokument. Uwzględnij nazwane pojęcia, "
-        "synonimy i cel użytkownika, ale nie wymyślaj faktów. Jeżeli tekst opisuje "
-        "narzędzie lub usługę, PIERWSZA fraza musi opisywać intencję użytkownika "
-        "(np. „sprawdzenie umowy”, „analiza dokumentu”), a nie tylko nazwę narzędzia.\n"
-        "Zwróć wyłącznie frazy oddzielone przecinkami, bez numeracji i wyjaśnień.\n\n"
-        f"TYTUŁ: {title}\n\nTREŚĆ:\n{text[:5000]}"
+    prompt = prompt_templates.resolve_search_prompt(
+        TASK, TASK, title=title, text=text[:MAX_TEXT_CHARS],
     )
     try:
         response = ai_ask(
-            prompt, model=_tagging_model(), temperature=0.0, max_token_count=160,
-            operation="search_terms_generation",
+            prompt.user, model=_tagging_model(), temperature=0.0, max_token_count=160,
+            operation=TASK, prompt_version=prompt.label,
         )
     except Exception:
-        return []
+        return [], prompt.label
 
     terms: list[str] = []
     seen: set[str] = set()
@@ -46,4 +44,4 @@ def generate_search_terms(text: str, title: str) -> list[str]:
         terms.append(term)
         if len(terms) == MAX_TERMS:
             break
-    return terms
+    return terms, prompt.label

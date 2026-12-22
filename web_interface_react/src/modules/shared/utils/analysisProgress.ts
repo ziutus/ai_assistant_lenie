@@ -2,10 +2,12 @@
 export const ANALYSIS_CHANGED_EVENT = "lenie:analysis-changed";
 
 /** The pages of the text-analysis flow; every stage of the bar is worked on in exactly one of them. */
-export type AnalysisPage = "editor" | "formatting" | "chapters" | "spellcheck" | "ner" | "chunks";
+export type AnalysisPage = "editor" | "content" | "formatting" | "chapters" | "spellcheck" | "ner" | "chunks";
 
 export const STAGE_PAGE: Record<string, AnalysisPage> = {
-  chapter_list: "editor",
+  metadata: "editor",
+  cleanup: "content",
+  chapter_list: "content",
   formatting: "formatting",
   chapter_review: "chapters",
   spellcheck: "spellcheck",
@@ -14,15 +16,22 @@ export const STAGE_PAGE: Record<string, AnalysisPage> = {
   time_periods: "ner",
   events: "ner",
   tones: "ner",
+  offices: "ner",
+  geopolitics: "ner",
   chunks: "chunks",
   chunk_review: "chunks",
   embeddings: "chunks",
 };
 
+/** Document types that show the stage bar; the server lists the stages that apply to each. */
+export const hasAnalysisBar = (documentType: string | null | undefined): boolean =>
+  documentType === "youtube" || documentType === "movie" || documentType === "webpage";
+
 /** Address of a page for one document; the editor depends on the document type (`/youtube/:id`, `/movie/:id`). */
 export function analysisPagePath(page: AnalysisPage, docId: string, editorPath?: string): string {
   switch (page) {
     case "editor": return editorPath ?? `/youtube/${docId}`;
+    case "content": return `${editorPath ?? `/youtube/${docId}`}/content`;
     case "formatting": return `/formatting/${docId}`;
     case "chapters": return `/chapters/${docId}`;
     case "spellcheck": return `/spellcheck/${docId}`;

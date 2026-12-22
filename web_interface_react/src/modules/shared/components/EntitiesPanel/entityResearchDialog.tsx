@@ -8,7 +8,8 @@ import type { EntityItem } from "./entitiesPanel";
 
 interface Props {
   item: EntityItem;
-  kind: "person" | "place";
+  kind: "person" | "place" | "organization";
+  storedText?: { position: number; wholeDocument: boolean };
   docId: string | number;
   apiUrl: string;
   headers: Record<string, string>;
@@ -16,7 +17,7 @@ interface Props {
   onSaved: () => void;
 }
 
-export default function EntityResearchDialog({ item, kind, docId, apiUrl, headers, onClose, onSaved }: Props) {
+export default function EntityResearchDialog({ item, kind, storedText, docId, apiUrl, headers, onClose, onSaved }: Props) {
   const modelState = useChapterModel(apiUrl, headers["x-api-key"], "/entity_research/model");
   React.useEffect(() => { modelState.load(); }, [modelState.load]);
   const dialogRef = React.useRef<HTMLDialogElement>(null);
@@ -52,16 +53,22 @@ export default function EntityResearchDialog({ item, kind, docId, apiUrl, header
     const request = new AbortController();
     requestRef.current = request;
     const options = { headers, signal: request.signal, timeout: save ? 30000 : 120000 };
-    const target = { kind, mention: item.text, person_id: item.person_id ?? null, name: name.trim() };
+    const target = { kind, mention: item.text, person_id: item.person_id ?? null, name: name.trim(),
+      ...(kind === "organization" ? { organization_id: item.organization_id } : {}) };
     try {
       if (save) {
         await axios.put(url, { ...target, description: description.trim() }, options);
         if (!request.signal.aborted) onSaved();
       } else {
-        const { data } = await axios.post(url, { ...target, source: source.trim(), ...(modelState.model ? { model: modelState.model } : {}) }, options);
+        const material = storedText ? { chapter_position: storedText.position } : { source: source.trim() };
+        const { data } = await axios.post(url, { ...target, ...material, ...(modelState.model ? { model: modelState.model } : {}) }, options);
         if (request.signal.aborted) return;
         if (data.description) setDescription(data.description);
-        else setNotice("Model nie znalazł w materiale informacji o tej encji. Uzupełnij materiał lub wpisz opis ręcznie.");
+        else {
+          if (storedText) setDescription("");
+          setNotice(storedText ? "W zapisanym tekście zabrakło informacji do przygotowania opisu."
+            : "Model nie znalazł w materiale informacji o tej encji. Uzupełnij materiał lub wpisz opis ręcznie.");
+        }
         if (needsName) {
           if (data.name) setName(current => current.trim() ? current : data.name);
           else if (!name.trim()) setNotice("Nie znaleziono imienia i nazwiska. Wpisz je przed zapisaniem.");
@@ -92,18 +99,22 @@ export default function EntityResearchDialog({ item, kind, docId, apiUrl, header
           <input value={name} maxLength={500} disabled={busy} aria-describedby={nameHintId} style={{ display: "block", width: "100%" }}
             onChange={(event) => { setName(event.target.value); setDescription(""); }} />
         </label>
-          <small id={nameHintId}>Możesz zostawić puste — model odczyta imię i nazwisko z wklejonego tekstu.</small>
+          <small id={nameHintId}>Możesz zostawić puste — model spróbuje odczytać imię i nazwisko z tekstu.</small>
         </div>
       )}
-      <label style={{ display: "block" }}>Tekst z Google lub innego źródła
-        <textarea value={source} rows={5} maxLength={12000} disabled={busy}
-          style={{ display: "block", width: "100%", boxSizing: "border-box" }}
-          onChange={(event) => setSource(event.target.value)} />
-      </label>
+      {storedText ? <p>Źródło opisu to zapisany tekst {storedText.wholeDocument ? "dokumentu" : "tego rozdziału"}.</p> : (
+        <label style={{ display: "block" }}>Tekst z Google lub innego źródła
+          <textarea value={source} rows={5} maxLength={12000} disabled={busy}
+            style={{ display: "block", width: "100%", boxSizing: "border-box" }}
+            onChange={(event) => setSource(event.target.value)} />
+        </label>
+      )}
       <ChapterModelPicker state={modelState} disabled={busy} ariaLabel="Model do uzupełnienia opisu"
         initiallyOpen externalText="materiał źródłowy" />
-      <button type="button" disabled={busy || !source.trim()}
-        style={{ margin: "8px 0" }} onClick={() => void submit(false)}>Przygotuj opis z LLM</button>
+      <button type="button" disabled={busy || (!storedText && !source.trim())}
+        style={{ margin: "8px 0" }} onClick={() => void submit(false)}>
+        {storedText ? "Wygeneruj opis" : "Przygotuj opis z LLM"}
+      </button>
       <label style={{ display: "block" }}>Tekst do dopisania w rejestrze
         <textarea value={description} rows={5} maxLength={4000} disabled={busy}
           style={{ display: "block", width: "100%", boxSizing: "border-box" }}

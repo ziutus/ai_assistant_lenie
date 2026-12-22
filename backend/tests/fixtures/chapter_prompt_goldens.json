@@ -1,0 +1,24 @@
+{
+  "timeline": {
+    "none-0-0": "0c78dadec8e2dc3b0ab0fd169b1f6670912dbc9a5ffb215d3f6a607c8f849f4e",
+    "none-0-1": "c4d20492e02b68ceee412cd041e8a8fbbb34b8c9c31bf696ba5f66ab52aaafc4",
+    "none-1-0": "813c9d739b1f75889cd73e1c4115f8f20e02ee075737c851e9a046d5d97b323c",
+    "none-1-1": "4d01fde80ab158e4bfb44a85679feda233eaca7b61a1026597307b9cbe951a51",
+    "published-0-0": "4da02d007a6d54da7696d07bea16097c182f3fc766a211569b982978a3cfe5c0",
+    "published-0-1": "44a896beae49e4da41d71b9314896920e49458f3f4c34f84988620c839aeab5e",
+    "published-1-0": "a5d02ca5e6338117dde07604b1806f3286d85c181b2c258eb15325376ab0ea19",
+    "published-1-1": "ce252e84950eb155b90feba701e80b0f69cd512d72315de48def892e5148d267",
+    "ingested-0-0": "e75c8fd930a095550df142f970207303ebfad41b1d005d24843ce99750edb07d",
+    "ingested-0-1": "7d98cdb4e1adb6d880c490ba8c7a6676e27fd120e6ac139d97022b2fe068efd7",
+    "ingested-1-0": "b301b6f205f5bfc9b25ddad3b4abb33ebd6a99874c380c71c524172ca608bb24",
+    "ingested-1-1": "6fb4c4b2fd865f89aab01ded41fc62743ac49fd67f78b0f4310c4a03f616a4ea"
+  },
+  "periods": {
+    "0": "1e3f7367fd30bc123aa7c049d32181d337cc867b3fef62790070a91ec4d46dac",
+    "1": "00e32e165160fd24f6eae84e2da84e6a0c0905f8b0367a529fbd1628fe7efcfe"
+  },
+  "combined": {
+    "0": "1bfcd519cb4bc8b9d8aa427c6c88ff84edafdc0b3dc8083b5bedc213aa48bbfa",
+    "1": "ba550c68bc12cd7b02b9a3d987f2dca55aaa2c903def7aa260be3e02e70034d6"
+  }
+}

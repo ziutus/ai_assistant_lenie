@@ -10,6 +10,7 @@ Integration plan: docs/ner-integration-plan.md.
 
 import logging
 import re
+from bisect import bisect_left, bisect_right
 from collections import Counter
 
 import requests
@@ -17,9 +18,10 @@ from unidecode import unidecode
 
 from library.city_gazetteer import canonical_city_name
 from library.country_gazetteer import strip_leading_oblique_country
+from library.ethnic_groups import ETHNIC_GROUP_TYPE, annotate_ethnic_groups, is_collective_subject
 from library.geo_feature_gazetteer import canonical_geo_feature_name
 from library.geopolitical_region_gazetteer import canonical_geopolitical_region_name
-from library.historical_state_gazetteer import canonical_historical_state_name
+from library.historical_state_gazetteer import canonical_historical_state_name, find_historical_states
 from library.region_gazetteer import canonical_region_name
 from library.ner_normalization import (
     canonical_country_for_demonym_pattern,
@@ -32,13 +34,15 @@ from library.ner_normalization import (
     strip_markdown_emphasis,
     strip_wrapping_quotes,
 )
+from library.person_mention_gazetteer import restore_sisi_mentions
+from library.organization_mention_gazetteer import restore_ice_mentions
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_NER_SERVICE_URL = "http://lenie-ner-service:8090"
 
-# Entity labels we persist (pl_core_news_lg also emits orgName, date, time, ...)
-ENTITY_TYPES = ("persName", "orgName", "geogName", "placeName")
+# Persisted labels include ethnic groups supplied by the backend vocabulary.
+ENTITY_TYPES = ("persName", "orgName", "geogName", "placeName", ETHNIC_GROUP_TYPE)
 
 # First /ner call after a container restart loads the model (up to ~90s on the
 # NAS Celeron — see ner_service/README.md); later calls are sub-second.
@@ -109,6 +113,330 @@ def _extend_hyphenated_span(entity: dict, window: str) -> dict:
     return {**entity, "text": surface + tail.group(0), "lemma": extended_lemma, "end": tail.end()}
 
 
+_CITY_WORD = re.compile(r"\b[^\W\d_]+\b")
+_CITY_WORD_RUN = re.compile(r"\b[^\W\d_]+(?:[ \u00a0-][^\W\d_]+)+\b")
+_MAX_CITY_SPAN_WORDS = 5
+
+
+def _extend_multiword_city_spans(entities: list[dict], window: str) -> list[dict]:
+    """Recover whole gazetteer fragments and emit each occurrence only once."""
+    valid = {
+        index: (entity["start"], entity["end"])
+        for index, entity in enumerate(entities)
+        if isinstance(entity.get("start"), int) and isinstance(entity.get("end"), int)
+        and 0 <= entity["start"] < entity["end"] <= len(window)
+    }
+    places = {index: bounds for index, bounds in valid.items() if entities[index].get("label") in PLACE_TYPES}
+    if not places:
+        return entities
+    # Tokenize once per window; locate each span without rescanning long runs.
+    words = list(_CITY_WORD.finditer(window))
+    starts = [word.start() for word in words]
+    ends = [word.end() for word in words]
+    candidates = {}
+    checked = set()
+    for source, (span_start, span_end) in places.items():
+        first = bisect_right(starts, span_start) - 1
+        last = bisect_left(ends, span_end)
+        if first < 0 or last >= len(words) or ends[first] <= span_start or starts[last] >= span_end:
+            continue
+        # At most 14 multiword candidates for a one-word span, regardless of
+        # transcript length. Longer spans leave less room for extension.
+        for left in range(max(0, last - _MAX_CITY_SPAN_WORDS + 1), first + 1):
+            for right in range(max(last, left + 1), min(len(words), left + _MAX_CITY_SPAN_WORDS)):
+                start, end = starts[left], ends[right]
+                if (start, end) in checked:
+                    continue
+                checked.add((start, end))
+                surface = window[start:end]
+                if _CITY_WORD_RUN.fullmatch(surface) and (canonical := canonical_city_name(surface)):
+                    candidates[start, end] = (source, canonical)
+    replacements = {}
+    dropped = set()
+    selected = []
+    for (start, end), (source, canonical) in sorted(
+        candidates.items(), key=lambda item: item[0][1] - item[0][0], reverse=True,
+    ):
+        if any(start < b and a < end for a, b in selected):
+            continue
+        selected.append((start, end))
+        entity = entities[source]
+        # A complete span already has the desired extent; preserve its metadata.
+        replacements[source] = entity if valid[source] == (start, end) else {
+            **entity, "text": window[start:end], "start": start, "end": end, "lemma": canonical,
+        }
+        dropped.update(index for index, (a, b) in valid.items() if start <= a < b <= end and index != source)
+    return [replacements.get(index, entity) for index, entity in enumerate(entities) if index not in dropped]
+
+
+def _hyphenated_person_parts(surface: str) -> tuple[str, ...]:
+    parts = tuple(unidecode(surface).casefold().split("-"))
+    return parts if len(parts) == 2 and all(part.isalpha() for part in parts) else ()
+
+
+def _person_part_matches(first: str, second: str) -> bool:
+    shorter, longer = sorted((first, second), key=len)
+    return longer.startswith(shorter) and len(longer) - len(shorter) <= 3
+
+
+def _join_hyphenated_person_spans(
+    entities: list[dict], window: str, corroborating: set[tuple[str, ...]],
+) -> list[dict]:
+    """Join adjacent person spans only with independent raw-span evidence."""
+    joined: list[dict] = []
+    index = 0
+    while index < len(entities):
+        first = entities[index]
+        if index + 1 < len(entities):
+            second = entities[index + 1]
+            start, end = first.get("start"), first.get("end")
+            next_start, next_end = second.get("start"), second.get("end")
+            if (
+                first.get("label") == second.get("label") == "persName"
+                and all(isinstance(offset, int) for offset in (start, end, next_start, next_end))
+                and 0 <= start < end < next_start < next_end <= len(window)
+                and window[end:next_start] == "-"
+            ):
+                parts = _hyphenated_person_parts(window[start:next_end])
+                if parts and any(
+                    all(_person_part_matches(part, evidence) for part, evidence in zip(parts, candidate))
+                    for candidate in corroborating
+                ):
+                    joined.append({
+                        **first, "text": window[start:next_end],
+                        "lemma": (first.get("lemma") or "") + "-" + (second.get("lemma") or ""),
+                        "end": next_end,
+                    })
+                    index += 2
+                    continue
+        joined.append(first)
+        index += 1
+    return joined
+
+
+def _split_org_person_tail(entities: list[dict], window: str, standalone: list[dict]) -> list[dict]:
+    """Split an organization followed by a person whose surname occurs on its own."""
+    surnames = {
+        unidecode(value).casefold()
+        for mention in standalone
+        for value in (mention.get("text"), mention.get("lemma"))
+        if value
+    }
+    surnames.discard("")
+    if not surnames:
+        return entities
+
+    def matches_surname(form: str, surname: str) -> bool:
+        shorter, longer = sorted((form, surname), key=len)
+        return bool(shorter) and _person_part_matches(shorter, longer) and (
+            shorter == longer or longer[len(shorter):].isalpha()
+        )
+
+    result = []
+    for entity in entities:
+        if entity.get("label") != "orgName":
+            result.append(entity)
+            continue
+        surface = entity.get("text") or ""
+        words = list(re.finditer(r"\S+", surface))
+        start, end = entity.get("start"), entity.get("end")
+        if (
+            len(words) < 4
+            or not all(word.group()[0].isupper() for word in words[:-1])
+            or words[-1].group().isupper()
+            or not isinstance(start, int) or not isinstance(end, int)
+            or not 0 <= start < end <= len(window) or window[start:end] != surface
+        ):
+            result.append(entity)
+            continue
+
+        lemmas = (entity.get("lemma") or "").split()
+        aligned_lemmas = len(lemmas) == len(words)
+        last_forms = {unidecode(words[-1].group()).casefold()}
+        if aligned_lemmas:
+            last_forms.add(unidecode(lemmas[-1]).casefold())
+        if not any(matches_surname(form, surname) for form in last_forms for surname in surnames):
+            result.append(entity)
+            continue
+
+        # The service reports the original span's root metadata without its position.
+        metadata = {key: value for key, value in entity.items() if key not in {"pos", "morph", "tokens"}}
+        head_end, tail_start = words[-3].end(), words[-2].start()
+        head, tail = surface[:head_end], surface[tail_start:]
+        result.extend((
+            {**metadata, "text": head, "end": start + head_end,
+             "lemma": " ".join(lemmas[:-2]) if aligned_lemmas else head},
+            {**metadata, "text": tail, "start": start + tail_start, "label": "persName",
+             "lemma": " ".join(lemmas[-2:]) if aligned_lemmas else tail},
+        ))
+    return result
+
+
+# Folded forms collapse "agencją" into "agencja" and "agencję" into "agencje".
+_MEDIA_INDICATORS = {
+    "agencja", "agencji", "agencje", "portal", "portalu", "serwis", "serwisu",
+    "dziennik", "dziennika", "gazeta", "gazety", "telewizja", "telewizji",
+    "stacja", "stacji", "tygodnik", "tygodnika",
+}
+
+
+def _split_glued_person_spans(
+    entities: list[dict], window: str, standalone: list[dict],
+    surnames: set[str], nominative_mentions: set[tuple[str, str]],
+) -> list[dict]:
+    """Split glued person spans with corroboration or trim an attached collective subject."""
+    result = []
+    for entity in entities:
+        surface = entity.get("text") or ""
+        words = list(re.finditer(r"\S+", surface))
+        tokens = entity.get("tokens")
+        start, end = entity.get("start"), entity.get("end")
+        if (
+            entity.get("label") != "persName" or len(words) not in {2, 3}
+            or not isinstance(start, int) or not isinstance(end, int)
+            or not 0 <= start < end <= len(window) or window[start:end] != surface
+        ):
+            result.append(entity)
+            continue
+        span_lemmas = (entity.get("lemma") or "").split()
+        if len(words) == 2 and words[0].group()[0].isupper() and start and window[start - 1].isspace():
+            preceding = window[:start].rsplit(maxsplit=1)
+            if preceding and unidecode(preceding[-1]).casefold() in _MEDIA_INDICATORS:
+                # The media indicator must immediately precede the span, even
+                # when the indicator itself is preceded by modifiers.
+                media_name, person_name = (word.group() for word in words)
+                folded_person = unidecode(person_name).casefold()
+                person_forms = {folded_person}
+                if len(span_lemmas) == 2:
+                    person_forms.add(unidecode(span_lemmas[1]).casefold())
+                candidates = {
+                    evidence.get("lemma") or evidence["text"]
+                    for evidence in standalone
+                    if any(unidecode(form).casefold() in person_forms
+                           for form in (evidence["text"], evidence.get("lemma") or evidence["text"]))
+                }
+                folded_media = unidecode(media_name).casefold()
+                for evidence in entities:
+                    if evidence is entity or evidence.get("label") != "persName":
+                        continue
+                    evidence_words = (evidence.get("text") or "").split()
+                    if (
+                        len(evidence_words) < 2
+                        or unidecode(evidence_words[-1]).casefold() != folded_person
+                        or unidecode(evidence_words[0]).casefold() == folded_media
+                    ):
+                        continue
+                    evidence_lemmas = (evidence.get("lemma") or "").split()
+                    if len(evidence_lemmas) == len(evidence_words):
+                        candidates.add(evidence_lemmas[-1])
+                    else:
+                        candidates.add(evidence_words[-1])
+                if len(candidates) == 1:
+                    # A hyphenated word may cover several spaCy tokens.
+                    media_tokens, person_tokens = [], []
+                    if isinstance(tokens, list) and all(
+                        isinstance(token, dict) and isinstance(token.get("text"), str) and token["text"]
+                        for token in tokens
+                    ):
+                        token_offset = 0
+                        for token in tokens:
+                            group = media_tokens if token_offset < len(media_name) else person_tokens
+                            group.append(token)
+                            token_offset += len(token["text"])
+                        if (
+                            "".join(token["text"] for token in media_tokens) != media_name
+                            or "".join(token["text"] for token in person_tokens) != person_name
+                        ):
+                            media_tokens, person_tokens = [], []
+                    for word, group, label, lemma, morph_index in zip(
+                        words, (media_tokens, person_tokens), ("orgName", "persName"),
+                        (media_name, candidates.pop()), (0, -1),
+                    ):
+                        morph = group[morph_index].get("morph") if group else ""
+                        result.append({**entity, "text": word.group(), "label": label, "lemma": lemma,
+                                       "start": start + word.start(), "end": start + word.end(),
+                                       "morph": morph if isinstance(morph, str) else "", "tokens": group})
+                    continue
+        if (
+            not isinstance(tokens, list) or len(tokens) != len(words)
+            or not all(isinstance(token, dict) for token in tokens)
+            or [token.get("text") for token in tokens] != [word.group() for word in words]
+        ):
+            result.append(entity)
+            continue
+        features = [dict(part.split("=", 1) for part in (token.get("morph") or "").split("|")
+                         if "=" in part) for token in tokens]
+        oblique_cases = {"Gen", "Dat", "Acc", "Ins", "Loc", "Voc"}
+        if len(words) == 3:
+            given, surname, subject = features
+            if (
+                is_collective_subject(words[2].group())
+                and given.get("Case") in oblique_cases and given["Case"] == surname.get("Case")
+                and given.get("Number") == surname.get("Number") == "Sing"
+                and given.get("Gender") and given["Gender"] == surname.get("Gender")
+                and subject.get("Case") == "Nom" and subject.get("Number") == "Plur"
+                and len(span_lemmas) == 3 and all(word[0].isupper() for word in span_lemmas[:2])
+            ):
+                name_end = words[1].end()
+                result.append({**entity, "text": surface[:name_end], "lemma": " ".join(span_lemmas[:2]),
+                               "end": start + name_end, "morph": tokens[1].get("morph"), "tokens": tokens[:2]})
+            else:
+                result.append(entity)
+            continue
+        first, second = features
+        first_surface = words[0].group().casefold()
+        first_lemma = span_lemmas[0].casefold() if span_lemmas else ""
+        # spaCy can give the subject the preceding surname's case. Require the
+        # first name to be attested as a surname and the unchanged second form
+        # to be nominative on its own before overriding that agreement.
+        recovered_subject = (
+            second.get("Case") != "Nom"
+            and first.get("Case") == second.get("Case")
+            and first.get("Number") == second.get("Number") == "Sing"
+            and len(span_lemmas) == 2
+            and first_surface != first_lemma
+            and _person_part_matches(first_surface, first_lemma)
+            and first_lemma in surnames
+            and any((evidence.get("lemma") or evidence["text"]).casefold() == first_lemma
+                    for evidence in standalone)
+            and words[1].group().casefold() == span_lemmas[1].casefold()
+            and (span_lemmas[1].casefold(), second.get("Gender", "")) in nominative_mentions
+        )
+        if (
+            features[0].get("Case") not in oblique_cases
+            or (second.get("Case") != "Nom" and not recovered_subject)
+            or not features[0].get("Gender")
+            or features[0]["Gender"] != features[1].get("Gender")
+        ):
+            result.append(entity)
+            continue
+        lemmas = span_lemmas if recovered_subject else []
+        if not recovered_subject:
+            for index, word in enumerate(words):
+                forms = [unidecode(word.group()).casefold()]
+                if len(span_lemmas) == 2:
+                    forms.append(unidecode(span_lemmas[index]).casefold())
+                candidates = {
+                    evidence.get("lemma") or evidence["text"]
+                    for evidence in standalone
+                    if any(_person_part_matches(form, unidecode(other).casefold())
+                           for form in forms
+                           for other in (evidence["text"], evidence.get("lemma") or evidence["text"]))
+                }
+                # Conflicting evidence cannot supply a reliable lemma for grouping.
+                if len(candidates) != 1:
+                    break
+                lemmas.append(candidates.pop())
+        if len(lemmas) != 2:
+            result.append(entity)
+            continue
+        for word, token, lemma in zip(words, tokens, lemmas):
+            result.append({**entity, "text": word.group(), "lemma": lemma,
+                           "start": start + word.start(), "end": start + word.end(),
+                           "morph": token.get("morph") or "", "tokens": [token]})
+    return result
+
+
 def _service_url() -> str:
     from library.config_loader import load_config
     return (load_config().get("NER_SERVICE_URL") or DEFAULT_NER_SERVICE_URL).rstrip("/")
@@ -175,7 +503,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
         return []
     text = strip_markdown_emphasis(text)
     text = strip_content_markers(text)
-    collected: list[dict] = []
+    raw_windows: list[tuple[str, list[dict]]] = []
     for window_index, window in enumerate(_iter_windows(text), start=1):
         try:
             resp = requests.post(
@@ -187,16 +515,73 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
             entities = resp.json().get("entities", [])
             if not isinstance(entities, list):
                 raise ValueError("NER service returned unexpected payload shape")
-            collected.extend(
-                _extend_country_span(_extend_hyphenated_span(entity, window), window) for entity in entities
-            )
+            raw_windows.append((window, entities))
         except (requests.RequestException, ValueError) as exc:
             message = f"NER extraction failed in window {window_index}: {exc}"
             if strict:
                 raise NERExtractionError(message) from exc
             logger.warning(message)
             break
-    return collected
+    corroborating = {
+        parts
+        for _, entities in raw_windows
+        for entity in entities
+        if entity.get("label") == "persName"
+        if (parts := _hyphenated_person_parts(entity.get("text") or ""))
+    }
+    standalone = [
+        entity for _, entities in raw_windows for entity in entities
+        if entity.get("label") == "persName" and len((entity.get("text") or "").split()) == 1
+        and len((entity.get("lemma") or entity["text"]).split()) == 1
+    ]
+    surnames = {
+        parts[-1].casefold()
+        for _, entities in raw_windows for entity in entities
+        if entity.get("label") == "persName"
+        and len((parts := (entity.get("lemma") or "").split())) == 2
+    }
+    nominative_mentions = {
+        (entity["text"].casefold(), gender.removeprefix("Gender="))
+        for entity in standalone
+        if "Case=Nom" in (morph := (entity.get("morph") or "").split("|"))
+        for gender in morph if gender.startswith("Gender=")
+    }
+    result = []
+    for window, entities in raw_windows:
+        entities = _split_org_person_tail(entities, window, standalone)
+        spans = _extend_multiword_city_spans(
+            _split_glued_person_spans(
+                _join_hyphenated_person_spans(entities, window, corroborating), window, standalone,
+                surnames, nominative_mentions,
+            ), window,
+        )
+        result.extend(_apply_historical_states(annotate_ethnic_groups([
+            _extend_country_span(_extend_hyphenated_span(entity, window), window)
+            for entity in restore_ice_mentions(restore_sisi_mentions(spans, window), window)
+        ], window), window))
+    return result
+
+
+def _apply_historical_states(entities: list[dict], window: str) -> list[dict]:
+    """Former states, taken from the text itself, each as ONE place.
+
+    spaCy misses them ("Abisynię"), calls them organizations ("III Rzesza") or cuts them apart
+    ("Austro-Węgry" -> "Austro" + a present-day "Węgry"). A longer place around the name
+    ("Prusach Wschodnich") is another place and wins; a longer organization is kept next to the state.
+    """
+    for name, start, end in find_historical_states(window):
+        kept, covered = [], False
+        for entity in entities:
+            begin, stop = entity.get("start"), entity.get("end")
+            if begin is None or stop is None or begin >= end or start >= stop:
+                kept.append(entity)
+            elif begin <= start and stop >= end and (begin, stop) != (start, end):
+                kept.append(entity)
+                covered = covered or entity.get("label") in PLACE_TYPES
+        if not covered:
+            kept.append({"text": window[start:end], "label": "placeName", "lemma": name, "start": start, "end": end})
+        entities = kept
+    return entities
 
 
 def extract_entities(text: str) -> list[dict]:
@@ -458,6 +843,14 @@ def aggregate_entities_detailed(
         # or person ("Karolina Północna"); a closed-list name still denotes a place.
         if label in {"orgName", "persName"} and canonical_city_name(surface) is not None:
             label = "placeName"
+        macro_region = (
+            canonical_geopolitical_region_name(surface)
+            if label in {*PLACE_TYPES, "orgName", "persName"} else None
+        )
+        # The complete bare name Donbas refers to the region; longer organization
+        # names never match the closed inventory of place forms.
+        if macro_region == "Donbas" or (label == "persName" and macro_region is not None):
+            label = "placeName"
         if label in PLACE_TYPES and is_non_place_demonym(surface):
             continue
 
@@ -491,7 +884,7 @@ def aggregate_entities_detailed(
         # instead of geocoding) — checked last since it's disjoint from the
         # other four lists.
         geo_region = (
-            canonical_geopolitical_region_name(surface)
+            macro_region
             if country is None and geo_feature is None and city is None and region is None and label in PLACE_TYPES
             else None
         )
@@ -555,7 +948,7 @@ def aggregate_entities_detailed(
         # heuristic second-guess it with a differently-cased in-text surface.
         if country is not None:
             group["is_country"] = True
-        elif geo_feature is not None or city is not None or region is not None or geo_region is not None:
+        elif any(match is not None for match in (geo_feature, city, region, geo_region, historical)):
             # Single-word gazetteer matches (cities) are, by construction, a
             # prefix of every inflected surface variant ("Omdurman" is a
             # prefix of "Omdurmanie") — exactly the shape _is_truncated_lemma

@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS public.document_analysis_runs (
     model       VARCHAR(100) NOT NULL,
     chunk_size  INTEGER NOT NULL DEFAULT 5000,
     synthesis   TEXT,
+    prompt_versions JSONB,
     created_at  TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
@@ -28,6 +29,7 @@ CREATE TABLE IF NOT EXISTS public.document_chunks (
     original_text     TEXT NOT NULL,
     corrected_text    TEXT,
     summary           TEXT,                        -- NULL dla REKLAMA
+    prompt_versions   JSONB,
     seg_start         INTEGER,                     -- indeks w text_raw JSON (włącznie)
     seg_end           INTEGER,                     -- indeks w text_raw JSON (wyłączony)
     rewrite_ratio     SMALLINT,                    -- % długości corrected vs original
@@ -55,6 +57,7 @@ CREATE TABLE IF NOT EXISTS public.document_topic_sections (
     type            VARCHAR(20) NOT NULL,          -- TEMAT | REKLAMA | SZUM
     title           VARCHAR(500),
     summary         TEXT,
+    prompt_versions JSONB,
     chunk_positions INTEGER[] NOT NULL,            -- np. {1,2,3} — pozycje chunków z tego runu
     created_at      TIMESTAMP NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMP NOT NULL DEFAULT NOW()

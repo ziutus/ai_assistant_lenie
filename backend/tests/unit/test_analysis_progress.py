@@ -46,7 +46,7 @@ def _doc(**kwargs):
 def test_empty_document_has_everything_to_do():
     stages = ap.analysis_progress(_session(), _doc(text=""))
 
-    assert [s["key"] for s in stages] == list(ap.STAGE_KEYS)
+    assert [s["key"] for s in stages] == [key for key in ap.STAGE_KEYS if key != "cleanup"]
     assert {s["state"] for s in stages} == {"todo"}
 
 
@@ -66,8 +66,27 @@ def test_formatting_is_blocked_until_the_text_has_chapters():
 
 def test_stage_order_settles_chapter_boundaries_before_formatting():
     keys = list(ap.STAGE_KEYS)
-    assert keys[:4] == ["chapter_list", "chapter_review", "formatting", "spellcheck"]
-    assert len(keys) == 12
+    assert keys[:6] == ["metadata", "cleanup", "chapter_list", "chapter_review", "formatting", "spellcheck"]
+    assert len(ap.stage_keys(_doc())) == 15
+
+
+def test_webpage_has_cleanup_instead_of_the_transcript_stages():
+    doc = _doc(document_type="webpage", text="")
+
+    assert [s["key"] for s in ap.analysis_progress(_session(), doc)] == [
+        "metadata", "cleanup", "time_periods", "countries", "ner", "events", "tones", "offices", "geopolitics",
+        "chunks", "chunk_review", "embeddings",
+    ]
+
+
+@pytest.mark.parametrize("fields,expected", [
+    ({"text": ""}, "todo"),
+    ({"text_md": "# Tytuł", "processing_status": "NEED_MANUAL_REVIEW"}, "partial"),
+    ({"text_md": "# Tytuł", "processing_status": "MD_SIMPLIFIED"}, "done"),
+    ({"text": "tekst", "processing_status": "EMBEDDING_EXIST"}, "done"),
+])
+def test_cleanup_stage_of_a_webpage(fields, expected):
+    assert _states(_session(), _doc(document_type="webpage", **fields))["cleanup"] == expected
 
 
 def test_derived_stages_and_chapter_coverage_skip_advertisements():
@@ -78,11 +97,56 @@ def test_derived_stages_and_chapter_coverage_skip_advertisements():
     states = _states(_session(positions={"DocumentTone": [1, 2], "DocumentTimePeriod": [2]}), doc)
 
     assert states == {
-        "chapter_list": "done", "formatting": "done", "chapter_review": "todo", "spellcheck": "todo",
+        "metadata": "todo", "chapter_list": "done", "formatting": "done", "chapter_review": "todo", "spellcheck": "todo",
         "countries": "done",
         "ner": "done", "time_periods": "partial", "events": "todo", "tones": "done",
+        "offices": "todo", "geopolitics": "todo",
         "chunks": "todo", "chunk_review": "todo", "embeddings": "todo",
     }
+
+
+def test_combined_checks_record_success_without_results_and_show_incomplete_sections():
+    doc = _doc(document_type="webpage", text="Sam tekst.")
+    checks = {"time_periods": True, "events": True, "tones": True, "geopolitics": False}
+    ap.record_combined_checks(doc, 0, checks)
+    ap.record_offices_check(doc, 0)
+    states = _states(_session(), doc)
+
+    assert all(states[stage] == "done" for stage in ("time_periods", "events", "tones", "offices"))
+    assert states["geopolitics"] == "partial"
+    assert states["embeddings"] == "todo"
+    ap.record_combined_checks(doc, 0, {"geopolitics": True})
+    assert _states(_session(), doc)["geopolitics"] == "done"
+
+
+def test_combined_checks_cover_content_chapters_and_an_incomplete_rerun_is_visible():
+    doc = _doc(text=CHAPTERED, chapter_types=["TEMAT", "TEMAT", "REKLAMA"])
+    ap.record_combined_checks(doc, 1, {"events": True, "geopolitics": True})
+    ap.record_combined_checks(doc, 3, {"events": True, "geopolitics": True})
+    assert _states(_session(), doc)["events"] == "partial"
+    assert _states(_session(), doc)["geopolitics"] == "partial"
+
+    ap.record_combined_checks(doc, 2, {"events": True, "geopolitics": True})
+    assert _states(_session(), doc)["events"] == "done"
+    assert _states(_session(), doc)["geopolitics"] == "done"
+    ap.record_combined_checks(doc, 2, {"events": False})
+    session = _session(positions={"DocumentEvent": [1, 2]})
+    assert _states(session, doc)["events"] == "partial"
+
+
+def test_offices_count_checked_chapters_without_any_office():
+    doc = _doc(text=CHAPTERED, chapter_types=["TEMAT", "TEMAT", "REKLAMA"])
+    ap.record_offices_check(doc, 1)
+    assert _states(_session(), doc)["offices"] == "partial"
+
+    ap.record_offices_check(doc, 2)
+    ap.set_stage_mark(doc, "chapter_review", True)
+    ap.set_stage_mark(doc, "chapter_review", False)
+    assert _states(_session(), doc)["offices"] == "done"
+
+
+def test_geopolitics_run_that_found_nothing_is_done():
+    assert _states(_session(scalar=1), _doc(text=""))["geopolitics"] == "done"
 
 
 @pytest.mark.parametrize("answers,expected", [
@@ -145,17 +209,28 @@ def client():
     return app.test_client()
 
 
-def test_put_stores_the_mark(client, monkeypatch):
+@pytest.mark.parametrize("stage", ["metadata", "chapter_review"])
+def test_put_stores_and_withdraws_the_mark(client, monkeypatch, stage):
     doc = _doc(text=CHAPTERED)
     session = _session()
     session.get.return_value = doc
     monkeypatch.setattr(crr, "get_scoped_session", lambda: session)
 
-    response = client.put("/document/5/analysis_progress/chapter_review", json={"done": True})
+    url = f"/document/5/analysis_progress/{stage}"
+    response = client.put(url, json={"done": True})
 
     assert response.status_code == 200
-    assert "chapter_review" in doc.analysis_progress_marks
+    assert stage in doc.analysis_progress_marks
+    stages = {item["key"]: item["state"] for item in response.json["stages"]}
+    assert stages[stage] == "done"
     session.commit.assert_called_once()
+
+    response = client.put(url, json={"done": False})
+
+    assert response.status_code == 200
+    assert doc.analysis_progress_marks is None
+    stages = {item["key"]: item["state"] for item in response.json["stages"]}
+    assert stages[stage] == "todo"
 
 
 @pytest.mark.parametrize("url,body", [
@@ -164,3 +239,41 @@ def test_put_stores_the_mark(client, monkeypatch):
 ])
 def test_put_refuses_bad_input(client, url, body):
     assert client.put(url, json=body).status_code == 400
+
+
+def _details(session, doc):
+    return {stage["key"]: stage["detail"] for stage in ap.analysis_progress(session, doc)}
+
+
+def test_partial_chapter_stage_names_the_missing_chapters():
+    """Doc 11342: the bar said "8 z 9" and the reader had to compare two endpoints to find the one chapter."""
+    doc = _doc(text=CHAPTERED + "\n\n## Czwarty\n\ntekst", chapter_types=["TEMAT", "TEMAT", "REKLAMA", "TEMAT"])
+
+    detail = _details(_session(positions={"DocumentTone": [1]}), doc)["tones"]
+
+    assert detail == "wyniki w 1 z 3 rozdziałów, brak: 2 (Drugi), 4 (Czwarty)"
+
+
+def test_a_complete_chapter_stage_lists_nothing_missing():
+    doc = _doc(text=CHAPTERED, chapter_types=["TEMAT", "TEMAT", "REKLAMA"])
+
+    detail = _details(_session(positions={"DocumentTone": [1, 2]}), doc)["tones"]
+
+    assert "brak" not in detail
+
+
+def test_missing_chapters_are_shortened_on_a_long_text():
+    text = "\n\n".join(f"## R{n}\n\ntekst" for n in range(1, 13))
+
+    detail = _details(_session(positions={"DocumentTone": [1]}), _doc(text=text))["tones"]
+
+    assert detail.endswith("i 3 kolejnych")
+    assert "9 (R9)" in detail and "10 (R10)" not in detail
+
+
+def test_offices_name_the_missing_chapters_too():
+    doc = _doc(text=CHAPTERED, chapter_types=["TEMAT", "TEMAT", "REKLAMA"])
+
+    detail = _details(_session(positions={"DocumentOfficeMention": [1]}), doc)["offices"]
+
+    assert detail == "sprawdzone rozdziały: 1 z 2, brak: 2 (Drugi)"

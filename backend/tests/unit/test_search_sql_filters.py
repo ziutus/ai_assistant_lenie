@@ -34,6 +34,13 @@ class TestCollectionName:
         assert "lenie" in sql
 
 
+def test_ethnic_group_filter_matches_canonical_entity_for_inflected_query():
+    sql = compiled(build_document_filters(SearchFilters(ethnic_group="Ujgurach"))[0])
+    assert "document_entities.document_id = documents.id" in sql
+    assert "document_entities.entity_type = 'ethnicGroup'" in sql
+    assert "lower(document_entities.entity_text) = 'ujgurowie'" in sql
+
+
 class TestPublishedOn:
     def test_from_only(self):
         conditions = build_document_filters(SearchFilters(published_on_from=datetime.date(2020, 1, 1)))

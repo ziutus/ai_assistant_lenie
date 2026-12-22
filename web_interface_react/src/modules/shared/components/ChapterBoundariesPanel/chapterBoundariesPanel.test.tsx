@@ -48,6 +48,57 @@ async function expand(position: number) {
 }
 const row = (chapter: HTMLElement, index: number) => within(chapter).getByLabelText("Zdanie " + index);
 
+it.each([true, false])("renames losslessly through the API and reports chapter-list update %s", async (updated) => {
+  const { onSaved, onFormSubmit } = await open();
+  await collapse(3);
+  const old = "AfD idzie po władzę w Saksonii-A";
+  fireEvent.click(within(card(1)).getByRole("button", { name: "✎ Zmień tytuł" }));
+  const input = screen.getByLabelText("Tytuł rozdziału") as HTMLInputElement;
+  expect(input.value).toBe("Temat 1");
+  fireEvent.change(input, { target: { value: old + "nhalt" } });
+  vi.mocked(axios.post).mockResolvedValue({ data: { chapter_list_updated: updated } });
+  vi.mocked(axios.get).mockResolvedValue({ data: { ...data, sections: [
+    { ...sections[0], title: old + "nhalt" }, ...sections.slice(1),
+  ] } });
+  if (updated) fireEvent.keyDown(input, { key: "Enter" });
+  else fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+  await idle();
+  expect(axios.post).toHaveBeenCalledWith("/document/42/rename_chapter", { position: 1, title: old + "nhalt" },
+    { headers: { "x-api-key": "test-key" } });
+  expect(onSaved).toHaveBeenCalledTimes(1);
+  expect(onFormSubmit).not.toHaveBeenCalled();
+  expect(screen.getByText("#1 " + old + "nhalt · 4 zdań")).toBeTruthy();
+  expect(screen.queryByLabelText("Tytuł rozdziału")).toBeNull();
+  expect(card(3).open).toBe(false);
+  expect(Boolean(screen.queryByText(/Nie zmieniono „Chapter list”/))).toBe(!updated);
+});
+
+it.each(["Escape", "Anuluj"])("cancels rename using %s without submitting the outer form", async (action) => {
+  const { onFormSubmit } = await open();
+  const trigger = within(card(1)).getByRole("button", { name: "✎ Zmień tytuł" });
+  fireEvent.click(trigger);
+  const input = screen.getByLabelText("Tytuł rozdziału");
+  fireEvent.change(input, { target: { value: "" } });
+  expect((screen.getByRole("button", { name: "Zapisz" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.keyDown(input, { key: "Enter" });
+  if (action === "Escape") fireEvent.keyDown(input, { key: action });
+  else fireEvent.click(screen.getByRole("button", { name: action }));
+  expect(screen.queryByLabelText("Tytuł rozdziału")).toBeNull();
+  expect(axios.post).not.toHaveBeenCalled();
+  expect(onFormSubmit).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(trigger);
+});
+
+it("blocks rename while edits are disabled and excludes the preamble", async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: { ...data, sections: [
+    { position: 0, title: "", sentence_count: 1, sentences: rows(0) }, ...sections,
+  ] } });
+  await open(true);
+  const buttons = screen.getAllByRole("button", { name: "✎ Zmień tytuł" });
+  expect(buttons).toHaveLength(3);
+  expect(buttons.every(button => (button as HTMLButtonElement).disabled)).toBe(true);
+});
+
 it("loads all chapters expanded on mount with parallel entity loading and keeps collapse toggles local", async () => {
   await open();
   expect(axios.get).toHaveBeenCalledTimes(2);

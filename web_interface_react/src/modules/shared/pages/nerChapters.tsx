@@ -5,18 +5,23 @@ import { AuthorizationContext } from "../context/authorizationContext";
 import EntitiesPanel, { type EntitiesByType, type EntityItem } from "../components/EntitiesPanel/entitiesPanel";
 import ChannelBadge from "../components/ChannelBadge";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
+import { hasAnalysisBar } from "../utils/analysisProgress";
 import { ANALYSES, AnalysisOutcome, DocumentAnalysisButtons, DocumentAnalysisStatus, useChapterAnalyses, type AnalysisKind } from "../components/ChapterAnalyses/chapterAnalyses";
 import ChapterDescriptionsPanel, { ChapterDescriptionsButton } from "../components/ChapterDescriptionsPanel/chapterDescriptionsPanel";
 import ChapterEventsPanel, { ChapterEventsDetectButton, type DatedEventMark } from "../components/ChapterEventsPanel/chapterEventsPanel";
 import ChapterRegionDictionary from "../components/ChapterRegionDictionary/chapterRegionDictionary";
-import ChapterSourcesPanel from "../components/ChapterSourcesPanel/chapterSourcesPanel";
+import ChapterTitleEditor from "../components/ChapterTitleEditor/chapterTitleEditor";
 import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
 import OfficesPanel, { useOffices, officeTitle, OfficeError } from "../components/OfficesPanel/officesPanel";
 import TonePanel from "../components/TonePanel/tonePanel";
 import ToneSpansPanel, { useToneSpans } from "../components/ToneSpansPanel/toneSpansPanel";
+import PrAnalysisPanel from "../components/PrAnalysisPanel/prAnalysisPanel";
 import { type GlossaryInfo, glossaryHint, glossarySwaps, GLOSSARY_UNDERLINE } from "../utils/channelGlossary";
 import type { RegionDictionaryInfo } from "../utils/regionDictionary";
 import SelectionEntityMenu, { selectedFragment } from "../components/SelectionEntityMenu/selectionEntityMenu";
+import DebugDataDialog from "../components/DebugDataDialog/debugDataDialog";
+import { copyText } from "../utils/copyText";
+import { buildDebugData, type DebugData } from "../utils/debugData";
 import EventDescriptionDialog from "../components/EventDescriptionDialog/eventDescriptionDialog";
 import EventRegistryDialog from "../components/EventRegistryDialog/eventRegistryDialog";
 import ConceptRegistryDialog from "../components/ConceptRegistryDialog/conceptRegistryDialog";
@@ -25,6 +30,7 @@ import { describeRequestError, type RequestErrorInfo } from "../utils/requestErr
 import {
   entityDescription, KIND_COLORS, KIND_LABELS, officePersonEntries, sentenceIndexesForQuote, splitByEntities, type HighlightEntry, type HighlightKind,
 } from "../utils/entityHighlight";
+import { anonymousSourcePhrases } from "../utils/anonymousSources";
 
 type ChapterType = "TEMAT" | "REKLAMA" | "SZUM" | "ZRODLA";
 // Events (eventName), products/systems (productName) and concepts (conceptName) are added by hand from selected
@@ -50,7 +56,7 @@ interface EntityResponse {
 }
 
 const TYPE_LABELS: Record<ChapterType, string> = { TEMAT: "Treść", REKLAMA: "Reklama", SZUM: "Szum", ZRODLA: "Źródła" };
-const KINDS: HighlightKind[] = ["persName", "place", "orgName", "country", "event", "product", "concept", "office", "dated_event"];
+const KINDS: HighlightKind[] = ["persName", "place", "orgName", "country", "event", "product", "concept", "ethnicGroup", "office", "dated_event", "anonymous"];
 
 const isShown = (item: EntityItem) => !item.is_country && item.place_verification_status !== "rejected";
 const itemName = (item: EntityItem) => item.canonical_name ?? item.text;
@@ -69,6 +75,7 @@ function filterEntities(entities: ChapterEntities | undefined, kinds: Set<Highli
     eventName: kinds.has("event") ? (entities?.eventName ?? []).filter(keep) : [],
     productName: kinds.has("product") ? (entities?.productName ?? []).filter(keep) : [],
     conceptName: kinds.has("concept") ? (entities?.conceptName ?? []).filter(keep) : [],
+    ethnicGroup: kinds.has("ethnicGroup") ? (entities?.ethnicGroup ?? []).filter(keep) : [],
   };
 }
 
@@ -88,6 +95,7 @@ function highlightEntries(entities: ChapterEntities): HighlightEntry[] {
     ...(entities.eventName ?? []).map(entry("event")),
     ...(entities.productName ?? []).map(entry("product")),
     ...(entities.conceptName ?? []).map(entry("concept")),
+    ...(entities.ethnicGroup ?? []).map(entry("ethnicGroup")),
   ];
 }
 
@@ -133,11 +141,11 @@ const groupHighlights = (groups: CountryGroup[]): HighlightEntry[] => groups.map
 const entityCount = (entities: ChapterEntities) =>
   (entities.persName?.length ?? 0) + (entities.orgName?.length ?? 0)
   + (entities.geogName?.length ?? 0) + (entities.placeName?.length ?? 0) + (entities.eventName?.length ?? 0)
-  + (entities.productName?.length ?? 0) + (entities.conceptName?.length ?? 0);
+  + (entities.productName?.length ?? 0) + (entities.conceptName?.length ?? 0) + (entities.ethnicGroup?.length ?? 0);
 
 const allItems = (entities: ChapterEntities | undefined): EntityItem[] =>
   [entities?.persName, entities?.orgName, entities?.geogName, entities?.placeName, entities?.eventName,
-    entities?.productName, entities?.conceptName].flatMap((items) => items ?? []);
+    entities?.productName, entities?.conceptName, entities?.ethnicGroup].flatMap((items) => items ?? []);
 
 // Entities that appear in the given chapter and in no other content (TEMAT) chapter: once the
 // chapter is marked as noise these have no mention left in the text NER is run on.
@@ -226,7 +234,9 @@ const NerChapters = () => {
   const [loadError, setLoadError] = React.useState("");
   // Without plain text there is nothing to show per chapter; the panel then lists the whole document's entities.
   const [noText, setNoText] = React.useState(false);
-  const [doc, setDoc] = React.useState<{ title?: string; document_type?: string; byline?: string } | null>(null);
+  const [doc, setDoc] = React.useState<{
+    title?: string; document_type?: string; byline?: string; is_private?: boolean; loadedFor?: string;
+  } | null>(null);
   const [version, setVersion] = React.useState(0);
   const [kinds, setKinds] = React.useState<Set<HighlightKind>>(new Set(KINDS));
   const [onlyWithEntities, setOnlyWithEntities] = React.useState(false);
@@ -270,7 +280,7 @@ const NerChapters = () => {
     if (!id) return;
     let cancelled = false;
     axios.get(`${apiUrl}/website_get`, { headers, params: { id } })
-      .then((response) => { if (!cancelled) setDoc(response.data); })
+      .then((response) => { if (!cancelled) setDoc({ ...response.data, loadedFor: id }); })
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [id, apiUrl, headers]);
@@ -488,12 +498,31 @@ const NerChapters = () => {
     }
   };
 
+  // Skipped (ad/noise/source) chapters keep their text folded away until asked for.
+  const [shownSkipped, setShownSkipped] = React.useState<Set<number>>(new Set());
+  const toggleSkipped = (target: number) => setShownSkipped((current) => {
+    const next = new Set(current);
+    if (next.has(target)) next.delete(target); else next.add(target);
+    return next;
+  });
+  const [titleNote, setTitleNote] = React.useState("");
+  const chapterRenamed = (chapterListUpdated: boolean) => {
+    setTitleNote(chapterListUpdated ? "" : "Tytuł rozdziału zapisany. „Chapter list” (lista rozdziałów filmu ze znacznikami czasu) zostaje bez zmian, bo nie ma w niej jednego wpisu dla tego rozdziału.");
+    setSectionsVersion((current) => current + 1);
+  };
+
+  React.useEffect(() => {
+    setShownSkipped(new Set());
+    setTitleNote("");
+  }, [id]);
+
   React.useEffect(() => {
     setEntityData(null);
     setEntityError(false);
     setEntityFocus(null); // a `?glossary=` highlight stays in the address across chapters
     setMentionMenu(null);
     setSelectionMenu(null);
+    setDebugData(null);
     setDescribing(null);
   }, [id, chapter]);
 
@@ -519,6 +548,7 @@ const NerChapters = () => {
   const focus = React.useMemo<Focus | null>(
     () => entityFocus ?? (glossaryPhrase ? { kind: "glossary", label: glossaryPhrase, variants: [glossaryPhrase] } : null),
     [entityFocus, glossaryPhrase]);
+  const sourceQuote = searchParams.get("quote");
   const setGlossaryPhrase = (phrase: string | null) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
@@ -598,10 +628,9 @@ const NerChapters = () => {
 
   // A click on a highlighted person / organization / place / country in the text opens the chip's action menu
   // (retype, rename, delete, ...) right there, so the reviewer does not have to look for the chip in the side column.
-  const [mentionMenu, setMentionMenu] = React.useState<
-    { item: EntityItem; kind: "persName" | "orgName" | "place"; x: number; y: number; chapterPersons?: EntityItem[] } | null>(null);
+  const [mentionMenu, setMentionMenu] = React.useState<React.ComponentProps<typeof EntitiesPanel>["mentionMenu"]>(null);
   const closeMentionMenu = React.useCallback(() => setMentionMenu(null), []);
-  const openMentionMenu = (position: number, segment: { kind?: HighlightKind; label?: string }) => (event: React.MouseEvent) => {
+  const openMentionMenu = ({ position, title }: Section, segment: { kind?: HighlightKind; label?: string }) => (event: React.MouseEvent) => {
     // Selecting text (to add an entity) must not pop the menu.
     if (!segment.kind || selectedFragment(window.getSelection())) return;
     const raw = entityData?.sections.find((section) => section.position === position)?.entities;
@@ -623,12 +652,21 @@ const NerChapters = () => {
     if (!found || found.item.id === undefined) return;
     event.stopPropagation();
     setAddedMessage("");
-    setMentionMenu({ ...found, x: event.clientX, y: event.clientY, chapterPersons: raw?.persName ?? [] });
+    setMentionMenu({ ...found, x: event.clientX, y: event.clientY, chapterPersons: raw?.persName ?? [],
+      storedText: { position, title, wholeDocument: headless } });
   };
 
   // Right click on a selected fragment of the text opens the "add entity" menu; without a selection
   // (or over the chips, buttons and fields) the browser's own menu stays.
-  const [selectionMenu, setSelectionMenu] = React.useState<{ x: number; y: number; text: string; chapterPosition: number } | null>(null);
+  const [selectionMenu, setSelectionMenu] = React.useState<{
+    x: number; y: number; text: string; chapterPosition: number; chapterTitle: string;
+  } | null>(null);
+  const [debugData, setDebugData] = React.useState<{ text: string; initialCopy: Promise<boolean> } | null>(null);
+  const openDebugData = (data: DebugData) => {
+    if (!id) return;
+    const text = buildDebugData(window.location.href, id, data);
+    setDebugData({ text, initialCopy: copyText(text) });
+  };
   const [panelKey, setPanelKey] = React.useState(0);
   const [officeVersion, setOfficeVersion] = React.useState(0);
   const offices = useOffices(id, officeVersion + panelKey);
@@ -637,10 +675,14 @@ const NerChapters = () => {
   const [eventsVersion, setEventsVersion] = React.useState(0);
   const [periodVersion, setPeriodVersion] = React.useState(0);
   const analyses = useChapterAnalyses(apiUrl, apiKey ?? undefined, id, (kind) => {
-    if (kind === "events") { setEventsVersion((current) => current + 1); setSourcesVersion((current) => current + 1); }
-    if (kind === "tone") setToneVersion((current) => current + 1);
-    if (kind === "period") setPeriodVersion((current) => current + 1);
-    if (kind === "offices") setOfficeVersion((current) => current + 1);
+    if (kind === "events" || kind === "combined") {
+      setEventsVersion((current) => current + 1); setSourcesVersion((current) => current + 1);
+    }
+    if (kind === "tone" || kind === "combined") setToneVersion((current) => current + 1);
+    if (kind === "period" || kind === "combined") setPeriodVersion((current) => current + 1);
+    if (kind === "offices" || kind === "combined") setOfficeVersion((current) => current + 1);
+    // The combined run includes NER: the panel reloads its entities and polls the enrichment job it queued.
+    if (kind === "combined") setPanelKey((current) => current + 1);
   });
   // Merging or retyping chapters renumbers them, so it waits until a run over the chapters is over.
   const analysing = analyses.running !== null;
@@ -649,14 +691,23 @@ const NerChapters = () => {
   const [datedMarks, setDatedMarks] = React.useState<Record<number, DatedEventMark[]>>({});
   const setChapterMarks = React.useCallback((position: number, marks: DatedEventMark[]) =>
     setDatedMarks((current) => ({ ...current, [position]: marks })), []);
+  const documentReopened = () => {
+    setDatedMarks({});
+    setVersion((current) => current + 1);
+    setEventsVersion((current) => current + 1);
+    setSourcesVersion((current) => current + 1);
+    setPeriodVersion((current) => current + 1);
+    setToneVersion((current) => current + 1);
+    setOfficeVersion((current) => current + 1);
+  };
   const [addedMessage, setAddedMessage] = React.useState("");
   const closeSelectionMenu = React.useCallback(() => setSelectionMenu(null), []);
-  const openSelectionMenu = (event: React.MouseEvent, chapterPosition: number) => {
+  const openSelectionMenu = (event: React.MouseEvent, { position, title }: Section) => {
     const text = selectedFragment(window.getSelection());
     if (!text) return;
     event.preventDefault();
     setAddedMessage("");
-    setSelectionMenu({ x: event.clientX, y: event.clientY, text, chapterPosition });
+    setSelectionMenu({ x: event.clientX, y: event.clientY, text, chapterPosition: position, chapterTitle: title });
   };
 
   const toggleKind = (kind: HighlightKind) => setKinds((current) => {
@@ -683,6 +734,13 @@ const NerChapters = () => {
     ];
   };
 
+  const anonymousMarks = (sentence: string): HighlightEntry[] => {
+    if (!kinds.has("anonymous")) return [];
+    const needle = query.trim().toLowerCase();
+    const variants = anonymousSourcePhrases(sentence).filter((phrase) => phrase.toLowerCase().includes(needle));
+    return variants.length ? [{ kind: "anonymous", label: "Anonimowe źródło", variants }] : [];
+  };
+
   const chapters = sections.map((section) => {
     const raw = entityData?.sections.find((item) => item.position === section.position);
     const type = raw?.type ?? section.type ?? "TEMAT";
@@ -691,6 +749,12 @@ const NerChapters = () => {
     const countryHighlights = type === "TEMAT" ? [...highlightCountries(raw?.entities, kinds, query), ...groupHighlights(groups)] : [];
     // sentence.index -> tooltip of the dated events quoted in it; the sentence is wrapped, so entity marks stay on top.
     const datedSentences = new Map<number, string>();
+    // sentences that hold the quote a registry link points at (`?quote=`): backed yellow, the view scrolls to them
+    const quoteSentences = new Set<number>();
+    if (sourceQuote && type === "TEMAT" && section.sentences) {
+      const texts = section.sentences.map((sentence) => sentence.text);
+      for (const at of sentenceIndexesForQuote(texts, sourceQuote)) quoteSentences.add(section.sentences[at].index);
+    }
     if (type === "TEMAT" && kinds.has("dated_event") && section.sentences) {
       const texts = section.sentences.map((sentence) => sentence.text);
       for (const mark of datedMarks[section.position] ?? []) {
@@ -701,16 +765,24 @@ const NerChapters = () => {
       }
     }
     return {
-      section, type, entities, count: entityCount(entities), countryHighlights, groups, datedSentences,
+      section, type, entities, count: entityCount(entities), countryHighlights, groups, datedSentences, quoteSentences,
       countries: type === "TEMAT" ? chapterCountries(raw?.entities) : [],
     };
   });
+  // jump to the quoted passage once its sentences are on the page (a link from the world-events registry)
+  const quoteFound = chapters.some((chapter) => chapter.quoteSentences.size > 0);
+  React.useEffect(() => {
+    if (!quoteFound) return;
+    const timer = window.setTimeout(
+      () => document.querySelector("[data-source-quote]")?.scrollIntoView?.({ behavior: "smooth", block: "center" }), 300);
+    return () => window.clearTimeout(timer);
+  }, [quoteFound, sourceQuote]);
   const lastPosition = Math.max(0, ...sections.map((section) => section.position));
   const analysablePositions = chapters.filter((item) => item.type === "TEMAT" && item.section.sentence_count > 0)
     .map((item) => item.section.position);
   const documentAnalysisButtons = (analysisKinds: AnalysisKind[]) => id && (
     <DocumentAnalysisButtons kinds={analysisKinds} analyses={analyses} positions={analysablePositions}
-      disabled={merging || paragraphizing !== null || eventsBusyFor !== null} />
+      disabled={merging || paragraphizing !== null || detectionBusy} />
   );
 
   // The chapter's buttons. A content chapter shows them as ONE bar (wrapping onto two rows if needed) at the top of its
@@ -768,9 +840,14 @@ const NerChapters = () => {
   // An article without `##` headings is one section: the chapter list, scope switch and chapter links say nothing then.
   const headless = sections.length === 1 && sections[0].position === 0;
   const chaptered = !headless && !noText;
+  const prEnabled = Boolean(doc && doc.loadedFor === id && !doc.is_private && !noText &&
+    ["webpage", "link", "youtube", "movie"].includes(doc.document_type ?? ""));
   // With a filter active only content chapters that still have matching entities stay listed;
   // without one every chapter is shown, skipped (ad/noise/source) chapters included.
   const loadingEntities = entityData === null && !entityError;
+  // Never fetched (a failed refetch keeps the previous entities): counts and "no entities" would be untrue then.
+  const entitiesMissing = entityData === null && entityError;
+  const entityErrorNote = <p role="status" style={{ color: "#92400e" }}>Nie udało się pobrać encji rozdziałów.</p>;
   const filtering = onlyWithEntities || query.trim() !== "";
   const visible = chapters.filter((item) => chapterMode ? item.section.position === position
     : !filtering || (item.type === "TEMAT" && item.count + item.countryHighlights.length > 0));
@@ -806,18 +883,22 @@ const NerChapters = () => {
 
   return (
     <div>
+      {debugData && <DebugDataDialog {...debugData} onClose={() => setDebugData(null)} />}
       <h2 style={{ marginBottom: 4 }}>{chaptered ? "NER per rozdział" : "Przegląd NER"}</h2>
       <div style={{ color: "#475569", marginBottom: 8 }}>
         {doc?.title ? <strong>{doc.title}</strong> : `Dokument ${id}`}
-        {doc?.byline?.trim() && <>{" "}<ChannelBadge channel={doc.byline} /></>}
+        {doc?.byline?.trim() && <>{" "}<ChannelBadge channel={doc.byline} documentId={id} /></>}
         {" · "}<Link to={editorPath}>← Edytor</Link>
-        {(doc?.document_type === "youtube" || doc?.document_type === "movie") &&
-          <>{" · "}<Link to={`/spellcheck/${id}`}>Błędy transkrypcji →</Link></>}
-        {" · "}<Link to={`/chunks/${id}`}>Chunki →</Link>
+        {doc && !hasAnalysisBar(doc.document_type) && <>{" · "}<Link to={`/chunks/${id}`}>Chunki →</Link></>}
         {" · "}<Link to={`/read/${id}`}>Czytnik</Link>
       </div>
-      {id && (doc?.document_type === "youtube" || doc?.document_type === "movie") &&
+      {id && hasAnalysisBar(doc?.document_type) &&
         <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath} page="ner"
+          nextWhenDone={{
+            stages: ["time_periods", "events", "tones", "offices", "geopolitics"],
+            label: "Chunki i embeddingi",
+          }}
+          disabled={detectionBusy}
           refreshKey={`${version}|${sectionsVersion}|${panelKey}|${panelBusy}|${eventsBusyFor}|${paragraphizing}`} />}
       {chaptered && <div style={{ fontSize: "0.85em", color: "#64748b", marginBottom: 10 }}>
         Encje są zapisane dla całego dokumentu: poprawka (nazwa, usunięcie, wykluczenie, scalenie) dotyczy wszystkich
@@ -838,8 +919,6 @@ const NerChapters = () => {
           </div>
         </div>
       )}
-      {loadError && <p role="alert" style={{ color: "#a33" }}>{loadError}</p>}
-      {entityError && !noText && <p role="status" style={{ color: "#92400e" }}>Nie udało się pobrać encji rozdziałów.</p>}
       <div style={{ display: "grid", gridTemplateColumns: chaptered ? "230px minmax(0, 1fr)" : "minmax(0, 1fr)", gap: 16, alignItems: "start" }}>
         {chaptered && <nav aria-label="Rozdziały" style={{ position: "sticky", top: 8, maxHeight: "calc(100vh - 16px)", overflowY: "auto", fontSize: "0.85em" }}>
           {(chapterMode ? chapters : visible).map(({ section, type, count }) => (
@@ -852,7 +931,7 @@ const NerChapters = () => {
                 {chapterTitle(section)}
               </a>}
               <span style={{ color: "#64748b" }}>
-                {type !== "TEMAT" ? ` · ${TYPE_LABELS[type]}` : loadingEntities || (chapterMode && section.position !== position) ? "" : ` (${count})`}
+                {type !== "TEMAT" ? ` · ${TYPE_LABELS[type]}` : loadingEntities || entitiesMissing || (chapterMode && section.position !== position) ? "" : ` (${count})`}
               </span>
             </div>
           ))}
@@ -935,15 +1014,22 @@ const NerChapters = () => {
           {selectionMenu && (
             <SelectionEntityMenu {...selectionMenu} apiUrl={apiUrl} docId={id} headers={headers} byline={doc?.byline}
               onClose={closeSelectionMenu}
+              onDebugData={() => openDebugData({
+                chapter: { position: selectionMenu.chapterPosition, title: selectionMenu.chapterTitle },
+                element: "Zaznaczony tekst", name: selectionMenu.text,
+              })}
               onAdded={(message) => { setSelectionMenu(null); setAddedMessage(message); setPanelKey((current) => current + 1); setVersion((current) => current + 1); }} />
           )}
-          <EntitiesPanel
+          <PrAnalysisPanel key={id} apiUrl={apiUrl} apiKey={apiKey} docId={id} enabled={prEnabled} disabled={analysing}>
+          {(prAction, prPicker, prResults) => <EntitiesPanel
             docId={id}
             hideCountriesRow={chapterMode}
             headerExtra={chaptered ? scopeSwitch : null}
-            externalDisabled={paragraphizing !== null}
+            externalDisabled={paragraphizing !== null || merging || eventsBusyFor !== null || analysing}
             onBusyChange={setPanelBusy}
+            onDocumentReopened={documentReopened}
             actionGroups={noText || sections.length === 0 ? undefined : {
+              first: documentAnalysisButtons(["combined"]),
               detection: documentAnalysisButtons(["offices"]),
               analysis: documentAnalysisButtons(["period", "events", "tone"]),
               text: sections.some((section) => section.position >= 1) && (
@@ -954,7 +1040,8 @@ const NerChapters = () => {
                 {paragraphizing === "all" ? "⏳ Dzielę cały tekst na akapity…" : "¶ Podziel cały tekst na akapity"}
               </button>
               ),
-              status: <DocumentAnalysisStatus analyses={analyses} />,
+              last: prAction,
+              status: <><DocumentAnalysisStatus analyses={analyses} />{prPicker}</>,
             }}
             refreshKey={panelKey}
             onShowInText={showInText}
@@ -964,7 +1051,9 @@ const NerChapters = () => {
             onMergeProducts={(item) => void openProductMerge(item)}
             mentionMenu={mentionMenu}
             onMentionMenuClose={closeMentionMenu}
+            onDebugData={openDebugData}
             onEntitiesChanged={() => setVersion((current) => current + 1)}
+            onNerRefreshed={() => setSourcesVersion((current) => current + 1)}
             chapterRenderer={noText ? undefined : (renderGroups) => (
               <div>
                 {entityData?.has_entities === false && (
@@ -972,18 +1061,26 @@ const NerChapters = () => {
                 )}
                 {mergeError && <p role="alert" style={{ color: "#a33" }}>{mergeError}</p>}
                 {paragraphNote && <p role="status" style={{ color: "#166534" }}>{paragraphNote}</p>}
+                {titleNote && <p role="status" style={{ color: "#166534" }}>{titleNote}</p>}
                 {paragraphError && (
                   <div role="alert" style={{ color: "#a33" }}>
                     <p>{paragraphError.summary}</p>
                     <RequestErrorDetails details={paragraphError.details} />
                   </div>
                 )}
-                {visible.map(({ section, type, entities, count, countries, countryHighlights, groups, datedSentences }) => (
+                {/* A failed request is reported where its data would be. */}
+                {loadError && <p role="alert" style={{ color: "#a33" }}>{loadError}</p>}
+                {entityError && (sections.length === 0 || (!chapterMode && visible.length === 0)) && entityErrorNote}
+                {visible.map(({ section, type, entities, count, countries, countryHighlights, groups, datedSentences, quoteSentences }) => (
                   <section key={section.position} id={`ner-chapter-${section.position}`}
                     aria-label={headless ? "Cały tekst" : chapterTitle(section)}
                     style={{ marginTop: 12, padding: 10, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
                     <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
-                      <strong>{headless ? "Cały tekst" : chapterTitle(section)}</strong>
+                      {headless || section.position === 0 || !id
+                        ? <strong>{headless ? "Cały tekst" : chapterTitle(section)}</strong>
+                        : <ChapterTitleEditor key={`${section.position}:${section.title}`} apiUrl={apiUrl} apiKey={apiKey ?? ""}
+                            docId={id} position={section.position} title={section.title} label={chapterTitle(section)}
+                            disabled={merging || paragraphizing !== null || detectionBusy} onSaved={chapterRenamed} />}
                       {!chapterMode && !headless && <Link to={`/ner/${id}/${section.position}`} style={{ fontSize: "0.85em" }}>
                         Tylko ten rozdział →
                       </Link>}
@@ -993,7 +1090,7 @@ const NerChapters = () => {
                         </span>
                       )}
                       <span style={{ color: "#64748b", fontSize: "0.85em" }}>
-                        {section.sentence_count} zdań · {loadingEntities ? "wczytuję encje…" : `${count} encji`}
+                        {section.sentence_count} zdań{loadingEntities ? " · wczytuję encje…" : entitiesMissing ? "" : ` · ${count} encji`}
                       </span>
                       {type !== "TEMAT" && section.position >= 1 && (
                         <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
@@ -1002,37 +1099,63 @@ const NerChapters = () => {
                       )}
                     </div>
                     {type !== "TEMAT" ? (
-                      <p style={{ color: "#667" }}>Rozdział pominięty w NER (typ: {TYPE_LABELS[type]}).</p>
+                      <>
+                        <p style={{ color: "#667" }}>
+                          Rozdział pominięty w NER (typ: {TYPE_LABELS[type]}).{" "}
+                          {section.sentence_count > 0 && (
+                            <button type="button" aria-expanded={shownSkipped.has(section.position)}
+                              aria-label={`${shownSkipped.has(section.position) ? "Ukryj" : "Pokaż"} treść rozdziału ${section.position}`}
+                              onClick={() => toggleSkipped(section.position)}>
+                              {shownSkipped.has(section.position) ? "Ukryj treść" : "Pokaż treść"}
+                            </button>
+                          )}
+                        </p>
+                        {shownSkipped.has(section.position) && (
+                          <div style={{ lineHeight: 1.65, fontSize: "0.9em" }}>
+                            {section.sentences?.map((sentence) => (
+                              <React.Fragment key={sentence.index}>
+                                {sentence.paragraph_start && <div aria-hidden="true" style={{ height: "0.8em" }} />}
+                                <span>{sentence.text} </span>
+                              </React.Fragment>
+                            ))}
+                          </div>
+                        )}
+                      </>
                     ) : (
                       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap: 14, marginTop: 8 }}>
-                        <div style={{ lineHeight: 1.65, fontSize: "0.9em" }} onContextMenu={e => openSelectionMenu(e, section.position)}>
+                        <div style={{ lineHeight: 1.65, fontSize: "0.9em" }} onContextMenu={e => openSelectionMenu(e, section)}>
                           {section.sentences?.map((sentence) => (
                             <React.Fragment key={sentence.index}>
                             {sentence.paragraph_start && <div aria-hidden="true" style={{ height: "0.8em" }} />}
-                            <span {...(datedSentences.has(sentence.index) ? {
+                            <span {...(quoteSentences.has(sentence.index) ? {
+                              "data-source-quote": "",
+                              title: "Cytat z rejestru wydarzeń",
+                              style: { background: "#fef08a", borderBottom: "2px solid #eab308" },
+                            } : datedSentences.has(sentence.index) ? {
                               "data-dated-event": "",
                               title: `Wydarzenie z datą: ${datedSentences.get(sentence.index)}`,
                               style: { background: "#eff6ff", borderBottom: `2px solid #60a5fa` },
                             } : {})}>
                               {splitByEntities(sentence.text, withFocus(focus,
                                 [...officeMarks(section.position, sentence.text, entities), ...highlightEntries(entities),
-                                  ...countryHighlights, ...glossaryHighlights.entries],
+                                  ...countryHighlights, ...glossaryHighlights.entries, ...anonymousMarks(sentence.text)],
                               )).map((segment, index) => {
                                 if (!segment.kind) return <React.Fragment key={index}>{segment.text}</React.Fragment>;
                                 // Glossary wording is shown as the glossary name (also inside an entity chip).
                                 const swapped = glossaryHighlights.hints.get(segment.text.toLowerCase());
                                 const focused = focus !== null && segment.kind === focus.kind && segment.label === focus.label;
                                 const title = [
-                                  segment.substitute ? "" : `${segment.label} (${KIND_LABELS[segment.kind]})${segment.hint ? ` — ${segment.hint}` : ""}`,
+                                  segment.substitute ? "" : segment.kind === "anonymous" ? "Anonimowe źródło: informator niewymieniony z nazwiska"
+                                    : `${segment.label} (${KIND_LABELS[segment.kind]})${segment.hint ? ` — ${segment.hint}` : ""}`,
                                   swapped?.hint ?? "",
                                 ].filter(Boolean).join(" — ");
                                 return <mark key={index} title={title}
                                   {...(focused ? { "data-focus-mark": "" } : {})}
                                   {...(segment.kind === "event"
                                     ? { onContextMenu: describeFromText(entities.eventName?.find((item) => itemName(item) === segment.label)) }
-                                    : segment.kind === "office" ? {} : { onClick: openMentionMenu(section.position, segment) })}
+                                    : segment.kind === "office" || segment.kind === "anonymous" ? {} : { onClick: openMentionMenu(section, segment) })}
                                   style={{
-                                    cursor: segment.kind === "event" || segment.kind === "product" || segment.kind === "concept" || segment.kind === "glossary" || segment.kind === "office" ? undefined : "pointer",
+                                    cursor: segment.kind === "event" || segment.kind === "product" || segment.kind === "concept" || segment.kind === "glossary" || segment.kind === "office" || segment.kind === "anonymous" ? undefined : "pointer",
                                     background: focused ? "#fde047" : KIND_COLORS[segment.kind], padding: "0 2px", borderRadius: 3,
                                     ...(swapped && segment.kind !== "glossary" ? { borderBottom: GLOSSARY_UNDERLINE } : {}),
                                     ...(focused ? { outline: "2px solid #d97706" } : {}),
@@ -1047,8 +1170,12 @@ const NerChapters = () => {
                             style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
                             {renderChapterBar(section, type)}
                           </div>
-                          <AnalysisOutcome result={analyses.result} scope={section.position} />
-                          {renderGroups(entities)}
+                          <AnalysisOutcome analyses={analyses} scope={section.position} />
+                          {entityError && entityErrorNote}
+                          {renderGroups(entities, { position: section.position, title: section.title, wholeDocument: headless }, {
+                            text: (section.sentences ?? []).map((sentence) => sentence.text).join(" "),
+                            refreshKey: sourcesVersion,
+                          })}
                           {id && <ChapterDescriptionsPanel apiUrl={apiUrl} apiKey={apiKey ?? ""} docId={id}
                             position={section.position} onSaved={() => setVersion((current) => current + 1)}
                             open={descriptionsFor === section.position}
@@ -1061,9 +1188,6 @@ const NerChapters = () => {
                             onBusyChange={(busy) => setEventsBusyFor((current) =>
                               busy ? section.position : current === section.position ? null : current)}
                             onSourcesChanged={() => setSourcesVersion((current) => current + 1)} />}
-                          {id && <ChapterSourcesPanel apiUrl={apiUrl} apiKey={apiKey ?? ""} docId={id}
-                            chapterText={(section.sentences ?? []).map((sentence) => sentence.text).join(" ")}
-                            refreshKey={sourcesVersion} />}
                           {id && (
                             <div aria-label={`Ton i okres rozdziału ${section.position}`}>
                               <TimePeriodsPanel docId={id} currentChapter={section.position} numbering="editor" refreshKey={periodVersion} />
@@ -1072,6 +1196,8 @@ const NerChapters = () => {
                               <ToneSpansPanel docId={id} currentChapter={section.position} compact={false}
                                 spans={toneSpans} onSpansChange={setToneSpans}
                                 onToneChanged={() => setToneVersion((current) => current + 1)} />
+                              {/* Results of a whole-document analysis, shown once: in the first content chapter's column. */}
+                              {section.position === visible.find((item) => item.type === "TEMAT")?.section.position && prResults}
                             </div>
                           )}
                           {(countries.length > 0 || groups.length > 0) && (
@@ -1098,7 +1224,7 @@ const NerChapters = () => {
                             apiUrl={apiUrl} apiKey={apiKey ?? ""}
                             onChanged={() => { setRegionVersion((current) => current + 1); void refreshChapters(section.position); }} />}
                           {loadingEntities &&<small style={{ color: "#64748b" }}>Wczytuję encje…</small>}
-                          {!loadingEntities && count === 0 && entityData?.has_entities !== false && (
+                          {!loadingEntities && !entitiesMissing && count === 0 && entityData?.has_entities !== false && (
                             <small style={{ color: "#64748b" }}>Brak encji w tym rozdziale.</small>
                           )}
                         </div>
@@ -1111,7 +1237,8 @@ const NerChapters = () => {
                 )}
               </div>
             )}
-          />
+          />}
+          </PrAnalysisPanel>
         </main>
       </div>
     </div>

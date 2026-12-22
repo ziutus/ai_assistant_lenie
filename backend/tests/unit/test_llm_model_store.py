@@ -149,7 +149,7 @@ def _added_models():
 
 def test_only_openrouter_and_cloudferro_models_are_visible_in_the_seed():
     visible = {m.model_id: m.provider for m in store.SEED_MODELS if m.status != "retired"}
-    assert set(visible.values()) == {"openrouter", "cloudferro"}
+    assert set(visible.values()) == {"openrouter", "cloudferro", "mistral"}
     assert _retired_model_ids() == {m.model_id for m in store.SEED_MODELS if m.status == "retired"}
 
 
@@ -172,9 +172,16 @@ def test_migration_seed_matches_the_code_seed():
                 for model_id, label, provider, external, verified, status, retires_on, note in module.SEED
                 if model_id not in _removed_model_ids()]
     migrated += [ModelEntry(model_id, label, "openrouter", external=True) for model_id, label in _added_models()]
+    successor = _load_migration("e7a3c9d15b24")
+    migrated = [ModelEntry(m.model_id, m.label, m.provider, m.external, m.verified, "deprecated",
+                           datetime.date.fromisoformat(successor.RETIRES_ON), m.note)
+                if m.model_id == successor.OLD_MODEL else m for m in migrated]
+    migrated.append(ModelEntry(successor.NEW_MODEL, successor.NEW_LABEL, "cloudferro", verified=True))
     # The first migration predates the token limits (added by a4c8e2f6b913): compare everything else.
     without_limits = [ModelEntry(m.model_id, m.label, m.provider, m.external, m.verified, m.status, m.retires_on, m.note)
                       for m in store.SEED_MODELS]
+    migrated += [ModelEntry(model_id, label, "mistral", external=True)
+                 for model_id, label, *_ in _load_migration("c5a9e1f3b7d2").MODELS]
     assert migrated == without_limits
 
 
@@ -188,8 +195,12 @@ def test_limits_migration_matches_the_code_seed():
         pytest.skip("alembic is not installed")
     seeded = {m.model_id: (m.context_length, m.max_output_tokens) for m in store.SEED_MODELS if m.context_length}
     removed = _removed_model_ids()
-    assert {model_id: (context, output) for model_id, context, output in module.LIMITS
-            if model_id not in removed} == seeded
+    successor = _load_migration("e7a3c9d15b24").NEW_MODEL
+    expected = {model_id: (context, output) for model_id, context, output in module.LIMITS if model_id not in removed}
+    expected[successor] = (32768, None)
+    mistral = _load_migration("c5a9e1f3b7d2")
+    expected.update({row[0]: (mistral.CONTEXT_LENGTH, mistral.MAX_OUTPUT_TOKENS) for row in mistral.MODELS})
+    assert expected == seeded
     # every direct (non-OpenRouter) model of the seed has a window; OpenRouter ones read it from the live catalog
     assert all(m.context_length for m in store.SEED_MODELS if m.provider != "openrouter")
 

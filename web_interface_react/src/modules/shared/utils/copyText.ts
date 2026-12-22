@@ -12,7 +12,8 @@ export async function copyText(text: string): Promise<boolean> {
     textarea.value = text;
     textarea.style.position = "fixed";
     textarea.style.opacity = "0";
-    document.body.appendChild(textarea);
+    // Keep the fallback focusable when copying from a modal dialog.
+    (previousFocus?.closest("dialog[open]") ?? document.body).appendChild(textarea);
     textarea.focus();
     textarea.select();
     return document.execCommand("copy");

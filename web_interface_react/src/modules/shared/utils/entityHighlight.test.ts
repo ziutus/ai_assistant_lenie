@@ -43,6 +43,12 @@ describe("sentenceIndexesForQuote", () => {
     expect(sentenceIndexesForQuote(sentences, "  POTEM wybuchła\nwojna. ")).toEqual([2]);
   });
 
+  it("ignores [linkN] and [imgN] markers in the text and in the quote", () => {
+    const marked = ["Wstęp.", "W grudniu 2012 r. Epstein [link3] przyjechał do Oslo [img2].", "Koniec."];
+    expect(sentenceIndexesForQuote(marked, "W grudniu 2012 r. Epstein przyjechał do Oslo")).toEqual([1]);
+    expect(sentenceIndexesForQuote(marked, "Epstein [link3] przyjechał do Oslo")).toEqual([1]);
+  });
+
   it("returns nothing for a missing or empty quote", () => {
     expect(sentenceIndexesForQuote(sentences, "tego nie ma")).toEqual([]);
     expect(sentenceIndexesForQuote(sentences, "   ")).toEqual([]);
@@ -98,5 +104,11 @@ describe("entityDescription", () => {
     expect(entityDescription({ person_description: "Premier" })).toBe("Premier");
     expect(entityDescription({ description: "Szczyt", organization_description: "inne" })).toBe("Szczyt");
     expect(entityDescription({ organization_description: null })).toBeUndefined();
+  });
+
+  it("uses the saved biography excerpt only when the short description is blank", () => {
+    const item = { person_description: " ", person_long_description_excerpt: "Opis zapisany w rejestrze." };
+    expect(entityDescription(item)).toBe("Opis zapisany w rejestrze.");
+    expect(entityDescription({ ...item, person_description: "Krótki opis." })).toBe("Krótki opis.");
   });
 });

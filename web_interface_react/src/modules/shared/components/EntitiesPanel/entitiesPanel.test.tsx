@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EntitiesPanel, { EntityChips, placeMentionMenu } from "./entitiesPanel";
 import EntityResearchDialog from "./entityResearchDialog";
+import { buildDebugData, type DebugData } from "../../utils/debugData";
 
 vi.mock("axios");
 afterEach(cleanup);
@@ -93,6 +94,60 @@ const clickRetype = (label: string) => {
   fireEvent.click(screen.getByRole("menuitem", { name: label }));
 };
 
+it("puts both cited sources from document 11346 under a single heading and keeps the organization menu", async () => {
+  const organizationQuote = "Za operację obwiniono jednostkę o nazwie Centrum 16, która miała stać także za podobnym atakiem w Polsce w grudniu 2025 r.";
+  const personQuote = "Rob Magowan powiedział stacji Sky News: - Rosja, Chiny, Iran i Korea Północna stanowią zagrożenie dla naszego stylu życia i prowadzą operacje w cyberprzestrzeni.";
+  const source = { role: "cited", review_status: "auto_accepted", extraction_method: "ner_context_rule" };
+  const groups = { orgName: [{ id: 3, text: "Centrum 16", count: 1, organization_id: 2757, information_source_id: 475 }] };
+  vi.mocked(axios.get).mockImplementation(async (url) => {
+    if (url.endsWith("/information_sources")) return { data: { entries: [
+      { ...source, id: 1673, source_id: 475, canonical_name: "Centrum 16", source_type: "organization",
+        organization_id: 2757, evidence_excerpt: organizationQuote },
+      { ...source, id: 1674, source_id: 476, canonical_name: "Rob Magowan", source_type: "person",
+        organization_id: null, evidence_excerpt: personQuote },
+    ] } };
+    return { data: url.endsWith("enrichment_job") ? { job: null } : { entities: groups } };
+  });
+  const page = "http://localhost/ner/11346/12";
+  const onDebugData = vi.fn((data: DebugData) => buildDebugData(page, "11346", data));
+  render(<MemoryRouter initialEntries={["/ner/11346/12"]}><EntitiesPanel docId={11346} onDebugData={onDebugData} chapterRenderer={(renderGroups) =>
+    renderGroups(groups, { position: 12, title: "Cytowane wypowiedzi", wholeDocument: false }, {
+      text: `${organizationQuote} Gen. ${personQuote}`, refreshKey: 0,
+    })} /></MemoryRouter>);
+
+  const heading = await screen.findByRole("button", { name: /Źródła cytowane \(2\)/ });
+  expect(screen.getAllByText(/Źródła cytowane/)).toHaveLength(1);
+  const panel = within(screen.getByLabelText("Źródła informacji rozdziału"));
+  expect(panel.getByText("Rob Magowan")).toBeTruthy();
+  for (const action of [/Zatwierdź/, /Odrzuć/, /Edytuj/]) {
+    expect(panel.queryByRole("button", { name: action })).toBeNull();
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Edytuj" }));
+  expect(panel.getAllByRole("button", { name: /Zatwierdź/ })).toHaveLength(2);
+  expect(panel.getAllByRole("button", { name: /Odrzuć/ })).toHaveLength(2);
+  expect(panel.getByRole("button", { name: /Edytuj/ })).toBeTruthy();
+  const organization = panel.getByRole("button", { name: "Centrum 16" });
+  fireEvent.click(organization);
+  expect(panel.getByRole("menuitem", { name: /Dane źródła/ })).toBeTruthy();
+  const debug = panel.getByRole("menuitem", { name: "Dane do debug" });
+  expect(panel.getAllByRole("menuitem").slice(-1)[0]).toBe(debug);
+  fireEvent.click(debug);
+  expect(onDebugData.mock.results[0]?.value).toBe([
+    `Strona: ${page}`,
+    "Dokument: 11346",
+    "Rozdział: 12 „Cytowane wypowiedzi”",
+    "Element: Źródła cytowane",
+    "Nazwa elementu: Centrum 16",
+    "Typ encji: orgName",
+    "ID encji: 3",
+    "ID źródła informacji: 475",
+    "ID organizacji w rejestrze: 2757",
+  ].join("\n"));
+  fireEvent.click(heading);
+  expect(panel.queryByText("Rob Magowan")).toBeNull();
+  expect(panel.queryByRole("button", { name: "Centrum 16" })).toBeNull();
+});
+
 it("selects a research model with prices and context, remembers and resets the default", async () => {
   vi.mocked(axios.get).mockResolvedValue({ data: { default_model: "first", saved: false, models: [
     { id: "first", label: "First", available: true, context_length: 32000 },
@@ -174,6 +229,37 @@ it.each(["person", "place"] as const)("drafts pasted facts for a %s and saves on
   fireEvent.click(dialog.getByRole("button", { name: "Zapisz w rejestrze" }));
   await screen.findByText("Zapisano uzupełnienie w rejestrze.");
   expect(axios.put).toHaveBeenCalledWith(url, { ...target, description: "Zatwierdzony tekst." }, expect.anything());
+});
+
+it.each([
+  { kind: "person", wholeDocument: false, position: 2, item: { id: 11, text: "Anna Nowak", count: 1, person_id: 9 } },
+  { kind: "organization", wholeDocument: true, position: 0,
+    item: { id: 12, text: "Testowa Fundacja", count: 1, organization_id: 5 } },
+])("generates an individual $kind description from stored text", async ({ kind, wholeDocument, position, item }) => {
+  vi.mocked(axios.post).mockResolvedValue({ data: { description: "Propozycja." } });
+  vi.mocked(axios.put).mockResolvedValue({ data: {} });
+  const groups = kind === "person" ? { persName: [item] } : { orgName: [item] };
+  render(<MemoryRouter><EntitiesPanel docId={42}
+    chapterRenderer={(renderGroups) => renderGroups(groups, { position, wholeDocument })} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: item.text }));
+  fireEvent.click(screen.getByRole("menuitem", {
+    name: wholeDocument ? "Wygeneruj opis z tekstu dokumentu" : "Wygeneruj opis z tego rozdziału",
+  }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.queryByLabelText("Tekst z Google lub innego źródła")).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Wygeneruj opis" }));
+  const description = dialog.getByLabelText<HTMLTextAreaElement>("Tekst do dopisania w rejestrze");
+  await waitFor(() => expect(description.value).toBe("Propozycja."));
+  const url = `/website_entities/${item.id}/research_description`;
+  const target = { kind, mention: item.text, person_id: item.person_id ?? null, name: "",
+    ...(kind === "organization" ? { organization_id: item.organization_id } : {}) };
+  expect(axios.post).toHaveBeenCalledOnce();
+  expect(axios.post).toHaveBeenCalledWith(url, { ...target, chapter_position: position }, expect.anything());
+  expect(axios.put).not.toHaveBeenCalled();
+  fireEvent.change(description, { target: { value: "Zaakceptowany opis." } });
+  fireEvent.click(dialog.getByRole("button", { name: "Zapisz w rejestrze" }));
+  await screen.findByText("Zapisano uzupełnienie w rejestrze.");
+  expect(axios.put).toHaveBeenCalledWith(url, { ...target, description: "Zaakceptowany opis." }, expect.anything());
 });
 
 it.each(["Piotr Czajkowski", null])("drafts without a name and handles the proposed name %s", async proposed => {
@@ -489,13 +575,13 @@ const openOrgMenu = async (name = "telegrapha") => {
 
 it("offers the organization menu on a cited source, including a link to the sources registry", async () => {
   mockOrgEntities();
-  renderInRouter(<EntitiesPanel docId={10753} />);
+  renderInRouter(<EntitiesPanel docId={10753} onDebugData={vi.fn()} />);
   await openOrgMenu();
 
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
     "Kopiuj nazwę", "Szukaj w Google", "Otwórz w rejestrze źródeł", "Popraw nazwę", "Dane źródła (typ, strona, opis)",
     "Połącz z inną organizacją", "Dodaj stronę Wikipedii", "Podziel na kilka organizacji…", "To błąd transkrypcji…", "Zmień na… ▸",
-    "× Usuń encję", "🚫 Usuń i nie wykrywaj więcej",
+    "× Usuń encję", "🚫 Usuń i nie wykrywaj więcej", "Dane do debug",
   ]);
   expect(screen.getByRole("menuitem", { name: "Otwórz w rejestrze źródeł" }).getAttribute("href"))
     .toBe("/information-sources?id=200");
@@ -674,13 +760,13 @@ it("uses type, website and description as the cited source tooltip", async () =>
 
 it("an organization that is not a source gets 'Opis organizacji' and the registry link", async () => {
   mockOrgEntities({ id: 12, text: "ONZ", count: 3, organization_id: 5, organization_description: null });
-  renderInRouter(<EntitiesPanel docId={10753} />);
+  renderInRouter(<EntitiesPanel docId={10753} onDebugData={vi.fn()} />);
   await openOrgMenu("ONZ");
 
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
     "Kopiuj nazwę", "Szukaj w Google", "Otwórz w rejestrze organizacji", "Popraw nazwę", "Opis organizacji",
     "Połącz z inną organizacją", "Dodaj stronę Wikipedii", "Podziel na kilka organizacji…", "To błąd transkrypcji…", "Zmień na… ▸",
-    "× Usuń encję", "🚫 Usuń i nie wykrywaj więcej",
+    "× Usuń encję", "🚫 Usuń i nie wykrywaj więcej", "Dane do debug",
   ]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Opis organizacji" }));
   expect(screen.getByText(/Krótki opis dla:/)).toBeTruthy();
@@ -751,7 +837,7 @@ it("changes a mis-tagged organization into a place with an editable name", async
 
 const renderManualChips = (props: Record<string, unknown> = {}) => {
   mockOrgEntities();
-  renderInRouter(<EntitiesPanel docId={11143} {...props} chapterRenderer={(renderGroups) => <>{renderGroups({
+  renderInRouter(<EntitiesPanel docId={11143} onDebugData={vi.fn()} {...props} chapterRenderer={(renderGroups) => <>{renderGroups({
     productName: [{ id: 78, text: "Starlink", count: 3 }],
     eventName: [{ id: 77, text: "Szczyt NATO", count: 1, description: null }],
   })}</>} />);
@@ -763,7 +849,7 @@ it("gives product chips the shared dropdown menu with retype, merge, highlight a
   renderManualChips({ onMergeProducts, onShowInText });
   await openOrgMenu("Starlink");
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-    "Kopiuj nazwę", "Szukaj w Google", "🔎 Podświetl w tekście", "Otwórz stronę produktu", "Scal z innymi zapisami…", "Zmień na… ▸", "× Usuń encję",
+    "Kopiuj nazwę", "Szukaj w Google", "🔎 Podświetl w tekście", "Otwórz stronę produktu", "Scal z innymi zapisami…", "Zmień na… ▸", "× Usuń encję", "Dane do debug",
   ]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Scal z innymi zapisami…" }));
   expect(onMergeProducts).toHaveBeenCalledWith(expect.objectContaining({ id: 78 }));
@@ -800,7 +886,7 @@ it("gives event chips the shared menu: description, retype to product, delete", 
   renderManualChips({ onDescribeEvent });
   await openOrgMenu("Szczyt NATO");
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-    "Kopiuj nazwę", "Szukaj w Google", "Dodaj opis wydarzenia…", "Zmień na… ▸", "× Usuń encję",
+    "Kopiuj nazwę", "Szukaj w Google", "Dodaj opis wydarzenia…", "Zmień na… ▸", "× Usuń encję", "Dane do debug",
   ]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Dodaj opis wydarzenia…" }));
   expect(onDescribeEvent).toHaveBeenCalledWith(expect.objectContaining({ id: 77 }));
@@ -816,7 +902,7 @@ it("offers promotion of an event name to the registry only when the page can ope
   renderManualChips({ onLinkEvent });
   await openOrgMenu("Szczyt NATO");
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-    "Kopiuj nazwę", "Szukaj w Google", "Dodaj do rejestru wydarzeń…", "Zmień na… ▸", "× Usuń encję",
+    "Kopiuj nazwę", "Szukaj w Google", "Dodaj do rejestru wydarzeń…", "Zmień na… ▸", "× Usuń encję", "Dane do debug",
   ]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Dodaj do rejestru wydarzeń…" }));
   expect(onLinkEvent).toHaveBeenCalledWith(expect.objectContaining({ id: 77, text: "Szczyt NATO" }));
@@ -824,7 +910,7 @@ it("offers promotion of an event name to the registry only when the page can ope
 
 const renderLinkedEvent = (props: Record<string, unknown> = {}) => {
   mockOrgEntities();
-  renderInRouter(<EntitiesPanel docId={11237} {...props} chapterRenderer={(renderGroups) => <>{renderGroups({
+  renderInRouter(<EntitiesPanel docId={11237} onDebugData={vi.fn()} {...props} chapterRenderer={(renderGroups) => <>{renderGroups({
     eventName: [{ id: 77, text: "Konwencja Demokratów", count: 1, description: null,
       registry_event: { id: 68, title: "Krajowa Konwencja Demokratów 2024 (Chicago)", status: "confirmed",
         surface: "Konwencja Demokratów" } }],
@@ -838,10 +924,10 @@ it("marks an event name that is linked to a registry event and offers open / cha
   await openOrgMenu("Konwencja Demokratów");
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
     "Kopiuj nazwę", "Szukaj w Google", "🔗 W rejestrze: #68 Krajowa Konwencja Demokratów 2024 (Chicago)", "Zmień powiązanie z rejestrem…",
-    "Odłącz od wydarzenia z rejestru", "Zmień na… ▸", "× Usuń encję",
+    "Odłącz od wydarzenia z rejestru", "Zmień na… ▸", "× Usuń encję", "Dane do debug",
   ]);
   const open = screen.getByRole("menuitem", { name: /W rejestrze: #68/ });
-  expect(open.getAttribute("href")).toBe("/world-events?q=" + encodeURIComponent("Krajowa Konwencja Demokratów 2024 (Chicago)"));
+  expect(open.getAttribute("href")).toBe("/world-events?id=68");
   fireEvent.click(screen.getByRole("menuitem", { name: "Zmień powiązanie z rejestrem…" }));
   expect(onLinkEvent).toHaveBeenCalledWith(expect.objectContaining({ id: 77 }));
 });
@@ -858,7 +944,7 @@ it("unlinks an event name from the registry for this document only", async () =>
 
 const renderConcept = (props: Record<string, unknown> = {}, linked = false) => {
   mockOrgEntities();
-  renderInRouter(<EntitiesPanel docId={11239} {...props} chapterRenderer={(renderGroups) => <>{renderGroups({
+  renderInRouter(<EntitiesPanel docId={11239} onDebugData={vi.fn()} {...props} chapterRenderer={(renderGroups) => <>{renderGroups({
     conceptName: [{ id: 90, text: "Ciemne oświecenie", count: 4,
       ...(linked ? { registry_concept: { id: 5, name: "Ciemne oświecenie", surface: "Ciemne oświecenie" } } : {}) }],
   })}</>} />);
@@ -871,7 +957,7 @@ it("gives concept chips a menu: registry promotion, retype to the other manual k
   expect(screen.getByText(/Pojęcia i ideologie/)).toBeTruthy();
   await openOrgMenu("Ciemne oświecenie");
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-    "Kopiuj nazwę", "Szukaj w Google", "🔎 Podświetl w tekście", "Dodaj do rejestru pojęć…", "Popraw nazwę", "Zmień na… ▸", "× Usuń encję",
+    "Kopiuj nazwę", "Szukaj w Google", "🔎 Podświetl w tekście", "Dodaj do rejestru pojęć…", "Popraw nazwę", "Zmień na… ▸", "× Usuń encję", "Dane do debug",
   ]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Dodaj do rejestru pojęć…" }));
   expect(onLinkConcept).toHaveBeenCalledWith(expect.objectContaining({ id: 90, text: "Ciemne oświecenie" }));
@@ -887,7 +973,7 @@ it("marks a concept linked to the registry and offers open / change / unlink", a
   await openOrgMenu("Ciemne oświecenie");
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
     "Kopiuj nazwę", "Szukaj w Google", "🔗 W rejestrze: #5 Ciemne oświecenie", "Zmień powiązanie z rejestrem…",
-    "Odłącz od pojęcia z rejestru", "Popraw nazwę", "Zmień na… ▸", "× Usuń encję",
+    "Odłącz od pojęcia z rejestru", "Popraw nazwę", "Zmień na… ▸", "× Usuń encję", "Dane do debug",
   ]);
   expect(screen.getByRole("menuitem", { name: /W rejestrze: #5/ }).getAttribute("href")).toBe("/concepts?id=5");
 });
@@ -1048,6 +1134,64 @@ const mockClipboard = (writeText = vi.fn().mockResolvedValue(undefined)) => {
   return writeText;
 };
 
+it("shows a saved biography excerpt on the person chip", () => {
+  const person = { text: "Anna Nowak", canonical_name: "Anna Nowak", person_id: 42, count: 1,
+    person_description: null, person_long_description_excerpt: "Opis zapisany w rejestrze." };
+  render(<EntityChips label="Osoby" items={[person]} />);
+  expect(screen.getByTitle("Anna Nowak | Opis zapisany w rejestrze.")).toBeTruthy();
+});
+
+it.each([
+  ["wikidata_matched", "Adam Kowalski"],
+  ["manual_review", "Zdam Kowalski"],
+])("uses the appropriate person label for %s without changing the action item", async (confidence, expectedLabel) => {
+  const writeText = mockClipboard();
+  const person = { text: "Zdam Kowalski", canonical_name: "Adam Kowalski", person_id: 42,
+    count: 1, confidence, variants: ["Zdamem Kowalskim"], wikipedia_url: "https://pl.wikipedia.org/wiki/Adam_Kowalski" };
+  const menuActions = vi.fn(() => []);
+  render(<EntityChips label="Osoby" items={[person, { text: "Maria", count: 1 }]} menuActions={menuActions} />);
+  expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(
+    confidence === "manual_review" ? ["Maria", expectedLabel] : [expectedLabel, "Maria"]);
+  expect(screen.getByRole("link", { name: `Wikipedia: ${expectedLabel}` }).getAttribute("href")).toBe(person.wikipedia_url);
+  expect(menuActions).toHaveBeenCalledWith(person);
+  fireEvent.click(screen.getByRole("button", { name: expectedLabel }));
+  const menu = screen.getByRole("menu", { name: `Działania: ${expectedLabel}` });
+  expect(within(menu).getByRole("menuitem", { name: "Szukaj w Google" }).getAttribute("href"))
+    .toBe(`https://www.google.com/search?q=${encodeURIComponent(expectedLabel)}`);
+  await act(async () => { fireEvent.click(within(menu).getByRole("menuitem", { name: "Kopiuj nazwę" })); });
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(expectedLabel);
+});
+
+it.each(["alias_matched", "manual_review"])("uses the appropriate person label in the mention menu for %s", async confidence => {
+  const writeText = mockClipboard();
+  const person = { id: 20, text: "Zdam Kowalski", canonical_name: "Adam Kowalski", person_id: 42, count: 1, confidence };
+  const expectedLabel = confidence === "manual_review" ? person.text : person.canonical_name;
+  const onDebugData = vi.fn();
+  renderInRouter(<EntitiesPanel docId={42} onDebugData={onDebugData}
+    mentionMenu={{ item: person, kind: "persName", x: 100, y: 100, storedText: { position: 0, wholeDocument: false } }} />);
+  const menu = screen.getByRole("menu", { name: `Działania: ${expectedLabel}` });
+  expect(within(menu).getByText(expectedLabel)).toBeTruthy();
+  expect(within(menu).getByRole("menuitem", { name: "Szukaj w Google" }).getAttribute("href"))
+    .toBe(`https://www.google.com/search?q=${encodeURIComponent(expectedLabel)}`);
+  await act(async () => { fireEvent.click(within(menu).getByRole("menuitem", { name: "Kopiuj nazwę" })); });
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(expectedLabel);
+  const debug = within(menu).getByRole("menuitem", { name: "Dane do debug" });
+  expect(within(menu).getAllByRole("menuitem").slice(-1)[0]).toBe(debug);
+  fireEvent.click(debug);
+  expect(onDebugData).toHaveBeenCalledWith({
+    chapter: { position: 0, wholeDocument: false },
+    element: "Wzmianka w tekście (Osoby)", entityType: "persName", name: expectedLabel, item: person,
+  });
+});
+
+it("keeps the original person item when highlighting a registry-labelled chip", () => {
+  const person = { text: "Zdam Kowalski", canonical_name: "Adam Kowalski", person_id: 42, count: 1 };
+  const highlight = vi.fn();
+  render(<EntityChips label="Osoby" items={[person]} highlightMode onHighlight={highlight} />);
+  fireEvent.click(screen.getByRole("button", { name: "Adam Kowalski ✓" }));
+  expect(highlight).toHaveBeenCalledExactlyOnceWith(person);
+});
+
 it("copies the exact place name from the first menu entry and closes the menu", async () => {
   const writeText = mockClipboard();
   const { container } = render(<EntityChips label="Miejsca"
@@ -1193,6 +1337,78 @@ it("explains a network error on entity detection with target, source and a copya
   expect(details).toContain("Czas błędu:");
   expect(details).toContain("Kod błędu klienta: ERR_NETWORK");
   expect(screen.getByRole("button", { name: "Kopiuj szczegóły" })).toBeTruthy();
+});
+
+const embeddingsConflict = {
+  response: { status: 409, data: { message: "Document has embeddings. Reopen it for editing before refreshing entities." } },
+};
+
+async function openReopenConfirmation(onDocumentReopened: () => void) {
+  vi.mocked(axios.post).mockRejectedValueOnce(embeddingsConflict);
+  render(<MemoryRouter><EntitiesPanel docId={11336} onDocumentReopened={onDocumentReopened} /></MemoryRouter>);
+  await screen.findByRole("button", { name: place.text });
+  fireEvent.click(screen.getByRole("button", { name: "Wykryj osoby, miejsca i obiekty" }));
+  return within(await screen.findByRole("dialog", { name: "Otworzyć dokument do edycji?" }));
+}
+
+it("reopens the document only after confirmation, updates the page and retries NER", async () => {
+  const onDocumentReopened = vi.fn();
+  const dialog = await openReopenConfirmation(onDocumentReopened);
+  expect(dialog.getByText(/embeddingi.*chunkami/)).toBeTruthy();
+  expect(dialog.getByText(/Ręczne oznaczenia ukończenia zostaną zachowane/)).toBeTruthy();
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(onDocumentReopened).not.toHaveBeenCalled();
+
+  vi.mocked(axios.post).mockResolvedValueOnce({ data: {} }).mockImplementationOnce(async () => {
+    expect(onDocumentReopened).toHaveBeenCalledOnce();
+    return { data: { entities: { persName: [{ id: 9, text: "Władimir Putin", count: 1 }] }, refreshed: 1 } };
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Otwórz do edycji i ponów NER" }));
+  expect(await screen.findByText("Wykryto encje. Trwa ich pełna weryfikacja w tle.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Władimir Putin" })).toBeTruthy();
+  expect(vi.mocked(axios.post).mock.calls.map(([url]) => url)).toEqual([
+    expect.stringMatching(/\/website_entities$/),
+    expect.stringMatching(/\/document\/11336\/reopen_editing$/),
+    expect.stringMatching(/\/website_entities$/),
+  ]);
+});
+
+it("keeps the existing results when the reopen dialog is cancelled", async () => {
+  const onDocumentReopened = vi.fn();
+  const dialog = await openReopenConfirmation(onDocumentReopened);
+  fireEvent.click(dialog.getByRole("button", { name: "Anuluj" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: place.text })).toBeTruthy();
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(onDocumentReopened).not.toHaveBeenCalled();
+});
+
+it("reports a rejected reopen without retrying NER", async () => {
+  const onDocumentReopened = vi.fn();
+  const dialog = await openReopenConfirmation(onDocumentReopened);
+  vi.mocked(axios.post).mockRejectedValueOnce({
+    config: { method: "post", url: "/document/11336/reopen_editing" },
+    response: { status: 409, data: { message: "Document analysis is still running" } },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Otwórz do edycji i ponów NER" }));
+  const error = await screen.findByRole("alert");
+  expect(error.textContent).toContain("Nie udało się ponownie otworzyć dokumentu do edycji");
+  expect(error.textContent).toContain("POST /document/11336/reopen_editing");
+  expect(axios.post).toHaveBeenCalledTimes(2);
+  expect(onDocumentReopened).not.toHaveBeenCalled();
+});
+
+it("does not offer to reopen for other NER conflicts", async () => {
+  const onDocumentReopened = vi.fn();
+  vi.mocked(axios.post).mockRejectedValueOnce({
+    response: { status: 409, data: { message: "Document analysis is still running" } },
+  });
+  render(<MemoryRouter><EntitiesPanel docId={11336} onDocumentReopened={onDocumentReopened} /></MemoryRouter>);
+  await screen.findByRole("button", { name: place.text });
+  fireEvent.click(screen.getByRole("button", { name: "Wykryj osoby, miejsca i obiekty" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Document analysis is still running");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(axios.post).toHaveBeenCalledTimes(1);
 });
 
 it("puts its own and the page's document actions into one row without group labels", async () => {

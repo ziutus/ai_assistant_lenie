@@ -7,18 +7,20 @@ import logging
 import re
 
 import dateparser
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from unidecode import unidecode
 
+from library import prompt_templates
 from library.ai import ai_ask
 from library.config_loader import load_config
 from library.db.models import DocumentEvent, NerTemporalCandidate
 from library.llm_usage.report import combine_usage_reports, usage_report
 from library.text_functions import detect_chapters
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TIMELINE_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_TIMELINE_MODEL = DEFAULT_LLM_MODEL
 MAX_FRAGMENT_CHARS = 10_000
 
 # Genitive/locative forms come from the article text ("w lutym 2024 r."); the
@@ -62,6 +64,14 @@ _MONTHS = {
     "grudzien": 12,
 }
 _MONTH_PATTERN = "|".join(sorted(_MONTHS, key=len, reverse=True))
+_WEEKDAYS = {"poniedzialek": 0, "wtorek": 1, "srode": 2, "czwartek": 3, "piatek": 4, "sobote": 5, "niedziele": 6}
+_TIME_OF_DAY_RE = re.compile(
+    r"(?:\s+(?:wieczorem|rano|w nocy|po poludniu|przed poludniem))?(?:\s+czasu (?:miejscowego|lokalnego))?$"
+)
+_PAST = r"(?:miniony|miniona|ubiegly|ubiegla|zeszly|zeszla)"
+_LOCATIVE_MONTHS = "|".join(
+    name for name in _MONTHS if name.endswith("u") or name in ("lutym", "listopadzie")
+)
 _DECADE_WORDS = {
     "dziesiate": 10,
     "dwudzieste": 20,
@@ -116,6 +126,57 @@ def _roman_to_int(value: str) -> int | None:
     return total or None
 
 
+def _day_range(first: int, last: int, month: int, year: int | None, reference: datetime.date | None) -> dict | None:
+    if year is None and reference is None:
+        return None
+    try:
+        start = datetime.date(year or reference.year, month, first)
+        if year is None and start > reference:
+            start = start.replace(year=start.year - 1)
+        end = datetime.date(start.year, month, last)
+    except ValueError:
+        return None
+    return _date_result("day", start.year, start, end) if start <= end else None
+
+
+def _relative_date(plain: str, reference: datetime.date) -> dict | None:
+    """Expressions counted back from the publication date: "we wtorek", "w listopadzie", "w zeszłym tygodniu".
+
+    Only whole expressions match, so "w przyszły wtorek" stays undated. A news text is assumed to report the past.
+    """
+    days_back = {"dzis": 0, "dzisiaj": 0, "wczoraj": 1, "przedwczoraj": 2}.get(plain)
+    weekday = re.fullmatch(rf"(?:w|we)\s+(?:{_PAST}\s+)?({'|'.join(_WEEKDAYS)})", plain)
+    if weekday:
+        days_back = (reference.weekday() - _WEEKDAYS[weekday.group(1)]) % 7
+        if days_back == 0 and re.search(_PAST, plain):
+            days_back = 7
+    if days_back is not None:
+        day = reference - datetime.timedelta(days=days_back)
+        return _date_result("day", day.year, day, day)
+
+    if re.fullmatch(r"(?:w\s+)?(?:zeszlym|ubieglym|minionym)\s+tygodniu", plain):
+        start = reference - datetime.timedelta(days=reference.weekday() + 7)
+        return _date_result("day", start.year, start, start + datetime.timedelta(days=6))
+
+    month_match = re.fullmatch(
+        rf"(?:(?:w\s+)?({_LOCATIVE_MONTHS})|od\s+({_MONTH_PATTERN}))"
+        r"(\s+(?:tego|biezacego|ubieglego|zeszlego|minionego)\s+roku)?",
+        plain,
+    )
+    if month_match:
+        month = _MONTHS[month_match.group(1) or month_match.group(2)]
+        qualifier = (month_match.group(3) or "").split()
+        if qualifier:
+            year = reference.year - (qualifier[0] not in ("tego", "biezacego"))
+        else:
+            year = reference.year - (month > reference.month)
+        return _date_result(
+            "month", year, datetime.date(year, month, 1),
+            datetime.date(year, month, calendar.monthrange(year, month)[1]),
+        )
+    return None
+
+
 def normalize_date_text(date_text: str, reference_date: datetime.date | None = None) -> dict | None:
     """Normalize Polish exact and coarse date expressions for storage and sorting."""
     original = " ".join((date_text or "").split())
@@ -123,7 +184,22 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
         return None
     plain = unidecode(original).casefold()
 
-    compact_day_match = re.fullmatch(r"\s*([0-3]?\d)[./-]([01]?\d)[.]?\s*", plain)
+    # ISO spelling the model sometimes returns instead of the text's own wording: "2012-12", "2026-02-14".
+    iso_match = re.fullmatch(r"\s*(\d{4})-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?\s*", plain)
+    if iso_match:
+        year, month = int(iso_match.group(1)), int(iso_match.group(2))
+        try:
+            if iso_match.group(3):
+                parsed = datetime.date(year, month, int(iso_match.group(3)))
+                return _date_result("day", year, parsed, parsed)
+            return _date_result(
+                "month", year, datetime.date(year, month, 1),
+                datetime.date(year, month, calendar.monthrange(year, month)[1]),
+            )
+        except ValueError:
+            return None
+
+    compact_day_match =re.fullmatch(r"\s*([0-3]?\d)[./-]([01]?\d)[.]?\s*", plain)
     if compact_day_match and reference_date is not None:
         day, month = int(compact_day_match.group(1)), int(compact_day_match.group(2))
         try:
@@ -131,6 +207,17 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
         except ValueError:
             return None
         return _date_result("day", parsed.year, parsed, parsed)
+
+    plain_without_time = _TIME_OF_DAY_RE.sub("", plain)
+    range_match = re.fullmatch(
+        rf"(?:(?:od|miedzy)\s+)?([0-3]?\d)\s*(?:do|a|-+)\s*([0-3]?\d)\s+({_MONTH_PATTERN})(?:\s+(\d{{4}}))?(?:\s+r\.?)?",
+        plain_without_time,
+    )
+    if range_match:
+        first, last, month_name, year_text = range_match.groups()
+        return _day_range(
+            int(first), int(last), _MONTHS[month_name], int(year_text) if year_text else None, reference_date,
+        )
 
     century_match = re.search(r"\b([ivxlcdm]+)\s+(?:wiek|wieku|w\.)\b", plain, re.IGNORECASE)
     if century_match:
@@ -189,7 +276,7 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
 
     # "22 listopada" with no year: the year comes from the reference date (publication/ingestion date). A day that
     # would fall after the reference date belongs to the previous year (an article from January about "22 listopada").
-    day_month_match = re.fullmatch(rf"\s*(?:w\s+dniu\s+)?([0-3]?\d)\s+({_MONTH_PATTERN})(?:\s+r\.?)?\s*", plain)
+    day_month_match = re.fullmatch(rf"\s*(?:w\s+dniu\s+)?([0-3]?\d)\s+({_MONTH_PATTERN})(?:\s+r\.?)?\s*", plain_without_time)
     if day_month_match and reference_date is not None:
         day, month = int(day_month_match.group(1)), _MONTHS[day_month_match.group(2)]
         year = reference_date.year
@@ -223,6 +310,11 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
             return None
         return _date_result("year", year, start, end)
 
+    if reference_date is not None:
+        relative = _relative_date(plain_without_time, reference_date)
+        if relative is not None:
+            return relative
+
     parsed = dateparser.parse(
         original,
         languages=["pl"],
@@ -236,6 +328,121 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
     if re.search(rf"(?<!\d){value.year}(?!\d)", plain) is None:
         return None
     return _date_result("unknown", value.year, value, value)
+
+
+# "Miesiąc później", "dwa lata wcześniej": counted from another date of the same text, not from the publication date.
+_OFFSET_NUMBERS = {
+    "jeden": 1, "jedna": 1, "dwa": 2, "dwie": 2, "trzy": 3, "cztery": 4, "piec": 5, "szesc": 6, "siedem": 7,
+    "osiem": 8, "dziewiec": 9, "dziesiec": 10, "jedenascie": 11, "dwanascie": 12,
+}
+_OFFSET_UNITS = {
+    "dzien": "day", "dni": "day", "tydzien": "week", "tygodnie": "week", "tygodni": "week",
+    "miesiac": "month", "miesiace": "month", "miesiecy": "month", "rok": "year", "lata": "year", "lat": "year",
+}
+_OFFSET_RE = re.compile(
+    rf"(?:(?:a|okolo|mniej wiecej|niespelna|niecaly|ponad)\s+)?(?:(\d{{1,3}}|{'|'.join(_OFFSET_NUMBERS)})\s+)?"
+    rf"({'|'.join(_OFFSET_UNITS)})\s+(pozniej|wczesniej)"
+)
+
+
+def _parse_offset(date_text: str) -> tuple[int, str] | None:
+    """``(signed count, unit)`` of a whole "X później/wcześniej" expression; vague counts ("kilka") do not match."""
+    match = _OFFSET_RE.fullmatch(" ".join(unidecode(date_text or "").casefold().split()).rstrip("."))
+    if not match:
+        return None
+    number, unit, direction = match.groups()
+    count = 1 if number is None else _OFFSET_NUMBERS.get(number) or int(number)
+    return (count if direction == "pozniej" else -count), _OFFSET_UNITS[unit]
+
+
+def _shift_months(value: datetime.date, months: int) -> datetime.date:
+    year, month = divmod(value.year * 12 + value.month - 1 + months, 12)
+    return datetime.date(year, month + 1, min(value.day, calendar.monthrange(year, month + 1)[1]))
+
+
+def resolve_offset_date(
+    date_text: str, anchor_text: str, quote: str, fragment: str, reference_date: datetime.date | None = None,
+) -> dict | None:
+    """Date of "X później/wcześniej" counted from ``anchor_text``, which must stand in the text before the quote ends.
+
+    The result is never more exact than the anchor or the unit, and an anchor too coarse for the unit ("dwa dni
+    później" after a month) leaves the entry undated.
+    """
+    offset = _parse_offset(date_text)
+    anchor_plain = _comparable_quote_text(anchor_text or "")
+    if offset is None or not anchor_plain:
+        return None
+    haystack = _comparable_quote_text(fragment)
+    needle = _comparable_quote_text(quote)
+    quote_start = haystack.find(needle)
+    if quote_start < 0 or anchor_plain not in haystack[:quote_start + len(needle)]:
+        return None
+    anchor = normalize_date_text(anchor_text, reference_date)
+    if anchor is None or anchor["event_date"] is None:
+        return None
+    count, unit = offset
+    start, end, precision = anchor["event_date"], anchor["event_date_end"], anchor["date_precision"]
+    try:
+        if unit in ("day", "week"):
+            if precision not in ("day", "unknown") or start != end:
+                return None
+            day = start + datetime.timedelta(days=count * (7 if unit == "week" else 1))
+            return _date_result("day", day.year, day, day)
+        if precision in ("day", "month", "unknown") and (start.year, start.month) == (end.year, end.month):
+            month = _shift_months(start.replace(day=1), count * (12 if unit == "year" else 1))
+            last = month.replace(day=calendar.monthrange(month.year, month.month)[1])
+            return _date_result("month", month.year, month, last)
+        if precision == "year" and unit == "year" and start.year == end.year:
+            year = start.year + count
+            return _date_result("year", year, datetime.date(year, 1, 1), datetime.date(year, 12, 31))
+    except (ValueError, OverflowError):
+        return None
+    return None
+
+
+# "W marcowej rozmowie": a month given as an adjective (doc #11355). The same adjectives live in proper names
+# ("powstanie listopadowe", "rewolucja październikowa", "wydarzenia marcowe"), so one dates an entry only when it
+# qualifies a noun from a closed list of ordinary occurrences.
+_MONTH_ADJECTIVES = {
+    "stycznio": 1, "lutow": 2, "marcow": 3, "kwietniow": 4, "majow": 5, "czerwcow": 6,
+    "lipcow": 7, "sierpniow": 8, "wrzesniow": 9, "pazdziernikow": 10, "listopadow": 11, "grudniow": 12,
+}
+_MONTH_ADJECTIVE = rf"({'|'.join(_MONTH_ADJECTIVES)})(?:y|a|e|ej|ym|ego|ych|ymi|emu)"
+_DATED_NOUN = (
+    r"(?:rozmow|wywiad|wystapieni|przemowieni|oswiadczeni|konferencj|spotkani|posiedzeni|szczyt|szczyci|wizyt|"
+    r"glosowani|debat|debaci|wyrok|orzeczeni|decyzj|atak|nalot|uderzeni|raport|sondaz|publikacj|wpis|protes|"
+    r"demonstracj|wybor|referendum)[a-z]*"
+)
+_MONTH_ADJECTIVE_PREPOSITION = r"(?:w|we|na|po|podczas|w trakcie|w czasie)"
+_MONTH_ADJECTIVE_YEAR = r"(?:(tegoroczn|ubiegloroczn|zeszloroczn)[a-z]+ )?"
+_MONTH_ADJECTIVE_DATE_RE = re.compile(
+    rf"(?:{_MONTH_ADJECTIVE_PREPOSITION} )?{_MONTH_ADJECTIVE_YEAR}{_MONTH_ADJECTIVE}(?: {_DATED_NOUN})?"
+)
+
+
+def resolve_month_adjective_date(date_text: str, quote: str, reference_date: datetime.date | None) -> dict | None:
+    """Month of "marcowej" in "w marcowej rozmowie"; the year follows the reference date as for "w marcu"."""
+    if reference_date is None:
+        return None
+    match = _MONTH_ADJECTIVE_DATE_RE.fullmatch(" ".join(unidecode(date_text or "").casefold().split()).rstrip("."))
+    if not match:
+        return None
+    stem = match.group(2)
+    used = re.search(
+        rf"\b{_MONTH_ADJECTIVE_PREPOSITION} {_MONTH_ADJECTIVE_YEAR}{stem}[a-z]+ (?:[a-z-]+ ){{0,2}}?{_DATED_NOUN}\b",
+        " ".join(unidecode(_comparable_quote_text(quote)).casefold().split()),
+    )
+    if not used:
+        return None
+    month, qualifier = _MONTH_ADJECTIVES[stem], match.group(1) or used.group(1)
+    if qualifier:
+        year = reference_date.year - (qualifier != "tegoroczn")
+    else:
+        year = reference_date.year - (month > reference_date.month)
+    return _date_result(
+        "month", year, datetime.date(year, month, 1),
+        datetime.date(year, month, calendar.monthrange(year, month)[1]),
+    )
 
 
 def _complete_array_prefix(raw: str) -> str | None:
@@ -310,8 +517,17 @@ def _normalize_quote_typography(value: str) -> str:
     return " ".join(value.translate(_TYPOGRAPHY_TRANSLATION).split())
 
 
+# Reader markers the cleaner leaves in `text_md`/`text` ("Epstein [link3] przyjechał"). A model quotes the sentence
+# without them, so both sides are compared with the marker (and the space before it) removed.
+_REFERENCE_MARKER_RE = re.compile(r"\s*\[(?:link|img)\d+\]")
+
+
+def _comparable_quote_text(value: str) -> str:
+    return _normalize_quote_typography(_REFERENCE_MARKER_RE.sub("", value))
+
+
 def _quote_is_grounded(quote: str, fragment: str) -> bool:
-    return bool(quote.strip()) and _normalize_quote_typography(quote) in _normalize_quote_typography(fragment)
+    return bool(quote.strip()) and _comparable_quote_text(quote) in _comparable_quote_text(fragment)
 
 
 def split_timeline_fragments(text: str, max_chars: int = MAX_FRAGMENT_CHARS) -> list[str]:
@@ -342,16 +558,29 @@ def split_timeline_fragments(text: str, max_chars: int = MAX_FRAGMENT_CHARS) -> 
     return fragments
 
 
-# A publication is a source of information, not an event of the world: "w 2015 roku opublikowano badanie X"
-# says when a study appeared, while the events it describes (and their dates) are what the timeline needs.
-# Studies and books are recorded as information sources (`information_provenance`) instead.
-PUBLICATION_RULE = """Każdemu obiektowi nadaj "type": "event" (wydarzenie ze świata) albo "source" (źródło informacji).
-Ukazanie się badania, artykułu naukowego, pracy naukowej, książki lub analizy to "source", a nie wydarzenie. Przykład:
-"w 2015 roku opublikowano badanie o masowych strzelaninach" -> "type": "source" (w "description" podaj autorów i/lub
-tytuł badania), a wydarzenia, które badanie opisuje, o ile tekst podaje ich daty, to osobne obiekty "type": "event".
-Wynik badania ("badanie wykazało, że...") bez daty zdarzenia też jest "source". Raport, ustawę lub dokument oznacz jako
-"event" tylko wtedy, gdy jego opublikowanie samo wywołało skutki opisane w tekście (np. dymisję, protesty). Dla "source"
-data jest opcjonalna."""
+# The same check in code, narrow on purpose: comparison phrases that lead to the date, and a bare "jak" only when the
+# date closes the clause - "po tym jak w 2014 roku Rosja zajęła Krym" and "jak w 2014 roku, kiedy ..." are events.
+_COMPARISON_BEFORE_DATE_RE = re.compile(
+    r"\b(?:na wzor|na miare|w stylu|porownywaln\w* (?:do|z|ze)|przypominajac\w*|niczym) (?:[\w-]+ ){0,4}$"
+)
+_AS_BEFORE_DATE_RE = re.compile(r"\bjak (?:[\w-]+ ){0,3}$")
+_CLAUSE_END_AFTER_DATE_RE = re.compile(r"(?: (?:roku|r\.))?(?:$|[.,;:!?)\"](?! ?(?:kiedy|gdy|gdzie)\b))")
+
+
+def is_comparison_date(date_text: str, quote: str) -> bool:
+    """True when every occurrence of ``date_text`` in ``quote`` only dates something used as a comparison."""
+    needle = " ".join(unidecode(date_text).casefold().split())
+    haystack = " ".join(unidecode(_normalize_quote_typography(quote)).casefold().split())
+    if not needle:
+        return False
+    found = list(re.finditer(rf"(?<!\w){re.escape(needle)}(?!\w)", haystack))
+    return bool(found) and all(
+        _COMPARISON_BEFORE_DATE_RE.search(haystack[:match.start()])
+        or (_AS_BEFORE_DATE_RE.search(haystack[:match.start()])
+            and _CLAUSE_END_AFTER_DATE_RE.match(haystack, match.end()))
+        for match in found
+    )
+
 
 # Statements the model still returns although the rule above forbids them. The check is deliberately narrow:
 # scientific work and books only (the publication of a report or a law may itself be an event), and either a
@@ -381,17 +610,14 @@ def is_publication_statement(description: str) -> bool:
     return bool(_PUBLICATION_STATEMENT_RE.search(" ".join((description or "").split())))
 
 
-# Optional mode for a model that knows history (a frontier model): the text often only NAMES a historical event as an
-# analogy ("Monachium 38", "kongres westfalski") and gives no usable date, so the year comes from the model. The
-# description and the quote still come from the text, and the proposal says that the year is the model's.
-KNOWLEDGE_RULE = """Tryb z wiedzą historyczną: wydarzenie historyczne przywołane w tekście z nazwy, także jako analogia
-lub porównanie (np. "Monachium 38", "Jałta 45", "kongres westfalski"), jest wydarzeniem do wyodrębnienia, nawet gdy tekst nie
-podaje pełnej daty. W "date_text" zostaw zapis z tekstu. Gdy tekst nie podaje roku wprost (jest sama nazwa wydarzenia albo
-skrót typu "38"), a wiesz, o które wydarzenie historyczne chodzi, wpisz jego rok w polu "year" jako liczbę czterocyfrową.
-Gdy rok da się odczytać z tekstu, "year" ma być null. Nie zgaduj: jeśli nie masz pewności, które to wydarzenie i kiedy się
-odbyło, pomiń je. Pola "description" i "quote" opisują to, co mówi tekst; wiedza służy tylko do ustalenia roku."""
-
 YEAR_FROM_REFERENCE_NOTE = " (rok ustalony z daty publikacji dokumentu, nie podany w tekście)"
+DATE_FROM_REFERENCE_NOTE = " (data ustalona z daty publikacji dokumentu, nie podana w tekście)"
+# A document without ``published_on`` falls back to the day it was ingested (``event_reference_date``); the note must
+# not claim a publication date then, because the ingestion day can lie far after the real publication.
+YEAR_FROM_INGESTION_NOTE = " (rok ustalony z daty dodania dokumentu do bazy, brak daty publikacji; nie podany w tekście)"
+DATE_FROM_INGESTION_NOTE = " (data ustalona z daty dodania dokumentu do bazy, brak daty publikacji; nie podana w tekście)"
+REFERENCE_PUBLISHED = "published"
+REFERENCE_INGESTED = "ingested"
 KNOWLEDGE_YEAR_NOTE =" (rok ustalony przez model z jego wiedzy, nie odczytany z tekstu)"
 _KNOWLEDGE_MIN_YEAR = 500
 _KNOWLEDGE_MAX_YEAR = 2100
@@ -411,53 +637,20 @@ def _knowledge_date(candidate: dict) -> dict | None:
     return _date_result("year", year, datetime.date(year, 1, 1), datetime.date(year, 12, 31))
 
 
-def _timeline_prompt(
+def prompt_variables(
     fragment: str,
     temporal_hints: list[dict] | None = None,
     reference_date: datetime.date | None = None,
     knowledge: bool = False,
-) -> str:
-    hints = ""
-    if temporal_hints:
-        listing = "\n".join(
-            f'- {hint["entity_type"]}: "{hint["raw_text"]}"'
-            for hint in temporal_hints
-        )
-        hints = f"""
-NER wykrył w tym fragmencie następujące kandydatury dat/godzin:
-{listing}
-Traktuj je wyłącznie jako wskazówki do sprawdzenia. Nie każda wzmianka musi
-opisywać wydarzenie i NER może się mylić.
-"""
-    reference = (
-        f"\nDatą odniesienia jest data publikacji dokumentu: {reference_date.isoformat()}. "
-        "Użyj jej tylko do interpretacji zapisów bez roku; zachowaj oryginalny zapis w date_text.\n"
-        if reference_date else ""
-    )
-    outside_knowledge = (
-        "Poza ustalaniem roku według reguły wiedzy historycznej poniżej nie dodawaj wiedzy zewnętrznej."
-        if knowledge else "Nie dodawaj wiedzy zewnętrznej ani nie zgaduj dat."
-    )
-    knowledge_block = f"\n\n{KNOWLEDGE_RULE}" if knowledge else ""
-    year_field = '"year": 1938 lub null, ' if knowledge else ""
-    return f"""Przeanalizuj poniższy fragment dokumentu i wyodrębnij wyłącznie wydarzenia opisywane w tekście,
-którym tekst przypisuje datę albo okres. {outside_knowledge}
-
-{PUBLICATION_RULE}{knowledge_block}
-{hints}
-{reference}
-
-Zwróć WYŁĄCZNIE poprawny JSON: listę obiektów:
-[
-  {{"type": "event lub source", "date_text": "oryginalny zapis daty z tekstu", "description": "jedno rzeczowe zdanie",
-    {year_field}"quote": "dokładny krótki cytat z fragmentu, maksymalnie około 200 znaków"}}
-]
-
-Pole quote musi być dosłownym cytatem obecnym w przekazanym fragmencie. Jeśli nie ma wydarzeń, zwróć [].
-
-FRAGMENT:
-{fragment}
-"""
+    reference_source: str = REFERENCE_PUBLISHED,
+) -> dict:
+    return {
+        "fragment": fragment,
+        "temporal_hints": temporal_hints or [],
+        "reference_date": reference_date.isoformat() if reference_date else "",
+        "reference_source": reference_source if reference_date else "",
+        "knowledge": knowledge,
+    }
 
 
 def extract_fragment_events(
@@ -469,21 +662,63 @@ def extract_fragment_events(
     temporal_hints: list[dict] | None = None,
     reference_date: datetime.date | None = None,
     knowledge: bool = False,
+    reference_source: str = REFERENCE_PUBLISHED,
+    template: prompt_templates.ResolvedTemplate | None = None,
 ) -> tuple[list[dict], dict]:
     """Make one LLM call and retain only grounded events with normalizable dates.
 
     ``knowledge`` lets the model supply the year of a historical event the text only names (see ``KNOWLEDGE_RULE``).
     """
-    response = ai_ask(
-        _timeline_prompt(fragment, temporal_hints, reference_date, knowledge),
-        model=model, temperature=0.1, max_token_count=4000,
-        operation="timeline_event_extraction",
-        document_id=document_id,
+    task = prompt_templates.TASK_TIMELINE_EVENTS
+    variables = prompt_variables(fragment, temporal_hints, reference_date, knowledge, reference_source)
+    prompt = prompt_templates.render_with_fallback(
+        task, task, template or prompt_templates.load_active_prompt(task, task),
+        lambda selected: prompt_templates.render_chapter_prompt(selected, **variables),
     )
+    response = ai_ask(
+        prompt.user,
+        model=model, temperature=0.1, max_token_count=4000,
+        operation=task,
+        document_id=document_id,
+        prompt_version=prompt.label,
+    )
+    candidates, invalid_json = _parse_events_response(response.response_text)
+    events, report = validate_fragment_events(
+        candidates, fragment, chapter_position, reference_date=reference_date, knowledge=knowledge,
+        reference_source=reference_source,
+    )
+    for item in events + report["sources"]:
+        item["prompt_version"] = prompt.label
+    return events, {
+        **report,
+        "invalid_json": int(invalid_json),
+        "ner_hint_count": len(temporal_hints or []),
+        **usage_report(response.usage).as_dict(),
+    }
+
+
+_COMPACT_NUMERIC_DATE_RE = re.compile(r"\s*[0-3]?\d[./-][01]?\d[.]?\s*")
+
+
+def _is_ungrounded_numeric_date(date_text: str, quote: str) -> bool:
+    """A bare ``d/m`` date (``2/3``, ``2.03``) that the event's own quote does not contain.
+
+    The model sometimes lifts a fraction from another sentence ("większość 2/3 głosów") as the event's date.
+    """
+    if not _COMPACT_NUMERIC_DATE_RE.fullmatch(date_text or ""):
+        return False
+    return date_text.strip().rstrip(".") not in (quote or "")
+
+
+def validate_fragment_events(
+    candidates: list[dict], fragment: str, chapter_position: int | None, *,
+    reference_date: datetime.date | None = None, knowledge: bool = False,
+    reference_source: str = REFERENCE_PUBLISHED,
+) -> tuple[list[dict], dict]:
+    """Use the same grounding and date validation for every timeline prompt."""
     events: list[dict] = []
     sources: list[dict] = []
-    rejected_quote = rejected_date = knowledge_dates = 0
-    candidates, invalid_json = _parse_events_response(response.response_text)
+    rejected_quote = rejected_date = rejected_comparison = knowledge_dates = 0
     for candidate in candidates:
         date_text = str(candidate.get("date_text") or "").strip()
         description = str(candidate.get("description") or "").strip()
@@ -502,7 +737,30 @@ def extract_fragment_events(
                 "anchor_quote": quote,
             })
             continue
+        # In the knowledge mode a recalled event ("Monachium 38") is wanted as an entry of its own.
+        if not knowledge and is_comparison_date(date_text, quote):
+            rejected_comparison += 1
+            continue
+        if _is_ungrounded_numeric_date(date_text, quote):
+            # "2/3" taken from "większości 2/3" is a fraction, not 2 March: a bare d/m must stand in the quote.
+            rejected_date += 1
+            continue
+        relative_to = str(candidate.get("relative_to") or "").strip()
         normalized_date = normalize_date_text(date_text, reference_date)
+        counted_from_text = False
+        if normalized_date is None:
+            normalized_date = resolve_offset_date(date_text, relative_to, quote, fragment, reference_date)
+            if normalized_date is not None:
+                counted_from_text = True
+                description += f" (data wyliczona z tekstu: „{date_text}” względem „{relative_to}”"
+                if not re.search(r"\d{4}", relative_to):
+                    ingested = reference_source == REFERENCE_INGESTED
+                    description += f", rok z daty {'dodania dokumentu do bazy' if ingested else 'publikacji'}"
+                description += ")"
+        month_adjective = False
+        if normalized_date is None:
+            normalized_date = resolve_month_adjective_date(date_text, quote, reference_date)
+            month_adjective = normalized_date is not None
         if normalized_date is None and knowledge:
             normalized_date = _knowledge_date(candidate)
             if normalized_date is not None:
@@ -512,8 +770,14 @@ def extract_fragment_events(
         if normalized_date is None:
             rejected_date += 1
             continue
-        if normalized_date["date_precision"] == "day" and not re.search(r"\d{4}", date_text):
-            description += YEAR_FROM_REFERENCE_NOTE
+        if (not counted_from_text and normalized_date["date_precision"] in ("day", "month")
+                and not re.search(r"\d{4}", date_text)):
+            stated = month_adjective or re.search(rf"\d|\b(?:{_MONTH_PATTERN})\b", unidecode(date_text).casefold())
+            ingested = reference_source == REFERENCE_INGESTED
+            if stated:
+                description += YEAR_FROM_INGESTION_NOTE if ingested else YEAR_FROM_REFERENCE_NOTE
+            else:
+                description += DATE_FROM_INGESTION_NOTE if ingested else DATE_FROM_REFERENCE_NOTE
         events.append({
             "chapter_position": chapter_position,
             "date_text": date_text,
@@ -524,12 +788,10 @@ def extract_fragment_events(
     return events, {
         "rejected_without_quote": rejected_quote,
         "rejected_without_date": rejected_date,
+        "rejected_comparison_date": rejected_comparison,
         "knowledge_dates": knowledge_dates,
         "publications": len(sources),
         "sources": sources,
-        "invalid_json": int(invalid_json),
-        "ner_hint_count": len(temporal_hints or []),
-        **usage_report(response.usage).as_dict(),
     }
 
 
@@ -589,33 +851,23 @@ def extract_document_events(
 ) -> dict:
     """Extract events without mutating the session; return events and per-chapter reports."""
     selected_model = model or load_config().get("TIMELINE_MODEL") or DEFAULT_TIMELINE_MODEL
-    temporal_candidates = []
-    if session is not None and getattr(doc, "id", None) is not None:
-        temporal_candidates = list(session.scalars(
-            select(NerTemporalCandidate)
-            .where(NerTemporalCandidate.document_id == doc.id)
-            .order_by(NerTemporalCandidate.char_start, NerTemporalCandidate.id)
-        ).all())
+    temporal_candidates = load_temporal_candidates(session, doc)
     events: list[dict] = []
     publication_sources: list[dict] = []
     chapter_reports: list[dict] = []
-    reference_date = getattr(doc, "published_on", None)
-    if reference_date is None:
-        ingested_at = getattr(doc, "ingested_at", None)
-        reference_date = ingested_at.date() if isinstance(ingested_at, datetime.datetime) else ingested_at
+    reference_date = event_reference_date(doc)
+    reference_source = event_reference_source(doc)
+    task = prompt_templates.TASK_TIMELINE_EVENTS
+    template = prompt_templates.load_active_prompt(task, task)
     for chapter in _chapters_for_document(doc, chapter_position, editor_numbering=editor_numbering):
         chapter_events: list[dict] = []
         fragment_reports: list[dict] = []
         for fragment in split_timeline_fragments(chapter["text"]):
-            fragment_lower = fragment.casefold()
-            temporal_hints = [
-                {"entity_type": candidate.entity_type, "raw_text": candidate.raw_text}
-                for candidate in temporal_candidates
-                if candidate.raw_text.casefold() in fragment_lower
-            ][:40]
+            temporal_hints = fragment_temporal_hints(fragment, temporal_candidates)
             extracted, report = extract_fragment_events(
                 fragment, chapter["position"], selected_model, document_id=getattr(doc, "id", None),
                 temporal_hints=temporal_hints, reference_date=reference_date, knowledge=knowledge,
+                reference_source=reference_source, template=template,
             )
             chapter_events.extend(extracted)
             publication_sources.extend(report.get("sources", []))
@@ -637,6 +889,36 @@ def extract_document_events(
         "model": selected_model, "events": events, "publication_sources": publication_sources,
         "chapters": chapter_reports,
     }
+
+
+def event_reference_date(doc) -> datetime.date | None:
+    ingested_at = getattr(doc, "ingested_at", None)
+    return getattr(doc, "published_on", None) or (
+        ingested_at.date() if isinstance(ingested_at, datetime.datetime) else ingested_at
+    )
+
+
+def event_reference_source(doc) -> str:
+    """``published`` when the reference date is the document's publication date, else ``ingested``."""
+    return REFERENCE_PUBLISHED if getattr(doc, "published_on", None) else REFERENCE_INGESTED
+
+
+def load_temporal_candidates(session, doc) -> list:
+    if session is None or getattr(doc, "id", None) is None:
+        return []
+    return list(session.scalars(
+        select(NerTemporalCandidate)
+        .where(NerTemporalCandidate.document_id == doc.id)
+        .order_by(NerTemporalCandidate.char_start, NerTemporalCandidate.id)
+    ).all())
+
+
+def fragment_temporal_hints(fragment: str, candidates: list) -> list[dict]:
+    fragment_lower = fragment.casefold()
+    return [
+        {"entity_type": candidate.entity_type, "raw_text": candidate.raw_text}
+        for candidate in candidates if candidate.raw_text.casefold() in fragment_lower
+    ][:40]
 
 
 _MIN_PASSAGE_OVERLAP = 20
@@ -680,15 +962,25 @@ def refresh_document_events(
         session, doc, model, chapter_position=chapter_position, editor_numbering=editor_numbering,
         knowledge=knowledge,
     )
-    # Proposals the reader dismissed stay as they are, and a new proposal about the same passage is not stored again.
+    return store_document_events(session, doc, result, chapter_position=chapter_position)
+
+
+def store_document_events(session, doc, result: dict, *, chapter_position: int | None = None) -> dict:
+    """Store already validated timeline events and publication sources."""
+    # Proposals the reader dismissed or marked for a fix stay as they are, and a new proposal about the same passage
+    # is not stored again.
     ignored = session.scalars(select(DocumentEvent).where(
-        DocumentEvent.document_id == doc.id, DocumentEvent.ignored_at.is_not(None),
+        DocumentEvent.document_id == doc.id,
+        or_(DocumentEvent.ignored_at.is_not(None), DocumentEvent.review_requested_at.is_not(None)),
     )).all()
     ignored_passages = [passage_key(row.anchor_quote or row.description) for row in ignored]
     kept = [event for event in result["events"] if not is_ignored_passage(event, ignored_passages)]
     result["skipped_ignored"] = len(result["events"]) - len(kept)
     result["events"] = kept
-    statement = delete(DocumentEvent).where(DocumentEvent.document_id == doc.id, DocumentEvent.ignored_at.is_(None))
+    statement = delete(DocumentEvent).where(
+        DocumentEvent.document_id == doc.id, DocumentEvent.ignored_at.is_(None),
+        DocumentEvent.review_requested_at.is_(None),
+    )
     if chapter_position is not None:
         statement = statement.where(DocumentEvent.chapter_position == chapter_position)
     session.execute(statement)

@@ -1,14 +1,19 @@
-"""REST for database additions to the curated NER gazetteers (ADR-029); writes need a service key."""
+"""REST for database additions to the curated NER gazetteers (ADR-029); writes need a service key.
+
+Successful POST and PATCH responses report the number of deleted negative geocode cache rows
+as ``geocode_cache_cleared`` (zero when no rows are deleted, including for non-alias entries).
+"""
 
 import datetime
 
 from flask import Blueprint, abort, g, jsonify, request
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from library.db.engine import get_scoped_session
-from library.db.models import NerGazetteerEntry
+from library.db.models import GeocodeCache, NerGazetteerEntry
 from library.ner_gazetteer_store import (
+    KIND_GEOCODE_ALIAS,
     KINDS,
     GazetteerValidationError,
     invalidate_cache,
@@ -53,6 +58,17 @@ def _duplicate(session, kind: str, name_pl: str, exclude_id: int | None = None):
     return session.scalars(query).first()
 
 
+def _clear_negative_geocode_cache(session, name_pl: str) -> int:
+    session.flush()
+    result = session.execute(
+        delete(GeocodeCache).where(
+            GeocodeCache.resolved.is_(False),
+            func.lower(GeocodeCache.query) == func.lower(name_pl),
+        ).execution_options(synchronize_session=False),
+    )
+    return result.rowcount
+
+
 @bp.get("/ner_gazetteer")
 def list_entries():
     query = select(NerGazetteerEntry).order_by(NerGazetteerEntry.id)
@@ -83,8 +99,11 @@ def add_entry():
         created_by=str(data.get("created_by") or getattr(g.auth, "key_name", None)
                        or getattr(g.auth, "user_id", None) or "service")[:100],
     )
+    cleared = 0
     try:
         session.add(entry)
+        if entry.kind == KIND_GEOCODE_ALIAS:
+            cleared = _clear_negative_geocode_cache(session, entry.name_pl)
         session.commit()
     except IntegrityError:
         session.rollback()
@@ -93,7 +112,7 @@ def add_entry():
         session.rollback()
         raise
     invalidate_cache()
-    return jsonify({"status": "success", "entry": _serialize(entry)}), 201
+    return jsonify({"status": "success", "entry": _serialize(entry), "geocode_cache_cleared": cleared}), 201
 
 
 @bp.patch("/ner_gazetteer/<int:entry_id>")
@@ -116,6 +135,10 @@ def patch_entry(entry_id: int):
         return jsonify({"status": "error", "message": str(exc)}), 400
     if _duplicate(session, entry.kind, values["name_pl"], exclude_id=entry.id) is not None:
         return jsonify({"status": "error", "message": "Wpis o tej nazwie już istnieje"}), 409
+    alias_changed = entry.kind == KIND_GEOCODE_ALIAS and (
+        entry.name_pl != values["name_pl"] or entry.geocode_alias != values["geocode_alias"]
+    )
+    cleared = 0
     try:
         entry.name_pl = values["name_pl"]
         entry.patterns = values["patterns"]
@@ -123,6 +146,8 @@ def patch_entry(entry_id: int):
         for key in ("note", "source_document_id"):
             if key in data:
                 setattr(entry, key, data[key])
+        if alias_changed:
+            cleared = _clear_negative_geocode_cache(session, entry.name_pl)
         session.commit()
     except IntegrityError:
         session.rollback()
@@ -131,7 +156,7 @@ def patch_entry(entry_id: int):
         session.rollback()
         raise
     invalidate_cache()
-    return jsonify({"status": "success", "entry": _serialize(entry)})
+    return jsonify({"status": "success", "entry": _serialize(entry), "geocode_cache_cleared": cleared})
 
 
 @bp.delete("/ner_gazetteer/<int:entry_id>")

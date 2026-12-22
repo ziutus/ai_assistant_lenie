@@ -24,7 +24,7 @@ def test_document_11321_keeps_surface_for_context_and_storage(mention, query, la
     session = MagicMock()
     session.query.return_value.filter.return_value.all.return_value = [entity]
     session.execute.return_value.scalars.return_value.first.return_value = None
-    doc = MagicMock(id=11321, title="YouTube transcript", tags=[])
+    doc = MagicMock(id=11321, title="YouTube transcript", tags=[], published_on=None, ingested_at=None)
     candidates = [{"qid": qid, "label": label, "description": "writer or composer"}]
     with patch("library.person_registry._persons_linked_to_document", return_value=[]), \
             patch("library.person_registry._territory_people", return_value=[]), \
@@ -34,7 +34,7 @@ def test_document_11321_keeps_surface_for_context_and_storage(mention, query, la
             patch("library.article_tagging.confirm_person_with_llm", return_value=qid) as llm:
         result = resolve_document_persons(session, doc, SENTENCE, only_names=[mention])
     search.assert_called_once_with(query)
-    llm.assert_called_once_with(SENTENCE, doc.title, mention, candidates)
+    llm.assert_called_once_with(SENTENCE, doc.title, mention, candidates, reference_date=None)
     assert result["linked"] == [(mention, label, CONFIDENCE_WIKIDATA)]
     added = [call.args[0] for call in session.add.call_args_list]
     assert any(isinstance(row, PersonAlias) and row.alias == mention for row in added)

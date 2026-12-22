@@ -152,6 +152,9 @@ def get_geo_events():
             undated=_flag("undated"),
             year_from=request.args.get("year_from"),
             year_to=request.args.get("year_to"),
+            parent_id=_int_arg("parent", 0, 2_000_000_000) or None,
+            series=_flag("series"),
+            event_id=_int_arg("id", 0, 2_000_000_000) or None,
             limit=_int_arg("limit", 50, 200) or 50,
             offset=_int_arg("offset", 0, 1_000_000),
         )
@@ -192,6 +195,8 @@ def add_geo_event():
             aliases=aliases,
             participants=participants,
             source=data.get("source"),
+            parent_id=data.get("parent_id"),
+            is_series=bool(data.get("is_series")),
             status="confirmed" if data.get("status") == "confirmed" else "proposed",
             user_id=_user_id(),
         )
@@ -203,7 +208,7 @@ def add_geo_event():
     return jsonify({"status": "success", "created": created, "event": event_to_dict(event)}), 201 if created else 200
 
 
-_EDITABLE = ("title", "description", "kind", "event_date", "event_date_end", "is_ongoing")
+_EDITABLE = ("title", "description", "kind", "event_date", "event_date_end", "is_ongoing", "parent_id", "is_series")
 
 
 @bp.route("/geo_events/<int:event_id>", methods=["PATCH"])

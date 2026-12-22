@@ -29,6 +29,19 @@ def _session(rules):
 
 
 class TestApplyNerCorrections:
+    def test_sww_genitive_remains_a_surface_variant_in_document_11345(self):
+        sentence = "Były oficer Służby Wywiadu Wojskowego odnosi się w ten sposób do doniesień."
+        surface = "Służby Wywiadu Wojskowego"
+        canonical = "Służba Wywiadu Wojskowego"
+        rule = _rule(surface, canonical, match_entity_type="orgName")
+        groups = {("orgName", surface): {"count": 1, "variants": [surface]}}
+
+        apply_ner_corrections(_session([rule]), 11345, groups, None)
+
+        assert set(groups) == {("orgName", canonical)}
+        variant, = groups["orgName", canonical]["variants"]
+        assert variant == surface and variant in sentence
+
     def test_no_rules_leaves_groups_untouched(self):
         session = _session([])
         groups = {("orgName", "siła Zbrojny Sudan"): {"count": 1, "variants": ["Sił Zbrojnych Sudanu"],

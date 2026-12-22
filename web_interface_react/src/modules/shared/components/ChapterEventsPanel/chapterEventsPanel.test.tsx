@@ -43,7 +43,7 @@ it("lists registry events that cite the chapter even without a timeline proposal
 
 
   const link = await screen.findByRole("link", { name: /#57 Rozstrzygnięcie władzy w Izraelu/ });
-  expect(link.getAttribute("href")).toBe("/world-events?q=Rozstrzygni%C4%99cie%20w%C5%82adzy%20w%20Izraelu");
+  expect(link.getAttribute("href")).toBe("/world-events?id=57");
   expect(link.getAttribute("target")).toBe("_blank");
   expect(screen.getByText(/propozycja/)).toBeTruthy();
   expect(screen.getByText(/wybrano przewodniczącego Knesetu/)).toBeTruthy();
@@ -132,6 +132,10 @@ const mockGets = (candidates: unknown[]) => {
       return { data: { kinds: [{ code: "other", label: "inne" }, { code: "market", label: "rynek" }] } };
     }
     if (url.endsWith("/world_events/candidates")) return { data: { candidates } };
+    if (url.endsWith("/countries")) return { data: { countries: [{ id: 1, slug: "polska", name_pl: "Polska" }] } };
+    if (url.endsWith("/geo_event_roles")) {
+      return { data: { roles: [{ code: "location", label: "miejsce" }, { code: "actor", label: "sprawca" }] } };
+    }
     return { data: {} };
   });
 };
@@ -143,14 +147,39 @@ it("promotes a proposal under a corrected title and marks it as registered", asy
 
   const input = await screen.findByLabelText(/Tytuł wydarzenia/);
   fireEvent.change(input, { target: { value: "Nord Stream 2 wybuchł" } });
-  fireEvent.click(screen.getByRole("button", { name: "Dodaj do rejestru" }));
+  const submit = screen.getByRole("button", { name: "Dodaj do rejestru" }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  expect(screen.getByText(/Wskaż kraj lub osobę/)).toBeTruthy();
+
+  await screen.findByRole("option", { name: "Polska" });
+  fireEvent.change(screen.getByLabelText("Kraj uczestnika"), { target: { value: "polska" } });
+  fireEvent.click(screen.getByRole("button", { name: "Dodaj uczestnika" }));
+  expect(screen.getByLabelText("Wybrani uczestnicy").textContent).toContain("Polska");
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
 
   await waitFor(() => expect(screen.getByText(/W rejestrze wydarzeń/)).toBeTruthy());
   expect(mocked.post).toHaveBeenCalledWith(
     "http://api/document_events/77/to_world_event",
-    { title: "Nord Stream 2 wybuchł", kind: "other" },
+    { title: "Nord Stream 2 wybuchł", kind: "other", participants: [{ type: "country", ref: "polska", role: "location" }] },
     expect.anything(),
   );
+});
+
+it("lets the reviewer state that a new event has no country or person, then sends no participants", async () => {
+  mockGets([]);
+  mocked.post.mockResolvedValue({ data: { created: true, event: { id: 10, title: "Awaria CrowdStrike" } } });
+  await renderOpen();
+
+  fireEvent.change(await screen.findByLabelText(/Tytuł wydarzenia/), { target: { value: "Awaria CrowdStrike" } });
+  const submit = screen.getByRole("button", { name: "Dodaj do rejestru" }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(/nie dotyczy żadnego kraju ani osoby/));
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
+
+  await waitFor(() => expect(mocked.post).toHaveBeenCalled());
+  expect(mocked.post.mock.calls[0][1]).toEqual({ title: "Awaria CrowdStrike", kind: "other" });
 });
 
 it("attaches the proposal as a source of an existing event the reviewer confirms", async () => {
@@ -303,4 +332,72 @@ it("exports the detect button for hosts that keep it among their own buttons", (
   render(<ChapterEventsDetectButton onClick={onClick} />);
   fireEvent.click(screen.getByRole("button", { name: "🔎 Wykryj wydarzenia" }));
   expect(onClick).toHaveBeenCalledTimes(1);
+});
+
+it("fills the promote form from the model's proposal and sends it only after Dodaj", async () => {
+  mockGets([]);
+  const baseGet = mocked.get.getMockImplementation()!;
+  mocked.get.mockImplementation(async (url: string, ...rest: unknown[]) => {
+    if (url.endsWith("/world_events/participants/model")) {
+      return { data: { default_model: "m-cheap", models: [{ id: "m-cheap", label: "Tani model" }] } };
+    }
+    if (url.endsWith("/country_suggestions")) return { data: { in_entry: [], in_document: [] } };
+    return (baseGet as (u: string, ...r: unknown[]) => Promise<unknown>)(url, ...rest);
+  });
+  mocked.post.mockImplementation(async (url: string) => {
+    if (url.endsWith("/suggest_participants")) {
+      return {
+        data: {
+          proposal: {
+            title: "Nord Stream 2 wybuchł", kind: "market", no_entities: false,
+            participants: [{ ref: "polska", role: "actor", label: "Polska" }],
+          },
+          rejected: { unknown_country: 1 },
+          usage: { llm_cost_amount: "0.0001", llm_cost_currency: "USD" },
+        },
+      };
+    }
+    return { data: { created: true, event: { id: 9, title: "Nord Stream 2 wybuchł" } } };
+  });
+  await renderOpen();
+
+  fireEvent.click(await screen.findByRole("button", { name: /Zaproponuj \(LLM\)/ }));
+
+  await waitFor(() => expect(screen.getByLabelText("Wybrani uczestnicy").textContent).toContain("Polska"));
+  expect((screen.getByLabelText(/Tytuł wydarzenia/) as HTMLInputElement).value).toBe("Nord Stream 2 wybuchł");
+  expect(mocked.post).toHaveBeenCalledWith(
+    "http://api/document_events/77/suggest_participants", { model: "m-cheap" }, expect.anything(),
+  );
+  expect(screen.getByRole("status").textContent).toContain("Odrzucono 1");
+  expect(mocked.post).toHaveBeenCalledTimes(1); // nothing is promoted before "Dodaj"
+
+  fireEvent.click(screen.getByRole("button", { name: "Dodaj do rejestru" }));
+  await waitFor(() => expect(mocked.post).toHaveBeenCalledTimes(2));
+  expect(mocked.post.mock.calls[1][1]).toEqual({
+    title: "Nord Stream 2 wybuchł", kind: "market", participants: [{ type: "country", ref: "polska", role: "actor" }],
+  });
+});
+
+it("offers the countries of the entry and the document as buttons, selects none, and keeps the manual row folded after a proposal", async () => {
+  mockGets([]);
+  const baseGet = mocked.get.getMockImplementation()!;
+  mocked.get.mockImplementation(async (url: string, ...rest: unknown[]) => {
+    if (url.endsWith("/country_suggestions")) {
+      return { data: { in_entry: [{ slug: "arabia-saudyjska", name: "Arabia Saudyjska" }], in_document: [{ slug: "wielka-brytania", name: "Wielka Brytania", mentions: 10 }] } };
+    }
+    return (baseGet as (u: string, ...r: unknown[]) => Promise<unknown>)(url, ...rest);
+  });
+  await renderOpen();
+
+  const group = await screen.findByLabelText("Podpowiedziane kraje");
+  expect(group.textContent).toContain("Arabia Saudyjska");
+  expect(group.textContent).toContain("Wielka Brytania");
+  expect(screen.queryByLabelText("Wybrani uczestnicy")).toBeNull(); // nothing pre-selected
+  expect(screen.getByLabelText("Typ uczestnika")).toBeTruthy(); // no participants yet: manual row is open
+
+  fireEvent.click(screen.getByRole("button", { name: "+ Arabia Saudyjska" }));
+  expect(screen.getByLabelText("Wybrani uczestnicy").textContent).toContain("Arabia Saudyjska");
+  expect(screen.queryByLabelText("Typ uczestnika")).toBeNull(); // folded once something is selected
+  fireEvent.click(screen.getByRole("button", { name: /Dodaj kolejny kraj/ }));
+  expect(screen.getByLabelText("Typ uczestnika")).toBeTruthy();
 });

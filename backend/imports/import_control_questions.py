@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""Import control questions from the Obsidian vault into the control_questions DB table.
+"""Seed the database control-question bank from Obsidian markdown.
 
-The backend (NAS) has no runtime access to the Obsidian vault (local to the
-user's machine) — this is the one-way sync: edit questions in Obsidian, then
-re-run this script to refresh the DB copy that
-library/control_question_selection.py reads at runtime. Replace semantics per
-source file (safe to re-run after editing).
+The database is the source of truth. --apply skips categories that already
+have rows, including inactive questions. Use --apply --replace for an explicit
+per-category replacement of existing rows.
 
 Examples:
     python imports/import_control_questions.py                # dry-run preview
     python imports/import_control_questions.py --apply
-    python imports/import_control_questions.py --dir "C:\\...\\_pytania_kontrolne" --apply
+    python imports/import_control_questions.py --apply --replace
 """
 
 import argparse
@@ -18,7 +16,8 @@ import os
 import re
 import sys
 
-from imports.control_questions import TAG_TO_HEADERS, parse_sections
+from imports.control_questions import parse_sections
+from library.control_question_tags import TAG_TO_HEADERS
 
 DEFAULT_QUESTIONS_DIR = (
     r"C:\Users\ziutus\Obsydian\personal\02-wiedza"
@@ -94,11 +93,38 @@ def load_questions_from_dir(dir_path: str) -> list[dict]:
     return rows
 
 
+def import_questions(session, rows: list[dict], *, replace: bool = False) -> int:
+    """Stage rows from new categories, or explicitly replace existing categories."""
+    from sqlalchemy import delete, select
+
+    from library.control_question_store import lock_question_bank
+    from library.db.models import ControlQuestion
+
+    sources = {row["source_file"] for row in rows}
+    lock_question_bank(session)
+    if replace:
+        session.execute(delete(ControlQuestion).where(ControlQuestion.source_file.in_(sources)))
+    else:
+        existing = set(session.scalars(
+            select(ControlQuestion.source_file).where(ControlQuestion.source_file.in_(sources)).distinct(),
+        ))
+        for source in sorted(existing):
+            print(f"Skipped {source}: already exists in the database (use --replace to overwrite).")
+        sources.difference_update(existing)
+
+    questions = [ControlQuestion(**row) for row in rows if row["source_file"] in sources]
+    session.add_all(questions)
+    return len(questions)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Import control questions into the DB lookup table")
     parser.add_argument("--dir", default=DEFAULT_QUESTIONS_DIR, help="Directory with control-question .md files")
     parser.add_argument("--apply", action="store_true", help="Write to the database (default: dry-run preview)")
+    parser.add_argument("--replace", action="store_true", help="Replace existing categories (requires --apply)")
     args = parser.parse_args()
+    if args.replace and not args.apply:
+        parser.error("--replace requires --apply")
 
     if not os.path.isdir(args.dir):
         print(f"ERROR: questions directory not found: {args.dir}", file=sys.stderr)
@@ -124,15 +150,12 @@ def main() -> int:
     from library.config_loader import load_config
     load_config()  # populates configuration for DB clients
     from library.db.engine import get_session
-    from library.db.models import ControlQuestion
 
     session = get_session()
     try:
-        for source_file in by_file:
-            session.query(ControlQuestion).filter_by(source_file=source_file).delete()
-        session.add_all([ControlQuestion(**row) for row in rows])
+        count = import_questions(session, rows, replace=args.replace)
         session.commit()
-        print(f"Imported {len(rows)} questions.")
+        print(f"Imported {count} questions.")
         return 0
     except Exception:
         session.rollback()

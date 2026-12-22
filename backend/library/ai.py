@@ -15,21 +15,26 @@ with the user text; for other providers passing one raises ValueError.
 import logging
 import time
 
+from library.default_models import BIELIK_MODEL, BIELIK_PREVIOUS_MODEL
 from library.models.ai_response import AiResponse
 
 logger = logging.getLogger(__name__)
 
 OPENAI_MODELS = ("gpt-3.5-turbo", "gpt-3.5-turbo-16k", "gpt-4", "gpt-4o", "gpt-4o-2024-05-13", "gpt-4o-mini")
 BEDROCK_MODELS = ("amazon.titan-tg1-large", "amazon.nova-micro", "amazon.nova-pro", "aws")
-SHERLOCK_MODELS = ("Bielik-11B-v3.0-Instruct",)
+SHERLOCK_MODELS = (BIELIK_MODEL, BIELIK_PREVIOUS_MODEL)
 SHERLOCK_VISION_MODELS = ("google/gemma-4-31B-it", "mistralai/Mistral-Small-4-119B-2603")
 GOOGLE_MODELS = ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite")
 
+# Bielik v3.2 repeats list items until the token limit on long extraction answers (9 of 15 stored relation
+# prompts were cut, none with this penalty; measured 2026-12-11). Per (model, operation), CloudFerro only.
+_FREQUENCY_PENALTY = {(BIELIK_MODEL, "relation_extraction"): 0.2, (BIELIK_MODEL, "relation_extraction_trial"): 0.2}
+
 # Providers whose API accepts a separate system-role message.
-_SYSTEM_PROMPT_PROVIDERS = ("cloudferro", "arklabs", "openrouter", "google-vertexai")
+_SYSTEM_PROMPT_PROVIDERS = ("cloudferro", "arklabs", "openrouter", "google-vertexai", "mistral")
 # Providers accepting response_format; Sherlock enforces json_schema
 # (verified live 2026-07-18) but rejects json_object with HTTP 400.
-_RESPONSE_FORMAT_PROVIDERS = ("cloudferro", "openrouter", "google-vertexai")
+_RESPONSE_FORMAT_PROVIDERS = ("cloudferro", "openrouter", "google-vertexai", "mistral")
 
 
 def _registry_provider(model: str) -> str | None:
@@ -39,7 +44,7 @@ def _registry_provider(model: str) -> str | None:
     a new Bielik) is routed by the provider recorded in ``llm_models`` — no code change. Never raises.
     """
     known = OPENAI_MODELS + BEDROCK_MODELS + SHERLOCK_MODELS + SHERLOCK_VISION_MODELS + GOOGLE_MODELS
-    if model in known or model.startswith(("arklabs/", "openrouter/")):
+    if model in known or model.startswith(("arklabs/", "openrouter/", "mistral/")):
         return None
     from library import llm_model_store
 
@@ -78,7 +83,11 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
            arklabs_stateful: bool = False, document_id: int | None = None,
            analysis_job_id: str | None = None, analysis_run_id: int | None = None,
            image_base64: str | None = None, image_media_type: str = "image/jpeg",
-           store_payload: bool = True) -> AiResponse:
+           store_payload: bool = True, prompt_version: str | None = None) -> AiResponse:
+
+    # Stored analysis runs and old saved choices still name v3.0, which is retired: they continue on its successor.
+    if model == BIELIK_PREVIOUS_MODEL:
+        model = BIELIK_MODEL
 
     registry_provider = _registry_provider(model)
 
@@ -132,13 +141,15 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
 
     elif model in SHERLOCK_MODELS or registry_provider == "cloudferro":
         provider = "cloudferro"
+        penalty = ({"frequency_penalty": _FREQUENCY_PENALTY[(model, operation)]}
+                   if (model, operation) in _FREQUENCY_PENALTY else {})
 
         def call():
             from library.api.cloudferro.sherlock.sherlock import sherlock_get_completion
 
             return sherlock_get_completion(query, model=model, temperature=temperature,
                                            max_tokens=max_token_count, system_prompt=system_prompt,
-                                           response_format=response_format)
+                                           response_format=response_format, **penalty)
 
     elif model.startswith("arklabs/"):
         provider = "arklabs"
@@ -162,6 +173,16 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
             return openrouter_get_completion(query, model=actual_model, temperature=temperature,
                                              max_tokens=max_token_count, system_prompt=system_prompt,
                                              response_format=response_format)
+
+    elif model.startswith("mistral/"):
+        provider = "mistral"
+
+        def call():
+            from library.api.mistral.mistral_completion import mistral_get_completion
+
+            return mistral_get_completion(query, model=model.removeprefix("mistral/"), temperature=temperature,
+                                          max_tokens=max_token_count, system_prompt=system_prompt,
+                                          response_format=response_format)
 
     elif model in GOOGLE_MODELS or registry_provider == "google-vertexai":
         provider = "google-vertexai"
@@ -206,6 +227,7 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
     except Exception as exc:
         _record_usage(
             operation=operation,
+            prompt_version=prompt_version,
             provider=provider,
             model=model,
             payload=audit_payload(error=str(exc)),
@@ -228,6 +250,7 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
         **reported,
         payload=audit_payload(response_text=ai_response.response_text),
         operation=operation,
+        prompt_version=prompt_version,
         provider=provider,
         model=model,
         prompt_tokens=prompt_tokens,

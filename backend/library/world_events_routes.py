@@ -12,8 +12,14 @@ Endpoints (x-api-key required via the global before_request; writes are blocked 
   POST /world_events/mentions/unlink                 — {name, event_id, document_id?}
   POST /world_events/from_mention                    — {name, kind?, event_date?, description?}: create + link
   POST /document_events/<id>/to_world_event          — {event_id?, title?, kind?}: timeline entry -> event / source
+  POST /document_events/<id>/suggest_participants    — {model?}: LLM proposal of kind, title, countries and roles (stores nothing)
+  GET/PUT /world_events/participants/model           — models offered for it (with prices) and the household default
+  GET  /document_events/<id>/country_suggestions     — countries named in the entry / most mentioned in its document
   POST /document_events/<id>/ignore                  — {ignored?: true}: dismiss a proposal that is no event (false
                                                        restores it); a re-detection keeps it hidden
+  POST /document_events/<id>/review                  — {requested?, comment?}: mark / unmark for a fix
+  GET  /document_events/review_queue                 — marked entries with chapter context
+  PATCH /document_events/<id>                        — approved date / wording fix, {resolved: true}
   POST /document_events/<id>/to_information_source   — {name?, source_type?, role?}: the entry is a publication
                                                        (study, report, book), so it becomes an approved information
                                                        source of the document and leaves the timeline
@@ -26,6 +32,7 @@ from flask import Blueprint, g, jsonify, request
 from library.db.engine import get_scoped_session
 from library.db.models import GeoEventKind
 from library.geo_event_kind_store import bust_cache, check_kind, list_kinds
+from library.document_event_review import apply_fix, request_review, review_queue
 from library.document_event_sources import convert_document_event_to_source, set_document_event_ignored
 from library.geopolitics_service import GeopoliticsError, event_to_dict, resolve_country
 from library.world_events_service import (
@@ -35,6 +42,7 @@ from library.world_events_service import (
     link_mentions,
     promote_document_event,
     reject_suggestion,
+    suggest_countries,
     unlink_mentions,
     unlinked_mentions,
     world_events_index,
@@ -233,6 +241,9 @@ def get_world_events():
             country_id=country_id,
             year_from=request.args.get("year_from"),
             year_to=request.args.get("year_to"),
+            parent_id=_int_arg("parent", 0, 2_000_000_000) or None,
+            series=_flag("series"),
+            event_id=_int_arg("id", 0, 2_000_000_000) or None,
             limit=_int_arg("limit", 50, 200) or 50,
             offset=_int_arg("offset", 0, 1_000_000),
         )
@@ -340,6 +351,14 @@ def event_from_mention():
     return jsonify(body), 201 if created else 200
 
 
+def _participant_specs(value) -> list[dict]:
+    """The ``participants`` of a request body: a list of ``{type, ref, role}`` objects (same shape as ``POST /geo_events``)."""
+    value = value or []
+    if not isinstance(value, list) or not all(isinstance(entry, dict) for entry in value):
+        raise GeopoliticsError("participants must be a list of objects")
+    return value
+
+
 @bp.route("/document_events/<int:document_event_id>/to_world_event", methods=["POST"])
 def timeline_entry_to_event(document_event_id: int):
     session = get_scoped_session()
@@ -351,6 +370,7 @@ def timeline_entry_to_event(document_event_id: int):
             event_id=data.get("event_id"),
             title=data.get("title"),
             kind=data.get("kind") or "other",
+            participants=_participant_specs(data.get("participants")),
             user_id=_user_id(),
         )
         session.commit()
@@ -359,6 +379,70 @@ def timeline_entry_to_event(document_event_id: int):
         return _error(exc)
     session.refresh(event)
     return jsonify({"status": "success", "created": created, "event": event_to_dict(event)}), 201 if created else 200
+
+
+@bp.route("/document_events/<int:document_event_id>/country_suggestions", methods=["GET"])
+def timeline_entry_country_suggestions(document_event_id: int):
+    session = get_scoped_session()
+    try:
+        return jsonify({"status": "success", **suggest_countries(session, document_event_id)}), 200
+    except GeopoliticsError as exc:
+        return _error(exc)
+
+
+@bp.route("/document_events/<int:document_event_id>/suggest_participants", methods=["POST"])
+def timeline_entry_suggest_participants(document_event_id: int):
+    from library.event_participants_suggest import TASK, suggest_participants
+    from library.llm_model_registry import is_selectable
+
+    session = get_scoped_session()
+    data = request.get_json(silent=True) or {}
+    model = data.get("model")
+    if model is not None and (not isinstance(model, str) or not is_selectable(model, TASK)):
+        return jsonify({"status": "error", "message": "Model is not available"}), 400
+    try:
+        result = suggest_participants(session, document_event_id, model=model)
+        session.commit()  # the usage row of the call
+    except GeopoliticsError as exc:
+        session.rollback()
+        return _error(exc)
+    except Exception:  # noqa: BLE001 - provider failures must not leak details
+        session.rollback()
+        logger.exception("suggest_participants failed for %s", document_event_id)
+        return jsonify({"status": "error", "message": "Nie udało się uzyskać propozycji od modelu"}), 502
+    return jsonify({"status": "success", **result}), 200
+
+
+@bp.route("/world_events/participants/model", methods=["GET"])
+def get_participants_model():
+    from library import app_settings
+    from library.event_participants_suggest import SETTING_KEY, TASK, default_model
+    from library.llm_model_registry import selectable_models
+
+    session = get_scoped_session()
+    return jsonify({
+        "status": "success",
+        "default_model": default_model(session),
+        "saved": isinstance(app_settings.get_setting(session, SETTING_KEY), str),
+        "models": selectable_models(TASK),
+    })
+
+
+@bp.route("/world_events/participants/model", methods=["PUT"])
+def put_participants_model():
+    from library import app_settings
+    from library.event_participants_suggest import SETTING_KEY, TASK, default_model
+    from library.llm_model_registry import is_selectable
+
+    body = request.get_json(silent=True) or {}
+    if "model" not in body:
+        return jsonify({"status": "error", "message": "model is required"}), 400
+    model = body["model"]
+    if model is not None and (not isinstance(model, str) or not is_selectable(model, TASK)):
+        return jsonify({"status": "error", "message": "Model is not available"}), 400
+    session = get_scoped_session()
+    app_settings.set_setting(session, SETTING_KEY, model)
+    return jsonify({"status": "success", "default_model": default_model(session), "saved": model is not None})
 
 
 @bp.route("/document_events/<int:document_event_id>/ignore", methods=["POST"])
@@ -373,6 +457,50 @@ def timeline_entry_ignore(document_event_id: int):
         session.rollback()
         return _error(exc)
     return jsonify({"status": "success", **result}), 200
+
+
+@bp.route("/document_events/<int:document_event_id>/review", methods=["POST"])
+def timeline_entry_review(document_event_id: int):
+    """Mark a wrongly analysed entry for a later fix (``{"requested": false}`` takes the mark off)."""
+    session = get_scoped_session()
+    data = request.get_json(silent=True) or {}
+    try:
+        row = request_review(session, document_event_id, bool(data.get("requested", True)), data.get("comment"))
+        body = {"id": row.id, "review_requested": row.review_requested_at is not None,
+                "review_comment": row.review_comment}
+        session.commit()
+    except GeopoliticsError as exc:
+        session.rollback()
+        return _error(exc)
+    return jsonify({"status": "success", **body}), 200
+
+
+@bp.route("/document_events/review_queue", methods=["GET"])
+def timeline_review_queue():
+    limit = min(max(request.args.get("limit", 50, type=int), 1), 200)
+    offset = max(request.args.get("offset", 0, type=int), 0)
+    items, total = review_queue(get_scoped_session(), limit, offset)
+    return jsonify({"status": "success", "events": items, "total": total}), 200
+
+
+@bp.route("/document_events/<int:document_event_id>", methods=["PATCH"])
+def timeline_entry_fix(document_event_id: int):
+    """Correct the date or wording of an entry after a human approved the new values."""
+    session = get_scoped_session()
+    data = request.get_json(silent=True) or {}
+    try:
+        row = apply_fix(session, document_event_id, data)
+        body = {
+            "id": row.id, "date_text": row.date_text, "description": row.description,
+            "event_date": row.event_date.isoformat() if row.event_date else None,
+            "event_date_end": row.event_date_end.isoformat() if row.event_date_end else None,
+            "date_precision": row.date_precision, "review_requested": row.review_requested_at is not None,
+        }
+        session.commit()
+    except GeopoliticsError as exc:
+        session.rollback()
+        return _error(exc)
+    return jsonify({"status": "success", **body}), 200
 
 
 @bp.route("/document_events/<int:document_event_id>/to_information_source", methods=["POST"])

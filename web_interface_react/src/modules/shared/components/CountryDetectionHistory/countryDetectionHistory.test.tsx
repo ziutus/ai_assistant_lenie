@@ -87,3 +87,10 @@ it("labels channel captions runs", async () => {
   await open();
   expect(await screen.findByText(/Automat kanału/)).toBeTruthy();
 });
+
+it("labels runs started by the combined analysis", async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: { detections: [{ ...run, trigger: "combined_analysis" }] } });
+  render(<CountryDetectionHistory {...props} />);
+  await open();
+  expect(await screen.findByText(/Uruchom wszystkie analizy/)).toBeTruthy();
+});

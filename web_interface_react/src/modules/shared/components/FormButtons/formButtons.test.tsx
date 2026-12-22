@@ -36,9 +36,16 @@ it("keeps the other document types unchanged", () => {
   expect(screen.getByRole("button", { name: "Zatwierdź Markdown i przejdź do chunków" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Przejdź prosto do chunków" })).toBeNull();
   cleanup();
-  mount({ document_type: "movie", text: "x" });
+  mount({ document_type: "email", text: "x" });
   expect(screen.getByRole("button", { name: "Zapisz jako gotowy i przejdź dalej" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Przejdź prosto do chunków" })).toBeNull();
+});
+
+it("leads a movie transcript (e.g. a Spotify episode) to its chapters, like YouTube", () => {
+  const movie = { document_type: "movie", text: "## Wstęp\n\nTekst." };
+  const { next } = mount(movie);
+  fireEvent.click(screen.getByRole("button", { name: CONTINUE }));
+  expect(next).toHaveBeenLastCalledWith(movie, "chapters");
 });
 
 it("still has the plain save button", () => {

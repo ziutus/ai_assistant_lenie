@@ -47,6 +47,7 @@ class StubDocument(_StubBase):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(100), default="t")
     text_md: Mapped[str | None] = mapped_column(Text)
+    text: Mapped[str | None] = mapped_column(Text)
 
 
 @pytest.fixture
@@ -64,7 +65,9 @@ def session(monkeypatch):
     ]:
         s.add(Country(slug=slug, name_pl=name, iso3=code, map_code=code))
     for doc_id in (1, 2, 3, 4):
-        s.add(StubDocument(id=doc_id, title=f"Dokument {doc_id}", text_md="x"))
+        s.add(StubDocument(id=doc_id, title=f"Dokument {doc_id}", text_md="x",
+                           text=("Wstęp bez tytułu.\n\n## Pierwszy\nTrump skrytykował\nUkrainę w tym dniu.\n\n"
+                                 "## Drugi\nDruga część tekstu.\n") if doc_id == 1 else None))
     add_organization(s, 1, "WHO")
     add_organization(s, 2, "CrowdStrike")
     add_organization(s, 3, "Meta")
@@ -341,6 +344,32 @@ def test_period_filter_matches_events_that_overlap_the_requested_year(session):
 # --- evidence: direct needs both countries, context is background -----------------------------------------------
 
 
+def test_a_series_has_editions_and_an_edition_has_stages(session):
+    series = make(session, "Szczyt G20", kind="summit", is_series=True)
+    edition = make(session, "Szczyt G20 2026", kind="summit", event_date="2026-12-14", parent_id=series.id)
+    stage = make(session, "Deklaracja szczytu", parent_id=edition.id)
+    session.commit()
+
+    data = svc.event_to_dict(edition)
+    assert data["parent"] == {"id": series.id, "title": "Szczyt G20", "is_series": True}
+    assert [c["id"] for c in data["children"]] == [stage.id]
+    assert [e.id for e in svc.list_events(session, parent_id=series.id)[0]] == [edition.id]
+    assert [e.id for e in svc.list_events(session, series=True)[0]] == [series.id]
+
+    with pytest.raises(svc.GeopoliticsError, match="levels"):
+        make(session, "Za głęboko", parent_id=stage.id)
+    with pytest.raises(svc.GeopoliticsError, match="part of itself"):
+        svc.update_event(session, edition, parent_id=stage.id)
+    with pytest.raises(svc.GeopoliticsError, match="series cannot"):
+        svc.update_event(session, edition, is_series=True)
+    with pytest.raises(svc.GeopoliticsError, match="not found"):
+        make(session, "Sierota", parent_id=999)
+
+    svc.update_event(session, edition, parent_id=None)
+    session.commit()
+    assert edition.parent_id is None and series.children == []
+
+
 def _pair(**kw):
     return dict(
         from_country="brazylia",
@@ -556,6 +585,25 @@ def test_a_timeline_entry_becomes_an_event_with_its_source(session):
     assert vague.event_date is None and vague.date_precision == "unknown" and "Data w tekście" in vague.description
 
 
+def test_a_promoted_timeline_entry_takes_the_participants_it_is_given(session):
+    add_document_event(session, 10, 1, "Izrael i Brazylia zerwały rozmowy.", "2026-03-10")
+    session.commit()
+    event, created = world.promote_document_event(
+        session,
+        10,
+        participants=[
+            {"type": "country", "ref": "izrael", "role": "actor"},
+            {"type": "person", "ref": "donald tusk", "role": "subject"},
+        ],
+    )
+    session.commit()
+    assert created
+    assert [(p["type"], p["role"]) for p in svc.event_to_dict(event)["participants"]] == [
+        ("country", "actor"),
+        ("person", "subject"),
+    ]
+
+
 def test_a_timeline_entry_can_back_an_existing_event_from_another_document(session):
     event = make(session, "Podwyżka stóp", event_date="2026-03-10")
     add_document_event(session, 10, 2, "Bank podniósł stopy.", "2026-03-10")
@@ -670,6 +718,72 @@ def test_world_events_index_filters_by_country_and_status(client):
     assert client.get("/world_events?status=nonsense").status_code == 400
 
 
+def test_world_events_and_geo_events_filter_by_id(client):
+    first = client.post("/geo_events", json={"title": "Halving Bitcoina", "kind": "market"}).get_json()["event"]["id"]
+    second = client.post("/geo_events", json={"title": "Wybory w Izraelu", "kind": "election"}).get_json()["event"]["id"]
+    for path in ("/world_events", "/geo_events"):
+        body = client.get(f"{path}?id={second}").get_json()
+        assert body["total"] == 1 and [e["id"] for e in body["events"]] == [second]
+        assert client.get(f"{path}?id=999999").get_json()["total"] == 0
+        # a malformed id does not narrow the list (same as the other numeric filters)
+        assert client.get(f"{path}?id=abc").get_json()["total"] == 2
+    assert first != second
+
+
+def test_a_source_is_anchored_to_its_chapter_and_offset(session):
+    event = make(session, "Krytyka Ukrainy")
+    # the quote is stored with normalized whitespace, the text keeps its line break; case is ignored
+    row = svc._add_source(session, event, {"document_id": 1, "quote": "trump skrytykował Ukrainę w tym dniu."})
+    assert (row.chapter_position, row.char_offset) == (1, StubDocument_text(1).index("Trump"))
+    second = svc._add_source(session, event, {"document_id": 1, "quote": "Druga część tekstu."})
+    assert second.chapter_position == 2
+    preamble = svc._add_source(session, event, {"document_id": 1, "quote": "Wstęp bez tytułu."})
+    assert (preamble.chapter_position, preamble.char_offset) == (0, 0)
+    # a quote that is not in the text (or a document without text) stays unanchored, never guessed
+    missing = svc._add_source(session, event, {"document_id": 1, "quote": "nie ma tego w tekście"})
+    no_text = svc._add_source(session, event, {"document_id": 2, "quote": "cokolwiek"})
+    assert missing.chapter_position is None and no_text.char_offset is None
+    session.commit()
+    sources = {s["quote"]: s for s in svc.event_to_dict(event)["sources"]}
+    assert sources["Druga część tekstu."]["chapter_position"] == 2
+    index, _ = world.world_events_index(session)
+    assert [d["chapter_position"] for d in index[0]["documents"] if d["id"] == 1] == [1]
+    # no heading in text_md ("x"): the reader chapter is unknown and the UI falls back to the anchor
+    assert [d["reader_chapter"] for d in index[0]["documents"] if d["id"] == 1] == [None]
+    # the reader numbers differently: "(wstęp)" is its chapter 1, so editor chapter 1 is reader chapter 2
+    session.get(StubDocument, 1).text_md = "Wstęp.\n\n## Pierwszy\nTrump skrytykował Ukrainę w tym dniu.\n\n## Drugi\nDruga część tekstu.\n"
+    session.commit()
+    index, _ = world.world_events_index(session)
+    assert [d["reader_chapter"] for d in index[0]["documents"] if d["id"] == 1] == [2]
+    assert [d["quote"] for d in index[0]["documents"] if d["id"] == 1] == ["trump skrytykował Ukrainę w tym dniu."]
+
+
+def test_backfill_anchors_is_a_dry_run_unless_applied(session, monkeypatch):
+    from library import geo_event_source_anchor as anchor
+
+    monkeypatch.setattr("library.db.models.Document", StubDocument)
+    event = make(session, "Krytyka Ukrainy")
+    row = svc._add_source(session, event, {"document_id": 1, "quote": "Druga część tekstu."})
+    other = svc._add_source(session, event, {"document_id": 1, "quote": "nie ma tego"})
+    row.chapter_position = row.char_offset = None  # as a source created before the anchor existed
+    session.commit()
+
+    preview = anchor.backfill_anchors(session)
+    assert preview["checked"] == 2 and preview["located"] == 1 and preview["applied"] is False
+    assert preview["unmatched"] == [{"id": other.id, "event_id": event.id, "document_id": 1}]
+    session.refresh(row)
+    assert row.chapter_position is None
+    anchor.backfill_anchors(session, apply=True)
+    session.refresh(row)
+    assert row.chapter_position == 2
+    assert anchor.backfill_anchors(session)["checked"] == 1  # only the unmatched one is still open
+
+
+def StubDocument_text(doc_id):  # noqa: N802 - the stored text of a fixture document
+    return ("Wstęp bez tytułu.\n\n## Pierwszy\nTrump skrytykował\nUkrainę w tym dniu.\n\n"
+            "## Drugi\nDruga część tekstu.\n")
+
+
 def test_the_mention_queue_and_decisions_over_http(client, session):
     add_event_mention(session, 1, 1, "Wybory w Izraelu", None, 2)
     add_event_mention(session, 2, 2, "Wybory w Izraelu", None, 1)
@@ -725,6 +839,24 @@ def test_a_timeline_entry_is_promoted_over_http(client, session):
     body = promoted.get_json()["event"]
     assert body["date_precision"] == "month" and body["sources"][0]["document_id"] == 1
     assert client.post("/document_events/999/to_world_event", json={}).status_code == 404
+
+
+def test_a_timeline_entry_is_promoted_with_participants_over_http(client, session):
+    add_document_event(session, 10, 1, "Bank podniósł stopy.", "2026-03-01", precision="month")
+    session.commit()
+    promoted = client.post(
+        "/document_events/10/to_world_event",
+        json={"kind": "market", "participants": [{"type": "country", "ref": "brazylia", "role": "location"}]},
+    )
+    assert promoted.status_code == 201
+    assert [p["role"] for p in promoted.get_json()["event"]["participants"]] == ["location"]
+    bad = client.post("/document_events/10/to_world_event", json={"participants": "brazylia"})
+    assert bad.status_code == 400
+    unknown = client.post(
+        "/document_events/10/to_world_event",
+        json={"participants": [{"type": "country", "ref": "atlantyda", "role": "location"}]},
+    )
+    assert unknown.status_code == 404
 
 
 def test_context_evidence_over_http(client, session):

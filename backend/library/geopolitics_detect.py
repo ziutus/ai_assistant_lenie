@@ -26,12 +26,13 @@ from library.geopolitics_service import (
     normalize_text,
     parse_event_date,
 )
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
 TASK = "geopolitics"  # model allowlist of library/llm_model_registry.py
 SETTING_KEY = "geopolitics_model"  # household default in app_settings
-DEFAULT_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_MODEL = DEFAULT_LLM_MODEL
 VARIANT = "event_extraction"  # (task, variant) of the prompt in library/prompt_templates.py
 MAX_FRAGMENT_CHARS = 10_000
 MAX_FRAGMENTS = 4
@@ -135,6 +136,35 @@ def _quote_in_text(quote: str, haystack: str) -> bool:
     return len(needle) >= 12 and needle in haystack
 
 
+def detection_summary(doc_id: int, model: str, prompt_version: str) -> dict:
+    return {
+        "document_id": doc_id,
+        "model": model,
+        "prompt_version": prompt_version,
+        "fragments": 0,
+        "candidates": 0,
+        "events_created": 0,
+        "events_existing": 0,
+        "assessments_proposed": 0,
+        "assessments_merged": 0,
+        "usage": None,
+        "dated_from_reference": 0,
+        "rejected": {"quote_not_found": 0, "bad_date": 0, "bad_participants": 0, "bad_relation": 0},
+        "event_ids": [],
+        "assessment_ids": [],
+    }
+
+
+def store_fragment_candidates(session, candidates, haystack, summary, *, reference, user_id,
+                              allowed_countries=None) -> None:
+    for item in candidates[:MAX_EVENTS_PER_FRAGMENT]:
+        summary["candidates"] += 1
+        _store_candidate(
+            session, summary["document_id"], item, haystack, summary["model"], user_id, summary,
+            reference, summary["prompt_version"], allowed_countries=allowed_countries,
+        )
+
+
 def detect_for_document(session, doc_id: int, *, model: str | None = None, user_id: int | None = None) -> dict:
     doc = Document.get_by_id(session, doc_id)
     if doc is None:
@@ -151,22 +181,7 @@ def detect_for_document(session, doc_id: int, *, model: str | None = None, user_
     reference = _reference_date(doc)
     published_text = reference.isoformat() if reference else None
 
-    summary = {
-        "document_id": doc_id,
-        "model": model,
-        "prompt_version": template.label,
-        "fragments": 0,
-        "candidates": 0,
-        "events_created": 0,
-        "events_existing": 0,
-        "assessments_proposed": 0,
-        "assessments_merged": 0,
-        "usage": None,
-        "dated_from_reference": 0,
-        "rejected": {"quote_not_found": 0, "bad_date": 0, "bad_participants": 0, "bad_relation": 0},
-        "event_ids": [],
-        "assessment_ids": [],
-    }
+    summary = detection_summary(doc_id, model, template.label)
     if not slugs:
         return summary
 
@@ -196,9 +211,8 @@ def detect_for_document(session, doc_id: int, *, model: str | None = None, user_
         )
         usage_reports.append(usage_report(getattr(response, "usage", None)).as_dict())
         summary["usage"] = combine_usage_reports(usage_reports)
-        for item in parse_response(response.response_text)[:MAX_EVENTS_PER_FRAGMENT]:
-            summary["candidates"] += 1
-            _store_candidate(session, doc_id, item, haystack, model, user_id, summary, reference, template.label)
+        store_fragment_candidates(session, parse_response(response.response_text), haystack, summary,
+                                  reference=reference, user_id=user_id)
     return summary
 
 
@@ -232,7 +246,8 @@ def _resolve_date(item, reference) -> tuple[object, str | None, str | None]:
 
 
 def _store_candidate(
-    session, doc_id, item, haystack, model, user_id, summary, reference=None, prompt_version=None
+    session, doc_id, item, haystack, model, user_id, summary, reference=None, prompt_version=None, *,
+    allowed_countries=None,
 ) -> None:
     rejected = summary["rejected"]
     quote = normalize_text(str(item.get("quote") or ""))
@@ -248,9 +263,17 @@ def _store_candidate(
         summary["dated_from_reference"] += 1
         item = {**item, "description": normalize_text(f"{item.get('description') or ''} {date_note}")}
     participants = []
-    for entry in item.get("participants") or []:
-        if isinstance(entry, dict) and entry.get("role") in ROLES and isinstance(entry.get("country"), str):
-            participants.append((entry["country"], entry["role"]))
+    entries = item.get("participants")
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        country, role = entry.get("country"), entry.get("role")
+        if not isinstance(country, str) or not isinstance(role, str) or role not in ROLES:
+            continue
+        if allowed_countries is not None and country not in allowed_countries:
+            rejected["bad_participants"] += 1
+            return
+        participants.append((country, role))
     if not participants:
         rejected["bad_participants"] += 1
         return
@@ -258,7 +281,7 @@ def _store_candidate(
         event, created = create_event(
             session,
             title=str(item.get("title") or ""),
-            description=item.get("description"),
+            description=str(item.get("description") or ""),
             event_date=event_date,
             date_precision=precision,
             participants=participants,
@@ -282,7 +305,7 @@ def _store_candidate(
     if not isinstance(relation, dict):
         return
     in_event = {slug for slug, _ in participants}
-    if relation.get("from") not in in_event or relation.get("to") not in in_event:
+    if not all(isinstance(relation.get(key), str) and relation[key] in in_event for key in ("from", "to")):
         rejected["bad_relation"] += 1
         return
     try:

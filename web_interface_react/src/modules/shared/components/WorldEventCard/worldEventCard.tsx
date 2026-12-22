@@ -1,6 +1,7 @@
 import React from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
+import { NewTabMark } from "../NewTabMark";
 import WorldEventWebEnrichDialog from "../WorldEventWebEnrichDialog/worldEventWebEnrichDialog";
 import { countryLabel, historicalCountryDetails, type CountryRef } from "../../utils/countryDisplay";
 
@@ -27,8 +28,11 @@ export interface WorldEvent {
   detection_method?: string; model?: string | null; prompt_version?: string | null;
   aliases: { id: number; alias: string }[];
   participants: Participant[];
+  is_series?: boolean; parent_id?: number | null;
+  parent?: { id: number; title: string; is_series: boolean } | null;
+  children?: { id: number; title: string; status: string; event_date: string | null }[];
   source_count?: number; document_count?: number; mention_names?: string[];
-  documents?: { id: number; title: string | null; via: string }[];
+  documents?: { id: number; title: string | null; via: string; chapter_position?: number | null; reader_chapter?: number | null; quote?: string | null }[];
 }
 
 export const STATUS_LABEL: Record<string, string> = { proposed: "propozycja", confirmed: "zatwierdzone", rejected: "odrzucone" };
@@ -42,10 +46,33 @@ export const errorText = (reason: any): string => {
   return reason?.message || "nieznany błąd";
 };
 
-export const formatDates = (event: Pick<WorldEvent, "event_date" | "event_date_end" | "is_ongoing">): string => {
+/** A date at the precision it was recorded with: "2022" for a year, "2026-06" for a month (never "2022-01-01"). */
+export const formatPrecise = (date: string, precision?: string | null): string => {
+  if (precision === "year") return date.slice(0, 4);
+  if (precision === "month") return date.slice(0, 7);
+  return date;
+};
+
+export const formatDates = (event: Pick<WorldEvent, "event_date" | "event_date_end" | "is_ongoing"> &
+  Partial<Pick<WorldEvent, "date_precision" | "end_date_precision">>): string => {
   if (!event.event_date) return "bez daty";
-  if (event.event_date_end) return `${event.event_date} – ${event.event_date_end}`;
-  return event.is_ongoing ? `${event.event_date} – trwa` : event.event_date;
+  const start = formatPrecise(event.event_date, event.date_precision);
+  if (event.event_date_end) return `${start} – ${formatPrecise(event.event_date_end, event.end_date_precision)}`;
+  return event.is_ongoing ? `${start} – trwa` : start;
+};
+
+/** A cited document opens at the chapter that holds the quote: in the reader (`/read/:id?chapter=N`, its own
+ *  numbering) when `text_md` has the quote, else in the editor view (`/ner/:id/:n`, anchor numbering, 0 = preamble),
+ *  else at the reader's own place. Never the whole book: both views show one chapter. */
+export const documentLink = (d: {
+  id: number; chapter_position?: number | null; reader_chapter?: number | null; quote?: string | null;
+}): string => {
+  // The quote travels with the link: `/ner` backs and scrolls to its sentences (`?quote=`), the reader marks it
+  // (`?highlight=`), so nobody has to read the whole chapter to find the passage.
+  const quote = d.quote ? encodeURIComponent(d.quote.slice(0, 400)) : "";
+  if (d.reader_chapter != null) return `/read/${d.id}?chapter=${d.reader_chapter}${quote ? `&highlight=${quote}` : ""}`;
+  if (d.chapter_position != null) return `/ner/${d.id}/${d.chapter_position}${quote ? `?quote=${quote}` : ""}`;
+  return `/read/${d.id}`;
 };
 
 export const participantName = (p: Participant): string =>
@@ -58,19 +85,21 @@ interface Props {
   kinds: Kind[];
   roles: Role[];
   countries: CountryRef[];
+  series?: { id: number; title: string }[];
   apiUrl: string;
   headers: Record<string, string>;
   onChanged: () => void;
   onMessage: (message: string, isError?: boolean) => void;
 }
 
-const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onChanged, onMessage }: Props) => {
+const WorldEventCard = ({ event, kinds, roles, countries, series = [], apiUrl, headers, onChanged, onMessage }: Props) => {
   const [editing, setEditing] = React.useState(false);
   const [enriching, setEnriching] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [form, setForm] = React.useState({
     title: event.title, description: event.description ?? "", kind: event.kind, event_date: event.event_date ?? "",
     event_date_end: event.event_date_end ?? "", is_ongoing: event.is_ongoing,
+    is_series: event.is_series ?? false, parent_id: event.parent_id ? String(event.parent_id) : "",
   });
   const [alias, setAlias] = React.useState("");
   const [participant, setParticipant] = React.useState({ type: "country", ref: "", role: "location" });
@@ -102,6 +131,8 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
     if (form.event_date !== (event.event_date ?? "")) changes.event_date = form.event_date;
     if (form.event_date_end !== (event.event_date_end ?? "")) changes.event_date_end = form.event_date_end;
     if (form.is_ongoing !== event.is_ongoing) changes.is_ongoing = form.is_ongoing;
+    if (form.is_series !== (event.is_series ?? false)) changes.is_series = form.is_series;
+    if (form.parent_id !== String(event.parent_id ?? "")) changes.parent_id = form.parent_id ? Number(form.parent_id) : null;
     if (Object.keys(changes).length === 0) { setEditing(false); return; }
     void run(async () => {
       await axios.patch(url, { ...changes, expected_version: event.version }, { headers });
@@ -120,6 +151,10 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
     });
   };
 
+  const parentOptions = series.filter((s) => s.id !== event.id);
+  if (event.parent && !parentOptions.some((s) => s.id === event.parent!.id)) parentOptions.push(event.parent);
+  const childrenLabel = event.is_series ? "Edycje" : "Etapy";
+
   const rolesFor = participant.type === "person" ? roles.filter((r) => r.code !== "location") : roles;
   const historical = countries.filter((country) => country.entity_kind === "historical");
   const start = event.event_date;
@@ -136,11 +171,26 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
       <div>
         <strong>{event.title}</strong>{" "}
         <span style={{ color: "#64748b", fontSize: "0.85em" }}>
-          {kindLabel} · {formatDates(event)} · {STATUS_LABEL[event.status] ?? event.status}
+          {event.is_series ? "cykl · " : ""}{kindLabel} · {formatDates(event)} · {STATUS_LABEL[event.status] ?? event.status}
           {event.detection_method === "llm" ? ` · ${event.model ?? "model"}${event.prompt_version ? `, prompt ${event.prompt_version}` : ""}` : ""}
         </span>
       </div>
       {event.description && <div style={{ margin: "4px 0" }}>{event.description}</div>}
+      {event.parent && (
+        <div style={{ fontSize: "0.85em", margin: "4px 0" }}>
+          <span style={{ color: "#64748b" }}>{event.parent.is_series ? "Część cyklu: " : "Część wydarzenia: "}</span>
+          <Link to={`/world-events?parent=${event.parent.id}`}>{event.parent.title}</Link>
+        </div>
+      )}
+      {(event.children?.length ?? 0) > 0 && (
+        <div style={{ fontSize: "0.85em", margin: "4px 0" }} aria-label={childrenLabel}>
+          <Link to={`/world-events?parent=${event.id}`}>{childrenLabel} ({event.children!.length})</Link>
+          <span style={{ color: "#64748b" }}>: </span>
+          {event.children!.map((c) => (
+            <span key={c.id} style={{ marginRight: 10 }}>{c.title}{c.event_date ? ` (${c.event_date})` : ""}</span>
+          ))}
+        </div>
+      )}
 
       <div style={{ fontSize: "0.9em", margin: "4px 0" }} aria-label="Uczestnicy">
         {event.participants.length === 0
@@ -182,8 +232,11 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
         <div style={{ fontSize: "0.85em", margin: "4px 0" }} aria-label="Dokumenty">
           <span style={{ color: "#64748b" }}>Dokumenty ({event.document_count}): </span>
           {event.documents!.map((d) => (
-            <Link key={d.id} to={`/read/${d.id}`} style={{ marginRight: 10 }}>
+            <Link key={d.id} to={documentLink(d)} target="_blank" rel="noopener noreferrer" style={{ marginRight: 10 }}
+              title={d.chapter_position != null ? `Cytat w rozdziale ${d.chapter_position === 0 ? "wstępnym" : d.chapter_position}` : undefined}>
               {d.title || `Dokument ${d.id}`}{d.via === "mention" ? " ⟲" : ""}
+              {d.chapter_position != null && d.chapter_position > 0 ? ` (rozdz. ${d.chapter_position})` : ""}
+              <NewTabMark to={documentLink(d)} />
             </Link>
           ))}
         </div>
@@ -215,6 +268,14 @@ const WorldEventCard = ({ event, kinds, roles, countries, apiUrl, headers, onCha
             <label>Koniec <input aria-label="Data końca" placeholder="puste = brak" value={form.event_date_end} disabled={form.is_ongoing} onChange={(e) => setForm({ ...form, event_date_end: e.target.value })} /></label>
             <label><input type="checkbox" aria-label="Trwa nadal" checked={form.is_ongoing} onChange={(e) => setForm({ ...form, is_ongoing: e.target.checked, event_date_end: e.target.checked ? "" : form.event_date_end })} /> trwa nadal (koniec nieznany)</label>
             <label>Opis <textarea aria-label="Opis wydarzenia" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} style={{ width: "100%" }} /></label>
+            <label><input type="checkbox" aria-label="To cykl" checked={form.is_series}
+              onChange={(e) => setForm({ ...form, is_series: e.target.checked, parent_id: e.target.checked ? "" : form.parent_id })} /> to cykl (np. coroczny szczyt); jego edycje to osobne wydarzenia</label>
+            {!form.is_series && <label>Należy do{" "}
+              <select aria-label="Należy do" value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })}>
+                <option value="">— nic —</option>
+                {parentOptions.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+              </select>
+            </label>}
             <div><button type="submit" className="button" disabled={busy}>Zapisz</button></div>
           </form>
 

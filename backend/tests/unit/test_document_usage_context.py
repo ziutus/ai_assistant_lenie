@@ -115,12 +115,25 @@ def test_description_handlers(calls, monkeypatch, kind, arena):
     assert calls == [(operation, (42, "job", 91))] * (2 if arena else 1)
 
 
-def test_search_terms_handler(calls):
+def test_search_terms_handler(calls, monkeypatch):
+    template_session = MagicMock()
+    template_session.__enter__.return_value.scalar.return_value = SimpleNamespace(
+        id=1, variant="search_terms_generation", version=2, system_template=None, user_template="{{ text }}",
+    )
+    monkeypatch.setattr("library.prompt_templates.get_session", lambda: template_session)
     session = MagicMock()
-    session.get.return_value = SimpleNamespace(id=42, title="Title", text="Text", text_md=None, search_terms="")
+    doc = Document(id=42, title="Title", text="Text", search_terms="Reviewed")
+    session.get.return_value = doc
     handler = _server_handler("generate_document_search_terms", session)
-    with Flask(__name__).test_request_context(json={}):
+    app = Flask(__name__)
+    with app.test_request_context(json={}):
+        assert handler(42)[0]["generated"] is False
+    session.commit.assert_not_called()
+    with app.test_request_context(json={"replace": True}):
         with llm_usage_context(analysis_job_id="job", analysis_run_id=91):
             assert handler(42)[1] == 200
             assert current_usage_context() == (None, "job", 91)
     assert calls == [("search_terms_generation", (42, "job", 91))]
+    assert doc.search_terms == "BRAK"
+    assert doc.search_terms_prompt_version == "search_terms_generation-v2"
+    session.commit.assert_called_once()

@@ -130,12 +130,14 @@ interface MarkedEntities {
   events: EntityItem[];
   products: EntityItem[];
   concepts: EntityItem[];
+  ethnicGroups: EntityItem[];
 }
 
-const NO_MARKED_ENTITIES: MarkedEntities = { events: [], products: [], concepts: [] };
+const NO_MARKED_ENTITIES: MarkedEntities = { events: [], products: [], concepts: [], ethnicGroups: [] };
 
 const markedEntities = (entities: any): MarkedEntities => ({
   events: entities?.eventName ?? [], products: entities?.productName ?? [], concepts: entities?.conceptName ?? [],
+  ethnicGroups: entities?.ethnicGroup ?? [],
 });
 
 const READER_ENTITY_COLORS_KEY = "lenie_readerEntityColors";
@@ -576,7 +578,7 @@ export function buildEntityDescriptions(
       descriptionByTerm.set(term.toLowerCase(), description);
     });
   };
-  persons.forEach(item => add(item, item.person_description));
+  persons.forEach(item => add(item, entityDescription(item)));
   organizations.forEach(item => add(item, item.organization_description));
   facilities.forEach(item => add(
     item,
@@ -2022,6 +2024,7 @@ const Read: React.FC = () => {
           ["persName", shownPersons], ["orgName", shownOrganizations],
           ["place", [...allPlaceItems, ...shownFacilities]], ["event", shownMarked.events],
           ["product", shownMarked.products], ["concept", shownMarked.concepts],
+          ["ethnicGroup", shownMarked.ethnicGroups],
         ]),
       };
     },
@@ -2090,7 +2093,7 @@ const Read: React.FC = () => {
         <h2 style={{ margin: 0 }} title={docTitle ?? undefined}>
           {docTitle ? docTitle : `Czytelnik — dokument #${id}`}
         </h2>
-        <ChannelBadge channel={docChannel} />
+        <ChannelBadge channel={docChannel} documentId={id} />
         {glossary && glossarySwaps(glossary).length > 0 && (
           <label style={{ fontSize: "0.85em", color: "#475569" }}
             title="Tekst pokazuje nazwy ze słownika w miejscu słów autora. Do zaznaczania cytatów w notatkach włącz oryginał.">

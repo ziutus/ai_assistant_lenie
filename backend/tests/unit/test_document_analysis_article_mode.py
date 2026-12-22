@@ -13,7 +13,8 @@ import pytest
 
 import library.chunk_llm_analysis as llm
 import library.document_analysis_service as das
-from library.db.models import DocumentChunk
+from library import prompt_templates
+from library.db.models import Document, DocumentChunk
 from library.document_analysis_service import ANALYSIS_MODES, DocumentAnalysisService, _apply_tags
 
 
@@ -61,7 +62,7 @@ def article_env(monkeypatch, session):
 
     calls = {"article": 0, "transcript": 0, "speakers": 0, "fillers": 0, "tagging": 0}
 
-    def fake_article(text, model, position=1, total=1):
+    def fake_article(text, model, position=1, total=1, **_kwargs):
         calls["article"] += 1
         return {
             "type": "TEMAT",
@@ -87,9 +88,9 @@ def article_env(monkeypatch, session):
     monkeypatch.setattr(llm, "analyze_chunk", fail_transcript)
     monkeypatch.setattr(llm, "extract_speaker_info", fail_speakers)
     monkeypatch.setattr(llm, "remove_speech_fillers", fail_fillers)
-    monkeypatch.setattr(das, "_merge_topics", lambda sections, model, mode="transcript": [])
+    monkeypatch.setattr(das, "_merge_topics", lambda sections, model, mode="transcript": ([], None))
     monkeypatch.setattr(
-        das, "_synthesize", lambda sections, title, model, mode="transcript": "synteza",
+        das, "_synthesize", lambda sections, title, model, mode="transcript": ("synteza", None),
     )
 
     def fake_tag_article(text, title):
@@ -98,7 +99,7 @@ def article_env(monkeypatch, session):
 
     monkeypatch.setattr("library.article_tagging.tag_article_with_llm", fake_tag_article)
     monkeypatch.setattr("library.article_tagging.extract_countries_hybrid", lambda text, title, audit=None: [])
-    monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title, audit=None: [])
+    monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title: ([], "search_terms_generation-builtin"))
     # Keep pipeline routing tests independent of local Vault/NER/LLM configuration.
     monkeypatch.setattr("library.entity_service.extract_entities", lambda _text: [])
     monkeypatch.setattr("library.entity_service.is_available", lambda: False)
@@ -148,6 +149,10 @@ class TestSzumType:
 
 
 class TestCombinedTranscriptAnalysis:
+    @pytest.fixture(autouse=True)
+    def builtin_prompts(self, monkeypatch):
+        monkeypatch.setattr(prompt_templates, "load_active_prompt", prompt_templates.builtin)
+
     def test_sherlock_combines_rewrite_and_summary_in_strict_json(self, monkeypatch):
         calls = []
         corrected = "To jest pełny tekst transkrypcji z poprawioną interpunkcją."
@@ -176,10 +181,15 @@ class TestCombinedTranscriptAnalysis:
             "summary": "Krótka synteza fragmentu.",
             "corrected_text": corrected,
             "rewrite_ratio": 102,
+            "prompt_versions": dict.fromkeys(
+                ("type", "topic", "summary", "corrected_text", "rewrite_ratio"), "chunk_combined_analysis-builtin",
+            ),
         }
         assert len(calls) == 1
         assert calls[0][3]["response_format"] == llm._COMBINED_TRANSCRIPT_RESPONSE_SCHEMA
-        assert calls[0][3]["system_prompt"] == llm._COMBINED_TRANSCRIPT_SYSTEM_PROMPT
+        assert calls[0][3]["system_prompt"] == prompt_templates.builtin(
+            "chunk_combined_analysis", "chunk_combined_analysis",
+        ).system
         assert calls[0][3]["operation"] == "chunk_combined_analysis"
 
     def test_sherlock_retries_and_rejects_prompt_leak(self, monkeypatch):
@@ -203,8 +213,8 @@ class TestCombinedTranscriptAnalysis:
         assert len(calls) == 2
 
     def test_arklabs_keeps_two_pass_compatibility(self, monkeypatch):
-        monkeypatch.setattr(llm, "rewrite_chunk_text", lambda *_a, **_kw: ("### TEMAT: test\nTekst.", 100))
-        monkeypatch.setattr(llm, "summarize_chunk_text", lambda *_a, **_kw: "Streszczenie.")
+        monkeypatch.setattr(llm, "rewrite_chunk_text", lambda *_a, **_kw: ("### TEMAT: test\nTekst.", 100, "chunk_rewrite-v1"))
+        monkeypatch.setattr(llm, "summarize_chunk_text", lambda *_a, **_kw: ("Streszczenie.", "chunk_summary-v1"))
         result = llm.analyze_chunk("Tekst.", "arklabs/model")
         assert result["corrected_text"] == "Tekst."
         assert result["summary"] == "Streszczenie."
@@ -214,8 +224,8 @@ class TestCombinedTranscriptAnalysis:
             llm, "analyze_combined_transcript_chunk",
             lambda *_a, **_kw: (_ for _ in ()).throw(ValueError("failed validation")),
         )
-        monkeypatch.setattr(llm, "rewrite_chunk_text", lambda *_a, **_kw: ("### TEMAT: test\nTekst.", 100))
-        monkeypatch.setattr(llm, "summarize_chunk_text", lambda *_a, **_kw: "Streszczenie.")
+        monkeypatch.setattr(llm, "rewrite_chunk_text", lambda *_a, **_kw: ("### TEMAT: test\nTekst.", 100, "chunk_rewrite-v1"))
+        monkeypatch.setattr(llm, "summarize_chunk_text", lambda *_a, **_kw: ("Streszczenie.", "chunk_summary-v1"))
         result = llm.analyze_chunk("Tekst.", "Bielik-11B-v3.0-Instruct")
         assert result["corrected_text"] == "Tekst."
         assert result["summary"] == "Streszczenie."
@@ -299,15 +309,18 @@ class TestArticleMode:
         assert doc.tags == "geopolityka,kraj-polska"
 
     def test_generates_search_terms_once_after_full_analysis(self, session, article_env, monkeypatch):
-        doc = FakeDoc()
+        doc = Document(id=42, title="Testowy artykuł", text=ARTICLE_TEXT)
         monkeypatch.setattr(das.Document, "get_by_id", staticmethod(lambda _s, _id: doc))
-        monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title, audit=None: ["NDA", "audyt umowy"])
+        generate = MagicMock(return_value=(["NDA", "audyt umowy"], "search_terms_generation-v5"))
+        monkeypatch.setattr("library.search_terms.generate_search_terms", generate)
 
         DocumentAnalysisService(session).create_run(
             doc_id=42, model="test-model", mode="article", chunk_size=300,
         )
 
         assert doc.search_terms == "NDA, audyt umowy"
+        assert doc.search_terms_prompt_version == "search_terms_generation-v5"
+        generate.assert_called_once_with("synteza", doc.title)
 
     def test_tagging_skipped_for_split_only(self, session, article_env, monkeypatch):
         doc = FakeDoc()
@@ -342,7 +355,7 @@ class TestArticleMode:
         doc.text = "Krótki akapit merytoryczny o jednym temacie. " * 5
         monkeypatch.setattr(das.Document, "get_by_id", staticmethod(lambda _s, _id: doc))
 
-        def fake_article(text, model, position=1, total=1):
+        def fake_article(text, model, position=1, total=1, **_kwargs):
             return {
                 "type": "TEMAT", "topic": "jedyny temat",
                 "corrected_text": None, "summary": "streszczenie jedynego chunka",
@@ -354,7 +367,7 @@ class TestArticleMode:
 
         monkeypatch.setattr(llm, "analyze_article_chunk", fake_article)
         monkeypatch.setattr(das, "_merge_topics", fail_merge_topics)
-        monkeypatch.setattr(das, "_synthesize", lambda sections, title, model, mode="transcript": "")
+        monkeypatch.setattr(das, "_synthesize", lambda sections, title, model, mode="transcript": ("", None))
 
         captured = {}
 
@@ -541,6 +554,11 @@ def test_create_run_tagging_usage_context(session, article_env, monkeypatch):
     # Restore the real LLM leaves hidden by the pipeline-routing fixture.
     importlib.reload(article_tagging)
     importlib.reload(search_terms)
+    doc = Document(id=42, title="Testowy artykuł", text=ARTICLE_TEXT)
+    monkeypatch.setattr(Document, "get_by_id", staticmethod(lambda _s, _id: doc))
+    template_session = MagicMock()
+    template_session.__enter__.return_value.scalar.return_value = None
+    monkeypatch.setattr(search_terms.prompt_templates, "get_session", lambda: template_session)
     monkeypatch.setattr(article_tagging, "_tagging_model", lambda: "test-model")
     monkeypatch.setattr(article_tagging, "extract_countries_hybrid", lambda *a, **kw: [])
     seen = []

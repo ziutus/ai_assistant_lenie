@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import axios from "axios";
 import { afterEach, expect, test, vi } from "vitest";
 import AnalysisProgressBar from "./analysisProgressBar";
-import type { AnalysisPage } from "../../utils/analysisProgress";
+import { ANALYSIS_CHANGED_EVENT, type AnalysisPage } from "../../utils/analysisProgress";
 
 vi.mock("axios");
 const mocked = vi.mocked(axios, true);
@@ -26,6 +26,23 @@ function renderBar(page: AnalysisPage, editorPath?: string) {
       <Routes><Route path="*" element={<Where />} /></Routes>
     </MemoryRouter>);
 }
+
+test("shows the chunks and embeddings link once all required analyses are complete", async () => {
+  const keys = ["time_periods", "events", "tones", "offices", "geopolitics"];
+  const progress = (events: "partial" | "done") => ({ data: { stages: [
+    ...keys.map((key) => stage(key, key, key === "events" ? events : "done")),
+    stage("chunks", "Chunki", "todo"),
+  ] } });
+  mocked.get.mockResolvedValueOnce(progress("partial")).mockResolvedValue(progress("done"));
+  render(<MemoryRouter><AnalysisProgressBar apiUrl="http://api" apiKey="k" docId="5" page="ner"
+    nextWhenDone={{ stages: keys, label: "Chunki i embeddingi" }} /></MemoryRouter>);
+  await screen.findByRole("button", { name: "events: częściowo" });
+  expect(screen.queryByRole("link", { name: /Dalej: Chunki i embeddingi/ })).toBeNull();
+
+  fireEvent(window, new Event(ANALYSIS_CHANGED_EVENT));
+  const next = await screen.findByRole("link", { name: /Dalej: Chunki i embeddingi/ });
+  expect(next.getAttribute("href")).toBe("/chunks/5");
+});
 
 test("shows the stages, highlights the stage of the page and marks it by hand", async () => {
   mocked.get.mockResolvedValue({ data: { stages: [
@@ -50,7 +67,8 @@ test("shows the stages, highlights the stage of the page and marks it by hand", 
 
 test("a stage of another page navigates to that page at once", async () => {
   const all = [
-    ["chapter_list", "Lista rozdziałów", "/youtube/5"],
+    ["metadata", "Metadane", "/youtube/5"],
+    ["chapter_list", "Lista rozdziałów", "/youtube/5/content"],
     ["formatting", "Formatowanie transkrypcji", "/formatting/5"],
     ["chapter_review", "Poprawienie rozdziałów", "/chapters/5"],
     ["spellcheck", "Błędy transkrypcji", "/spellcheck/5"],
@@ -105,7 +123,7 @@ test("the editor path of a movie is used for the first stage", async () => {
   mocked.get.mockResolvedValue({ data: { stages: [stage("chapter_list", "Lista rozdziałów", "todo")] } });
   renderBar("ner", "/movie/5");
   fireEvent.click(await screen.findByRole("button", { name: "Lista rozdziałów: do zrobienia" }));
-  expect(screen.getByTestId("where").textContent).toBe("/movie/5");
+  expect(screen.getByTestId("where").textContent).toBe("/movie/5/content");
 });
 
 test("a stage of the own page opens its detail instead of navigating, and the bar reloads after an analysis", async () => {

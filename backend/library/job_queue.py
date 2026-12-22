@@ -18,6 +18,7 @@ JOB_TYPES = {
     "obsidian_reimport",
     "tool_candidate_detect",
     "retention_sweep",
+    "model_catalog_check",
     "whatsapp_sync",
     "whatsapp_groups_sync",
 }

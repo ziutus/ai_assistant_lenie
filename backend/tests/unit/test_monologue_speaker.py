@@ -13,8 +13,9 @@ pytest.importorskip("sqlalchemy")
 flask = pytest.importorskip("flask")
 
 from library import chunk_review_routes as crr  # noqa: E402
+from library import prompt_templates  # noqa: E402
 from library.chunk_llm_analysis import (  # noqa: E402
-    is_monologue, monologue_speaker_from_byline, speakers_context,
+    is_monologue, monologue_speaker_from_byline, transcript_prompt_variables,
 )
 from library.db.models import Document, DocumentAnalysisRun  # noqa: E402
 
@@ -36,19 +37,25 @@ class TestMonologueSpeakerFromByline:
         assert monologue_speaker_from_byline(None, name="Jan")[0]["name"] == "Jan"
 
 
-class TestSpeakersContext:
+class TestSpeakerVariables:
+    """The wording itself lives in the versioned prompt templates; here only the variables they get."""
+
+    @staticmethod
+    def _variables(speakers):
+        return transcript_prompt_variables(prompt_templates.TASK_CHUNK_SUMMARY, "tekst", speakers=speakers)
+
     def test_no_speakers(self):
-        assert speakers_context([]) == ""
-        assert speakers_context(None) == ""
+        for speakers in ([], None):
+            variables = self._variables(speakers)
+            assert variables["speaker_names"] is None and variables["monologue"] is False
 
-    def test_monologue_wording(self):
-        ctx = speakers_context([{"name": "Jan", "role": "autor"}])
-        assert "monolog" in ctx and "Jan (autor)" in ctx
-        assert "Uczestnicy" not in ctx
+    def test_monologue(self):
+        variables = self._variables([{"name": "Jan", "role": "autor"}])
+        assert variables["speaker_names"] == "Jan (autor)" and variables["monologue"] is True
 
-    def test_conversation_wording(self):
-        ctx = speakers_context([{"name": "A", "role": "prowadzący"}, {"name": "B"}])
-        assert ctx == "Uczestnicy rozmowy: A (prowadzący), B.\n"
+    def test_conversation(self):
+        variables = self._variables([{"name": "A", "role": "prowadzący"}, {"name": "B"}])
+        assert variables["speaker_names"] == "A (prowadzący), B" and variables["monologue"] is False
 
     def test_is_monologue(self):
         assert is_monologue([{"name": "A"}])

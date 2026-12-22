@@ -66,6 +66,12 @@ class TestAdd:
         invalidate.assert_called_once()
         assert "llm_pricing" in response.get_json()["warnings"][0]
 
+    def test_records_when_the_model_was_added(self, api):
+        client, session, _ = api
+        client.post("/llm_models", json=vertex())
+        added = session.add.call_args.args[0]
+        assert (added.added_on, added.retired_on) == (datetime.date.today(), None)
+
     def test_creates_a_model_with_its_token_limits(self, api):
         client, session, _ = api
         response = client.post("/llm_models", json=vertex(context_length=1048576, max_output_tokens=65536))
@@ -102,6 +108,24 @@ class TestAdd:
         assert api[0].post("/llm_models", data="[]", content_type="application/json").status_code == 400
 
 
+class TestSuspend:
+    def test_suspending_needs_a_reason(self, api):
+        client, session, _ = api
+        session.get.return_value = stored()
+        response = client.patch("/llm_models/7", json={"status": "suspended"})
+        assert response.status_code == 400 and "powodu" in response.get_json()["message"]
+
+    def test_suspend_and_resume_keep_retired_history_clean(self, api):
+        client, session, _ = api
+        model = stored()
+        session.get.return_value = model
+        client.patch("/llm_models/7", json={"status": "suspended", "suspended_reason": "Puste odpowiedzi"})
+        assert (model.status, model.suspended_reason) == ("suspended", "Puste odpowiedzi")
+        assert model.suspended_at == datetime.date.today() and model.retired_on is None
+        client.patch("/llm_models/7", json={"status": "active"})
+        assert (model.status, model.suspended_reason, model.suspended_at) == ("active", None, None)
+
+
 class TestPatch:
     def test_retiring_a_model_is_one_patch(self, api):
         client, session, invalidate = api
@@ -110,6 +134,18 @@ class TestPatch:
         response = client.patch("/llm_models/7", json={"status": "retired", "note": "Przestał działać"})
         assert response.status_code == 200 and model.status == "retired" and model.note == "Przestał działać"
         invalidate.assert_called_once()
+
+    def test_retiring_records_the_date_and_reactivating_clears_it(self, api):
+        client, session, _ = api
+        model = stored()
+        session.get.return_value = model
+        client.patch("/llm_models/7", json={"status": "retired"})
+        assert model.retired_on == datetime.date.today()
+        model.retired_on = datetime.date(2026, 1, 1)
+        client.patch("/llm_models/7", json={"note": "x"})  # already retired: the date stays
+        assert model.retired_on == datetime.date(2026, 1, 1)
+        client.patch("/llm_models/7", json={"status": "active"})
+        assert model.retired_on is None
 
     def test_unknown_model_is_a_404(self, api):
         assert api[0].patch("/llm_models/99", json={"status": "retired"}).status_code == 404
@@ -161,3 +197,45 @@ class TestDelete:
 
     def test_unknown_model_is_a_404(self, api):
         assert api[0].delete("/llm_models/99").status_code == 404
+
+
+class TestCatalog:
+    def test_alerts_are_readable_by_user(self, api, monkeypatch):
+        from library import llm_catalog_monitor
+        monkeypatch.setattr(llm_catalog_monitor, "alerts", lambda session: [{"kind": "missing"}])
+        response = api[0].get("/llm_models/alerts", headers={"X-Kind": "user"})
+        assert response.status_code == 200
+        assert response.get_json()["alerts"] == [{"kind": "missing"}]
+
+    def test_check_runs_now(self, api, monkeypatch):
+        from library import llm_catalog_monitor
+        check = MagicMock(return_value={"cloudferro": {"models": 2}})
+        monkeypatch.setattr(llm_catalog_monitor, "check_catalogs", check)
+        monkeypatch.setattr(llm_catalog_monitor, "alerts", lambda session: [])
+        assert api[0].post("/llm_models/catalog/check").status_code == 200
+        check.assert_called_once_with(api[1])
+
+    def test_household_key_may_acknowledge_a_new_model(self, api):
+        from library.db.models import LlmCatalogModel
+        client, session, _ = api
+        session.get.return_value = LlmCatalogModel(id=7)
+        assert client.post("/llm_models/alerts/7/ack", headers={"X-Kind": "user"}).status_code == 200
+        session.commit.assert_called_once()
+
+    def test_ack_and_missing_id(self, api):
+        from library.db.models import LlmCatalogModel
+        client, session, _ = api
+        assert client.post("/llm_models/alerts/7/ack").status_code == 404
+        row = LlmCatalogModel(id=7)
+        session.get.return_value = row
+        assert client.post("/llm_models/alerts/7/ack").status_code == 200
+        assert row.acknowledged_at is not None
+        session.commit.assert_called_once()
+
+    def test_ack_rolls_back(self, api):
+        from library.db.models import LlmCatalogModel
+        api[1].get.return_value = LlmCatalogModel(id=7)
+        api[1].commit.side_effect = RuntimeError("write failed")
+        with pytest.raises(RuntimeError):
+            api[0].post("/llm_models/alerts/7/ack")
+        api[1].rollback.assert_called_once()

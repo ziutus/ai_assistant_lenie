@@ -1,3 +1,4 @@
+import DocumentEditorSwitch from "../components/DocumentEditorSwitch";
 import React from "react";
 import { useFormik } from "formik";
 import { useManageLLM } from "../hooks/useManageLLM";
@@ -8,7 +9,7 @@ import FormButtons from "../components/FormButtons/formButtons";
 import DocumentLinksPanel from "../components/DocumentLinksPanel/documentLinksPanel";
 import { AuthorizationContext } from '../context/authorizationContext';
 
-const SocialMediaPost = () => {
+const SocialMediaPost = ({ content = false }: { content?: boolean }) => {
   const { id } = useParams();
   const { selectedDocumentType, selectedDocumentState} = React.useContext(AuthorizationContext);
 
@@ -54,41 +55,56 @@ const SocialMediaPost = () => {
     handleSaveWebsiteToCorrect,
     handleGetLinkByID,
     handleGetEntryToReview,
-    handleRemoveNotNeededText
   } = useManageLLM({
-    formik, selectedDocumentType, selectedDocumentState
+    formik, selectedDocumentType, selectedDocumentState, section: content ? "content" : "metadata"
   });
+
+  const editorPath = `/social_media_post/${id}`;
+  const documentLoaded = !id || String(formik.values.id) === id;
+  const contentLocked = Boolean(formik.values.content_locked || Number(formik.values.embeddings_count) > 0);
+  const beforeNavigate = async () => (content && contentLocked) || !formik.dirty
+    || await handleSaveWebsiteToCorrect(formik.values);
 
   return (
     <div>
       <h2 style={{ marginBottom: "10px" }}>
-        Post społecznościowy{formik.values.social_platform ? ` (${formik.values.social_platform})` : ""}
+        Post społecznościowy{formik.values.social_platform ? ` (${formik.values.social_platform})` : ""} · {content ? "Treść" : "Metadane"}
       </h2>
+      {id && <DocumentEditorSwitch editorPath={editorPath} content={content} dirty={formik.dirty}
+        disabled={isLoading || !documentLoaded} beforeNavigate={beforeNavigate} />}
       <form onSubmit={formik.handleSubmit} style={{ maxWidth: "800px" }}>
-        <SharedInputs
-          formik={formik}
-          isLoading={isLoading}
-          handleGetLinkByID={(id: any) => handleGetLinkByID(id, true)}
-          handleGetEntryToReview={handleGetEntryToReview}
-          handleGetPageByUrl={handleGetPageByUrl}
-        />
-        <InputsForAllExceptLink
-          formik={formik}
-          isLoading={isLoading}
-          handleRemoveNotNeededText={handleRemoveNotNeededText}
-        />
+        {content && contentLocked && <p>Dokument ma embeddingi. Edycja treści jest zablokowana.</p>}
+        <fieldset disabled={isLoading || !documentLoaded || (content && contentLocked)}
+          style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          {!content && <SharedInputs metadataOnly
+            formik={formik}
+            isLoading={isLoading}
+            handleGetLinkByID={(id: any) => handleGetLinkByID(id, true)}
+            handleGetEntryToReview={handleGetEntryToReview}
+            handleGetPageByUrl={handleGetPageByUrl}
+          />}
+          <InputsForAllExceptLink
+            formik={formik}
+            isLoading={isLoading}
+            section={content ? "content" : "metadata"}
+          />
 
-        <FormButtons
-          message={message}
-          errorDetails={errorDetails}
-          formik={formik}
-          isError={isError}
-          isLoading={isLoading}
-          handleSaveWebsiteNext={handleSaveWebsiteNext}
-          handleSaveWebsiteToCorrect={handleSaveWebsiteToCorrect}
-        />
+          <FormButtons
+            saveOnly={!content}
+            saveLabel={content ? "Zapisz treść" : "Zapisz metadane"}
+            afterSaveButton={id && !content && <DocumentEditorSwitch editorPath={editorPath} content={false}
+              dirty={formik.dirty} disabled={isLoading || !documentLoaded} beforeNavigate={beforeNavigate} />}
+            message={message}
+            errorDetails={errorDetails}
+            formik={formik}
+            isError={isError}
+            isLoading={isLoading}
+            handleSaveWebsiteNext={handleSaveWebsiteNext}
+            handleSaveWebsiteToCorrect={handleSaveWebsiteToCorrect}
+          />
+        </fieldset>
       </form>
-      {id && <DocumentLinksPanel docId={id} />}
+      {id && !content && <DocumentLinksPanel docId={id} />}
     </div>
   );
 };

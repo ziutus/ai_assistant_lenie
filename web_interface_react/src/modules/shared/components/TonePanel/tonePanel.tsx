@@ -10,6 +10,7 @@ export interface ToneItem {
   intensity: "niska" | "średnia" | "wysoka";
   registers: string | null;
   evidence: string | null;
+  prompt_version?: string | null;
   /** The chapter's tone recomputed without its outlier passages (ToneSpansPanel); null until asked. */
   core_tone?: (Omit<ToneItem, "chapter_position" | "core_tone"> & { excluded: number; model?: string }) | null;
 }
@@ -154,6 +155,7 @@ const TonePanel: React.FC<TonePanelProps> = ({ docId, currentChapter, numbering,
           {INTENSITY_DOTS[tone.intensity] ?? ""}
         </span>
       </div>
+      {tone.prompt_version && <small style={{ color: "#64748b" }}>Prompt {tone.prompt_version}</small>}
       {tone.core_tone && (
         <div
           title={`Ocena po wyłączeniu ${tone.core_tone.excluded} fragm. odstających tonem${tone.core_tone.evidence ? ` — ${tone.core_tone.evidence}` : ""}`}
@@ -168,6 +170,9 @@ const TonePanel: React.FC<TonePanelProps> = ({ docId, currentChapter, numbering,
           <span style={{ marginLeft: 6, color: "#94a3b8", letterSpacing: 2 }}>
             {INTENSITY_DOTS[tone.core_tone.intensity] ?? ""}
           </span>
+          {tone.core_tone.prompt_version && (
+            <small style={{ display: "block", color: "#64748b" }}>Prompt {tone.core_tone.prompt_version}</small>
+          )}
         </div>
       )}
       {runner}

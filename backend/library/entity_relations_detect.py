@@ -27,9 +27,9 @@ def model_capabilities(model):
     from library.ai import GOOGLE_MODELS, SHERLOCK_MODELS, SHERLOCK_VISION_MODELS, _registry_provider
     from library.entity_description_batch import supports_structured_output
 
-    system = (model.startswith(("arklabs/", "openrouter/"))
+    system = (model.startswith(("arklabs/", "openrouter/", "mistral/"))
               or model in GOOGLE_MODELS + SHERLOCK_MODELS + SHERLOCK_VISION_MODELS
-              or _registry_provider(model) in ("cloudferro", "arklabs", "openrouter", "google-vertexai"))
+              or _registry_provider(model) in ("cloudferro", "arklabs", "openrouter", "google-vertexai", "mistral"))
     return {"system_supported": system, "structured_output": supports_structured_output(model)}
 
 

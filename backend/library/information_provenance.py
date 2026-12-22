@@ -14,6 +14,7 @@ from library.db.models import (
     InformationSource,
     InformationSourceAlias,
 )
+from library.org_generic_nouns import is_generic_group
 
 logger = logging.getLogger(__name__)
 
@@ -55,9 +56,11 @@ SOURCE_PREFIX = re.compile(
     r"\bpowołując\s+się\s+na|\bna\s+podstawie|\bdane\s+(?:od|z))\b(?=.{0,100}$)",
     re.IGNORECASE | re.DOTALL,
 )
+# A clause predicate such as "obwiniono" ends a preceding attribution cue:
+# in "za operację obwiniono X", "za" introduces the accusation.
 SOURCE_ATTRIBUTION_END = re.compile(
     r"\b(?:(?:poinformowa|poda|ujawni|ustali|opisa|napisa)(?:ł[ao]?|li|ły)|"
-    r"donosi|donoszą|informuje|informują|twierdzi|twierdzą)\b",
+    r"donosi|donoszą|informuje|informują|twierdzi|twierdzą|obwiniono)\b",
     re.IGNORECASE,
 )
 SOURCE_SUFFIX = re.compile(
@@ -69,6 +72,22 @@ KNOWN_ORGANIZATION_SOURCES = {
     "bloomberg": {"canonical_name": "Bloomberg", "source_type": "agency", "domain": "bloomberg.com"},
     "kcna": {"canonical_name": "KCNA", "source_type": "agency", "domain": "kcna.kp"},
 }
+
+# "Jak ustaliła NRK", "według ustaleń stacji NRK": the outlet takes the finding on itself without saying what it
+# rests on. That is original reporting, not an anonymous source. Only descriptive words written in lower case may
+# stand between the phrase and the name ("norweska telewizja publiczna").
+OWN_FINDINGS_PREFIX = re.compile(
+    r"\b(?:jak\s+(?:nieoficjalnie\s+)?ustali(?:ł[ao]?|li|ły)|(?:według|wg|z)\s+(?:nieoficjalnych\s+)?ustaleń)"
+    r"\s+(?:(?-i:[a-ząćęłńóśźż-]+)\s+){0,4}$",
+    re.IGNORECASE,
+)
+
+SPEAKER_ATTRIBUTION = re.compile(
+    r"^\s+(?:powiedział|stwierdził|oświadczył|przyznał|wyjaśnił)a?"
+    r"(?:\s+(?:stacji|telewizji|agencji|dziennikowi|gazecie|portalowi)\s+[^:,.!?\n]{1,100})?"
+    r"\s*(?::|,\s+że\b)",
+    re.IGNORECASE,
+)
 
 
 def publisher_domain(url: str) -> str | None:
@@ -101,6 +120,16 @@ def extract_known_reporting_sources(text: str) -> list[dict]:
     return result
 
 
+def _own_findings(sentences: list[str], variants: list[str]) -> tuple[str, str] | None:
+    """The first ``(sentence, mention)`` that presents the named organization's own findings."""
+    for sentence in sentences:
+        for variant in variants:
+            for match in re.finditer(rf"(?<!\w){re.escape(variant)}(?!\w)", sentence, re.IGNORECASE):
+                if OWN_FINDINGS_PREFIX.search(sentence[:match.start()]):
+                    return sentence, match.group(0)
+    return None
+
+
 def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) -> list[dict]:
     """Classify NER organizations as cited sources using grounded attribution phrases."""
     sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text) if part.strip()]
@@ -119,7 +148,11 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
             organization_id = organization.get("organization_id")
         if not canonical_name:
             continue
-        for sentence in sentences:
+        if organization_id is None and is_generic_group(canonical_name, variants):
+            # "trybunał" alone is no source: it would become a global alias of whichever tribunal came first.
+            continue
+        findings = _own_findings(sentences, variants)
+        for sentence in [findings[0]] if findings else sentences:
             match = next((
                 match
                 for variant in variants
@@ -141,9 +174,16 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
                 not SOURCE_ATTRIBUTION_END.search(prefix_clause[cue.end():])
                 for cue in SOURCE_PREFIX.finditer(prefix_clause)
             )
-            if not (prefix_attribution
+            if not (findings
+                    or prefix_attribution
                     or re.search(
-                        r"^\s*,\s*(?:[^,.;:!?\n]{1,40},\s*){0,2}powołując\s+się\s+na\b",
+                        r"\b(?:donosi(?:ła?)?|informowała?|podawała?|pisała?)\s+"
+                        r"(?:\w+\s+){0,2}(?:portal|serwis|dziennik|gazeta|agencja|telewizja|stacja|tygodnik)\s+$",
+                        prefix_clause, re.IGNORECASE,
+                    )
+                    or re.search(
+                        r"^\s*,\s*(?:[^,.;:!?\n]{1,40},\s*){0,2}"
+                        r"(?:(?:zresztą|również|także|też)\s+){0,2}powołując\s+się\s+na\b",
                         suffix, re.IGNORECASE,
                     )
                     or (SOURCE_SUFFIX.search(suffix) and not later_reporting_attribution)):
@@ -156,8 +196,8 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
             seen.add(key)
             result.append({
                 "canonical_name": normalized_name,
-                "raw_mention": match.group(0),
-                "role": "cited",
+                "raw_mention": findings[1] if findings else match.group(0),
+                "role": "original_reporting" if findings else "cited",
                 "source_type": known.get("source_type", "organization"),
                 "domain": known.get("domain"),
                 "evidence_excerpt": sentence[:1000],
@@ -166,6 +206,37 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
                 "organization_id": organization_id,
             })
             break
+    return result
+
+
+def extract_ner_cited_people(text: str, people: list[str]) -> list[dict]:
+    """Find a named subject of an explicit speech attribution."""
+    from library.source_attribution import split_sentences
+
+    # Match the canonical form in subject position. Oblique NER variants
+    # can instead name the addressee of the statement.
+    names = {name.casefold(): name for name in people if len(name.split()) >= 2}
+    if not names:
+        return []
+    alternatives = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    speaker = re.compile(rf"^(?:(?:gen|adm|prof|dr|mjr|płk)\.?\s+)?({alternatives})(?!\w)", re.IGNORECASE)
+    result = []
+    for sentence in split_sentences(text):
+        match = speaker.match(sentence)
+        if match is None or not SPEAKER_ATTRIBUTION.match(sentence[match.end():]):
+            continue
+        mention = match[1]
+        name = names.pop(mention.casefold(), None)
+        if name is not None:
+            result.append({
+                "canonical_name": name,
+                "raw_mention": mention,
+                "role": "cited",
+                "source_type": "person",
+                "evidence_excerpt": sentence[:1000],
+                "confidence": 90,
+                "extraction_method": "ner_context_rule",
+            })
     return result
 
 
@@ -426,6 +497,50 @@ def _get_or_create_source(session, item: dict) -> InformationSource:
     return source
 
 
+def _source_names(session, doc_id: int, link: DocumentInformationSource) -> list[str]:
+    """Every spelling under which the document may name a source: registry name, mention, aliases, NER variants."""
+    source = link.source
+    names = [source.canonical_name, link.raw_mention, *(alias.alias for alias in source.aliases)]
+    if source.organization_id is not None:
+        rows = session.execute(
+            select(DocumentEntity).join(
+                DocumentOrganization, DocumentOrganization.document_entity_id == DocumentEntity.id,
+            ).where(
+                DocumentOrganization.document_id == doc_id,
+                DocumentOrganization.organization_id == source.organization_id,
+            )
+        ).scalars().all()
+        for row in rows:
+            names.extend([row.entity_text, *(row.variants or [])])
+    return list(dict.fromkeys(name.strip() for name in names if name and name.strip()))
+
+
+def apply_source_attribution(session, doc, text: str, model: str | None = None) -> dict:
+    """Set how the text attributes each cited source of the document (anonymous / official / leaked / unspecified).
+
+    Rules always run; ``model`` adds one LLM call per source for the sentences the rules could not decide. A value
+    a reviewer set (``attribution_method == "manual"``) is left alone. Returns ``{"updated": [...]}``.
+    """
+    from library.source_attribution import ATTRIBUTABLE_ROLES, compute_attribution
+
+    session.flush()
+    links = session.execute(select(DocumentInformationSource).where(
+        DocumentInformationSource.document_id == doc.id,
+        DocumentInformationSource.role.in_(ATTRIBUTABLE_ROLES),
+        DocumentInformationSource.review_status != "rejected",
+    )).scalars().all()
+    updated = []
+    for link in links:
+        if link.attribution_method == "manual":
+            continue
+        result = compute_attribution(text, _source_names(session, doc.id, link), model)
+        link.attribution = result["attribution"]
+        link.attribution_counts = result["counts"]
+        link.attribution_method = result["method"]
+        updated.append({"source": link.source.canonical_name, **result})
+    return {"updated": updated}
+
+
 def refresh_document_information_sources(session, doc, text: str, model: str) -> dict:
     """Refresh automatic provenance links without deleting human review decisions."""
     from library.relationship_audit import audit_removals
@@ -472,9 +587,9 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
             seen.add((publisher.id, "publisher"))
             created.append((publisher.canonical_name, "publisher"))
 
-    organization_rows = session.execute(select(DocumentEntity).where(
+    entity_rows = session.execute(select(DocumentEntity).where(
         DocumentEntity.document_id == doc.id,
-        DocumentEntity.entity_type == "orgName",
+        DocumentEntity.entity_type.in_(("orgName", "persName")),
     )).scalars().all()
     organization_ids_by_entity = {
         link.document_entity_id: link.organization_id
@@ -488,8 +603,11 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
             "variants": row.variants or [],
             "organization_id": organization_ids_by_entity.get(row.id),
         }
-        for row in organization_rows
+        for row in entity_rows if row.entity_type == "orgName"
     ])
+    candidates.extend(extract_ner_cited_people(text, [
+        row.entity_text for row in entity_rows if row.entity_type == "persName"
+    ]))
     candidates.extend(extract_known_reporting_sources(text))
     try:
         llm_candidates = extract_information_sources(text, doc.title or "", model)
@@ -501,7 +619,7 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
     for item in candidates:
         source = _get_or_create_source(session, item)
         key = (source.id, item["role"])
-        if key in seen:
+        if key in seen or (item["role"] == "cited" and (source.id, "original_reporting") in seen):
             continue
         seen.add(key)
         session.add(DocumentInformationSource(
@@ -516,6 +634,7 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
             review_status="auto_accepted" if item["confidence"] >= 80 else "needs_review",
         ))
         created.append((source.canonical_name, item["role"]))
+    apply_source_attribution(session, doc, text, model)
     return {"sources": created}
 
 
@@ -565,7 +684,9 @@ def refresh_rule_based_sources(session, doc, items: list[dict]) -> dict:
     return {"sources": created}
 
 
-def refresh_ner_cited_sources(session, doc, text: str, organizations: list[dict]) -> dict:
+def refresh_ner_cited_sources(
+    session, doc, text: str, organizations: list[dict], *, people: list[str] | None = None,
+) -> dict:
     """Refresh only cheap NER/context source links, preserving URL and LLM provenance."""
     from library.relationship_audit import audit_removals
     removable = session.execute(select(DocumentInformationSource).where(
@@ -580,19 +701,21 @@ def refresh_ner_cited_sources(session, doc, text: str, organizations: list[dict]
     for row in removable:
         session.delete(row)
     created = []
-    for item in extract_ner_cited_sources(text, organizations):
+    candidates = extract_ner_cited_sources(text, organizations)
+    candidates.extend(extract_ner_cited_people(text, people or []))
+    for item in candidates:
         source = _get_or_create_source(session, item)
         existing = session.scalar(select(DocumentInformationSource).where(
             DocumentInformationSource.document_id == doc.id,
             DocumentInformationSource.source_id == source.id,
-            DocumentInformationSource.role == "cited",
+            DocumentInformationSource.role.in_(("cited", "original_reporting")),
         ))
         if existing is not None:
             continue
         session.add(DocumentInformationSource(
             document_id=doc.id,
             source_id=source.id,
-            role="cited",
+            role=item["role"],
             raw_mention=item["raw_mention"],
             source_url=None,
             evidence_excerpt=item["evidence_excerpt"],
@@ -601,4 +724,6 @@ def refresh_ner_cited_sources(session, doc, text: str, organizations: list[dict]
             review_status="auto_accepted",
         ))
         created.append(source.canonical_name)
+    # The cheap path: rules only, no model (a row found earlier by another extractor gets its attribution too).
+    apply_source_attribution(session, doc, text)
     return {"sources": created}

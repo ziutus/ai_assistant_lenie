@@ -1,6 +1,6 @@
 """Local face-bounding-box detection (OpenCV Haar cascade) — no cloud/API
 calls, no DB access. Used to pick precise crop boundaries when splitting a
-multi-person contact photo (see `.claude/commands/lenie-contact-photo-split.md`).
+multi-person contact photo (see `.agents/skills/lenie-contact-photo-split/SKILL.md`).
 
 Optional dependency — install with `uv sync --extra imaging`. Not part of
 the deployed backend image or any REST endpoint: this is a local-dev-machine

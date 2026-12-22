@@ -22,6 +22,7 @@ import mimetypes
 import re
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from zoneinfo import ZoneInfo
 
 import requests
@@ -569,28 +570,38 @@ def sync_chat(ctx: SyncContext, bridge: BridgeClient, chat: WhatsappSyncChat) ->
     return total
 
 
-def _try_lock(session) -> bool:
+@contextmanager
+def _cycle_lock(session):
+    """Yield whether this cycle got the lock. A PostgreSQL session lock belongs to a connection
+    and the ORM session changes connections on every commit, so the lock gets its own one."""
     if session.get_bind().dialect.name != "postgresql":
-        return True
+        yield True
+        return
     from sqlalchemy import text
 
-    return bool(session.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": LOCK_KEY}).scalar())
-
-
-def _unlock(session) -> None:
-    if session.get_bind().dialect.name == "postgresql":
-        from sqlalchemy import text
-
-        session.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LOCK_KEY})
+    with session.get_bind().connect() as connection:
+        key = {"k": LOCK_KEY}
+        locked = bool(connection.execute(text("SELECT pg_try_advisory_lock(:k)"), key).scalar())
+        connection.commit()  # the session lock survives; do not sit idle in transaction
+        try:
+            yield locked
+        finally:
+            if locked:
+                try:
+                    connection.execute(text("SELECT pg_advisory_unlock(:k)"), key)
+                    connection.commit()
+                except Exception:
+                    connection.invalidate()  # closing the connection releases the lock
+                    raise
 
 
 def sync_once(session, bridge: BridgeClient, storage, *, tz_name: str = DEFAULT_TZ, own_name: str = OWN_SENDER_NAME,
               media_max_bytes: int = DEFAULT_MEDIA_MAX_BYTES, now: dt.datetime | None = None,
               phone_index: dict[str, int] | None = None) -> dict:
     now = now or dt.datetime.now(ZoneInfo(tz_name)).replace(tzinfo=None)
-    if not _try_lock(session):
-        return {"status": "busy"}
-    try:
+    with _cycle_lock(session) as locked:
+        if not locked:
+            return {"status": "busy"}
         try:
             status = bridge.status()
         except BridgeError as exc:
@@ -647,8 +658,6 @@ def sync_once(session, bridge: BridgeClient, storage, *, tz_name: str = DEFAULT_
                 state.last_error = None
             session.commit()
         return result
-    finally:
-        _unlock(session)
 
 
 def execute_whatsapp_sync(session, job) -> dict:

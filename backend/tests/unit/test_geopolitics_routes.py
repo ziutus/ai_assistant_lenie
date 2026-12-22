@@ -28,6 +28,7 @@ class StubDocument(_StubBase):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(100), default="t")
     text_md: Mapped[str | None] = mapped_column(Text)
+    text: Mapped[str | None] = mapped_column(Text)
 
 
 @pytest.fixture
@@ -222,7 +223,7 @@ def test_detect_rejects_unavailable_model_and_hides_provider_errors(client, monk
 
 MODELS = [
     {
-        "id": "Bielik-11B-v3.0-Instruct",
+        "id": "Bielik-11B-v3.2-Instruct",
         "label": "Bielik",
         "available": True,
         "external": False,
@@ -262,7 +263,7 @@ def test_model_list_has_prices_and_uses_its_own_task(client, monkeypatch):
     seen = _registry(monkeypatch)
     body = client.get("/geopolitics/model").get_json()
     assert seen == ["geopolitics"]
-    assert body["default_model"] == "Bielik-11B-v3.0-Instruct" and body["saved"] is False
+    assert body["default_model"] == "Bielik-11B-v3.2-Instruct" and body["saved"] is False
     assert body["models"][1]["input_price_per_million"] == "0.1"
 
 
@@ -272,7 +273,7 @@ def test_default_model_can_be_saved_and_cleared(client, monkeypatch):
     assert saved["default_model"] == "openrouter/x/y" and saved["saved"] is True
     assert client.get("/geopolitics/model").get_json()["default_model"] == "openrouter/x/y"
     cleared = client.put("/geopolitics/model", json={"model": None}).get_json()
-    assert cleared["default_model"] == "Bielik-11B-v3.0-Instruct" and cleared["saved"] is False
+    assert cleared["default_model"] == "Bielik-11B-v3.2-Instruct" and cleared["saved"] is False
 
 
 def test_unknown_model_cannot_be_saved(client, monkeypatch):
@@ -288,7 +289,7 @@ def test_a_saved_model_that_became_unavailable_falls_back(client, monkeypatch):
     MODELS_BACKUP.extend(MODELS)
     MODELS[:] = [MODELS_BACKUP[0]]
     try:
-        assert client.get("/geopolitics/model").get_json()["default_model"] == "Bielik-11B-v3.0-Instruct"
+        assert client.get("/geopolitics/model").get_json()["default_model"] == "Bielik-11B-v3.2-Instruct"
     finally:
         MODELS[:] = MODELS_BACKUP
 

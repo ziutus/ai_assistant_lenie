@@ -13,6 +13,40 @@ from library import geopolitical_region_gazetteer  # noqa: E402
 
 
 class TestCanonicalGeopoliticalRegionName:
+    @pytest.mark.parametrize("mention", ["Darfur", "Darfuru", "Darfurowi", "Darfurem", "Darfurze"])
+    def test_darfur_doc_11334(self, mention):
+        # "związanych z konfliktem w Darfurze."
+        canonical = geopolitical_region_gazetteer.canonical_geopolitical_region_name(mention)
+        assert canonical == "Darfur"
+        assert geopolitical_region_gazetteer.geopolitical_region_centroid(canonical) == (13.5, 24.5)
+
+    @pytest.mark.parametrize("mention", ["Darfur Południowy", "Darfuru Południowego", "Darfurski", "Darfurach"])
+    def test_darfur_requires_a_complete_exact_form(self, mention):
+        assert geopolitical_region_gazetteer.canonical_geopolitical_region_name(mention) is None
+
+    def test_darfur_ner_canonicalization_preserves_subregions(self):
+        from library.ner_client import aggregate_entities
+
+        result = aggregate_entities([
+            {"text": "Darfurze", "lemma": "Darfurze", "label": "geogName"},
+            {"text": "Darfur Południowy", "lemma": "Darfur Południowy", "label": "geogName"},
+        ])
+        assert result == {("geogName", "Darfur"): 1, ("geogName", "Darfur Południowy"): 1}
+
+    def test_darfur_person_label_merges_with_place_doc_11334(self):
+        # Document #11334: "Gubernator Darfuru zażądał, żeby dowódcy sił szybkiego
+        # wsparcia opuścili Sudan."
+        from library.ner_client import aggregate_entities_detailed
+
+        result = aggregate_entities_detailed([
+            {"text": "Darfuru", "lemma": "Darfuru", "label": "persName", "pos": "PROPN"},
+            {"text": "Darfurze", "lemma": "Darfur", "label": "placeName", "pos": "PROPN"},
+        ])
+
+        assert set(result) == {("placeName", "Darfur")}
+        assert result[("placeName", "Darfur")]["count"] == 2
+        assert set(result[("placeName", "Darfur")]["variants"]) == {"Darfuru", "Darfurze"}
+
     @pytest.mark.parametrize("mention", ["Europa Północna", "Europy Północnej", "Europie Północnej"])
     def test_northern_europe_doc_11321(self, mention):
         # "szereg krajów Europy Północnej na czele z Wielką Brytanią próbuje skomplikować

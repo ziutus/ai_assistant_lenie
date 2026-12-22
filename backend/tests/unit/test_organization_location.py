@@ -6,7 +6,12 @@ import pytest
 
 pytest.importorskip("sqlalchemy")
 
-from library.db.models import GeocodeCache, Organization, OrganizationCountry
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from library import organization_registry, organization_source_sync
+from library.db.engine import Base
+from library.db.models import GeocodeCache, GeoEvent, GeoEventOrganization, Organization, OrganizationCountry
 from library.organization_location import (
     absorb_organization,
     add_country,
@@ -19,11 +24,92 @@ from library.organization_location import (
     related_places,
     remove_country,
 )
+from tests.unit.geo_sqlite_support import add_organization, create_schema, make_engine
 
 
 def _org(address):
     return Organization(canonical_name="Acme", headquarters_address=address,
                         latitude=1.0, longitude=2.0)
+
+
+@pytest.fixture
+def event_merge_session():
+    engine = make_engine()
+    create_schema(engine)
+    # As in geo_sqlite_support, PostgreSQL-only supporting tables use untyped
+    # columns. The event tables retain their real UNIQUE and RESTRICT constraints.
+    with engine.begin() as connection:
+        for name in (
+            "users", "organization_aliases", "organization_ambiguous_aliases",
+            "organization_identifiers", "organization_relations", "organization_countries",
+            "entity_relations", "document_organizations", "information_sources",
+        ):
+            columns = ["id INTEGER PRIMARY KEY"] + [
+                c.name for c in Base.metadata.tables[name].columns if c.name != "id"
+            ]
+            connection.execute(text(f"CREATE TABLE {name} ({', '.join(columns)})"))
+    with engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+        assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+        connection.commit()
+        with Session(connection) as session:
+            add_organization(session, 1074, "Partii Demokratycznej")
+            add_organization(session, 1816, "Partia Demokratyczna")
+            session.add(GeoEvent(id=68, title="Party event", date_precision="unknown"))
+            session.flush()
+            session.add(GeoEventOrganization(id=2, event_id=68, organization_id=1074, role="organizer"))
+            session.flush()
+            yield session
+    engine.dispose()
+
+
+def test_merge_partii_demokratycznej_event_68_into_partia_demokratyczna(event_merge_session):
+    """doc #11326, org 1074 "Partii Demokratycznej" organizer of event 68,
+    merged into org 1816 "Partia Demokratyczna".
+    """
+    session = event_merge_session
+    result = organization_registry.merge(session, 1074, 1816)
+    session.flush()
+    session.expire_all()
+
+    assert result["source_organization_deleted"] is True
+    assert session.get(Organization, 1074) is None
+    row = session.get(GeoEventOrganization, 2)
+    assert (row.event_id, row.organization_id, row.role) == (68, 1816, "organizer")
+
+
+@pytest.mark.parametrize("target_role", ["organizer", "actor"])
+def test_merge_event_roles_drops_only_same_event_and_role(event_merge_session, target_role):
+    session = event_merge_session
+    session.add(GeoEventOrganization(id=3, event_id=68, organization_id=1816, role=target_role))
+    session.flush()
+
+    organization_registry.merge(session, 1074, 1816)
+    session.flush()
+    session.expire_all()
+
+    rows = session.scalars(select(GeoEventOrganization).order_by(GeoEventOrganization.id)).all()
+    expected = [(3, 1816, "organizer")] if target_role == "organizer" else [
+        (2, 1816, "organizer"), (3, 1816, "actor"),
+    ]
+    assert [(row.id, row.organization_id, row.role) for row in rows] == expected
+    assert session.get(Organization, 1074) is None
+
+
+@pytest.mark.parametrize("target_role,moved,in_both", [
+    (None, 1, 0), ("organizer", 0, 1), ("actor", 1, 0),
+])
+def test_merge_preview_counts_event_roles(event_merge_session, target_role, moved, in_both):
+    session = event_merge_session
+    if target_role:
+        session.add(GeoEventOrganization(id=3, event_id=68, organization_id=1816, role=target_role))
+        session.flush()
+    effects = organization_source_sync.merge_preview(session, 1074, 1816)["effects"]
+
+    assert effects["event_roles_moved"] == moved
+    assert effects["event_roles_in_both"] == in_both
+    assert session.get(GeoEventOrganization, 2).organization_id == 1074
+    assert session.get(Organization, 1074) is not None
 
 
 @pytest.mark.parametrize("cached", [False, True])
@@ -180,7 +266,9 @@ def test_absorb_organization_moves_countries_and_fills_empty_fields():
     dup = OrganizationCountry(id=11, organization_id=1, country_slug="polska", relation="based_in")
     on_target = [MagicMock(country_slug="polska", relation="based_in")]
     session = MagicMock()
-    session.execute.return_value.scalars.side_effect = [iter(on_target), MagicMock(all=lambda: [moved, dup])]
+    session.execute.return_value.scalars.side_effect = [
+        iter(on_target), MagicMock(all=lambda: [moved, dup]), iter([]), MagicMock(all=lambda: []),
+    ]
 
     absorb_organization(session, source, target)
 
@@ -197,7 +285,7 @@ def test_absorb_organization_appends_new_links_and_keeps_target_labels():
         {"url": wiki, "label": "stara etykieta"}, {"url": "https://www.nato.int", "label": "NATO"}])
     target = Organization(id=2, canonical_name="Dst", links=[{"url": wiki, "label": "Wikipedia"}])
     session = MagicMock()
-    session.execute.return_value.scalars.side_effect = [iter([]), MagicMock(all=lambda: [])]
+    session.execute.return_value.scalars.side_effect = [iter([]), MagicMock(all=lambda: []), iter([]), MagicMock(all=lambda: [])]
 
     absorb_organization(session, source, target)
 
@@ -224,7 +312,7 @@ def test_absorb_organization_keeps_target_headquarters():
     source = Organization(id=1, canonical_name="Src", headquarters_address="Aden", latitude=12.8, longitude=45.0)
     target = Organization(id=2, canonical_name="Dst", headquarters_address="Warszawa")
     session = MagicMock()
-    session.execute.return_value.scalars.side_effect = [iter([]), MagicMock(all=lambda: [])]
+    session.execute.return_value.scalars.side_effect = [iter([]), MagicMock(all=lambda: []), iter([]), MagicMock(all=lambda: [])]
     absorb_organization(session, source, target)
     assert target.headquarters_address == "Warszawa" and target.latitude is None
 

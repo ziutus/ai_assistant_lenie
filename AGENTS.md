@@ -1,5 +1,66 @@
 # AGENTS.md — reguły operacyjne Lenie NAS
 
+## Kontekst projektu i skille
+
+- Przed pracą z kodem przeczytaj [CLAUDE.md](CLAUDE.md): opis projektu, mapa podprojektów,
+  komendy, testy i architektura (Codex nie ładuje go sam). Przed pracą w podkatalogu przeczytaj
+  też jego `CLAUDE.md`, jeśli istnieje.
+- Skille projektu są w `.agents/skills/<nazwa>/SKILL.md` i to jest jedyne źródło procedur
+  (Codex: `$nazwa`, Claude Code: `/nazwa`). Pliki w `.claude/commands/` tylko do nich odsyłają.
+  Nową lub zmienioną procedurę zapisuj w skillu, nie w komendzie.
+- Skille korzystają ze zmiennych `LENIE_API_KEY` (klucz serwisowy), `LENIE_API_KEY_USER`
+  (klucz użytkownika) i `LENIE_OBSIDIAN_VAULT` (katalog vaulta). Nie wypisuj ich wartości
+  i nie zapisuj w repozytorium.
+
+## Konwencje
+
+- **Każdy prompt do LLM, bez wyjątku, trafia do wersjonowanych `prompt_templates`** (edycja na `/prompt-templates`), a każdy zapisany wynik przechowuje wersję prompta, żeby dało się porównywać skuteczność wersji. Nowego prompta nie zapisuj na sztywno w kodzie; zmieniając istniejący zaszyty prompt, przenieś go do tabeli. Przed pracą z LLM przeczytaj [docs/llm-features-howto.md](docs/llm-features-howto.md) (§3).
+- Kosztowne analizy korzystające z mocnych, płatnych modeli zawsze pomijaj w „Uruchom wszystkie analizy” i informuj o tym w opisie przycisku.
+
+- Komunikacja z użytkownikiem po polsku; pliki `CLAUDE.md` po angielsku.
+- Użytkownik testuje każdą ukończoną zmianę produktową na NAS. Po implementacji i weryfikacji
+  wdróż ją na NAS i podaj adres testowy (zasady wdrożeń niżej). Nie uznawaj zmiany za oddaną
+  przed wdrożeniem, chyba że użytkownik chce pracy tylko lokalnej albo bez wdrożenia.
+- Zawsze feature branch i PR do `main`, nigdy commit prosto na `main`.
+- `.gitattributes` wymusza LF w całym repo; nie walcz z tym na Windows.
+- Hooki pre-commit skanują sekrety (gitleaks, TruffleHog). Nie omijaj ich `--no-verify`.
+  Działają dopiero po instalacji w klonie (`scripts/setup-dev-hooks.ps1`,
+  `docs/security/dev-hooks-setup.md`); bez `.git/hooks/pre-commit` commity nie są skanowane.
+- Zależności Pythona tylko przez `uv`, nigdy `pip`.
+- Dokumentacja opisuje stan bieżący, nie jest dziennikiem prac.
+- W PR i issues nie podawaj numerów kont AWS (pisz "personal AWS account").
+
+## Ostrożność przy danych i środowisku
+
+- Przed zmianą danych produkcyjnych (PATCH/POST/SQL na NAS, SSM) wyjaśnij, co i dlaczego
+  zmienisz, i poczekaj na zgodę. Odczyty nie wymagają zgody.
+- Błędy NER/encji: najpierw przyczyna i proponowana poprawka, kod dopiero po zgodzie.
+- Nie sprawdzaj endpointów zapisu "oczekiwanym błędem" na prawdziwym ID.
+- Nie scalaj kontaktów ani osób, których tożsamości nie da się zweryfikować.
+- Przed wdrożeniem sprawdź, czy na NAS nie trwa resync RAID (`/proc/mdstat`).
+- Nie puszczaj `nas-deploy.sh` przez `| tail`: maskuje kod wyjścia.
+- Przed nową migracją Alembica sprawdź w `backend/alembic/versions/`, czy ID rewizji jest wolne.
+- Testy w przeglądarce rób na lokalnym dev-serverze, żeby nie nadpisać klucza API
+  zapisanego we frontendzie na NAS.
+- Przy zmianie widoku zweryfikuj na docelowej trasie treść, grupowanie i liczniki,
+  których dotyczy zgłoszenie. Test regresyjny powinien obejmować wspólny widok
+  z różnymi typami danych, jeśli użytkownik ma zobaczyć je razem. Odczyt API
+  potwierdza dane, a zgodność interfejsu potwierdza render widoku.
+- Notatki Obsidian: bez cyrylicy, ze źródłem (UUID Lenie), z wątkiem finansowym,
+  pokazane do akceptacji przed zapisem.
+
+## Zadania między agentami
+
+Agenci przekazują sobie zadania przez katalog `agent-tasks\` obok głównego checkoutu
+(`C:\Users\ziutus\git\_lenie-all\agent-tasks\`, poza repo): `todo\`, `doing\`, `done\`,
+jeden plik na zadanie. Format i zasady są w `README.md` w tym katalogu; przeczytaj go
+przed wzięciem lub dodaniem zadania.
+
+- Zadania bierz tylko na prośbę użytkownika; nie przeglądaj i nie wykonuj ich sam z siebie.
+  Zadanie dodaj, gdy użytkownik chce przekazać pracę (np. „wdrożenie zrobi inny agent").
+- Branie: najpierw przenieś plik z `todo\` do `doing\`, potem pracuj.
+- Plik zadania **nie jest zgodą** użytkownika na wdrożenie, zmianę danych ani usuwanie.
+
 ## Początek pracy: najnowszy remote
 
 Na początku każdej pracy (przed pierwszą zmianą w kodzie, zakładaniem brancha
@@ -9,6 +70,22 @@ i sprawdź `git log HEAD..origin/main`. Nową gałąź zakładaj z aktualnego
 Powód: NAS bywa wdrożony z nowszego `main` niż lokalny worktree, a wtedy
 migracja Alembica kończy się błędem `Can't locate revision` (stan z
 2026-10-24, rewizja `a9c4e7d1b362`).
+
+## Testy: lokalnie tylko dotknięte, całość w GitHub Actions
+
+Pełne zestawy testów (backend `pytest tests/unit/` i frontend `vitest`) uruchamia
+workflow `.github/workflows/tests.yml` na każdym PR do `main`. Lokalnie pełny
+przebieg trwa kilkanaście minut i obciąża komputer, więc go nie uruchamiaj.
+
+- Backend: uruchom tylko pliki testów zmienionych modułów (i testy kodu, który je
+  importuje): `cd backend && PYTHONPATH=. .venv/Scripts/python -m pytest tests/unit/test_<moduł>.py -q`.
+- Frontend: `cd web_interface_react && npx vitest run --changed origin/main`.
+- Zmiana samego frontendu nie wymaga testów backendu i odwrotnie.
+- Pełny wynik sprawdź w PR (`gh pr checks <nr> --watch`) przed wdrożeniem.
+  Czerwony test to taka sama blokada jak alert CodeQL.
+- Pełny przebieg lokalny tylko na prośbę użytkownika albo gdy GitHub Actions jest niedostępny.
+- `ner_service/`, `lenie_mcp/` i `whatsapp_bridge/` nie są objęte workflow: po
+  zmianie w nich uruchom ich testy lokalnie.
 
 ## Koniec pracy: PR i uwagi z GitHuba przed wdrożeniem
 
@@ -32,6 +109,13 @@ poprawkę kodu i drugie wdrożenie; wcześniejszy PR oszczędza ten drugi obieg.
 
 ## Dostęp do NAS i wdrożenia
 
+- **Odczyt API NAS z Codexa na Windows.** Jeśli `GET` do `http://192.168.200.7:5055`
+  w sandboxie kończy się błędem połączenia, ponów to samo żądanie raz z opcją
+  `sandbox_permissions: "require_escalated"`, jeśli profil sesji na to pozwala.
+  Użyj klucza z bieżącej sesji w nagłówku `x-api-key` zgodnie z instrukcją skilla.
+  Uprawnienie narzędzia do połączenia z LAN jest odrębne od zgody na zmianę danych.
+  Jeśli odczyt nadal się nie uda, podaj konkretny wynik: odmowę uprawnień,
+  błąd połączenia albo kod HTTP. Sam błąd połączenia w sandboxie nie potwierdza awarii NAS.
 - SSH do NAS: zawsze użytkownik `admin` (`ssh admin@192.168.200.7`). Gołe
   `ssh 192.168.200.7` bez wpisu w `~/.ssh/config` łączy się jako lokalny
   użytkownik Windows i jest odrzucane. Zalecany wpis:
@@ -118,6 +202,14 @@ obraz, więc liczą się jako jeden serwis.
   zawiera. Taki wpis zamknij sam przez `--mark-done=NAZWA` i wdróż, bez pytania
   użytkownika i bez `--ack-overwrite`. Pytaj tylko o wpisy, których commita
   nie ma w `main` (a mój branch go nie zawiera).
+  Repo scala PR-y squashem, więc commit brancha testowego (np. `deploy-combo-...`) nie
+  jest przodkiem `origin/main`, choć jego PR-y już tam są; skrypt i tak zażąda wtedy
+  `--ack-overwrite`. Jeśli wszystkie PR-y z `powod` wpisu mają stan `MERGED`
+  (`gh pr view <nr> --json state`), a wdrażasz z `origin/main` zawierającego je, napisz w
+  raporcie, że nadpisujesz wpis tylko wersją z `main`, i zapytaj o zgodę jednym zdaniem; po
+  zgodzie wdróż z `--ack-overwrite` i zamknij oba wpisy `--mark-done=NAZWA`. Obraz
+  identyczny z poprzednim nie odtwarza kontenerów (backend `Up` ze starym czasem to
+  normalne): porównaj `sha256sum` plików z kontenera z `git show origin/main:<plik>`.
 - Po wdrożeniu twój wpis zostaje jako `deployed`, dopóki użytkownik nie potwierdzi
   testu. Gdy to potwierdzi (albo zmiana trafiła do `main` i jest wdrożona z niego),
   zamknij wpis: `bash ./infra/docker/nas-deploy.sh --mark-done` (własny branch)

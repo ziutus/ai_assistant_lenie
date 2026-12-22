@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## [1.0.65] - 2026-12-12
+### Dodane
+- Transkrypcja Spotify przekazuje identyfikator audycji, aby dopasować kanał źródła wiedzy i automatycznie oznaczyć płatne materiały.
+
+## [1.0.64] - 2026-12-12
+### Zmienione
+- Transkrypcja Spotify: „Wymaga zalogowania do źródła” zaznacza się automatycznie.
+
+## [1.0.63] - 2026-12-12
+### Zmienione
+- Odcinek Spotify: pod transkrypcją widać liczbę pobranych rozdziałów, a „Lista rozdziałów” pokazuje je wszystkie (do 15 wierszy).
+
+## [1.0.62] - 2026-12-12
+### Dodane
+- Transkrypcja odcinka podcastu ze Spotify (`open.spotify.com/episode/…`): wtyczka otwiera zakładkę „Transcript”, czyta całą transkrypcję z rozdziałami i wysyła ją jako dokument `movie` (autor = nazwa podcastu, data publikacji, lista rozdziałów). Wymaga NAS.
+
 ## [1.0.61] - 2026-10-13
 ### Naprawione
 - Wynik wysyłki (sukces i błąd, np. HTTP 401 „NAS odrzucił autoryzację") jest pokazywany w popupie pod przyciskiem zamiast przez `alert()`. Na telefonie (Kiwi) `alert()` się nie wyświetlał i blokował reset przycisku, przez co wtyczka wisiała na „Wysyłam...". Przycisk wraca do „Wyślij" przed pokazaniem wyniku.
