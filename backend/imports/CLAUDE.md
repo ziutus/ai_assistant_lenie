@@ -511,6 +511,16 @@ python imports/backfill_person_wikipedia_url.py                    # dry-run (de
 python imports/backfill_person_wikipedia_url.py --apply --limit 200
 ```
 
+### `backfill_person_life_dates.py`
+
+Fills empty `persons.birth_date` / `death_date` from Wikidata for persons with a `wikidata_qid` (hand-entered dates are never overwritten; a later run also picks up newly recorded deaths). Dry-run by default, 50 ids per request with a pause; `--limit` / `--after-id` for portions.
+
+```bash
+cd backend
+python imports/backfill_person_life_dates.py
+python imports/backfill_person_life_dates.py --apply --limit 200
+```
+
 ### `organization_descriptions_backfill.py`
 
 One-off backfill for `Organization.description` (global organization registry, `library/db/models.py`) — shown as a tooltip and ℹ️ marker on organization chips in the reader (`EntitiesPanel.tsx`/`read.tsx`, `GET /website_entities`'s `organization_description` field). For each organization missing a description, asks the tagging LLM (`TAGGING_MODEL` config, default Bielik) for one short Polish sentence; skips (never guesses) an organization the model answers "NIEZNANA" for, so an ambiguous/obscure name doesn't get a wrong tooltip shown to every future reader. New organizations resolved after this backfill (or edited by a human) can also get their `description` set directly via `PATCH /organizations/<id>` from the reader's "Edytuj" mode.
