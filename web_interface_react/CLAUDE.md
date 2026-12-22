@@ -84,10 +84,13 @@ organization under the same heading and check which actions each review status e
 `components/ChapterAnalyses` (`useChapterAnalyses`) runs events, tone, historical period and office detection from the
 chapter bar (one chapter) and from the entities panel's header row (every non-empty content
 chapter, one request at a time, after a confirmation; "Przerwij po tym rozdziale"; stops after two failures in a row).
-"Uruchom wszystkie analizy" (`combined`) first detects countries ONCE for the whole document
-(`POST /document/:id/countries/detect` with `{trigger: "combined_analysis"}`; the server reads the NER text, so advertisement
-and noise chapters are skipped), then loops over the chapters. A failed detection only adds a warning and the loop goes on;
-"Ponów problematyczne" does not detect countries again.
+"Uruchom wszystkie analizy" (`combined`) runs in this order: historical period of every content chapter
+(`detect_time_period`; NER uses the periods for historical texts), countries ONCE for the whole document
+(`POST /document/:id/countries/detect` with `{trigger: "combined_analysis"}`), NER once (`POST /website_entities`), then
+`analyse_all` per chapter (which stores periods again from the shared query). Countries and NER read the NER text, so
+advertisement and noise chapters are skipped. A failed preparatory step only adds a warning and the run goes on;
+"Ponów problematyczne" repeats only the chapter loop. Afterwards the page bumps the panel key, so the new entities and
+highlights appear without a reload.
 It deliberately loops over the per-chapter endpoints (editor numbering) instead of `POST /document/:id/enrich`, which
 numbers chapters like the reader. The chapter's events button still goes through `ChapterEventsPanel` (model picker,
 "Analogie historyczne"); tone and period from these buttons use the default model. While a run is going, merge, split,
