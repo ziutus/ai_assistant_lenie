@@ -25,6 +25,7 @@ const OPERATION_LABELS: Record<string, string> = {
   combined_chapter_analysis: "Łączna analiza rozdziału",
   pr_analysis: "Analiza działań PR",
   transcript_paragraphization: "Podział transkrypcji na akapity",
+  chunk_combined_analysis: "Łączna analiza fragmentu transkrypcji",
   chunk_rewrite: "Korekta transkrypcji STT",
   chunk_summary: "Streszczenia fragmentów",
   chunk_semantic_analysis: "Klasyfikacja i streszczenia fragmentów",

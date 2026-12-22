@@ -366,6 +366,21 @@ def _rebalance_chapter_chunks(chunks: list[str], title_set: set[str]) -> list[st
     return chunks
 
 
+def _chunk_input_versions(chunks, *fields: str) -> list[str]:
+    """Unique prompt labels for fields consumed by a downstream result."""
+    labels = set()
+    for chunk in chunks:
+        versions = chunk.get("prompt_versions") or {}
+        labels.update(label for field, label in versions.items() if field in fields)
+        if "summary" in fields and "summary" in versions and chunk["text"] and "corrected_text" in versions:
+            labels.add(versions["corrected_text"])
+    return sorted(labels)
+
+
+def _tag_set(tags: str | None) -> set[str]:
+    return {tag.strip() for tag in (tags or "").split(",") if tag.strip()}
+
+
 def _merge_topics(sections: list[dict], model: str, mode: str = "transcript") -> list[dict]:
     """Ask LLM to group adjacent chunks into logical topic sections.
 
@@ -586,7 +601,7 @@ class DocumentAnalysisService:
             RuntimeError: LLM call failed or DB commit failed.
         """
         from library.chunk_llm_analysis import (
-            analyze_article_chunk, analyze_chunk, assign_speakers,
+            analyze_article_chunk, analyze_chunk, assign_speakers, load_transcript_prompts,
             extract_speaker_info, monologue_speaker_from_byline, remove_speech_fillers,
         )
         from library.text_functions import split_markdown_into_chunks, split_text_into_sentence_chunks
@@ -797,6 +812,10 @@ class DocumentAnalysisService:
         else:
             chunk_texts_iter = chunk_texts
 
+        templates = load_transcript_prompts(model) if is_transcript and chunk_texts_iter and (
+            not typed_chunks or any(kind == "TEMAT" for _, kind, _ in typed_chunks)
+        ) else None
+
         def _analyze_one(i: int, chunk_text: str) -> dict:
             if typed_chunks and typed_chunks[i][1] != "TEMAT":
                 return {
@@ -816,6 +835,7 @@ class DocumentAnalysisService:
                     chunk_text, model,
                     position=i + 1, total=total,
                     speakers=speakers or None,
+                    templates=templates,
                     prev_context=(_sentence_tail(chunk_texts[i - 1]) if i > 0 and (
                         not typed_chunks or typed_chunks[i - 1][1] == "TEMAT"
                     ) else ""),
@@ -868,6 +888,9 @@ class DocumentAnalysisService:
 
         for i, chunk_text in enumerate(chunk_texts_iter):
             result = results[i]
+            versions = dict(result.get("prompt_versions") or {})
+            if typed_chunks:
+                versions.pop("type", None)
             sections.append({
                 "type": typed_chunks[i][1] if typed_chunks else result["type"],
                 "topic": result["topic"],
@@ -875,6 +898,7 @@ class DocumentAnalysisService:
                 "text": result["corrected_text"],
                 "ratio": result["rewrite_ratio"],
                 "summary": result["summary"],
+                "prompt_versions": versions,
             })
 
         # 10. Group chunks into logical topic sections (skip LLM grouping for
@@ -885,6 +909,7 @@ class DocumentAnalysisService:
             s["type"] == "TEMAT" for s in sections
         )) else _merge_topics(sections, model, mode=mode))
         if topic_groups:
+            grouping_inputs = _chunk_input_versions(sections, "type", "topic")
             topic_sections_data = []
             for group in topic_groups:
                 indices = [i - 1 for i in group.get("chunks", [])]
@@ -899,6 +924,14 @@ class DocumentAnalysisService:
                     "type": group.get("type", "TEMAT"),
                     "chunk_indices": [i + 1 for i in valid],
                     "summary": merged_summary.strip(),
+                    "prompt_versions": {
+                        "type": grouping_inputs,
+                        "title": grouping_inputs if group.get("title") else [],
+                        "chunk_positions": grouping_inputs,
+                        "summary": _chunk_input_versions(
+                            (sections[i] for i in valid if sections[i]["summary"]), "summary",
+                        ),
+                    },
                 })
         elif proposal_only:
             # No LLM ran — sections would carry no information yet
@@ -911,6 +944,11 @@ class DocumentAnalysisService:
                     "type": s["type"],
                     "chunk_indices": [i + 1],
                     "summary": s["summary"] or "",
+                    "prompt_versions": {
+                        "type": _chunk_input_versions([s], "type"),
+                        "title": _chunk_input_versions([s], "topic") if s["topic"] else [],
+                        "summary": _chunk_input_versions([s], "summary") if s["summary"] else [],
+                    },
                 }
                 for i, s in enumerate(sections)
             ]
@@ -918,9 +956,14 @@ class DocumentAnalysisService:
 
         # 11. Optional synthesis
         synthesis = ""
+        synthesis_inputs = []
         if not no_synthesis and not proposal_only:
             log("generating synthesis...")
             synthesis = _synthesize(sections, doc.title or f"Dokument {doc_id}", model, mode=mode)
+            if synthesis:
+                synthesis_inputs = _chunk_input_versions(
+                    (s for s in sections if s["type"] == "TEMAT" and s["summary"]), "type", "topic", "summary",
+                )
 
         # 11b. Thematic + country tagging — uses the synthesis as input when
         #      available (concise, already LLM-summarized), else falls back to
@@ -930,17 +973,27 @@ class DocumentAnalysisService:
 
         if not proposal_only:
             with document_usage_context(doc.id):
-                tagging_text = (
-                    synthesis
-                    or "\n\n".join(ts["summary"] for ts in topic_sections_data if ts["summary"])
-                    # Last-resort fallback straight from per-chunk analysis (step 9) —
-                    # covers cases where topic_sections_data itself ends up empty
-                    # (e.g. _merge_topics returning no valid group).
-                    or "\n\n".join(s["summary"] for s in sections if s["type"] == "TEMAT" and s["summary"])
-                )
+                summarized_sections = [ts for ts in topic_sections_data if ts["summary"]]
+                tagging_text = synthesis or "\n\n".join(ts["summary"] for ts in summarized_sections)
+                tagging_inputs = synthesis_inputs if synthesis else sorted({
+                    label for ts in summarized_sections for label in ts["prompt_versions"]["summary"]
+                })
+                if not tagging_text:
+                    # Last resort when grouping returned no valid sections.
+                    summarized_chunks = [s for s in sections if s["type"] == "TEMAT" and s["summary"]]
+                    tagging_text = "\n\n".join(s["summary"] for s in summarized_chunks)
+                    tagging_inputs = _chunk_input_versions(summarized_chunks, "type", "summary")
                 if tagging_text:
                     log("tagging document...")
+                    tags_before = _tag_set(doc.tags) if tagging_inputs else set()
                     _apply_tags(doc, tagging_text)
+                    if tagging_inputs:
+                        added = _tag_set(doc.tags) - tags_before
+                        if added:
+                            versions = dict(doc.chunk_prompt_versions or {})
+                            tags = dict(versions.get("tags", {}))
+                            tags.update(dict.fromkeys(sorted(added), tagging_inputs))
+                            doc.chunk_prompt_versions = {**versions, "tags": tags}
                     # Search phrases are generated once.  A non-empty value may
                     # have been reviewed or written manually, so never overwrite it.
                     if not (getattr(doc, "search_terms", None) or "").strip():
@@ -948,7 +1001,10 @@ class DocumentAnalysisService:
 
                         terms, prompt_version = generate_search_terms(tagging_text, doc.title or "")
                         if terms:
-                            doc.set_search_terms(", ".join(terms), prompt_version)
+                            if tagging_inputs:
+                                doc.set_search_terms(", ".join(terms), prompt_version, chunk_versions=tagging_inputs)
+                            else:
+                                doc.set_search_terms(", ".join(terms), prompt_version)
 
             # 11b2. Article author fallback (LLM) — article_metadata.extract_article_author()
             #       (deterministic, WP.pl only) already ran at import time; this is a
@@ -1075,6 +1131,7 @@ class DocumentAnalysisService:
             model=model,
             chunk_size=chunk_size,
             synthesis=synthesis or None,
+            prompt_versions={"synthesis": synthesis_inputs} if synthesis_inputs else None,
             speakers=speakers,
             mode=mode,
             status="created",
@@ -1095,6 +1152,7 @@ class DocumentAnalysisService:
                 original_text=s["original"],
                 corrected_text=s["text"] or None,
                 summary=s["summary"] or None,
+                prompt_versions=s.get("prompt_versions") or None,
                 seg_start=seg_start,
                 seg_end=seg_end,
                 rewrite_ratio=s["ratio"],
@@ -1111,6 +1169,7 @@ class DocumentAnalysisService:
                 type=ts["type"],
                 title=ts["title"] or None,
                 summary=ts["summary"] or None,
+                prompt_versions={key: labels for key, labels in ts["prompt_versions"].items() if labels} or None,
                 chunk_positions=ts["chunk_indices"],
             ))
 

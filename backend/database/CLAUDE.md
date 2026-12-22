@@ -46,6 +46,7 @@ Main document storage. Each row represents a collected web resource (article, vi
 | `byline` | `text` | Document author(s) display cache (comma-separated); structured links in `document_persons` (role=`author`) |
 | `search_terms` | `text` | Retrieval phrases generated on request or during document analysis and editable by the reader. |
 | `search_terms_prompt_version` | `varchar(64)` | Label of the prompt that produced the current terms (revision `e7a52f0b3d19`). Nullable for legacy and manually edited values. |
+| `chunk_prompt_versions` | `jsonb` | Transcript chunk labels feeding the current search terms and each tag added from the chunk analysis. Cleared for replaced search terms and removed tags (revision `7b9d1c4f6a82`). |
 | `byline_method` | `varchar(10)` | How `byline` was set: `manual`, `llm` or `html`; `NULL` for legacy/import-set values. CHECK constraint `ck_documents_byline_method` |
 | `note` | `text` | User notes |
 | `paywall` | `boolean` | Whether content is behind a paywall (default: false) |
@@ -107,6 +108,7 @@ One row per chunk-analysis pass over a document (`library/document_analysis_serv
 | `model` | `varchar(100) NOT NULL` | LLM model used for the analysis |
 | `chunk_size` | `integer NOT NULL DEFAULT 5000` | Target chunk size in characters |
 | `synthesis` | `text` | LLM-generated overview of the whole run (shown as a collapsible "Synteza" panel in `/chunks/:id`) |
+| `prompt_versions` | `jsonb` | Under `synthesis`, the distinct transcript prompt labels of the inputs used to generate the overview. |
 | `speakers` | `jsonb NOT NULL DEFAULT '[]'` | Detected speaker list, `mode=transcript` only |
 | `mode` | `varchar(20) NOT NULL DEFAULT 'transcript'` | `transcript` (YouTube/movie STT — LLM rewrite + speaker labeling, split by sentence) or `article` (webpage/link/text/book chapters — no rewrite, source markdown already clean so every chunk's `corrected_text` is `NULL` by design; split by markdown headings) |
 | `status` | `varchar(20) NOT NULL DEFAULT 'created'` | Run review workflow: `created` → `in_review` → `reviewed`; `superseded` = abandoned run replaced by a newer run of the same `document_id`+`scope` (set by `document_analysis_service.supersede_unfinished_runs`) |
@@ -130,6 +132,7 @@ One row per chunk produced by a run.
 | `summary` | `text` | 2-3 sentence LLM summary |
 | `seg_start` / `seg_end` | `integer` | Segment index range within the transcript (`mode=transcript` only) |
 | `rewrite_ratio` | `smallint` | STT rewrite change ratio (`mode=transcript` only) |
+| `prompt_versions` | `jsonb` | Producer label by output field (`type`, `topic`, `corrected_text`, `summary`, `rewrite_ratio`). Manual changes clear the affected entries. |
 | `status` | `varchar(30) NOT NULL DEFAULT 'pending'` | `pending` / `approved` / `needs_reanalysis` / `split_requested` / `split` / `skipped` |
 | `split_at_seg` | `integer` | Segment offset for a pending manual split |
 | `split_first_type` / `split_second_type` | `varchar(20)` | Resulting types after executing a split |
@@ -150,6 +153,7 @@ LLM-synthesized grouping of a run's chunks by topic — drives the book/chapter 
 | `type` | `varchar(20) NOT NULL` | `TEMAT` / `REKLAMA` / `SZUM` |
 | `title` | `varchar(500)` | Section title (editable via `PATCH /topic_section/<id>`) |
 | `summary` | `text` | LLM summary of the section |
+| `prompt_versions` | `jsonb` | Distinct transcript prompt labels used for each section field (`type`, `title`, `chunk_positions`, `summary`). |
 | `chunk_positions` | `integer[] NOT NULL` | Positions of the `document_chunks` rows belonging to this section |
 | `created_at` / `updated_at` | `timestamp` | Row timestamps |
 
