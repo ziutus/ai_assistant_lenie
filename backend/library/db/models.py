@@ -2099,6 +2099,7 @@ class DocumentControlAnswer(Base):
     tags: Mapped[str | None] = mapped_column(String(255))
     answer_summary: Mapped[str] = mapped_column(Text, nullable=False)
     evidence: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
