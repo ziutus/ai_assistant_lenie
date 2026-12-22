@@ -1620,6 +1620,16 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_country_institutions.py` sprawdza oba cytaty z dokumentu, wariant bez rozstrzygniętego kraju, jawne wskazanie kraju, dziedziczenie kraju w rozdziale, rozdzielenie dworów Norwegii i Hiszpanii oraz zachowanie dłuższej nazwy własnej.
 - **Status:** implemented, not deployed
 
+### E126 — „rodziny królewskiej” bez pojęcia „Rodzina królewska” (dok. #11355, PR n/d, 2026-12-21)
+
+- **Typ encji:** `conceptName`.
+- **Kategoria:** T3 — przypadek zależny poza wzorcem wykrywania.
+- **Fragment źródłowy:** „ochrony rodziny królewskiej”.
+- **Objaw:** wzmianka nie była wykrywana z nazwy „Rodzina królewska”. Obejściem było ręczne dodanie odmienionych aliasów.
+- **Przyczyna źródłowa:** `_word_pattern()` w `library/concept_detection.py` nie tworzył formy „królewskiej” dla „królewska” ani „rodzinie” dla „rodzina”.
+- **Poprawka:** kod. Wzorzec dodaje `-ej` dla zamkniętej listy końcówek przymiotnikowych i `-iej` po `k` dla końcówek `-ska`, `-cka`, `-dzka`. Dla wyrazów na `-ina` dodaje miejscownik na `-inie`. Istniejące dokumenty można sprawdzić przez `imports/backfill_concept_mentions.py` w trybie podglądu.
+- **Test regresyjny:** `backend/tests/unit/test_concept_detection.py` sprawdza cztery formy „Rodziny królewskiej” bez aliasów oraz odrzucenie „rodziny ministerialnej” i „rodzinej królewskiej”.
+- **Status:** poprawka lokalna, oczekuje na wdrożenie.
 ### E125 — pominięte wzmianki o norweskiej policji (dok. #11355, 2026-12-21)
 
 - **Typ encji:** `orgName`.
