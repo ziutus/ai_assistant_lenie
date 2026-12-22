@@ -83,7 +83,7 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
            arklabs_stateful: bool = False, document_id: int | None = None,
            analysis_job_id: str | None = None, analysis_run_id: int | None = None,
            image_base64: str | None = None, image_media_type: str = "image/jpeg",
-           store_payload: bool = True) -> AiResponse:
+           store_payload: bool = True, prompt_version: str | None = None) -> AiResponse:
 
     # Stored analysis runs and old saved choices still name v3.0, which is retired: they continue on its successor.
     if model == BIELIK_PREVIOUS_MODEL:
@@ -227,6 +227,7 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
     except Exception as exc:
         _record_usage(
             operation=operation,
+            prompt_version=prompt_version,
             provider=provider,
             model=model,
             payload=audit_payload(error=str(exc)),
@@ -249,6 +250,7 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
         **reported,
         payload=audit_payload(response_text=ai_response.response_text),
         operation=operation,
+        prompt_version=prompt_version,
         provider=provider,
         model=model,
         prompt_tokens=prompt_tokens,

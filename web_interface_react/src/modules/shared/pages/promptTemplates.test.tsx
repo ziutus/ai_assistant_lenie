@@ -122,3 +122,38 @@ it("edits the geopolitics prompt: asks for its own task, previews on a document 
   const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === "POST" && String(init.body).includes("activate"));
   expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ task: "geopolitics_events", variant: "event_extraction", activate: true });
 });
+
+it("edits only the PR instructions and previews the complete prompt for a document", async () => {
+  const prListing = {
+    templates: [], variables: { title: "tytuł", text: "tekst" },
+    builtin: { pr_analysis: { system_template: null, user_template: "PR {{ title }}" } },
+  };
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    if (url.endsWith("/prompt_templates/preview")) {
+      return Promise.resolve(json({ system: null, user: "PR Artykuł\nKody technik:", document_id: 42 }));
+    }
+    if (url.endsWith("/prompt_templates") && init?.method === "POST") {
+      return Promise.resolve(json({ template: { id: 8, label: "pr_analysis-v1" } }, 201));
+    }
+    if (url.includes("task=pr_analysis&variant=pr_analysis")) return Promise.resolve(json(prListing));
+    return Promise.reject(new TypeError("Unexpected request"));
+  }));
+  render(<MemoryRouter initialEntries={["/prompt-templates?variant=pr_analysis"]}><PromptTemplates /></MemoryRouter>);
+
+  const editor = await screen.findByDisplayValue("PR {{ title }}");
+  expect(screen.getByRole("tab", { name: "Analiza działań PR" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.queryByLabelText(/Prompt systemowy/)).toBeNull();
+  fireEvent.change(editor, { target: { value: "Nowe instrukcje dla {{ title }}" } });
+  fireEvent.change(screen.getByLabelText("na dokumencie nr"), { target: { value: "42" } });
+  fireEvent.click(screen.getByRole("button", { name: /Podgląd/ }));
+  expect(await screen.findByText(/Kody technik/)).toBeTruthy();
+  const preview = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/preview"));
+  expect(JSON.parse(String(preview?.[1]?.body))).toEqual({
+    task: "pr_analysis", variant: "pr_analysis", document_id: 42, system_template: null,
+    user_template: "Nowe instrukcje dla {{ title }}",
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz jako nową wersję i aktywuj" }));
+  expect((await screen.findByRole("status")).textContent).toContain("pr_analysis-v1");
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/comparison"))).toBe(false);
+});

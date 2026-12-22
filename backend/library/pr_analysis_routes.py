@@ -4,9 +4,9 @@ import datetime
 import logging
 
 from flask import Blueprint, jsonify, request
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
-from library import ai, app_settings, llm_model_registry, pr_analysis
+from library import ai, app_settings, llm_model_registry, pr_analysis, prompt_templates
 from library.db.engine import get_scoped_session
 from library.db.models import Document, DocumentPrAnalysis, DocumentPrSignal, LlmUsageLog
 from library.entity_text import document_ner_text
@@ -14,7 +14,7 @@ from library.llm_usage.context import document_usage_context
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("pr_analysis", __name__)
-TASK = "pr_analysis"
+TASK = prompt_templates.TASK_PR_ANALYSIS
 SETTING_KEY = "pr_analysis_model"
 DEFAULT_MODEL = "openrouter/anthropic/claude-sonnet-5.5"
 
@@ -64,14 +64,17 @@ def _serialize(row) -> dict:
 def _serialize_analysis(session, analysis) -> dict:
     """The analysis row plus what its model call cost, read from the usage log it points at (null when unknown)."""
     usage = session.get(LlmUsageLog, analysis.usage_log_id) if analysis.usage_log_id is not None else None
-    cost = None
-    if usage is not None:
-        cost = {
-            "amount": None if usage.cost_amount is None else str(usage.cost_amount),
-            "currency": usage.cost_currency, "status": usage.cost_status,
-            "prompt_tokens": usage.prompt_tokens, "completion_tokens": usage.completion_tokens,
-        }
-    return {**_serialize(analysis), "cost": cost}
+    return {**_serialize(analysis), "cost": _serialize_cost(usage)}
+
+
+def _serialize_cost(usage) -> dict | None:
+    if usage is None:
+        return None
+    return {
+        "amount": None if usage.cost_amount is None else str(usage.cost_amount),
+        "currency": usage.cost_currency, "status": usage.cost_status,
+        "prompt_tokens": usage.prompt_tokens, "completion_tokens": usage.completion_tokens,
+    }
 
 
 def _signals(session, doc_id: int):
@@ -92,11 +95,79 @@ def get_analysis(doc_id: int):
                    signals=[_serialize(row) for row in _signals(session, doc_id)])
 
 
-def _store_result(session, doc_id, model, result, usage_log_id):
+@bp.get("/pr_analyses")
+def list_analyses():
+    kind, status = request.args.get("kind"), request.args.get("status")
+    if kind and kind not in pr_analysis.KINDS:
+        return _error("Nieprawidłowy rodzaj sygnału.", 400)
+    if status and status not in pr_analysis.STATUSES:
+        return _error("Nieprawidłowy status sygnału.", 400)
+    try:
+        limit = int(request.args.get("limit", 20))
+        offset = int(request.args.get("offset", 0))
+        if not 1 <= limit <= 100 or not 0 <= offset <= 2**63 - 1:
+            raise ValueError
+    except ValueError:
+        return _error("Limit musi wynosić od 1 do 100, a przesunięcie musi być nieujemną liczbą całkowitą.", 400)
+
+    analysis, signal, usage = DocumentPrAnalysis, DocumentPrSignal, LlmUsageLog
+    filters = []
+    if kind:
+        filters.append(signal.kind == kind)
+    if status:
+        filters.append(signal.status == status)
+    counts = (
+        select(
+            signal.document_id,
+            *(func.count().filter(signal.status == value).label(value) for value in pr_analysis.STATUSES),
+            *(func.count().filter(signal.kind == value).label(value) for value in pr_analysis.KINDS),
+        ).where(*filters).group_by(signal.document_id).cte()
+    )
+    latest = select(analysis.document_id, func.max(analysis.id).label("analysis_id")).group_by(analysis.document_id)
+    # Review decisions can survive reruns, so match against the document's current signals.
+    if filters:
+        latest = latest.join(counts, counts.c.document_id == analysis.document_id)
+    matching = latest.cte()
+    session = get_scoped_session()
+    total, waiting = session.execute(
+        select(func.count(), func.coalesce(func.sum(counts.c.proposed), 0))
+        .select_from(matching).outerjoin(counts, counts.c.document_id == matching.c.document_id)
+    ).one()
+    costs = session.execute(
+        select(usage.cost_currency, func.sum(usage.cost_amount))
+        .select_from(matching).join(analysis, analysis.document_id == matching.c.document_id)
+        .join(usage, usage.id == analysis.usage_log_id)
+        .where(usage.cost_currency.is_not(None), usage.cost_amount.is_not(None))
+        .group_by(usage.cost_currency).order_by(usage.cost_currency)
+    ).all()
+    rows = session.execute(
+        select(Document.id.label("document_id"), Document.title, Document.url, Document.document_type,
+               analysis.created_at, analysis.model, analysis.prompt_version, usage,
+               *(counts.c[value] for value in (*pr_analysis.STATUSES, *pr_analysis.KINDS)))
+        .select_from(matching).join(analysis, analysis.id == matching.c.analysis_id)
+        .join(Document, Document.id == matching.c.document_id).outerjoin(usage, usage.id == analysis.usage_log_id)
+        .outerjoin(counts, counts.c.document_id == matching.c.document_id)
+        .order_by(analysis.created_at.desc(), analysis.id.desc()).limit(limit).offset(offset)
+    ).all()
+    return jsonify(
+        analyses=[{
+            "document_id": row.document_id, "title": row.title, "url": row.url, "document_type": row.document_type,
+            "created_at": row.created_at.isoformat(), "model": row.model, "prompt_version": row.prompt_version,
+            "cost": _serialize_cost(row.LlmUsageLog),
+            "signals_by_status": {value: row._mapping[value] or 0 for value in pr_analysis.STATUSES},
+            "signals_by_kind": {value: row._mapping[value] or 0 for value in pr_analysis.KINDS},
+        } for row in rows],
+        total=total, waiting_for_review=waiting, total_cost={currency: str(amount) for currency, amount in costs},
+        limit=limit, offset=offset,
+    )
+
+
+def _store_result(session, doc_id, model, result, usage_log_id, prompt_version):
     analysis = DocumentPrAnalysis(
         document_id=doc_id, model=model, reference_date=result["reference_date"],
         reference_date_source=result["reference_date_field"], text_sha256=result["text_sha256"],
         truncated=result["truncated"], rejected_count=result["rejected"], usage_log_id=usage_log_id,
+        prompt_version=prompt_version,
     )
     session.add(analysis)
     session.flush()
@@ -147,6 +218,7 @@ def run_analysis(doc_id: int):
         "document_type": doc.document_type, "is_private": doc.is_private, "title": doc.title,
         "text": text, "published_on": doc.published_on, "ingested_at": doc.ingested_at,
     }
+    template = prompt_templates.get_active(session, TASK, prompt_templates.PR_VARIANT)
     session.rollback()  # Release the read transaction before calling external services.
     usage_log_id = None
 
@@ -154,12 +226,13 @@ def run_analysis(doc_id: int):
         nonlocal usage_log_id
         with document_usage_context(doc_id):
             response = ai.ai_ask(prompt, selected_model, temperature=0.1, max_token_count=4000,
-                                 operation=TASK, response_format=pr_analysis.RESPONSE_FORMAT)
+                                 operation=TASK, response_format=pr_analysis.RESPONSE_FORMAT,
+                                 prompt_version=template.label)
         usage_log_id = getattr(response.usage, "usage_log_id", None)
         return response.response_text
 
     try:
-        result = pr_analysis.analyze(document, model, ask)
+        result = pr_analysis.analyze(document, model, ask, template=template)
     except (Exception, SystemExit):
         logger.exception("PR analysis failed for document %s", doc_id)
         return _error("Model nie zwrócił wyniku, który można odczytać.", 502)
@@ -170,7 +243,7 @@ def run_analysis(doc_id: int):
         if current is None or not pr_analysis.is_public(current.document_type, current.is_private):
             session.rollback()
             return _error(private_message, 409)
-        return _store_result(session, doc_id, model, result, usage_log_id)
+        return _store_result(session, doc_id, model, result, usage_log_id, template.label)
     except Exception:
         session.rollback()
         logger.exception("Saving PR analysis failed for document %s", doc_id)

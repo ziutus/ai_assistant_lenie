@@ -380,7 +380,12 @@ Supported models:
 - **`text_transcript.py`** — Chapter/timestamp parsing, transcript splitting by chapters (for YouTube).
 
 - **`pr_analysis.py` / `pr_analysis_routes.py`** — on-demand public-document analysis with special-task models,
-  grounded quotes, Wikidata death-date checks, and review decisions preserved across reruns.
+  grounded quotes, Wikidata death-date checks, and review decisions preserved across reruns. The `pr_analysis`
+  prompt template edits the instructions. Code appends the technique codes, JSON example and source material,
+  supplies the structured schema, and validates quotes. Runs and their usage logs record the same prompt label
+  (migration `c6f3a8e1d902`). `GET /pr_analyses` uses current signals across runs, applies both filters to the
+  same signal, and reports filtered counts before pagination. Latest-run costs use the linked usage row.
+  `GET /llm_costs` reports `prompt_versions` grouped by operation, prompt version and currency with failed call counts.
 
 ### Website Processing (`website/`)
 

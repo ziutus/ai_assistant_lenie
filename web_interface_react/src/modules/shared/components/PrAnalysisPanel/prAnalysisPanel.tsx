@@ -63,7 +63,7 @@ function costText(cost: Cost | null | undefined): string {
 
 interface Result {
   latest_analysis: { id: number; model: string; created_at: string; reference_date: string;
-    reference_date_source: string; truncated: boolean; cost?: Cost | null } | null;
+    reference_date_source: string; truncated: boolean; prompt_version: string; cost?: Cost | null } | null;
   signals: Signal[];
 }
 
@@ -189,6 +189,7 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
         title={`Analiza działań PR (${signals.length - rejectedCount})`} style={{ marginTop: 12, marginBottom: 0 }}>
         <p>
           {new Date(latest.created_at).toLocaleString("pl-PL")} · {latest.model}
+          {latest.prompt_version && <> · Prompt: {latest.prompt_version}</>}
           <br />Data odniesienia: {latest.reference_date} ({referenceLabels[latest.reference_date_source]})
           <br />{costText(latest.cost)}
         </p>

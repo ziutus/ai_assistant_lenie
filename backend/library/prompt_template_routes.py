@@ -13,7 +13,7 @@ from unidecode import unidecode
 from library import prompt_templates
 from library.content_group_suggestion_service import active_topic_catalog, target_text
 from library.db.engine import get_scoped_session
-from library.db.models import ContentGroup, ContentGroupSuggestionRun, FeedItem, FeedItemGroupMembership
+from library.db.models import ContentGroup, ContentGroupSuggestionRun, Document, FeedItem, FeedItemGroupMembership
 
 bp = Blueprint("prompt_templates", __name__)
 
@@ -89,6 +89,26 @@ def preview_prompt_template():
     except prompt_templates.TemplateInvalid as exc:
         abort(400, str(exc))
     session = get_scoped_session()
+    if task == prompt_templates.TASK_PR_ANALYSIS:
+        from library import pr_analysis
+        from library.entity_text import document_ner_text
+
+        document_id = body.get("document_id")
+        if document_id is None:
+            variables = prompt_templates._samples(task)[0]
+        else:
+            if type(document_id) is not int or not 1 <= document_id <= 2**31 - 1:
+                abort(400, "Podaj prawidłowy numer dokumentu.")
+            doc = session.get(Document, document_id)
+            if doc is None:
+                abort(404, "Nie znaleziono dokumentu.")
+            if not pr_analysis.is_public(doc.document_type, doc.is_private):
+                abort(409, "Podgląd analizy działań PR jest dostępny dla dokumentów publicznych.")
+            text = document_ner_text(doc)
+            if not text[:pr_analysis.MAX_TEXT_CHARS].strip():
+                abort(409, "Dokument nie ma tekstu do analizy.")
+            variables = {"title": doc.title or "", "text": text}
+        return jsonify(system=None, user=pr_analysis.render_prompt(user_template, **variables), document_id=document_id)
     if task == prompt_templates.TASK_GEOPOLITICS:
         from library.geopolitics_detect import preview_variables
 

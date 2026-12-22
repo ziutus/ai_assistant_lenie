@@ -834,7 +834,8 @@ reaching for `--apply`.
 
 Read-only: finds two versions of who is responsible for one act, communication techniques (closed list, verbatim
 quotes) and, by code from Wikidata P570, a blamed person who was already dead on the publication date. Sends the
-text of public documents to the chosen model (`--model`, repeatable); no database writes, no usage records.
+text of public documents to the chosen model (`--model`, repeatable) using the built-in PR instructions;
+no database writes, no usage records.
 Input: document ids (`GET /website_get`, `LENIE_API_KEY`) or `--file` with a saved document JSON.
 Tried on 2026-12-22 on six articles: `openrouter/anthropic/claude-sonnet-5.5` gave usable results;
 `Bielik-11B-v3.2-Instruct` repeated conflicts and tagged explicit denials as `no_denial`. No labelled set yet.

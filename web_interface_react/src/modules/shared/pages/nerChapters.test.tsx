@@ -1146,7 +1146,7 @@ it("shows all PR signal kinds, keeps rejected signals behind a toggle, and recor
     details: { who: "Rzecznik", explanation: "Zmienia temat." }, status: "proposed" };
   mockApi({ "/document/42/pr_analysis": {
     latest_analysis: { id: 8, model: "Sonnet", created_at: "2026-12-22T11:00:00Z",
-      reference_date: "2026-12-21", reference_date_source: "ingested_at" },
+      reference_date: "2026-12-21", reference_date_source: "ingested_at", prompt_version: "pr_analysis-v3" },
     signals: [
       { id: 1, analysis_id: 8, kind: "version_conflict", status: "confirmed",
         details: { act: "Zmiana decyzji", versions: [
@@ -1162,6 +1162,7 @@ it("shows all PR signal kinds, keeps rejected signals behind a toggle, and recor
   vi.mocked(axios.patch).mockResolvedValue({ data: { signal: { ...technique, status: "rejected" } } });
   await open();
   const result = within(await screen.findByRole("region", { name: "Wyniki analizy działań PR" }));
+  expect(result.getByText(/Sonnet · Prompt: pr_analysis-v3/)).toBeTruthy();
   expect(result.getByText("Cytat pierwszej wersji")).toBeTruthy();
   expect(result.getByText("Cytat drugiej wersji")).toBeTruthy();
   expect(result.getByText("Zmiana ramy")).toBeTruthy();

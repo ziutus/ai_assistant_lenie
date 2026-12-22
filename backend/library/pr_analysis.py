@@ -12,12 +12,14 @@ from functools import cache
 
 import requests
 
+from library import prompt_templates
 from library.wikidata_client import API_URL, search_persons
 
 logger = logging.getLogger(__name__)
 
 PUBLIC_TYPES = {"webpage", "link", "youtube", "movie"}
 STATUSES = ("proposed", "confirmed", "rejected")
+KINDS = ("version_conflict", "technique", "absent_actor")
 MAX_TEXT_CHARS = 30_000
 TECHNIQUES = {
     "no_denial": "odpowiedź nie zaprzecza zarzutowi, tylko dodaje inne okoliczności",
@@ -28,19 +30,7 @@ TECHNIQUES = {
     "agentless_wording": "sformułowanie bez sprawcy (np. 'podjęto decyzję', 'doszło do')",
 }
 
-PROMPT = """Przeanalizuj artykuł i znajdź sytuacje, w których TEN SAM czyn ma dwie różne wersje co do tego,
-kto go zainicjował albo za niego odpowiada, oraz techniki komunikacyjne w odpowiedziach stron, których sprawa dotyczy.
-
-Zasady:
-- Używaj wyłącznie tekstu artykułu. Nie dopowiadaj faktów z własnej wiedzy.
-- Każdy quote to dosłowny, ciągły fragment artykułu.
-- Jeśli nie ma dwóch wersji, zwróć pustą listę conflicts. Zwykłe przytoczenie dwóch opinii o sprawie to nie konflikt.
-- response_to_other: "denies" TYLKO gdy ta wersja wprost zaprzecza drugiej ("to nieprawda", "nie żądała");
-  "confirms" gdy ją potwierdza; "does_not_address" w każdym innym przypadku. Samo wskazanie innego sprawcy
-  to NIE jest zaprzeczenie.
-- Po znalezieniu konfliktu sprawdź każdą odpowiedź strony, której dotyczy zarzut, pod kątem no_denial i reframing.
-- actor_person: imię i nazwisko (z numerem władcy, np. "Harald V"), jeśli sprawcą jest konkretna osoba, inaczej null.
-- speaker_interest: czyich interesów broni podający wersję (np. rzecznik oskarżonej), albo null.
+_PROMPT_TAIL = '''
 
 Kody technik:
 {techniques}
@@ -53,7 +43,7 @@ Zwróć wyłącznie JSON:
 
 Tytuł: {title}
 Tekst:
-{text}"""
+{text}'''
 
 
 def _object(properties: dict) -> dict:
@@ -75,6 +65,15 @@ RESPONSE_FORMAT = {
     "type": "json_schema",
     "json_schema": {"name": "version_conflicts", "strict": True, "schema": SCHEMA},
 }
+
+
+def render_prompt(instructions: str, *, title: str, text: str) -> str:
+    text = text[:MAX_TEXT_CHARS]
+    return prompt_templates.render(instructions, title=title, text=text) + _PROMPT_TAIL.format(
+        techniques="\n".join(f"- {code}: {label}" for code, label in TECHNIQUES.items()),
+        title=title,
+        text=text,
+    )
 
 
 def _compact(value: str) -> str:
@@ -201,15 +200,17 @@ def is_public(document_type: str, is_private: bool) -> bool:
     return document_type in PUBLIC_TYPES and not is_private
 
 
-def analyze(document: dict, model: str, ask, lookup=wikidata_lookup) -> dict:
+def analyze(document: dict, model: str, ask, lookup=wikidata_lookup, *,
+            template: prompt_templates.ResolvedTemplate | None = None) -> dict:
     if not is_public(document.get("document_type"), document.get("is_private", False)):
         raise ValueError("document is not public")
     full_text = document.get("text_md") or document.get("text") or ""
     text = full_text[:MAX_TEXT_CHARS]
     if not text.strip():
         raise ValueError("document has no text")
-    prompt = PROMPT.format(techniques="\n".join(f"- {code}: {label}" for code, label in TECHNIQUES.items()),
-                           title=document.get("title") or "", text=text)
+    if template is None:
+        template = prompt_templates.builtin(prompt_templates.TASK_PR_ANALYSIS, prompt_templates.PR_VARIANT)
+    prompt = render_prompt(template.user, title=document.get("title") or "", text=text)
     result = parse_answer(ask(prompt, model), text)
     date, date_field = reference_date(document)
     result["absent_actor"] = absent_actor_signals(result["conflicts"], date, lookup)

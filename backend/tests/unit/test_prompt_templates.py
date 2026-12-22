@@ -13,7 +13,7 @@ pytest.importorskip("jinja2")
 from flask import Flask, g
 
 from library import content_group_suggestion_service as svc, prompt_template_routes as routes, prompt_templates as pt
-from library.db.models import ContentGroupSuggestionRun, FeedItem, Job, PromptTemplate
+from library.db.models import ContentGroupSuggestionRun, Document, FeedItem, Job, PromptTemplate
 
 TASK = pt.TASK_CONTENT_GROUPS
 CATALOG = [{"id": 1, "name": "AI"}]
@@ -248,6 +248,38 @@ def test_preview_renders_without_calling_a_model(client):
     assert response.json["user"].startswith('K=[{"id": 1, "name": "AI"}] M=TYTUŁ: Przykładowy tytuł')
     assert response.json["system"] == "S"
     assert client.post("/prompt_templates/preview", json={"variant": "feed_item", "user_template": "{{ x }}"}).status_code == 400
+
+
+def test_pr_preview_keeps_the_fixed_suffix_and_supports_sample_and_document(client):
+    task = {"task": pt.TASK_PR_ANALYSIS, "variant": pt.PR_VARIANT, "user_template": "Instrukcja: {{ title }}."}
+    session = routes.get_scoped_session()
+    session.get.return_value = Document(id=42, title="Próba", document_type="webpage", is_private=False,
+                                        text_md="Pierwszy tekst. " + "x" * 30_000 + "OBCIĘTE")
+    response = client.post("/prompt_templates/preview", json=task)
+    assert response.status_code == 200 and response.json["document_id"] is None
+    assert response.json["user"].startswith("Instrukcja: Przykładowy artykuł.")
+    session.get.assert_not_called()
+
+    response = client.post("/prompt_templates/preview", json={**task, "document_id": 42})
+    assert response.status_code == 200 and response.json["document_id"] == 42
+    assert response.json["system"] is None
+    assert response.json["user"].startswith("Instrukcja: Próba.\n\nKody technik:")
+    assert "Zwróć wyłącznie JSON:" in response.json["user"]
+    assert "Tytuł: Próba\nTekst:\nPierwszy tekst." in response.json["user"]
+    assert "OBCIĘTE" not in response.json["user"]
+
+    session.get.return_value.is_private = True
+    assert client.post("/prompt_templates/preview", json={**task, "document_id": 42}).status_code == 409
+
+
+@pytest.mark.parametrize("changes", [
+    {"system_template": "Other instructions"},
+    {"user_template": "{% if false %}{{ techniques }}{% endif %}"},
+    {"user_template": "{{ catalog }}"},
+])
+def test_pr_template_rejects_system_text_and_variables_outside_the_closed_set(client, changes):
+    draft = {"task": pt.TASK_PR_ANALYSIS, "variant": pt.PR_VARIANT, "user_template": "Instructions", **changes}
+    assert client.post("/prompt_templates", json=draft).status_code == 400
 
 
 def test_activate_unknown_template_is_404(client, monkeypatch):

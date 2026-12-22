@@ -1979,6 +1979,7 @@ class DocumentPrAnalysis(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
     model: Mapped[str] = mapped_column(String(120))
+    prompt_version: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     reference_date: Mapped[datetime.date] = mapped_column(Date)
     reference_date_source: Mapped[str] = mapped_column(String(20))
@@ -3495,6 +3496,7 @@ class LlmUsageLog(Base):
         ForeignKey("document_analysis_runs.id", ondelete="SET NULL"),
     )
     operation: Mapped[str] = mapped_column(String(50), nullable=False)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     endpoint: Mapped[str | None] = mapped_column(String(200))
