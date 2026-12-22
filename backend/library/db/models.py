@@ -1302,13 +1302,35 @@ def _prune_chunk_tag_prompt_versions(_mapper, _connection, row: Document) -> Non
     if not inspect(row).attrs.tags.history.has_changes():
         return
     versions = dict(row.chunk_prompt_versions or {})
-    if "tags" not in versions:
-        return
     tags = {tag.strip() for tag in (row.tags or "").split(",")}
-    remaining = {tag: labels for tag, labels in versions.pop("tags").items() if tag in tags}
-    if remaining:
-        versions["tags"] = remaining
-    row.chunk_prompt_versions = versions or None
+    for key in ("tags", "tagging"):
+        remaining = {tag: labels for tag, labels in versions.pop(key, {}).items() if tag in tags}
+        if remaining:
+            versions[key] = remaining
+    if versions != (row.chunk_prompt_versions or {}):
+        row.chunk_prompt_versions = versions or None
+
+
+_DOCUMENT_OUTPUT_PROMPTS = {
+    "byline": "author_extraction",
+    "byline_method": "author_extraction",
+    "published_on": "publication_date_extraction",
+    "published_on_method": "publication_date_extraction",
+    "text_extracted": "article_extraction",
+}
+
+
+def _clear_document_output_prompt(row, value, old_value, attribute) -> None:
+    if value != old_value:
+        key = _DOCUMENT_OUTPUT_PROMPTS[attribute.key]
+        versions = dict(row.chunk_prompt_versions or {})
+        if key in versions:
+            del versions[key]
+            row.chunk_prompt_versions = versions or None
+
+
+for _field in _DOCUMENT_OUTPUT_PROMPTS:
+    event.listen(getattr(Document, _field), "set", _clear_document_output_prompt, active_history=True)
 
 
 @event.listens_for(Document, "before_update")
@@ -1605,6 +1627,7 @@ class TranscriptCorrectionApplication(Base):
     replacement_text: Mapped[str] = mapped_column(Text, nullable=False)
     chapter_position: Mapped[int] = mapped_column(nullable=False, server_default=sa_text("0"))
     occurrences: Mapped[int] = mapped_column(nullable=False, server_default=sa_text("1"))
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     applied_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
 
@@ -1631,6 +1654,7 @@ class TranscriptSpellcheckMemory(Base):
     original: Mapped[str] = mapped_column(Text, nullable=False)
     replacement: Mapped[str | None] = mapped_column(Text)
     replacement_key: Mapped[str] = mapped_column(Text, nullable=False, server_default=sa_text("''"))
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     decision: Mapped[str] = mapped_column(String(10), nullable=False)
     document_ids: Mapped[list] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"), nullable=False, server_default=sa_text("'[]'"),
@@ -5380,6 +5404,7 @@ class CountryDetectionRun(Base):
     llm_response: Mapped[str | None] = mapped_column(Text)
     llm_usage_log_id: Mapped[int | None] = mapped_column(BigInteger)
     llm_error: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     tags_before: Mapped[str | None] = mapped_column(Text)
     tags_added: Mapped[list] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, server_default=func.now())
@@ -5397,6 +5422,7 @@ class CountryTagDecision(Base):
     country_name: Mapped[str] = mapped_column(String(100))
     mention_count: Mapped[int] = mapped_column(Integer)
     decision: Mapped[str] = mapped_column(String(30))
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     snippets: Mapped[list | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, server_default=func.now())
 

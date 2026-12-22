@@ -361,17 +361,20 @@ if __name__ == '__main__':
 
                 if llm_fallback_enabled:
                     from library.article_extractor import process_article_with_llm_fallback
+                    provenance = {}
                     llm_result = process_article_with_llm_fallback(
                         markdown_text=markdown_text,
                         document_id=document_id,
                         cache_dir=cache_dir,
                         url=doc.url,
                         model=llm_fallback_model,
+                        provenance=provenance,
                     )
                     if llm_result:
                         extracted_text = llm_result
                         found_rules = True
                         regexp_rules_file = "LLM_FALLBACK"
+                        metadata["prompt_versions"] = provenance
                         logger.info(f"LLM fallback succeeded for document {document_id}")
                     else:
                         logger.error(f"LLM fallback also failed for document {document_id}")

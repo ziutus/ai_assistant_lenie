@@ -6,7 +6,10 @@ type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "
   | "timeline_event_extraction" | "time_period_classification" | "tone_classification" | "tone_span_detection"
   | "combined_chapter_analysis" | "control_question_selection"
   | "chunk_combined_analysis" | "chunk_rewrite" | "chunk_summary" | "chunk_semantic_analysis"
-  | "article_chunk_analysis" | "topic_grouping" | "document_synthesis" | "transcript_paragraphization" | "transcript_chapter_suggestion" | "outline_boundaries";
+  | "article_chunk_analysis" | "topic_grouping" | "document_synthesis" | "transcript_paragraphization" | "transcript_chapter_suggestion" | "outline_boundaries"
+  | "transcript_spellcheck" | "transcript_spellcheck_reanalysis" | "speaker_extraction" | "author_extraction"
+  | "publication_date_extraction" | "article_extraction" | "thematic_tagging" | "country_tagging" | "place_relevance"
+  | "infrastructure_relevance";
 type Template = {
   id: number; variant: Variant; version: number; label: string; system_template: string | null; user_template: string;
   note: string | null; is_active: boolean; created_at: string | null;
@@ -38,6 +41,16 @@ const VARIANT_LABELS: Record<Variant, string> = {
   transcript_paragraphization: "Podział na akapity",
   transcript_chapter_suggestion: "Propozycje rozdziałów",
   outline_boundaries: "Granice tematów konspektu",
+  transcript_spellcheck: "Błędy transkrypcji (pierwsza analiza)",
+  transcript_spellcheck_reanalysis: "Błędy transkrypcji (ponowna analiza)",
+  speaker_extraction: "Rozpoznawanie rozmówców",
+  author_extraction: "Rozpoznawanie autorów",
+  publication_date_extraction: "Rozpoznawanie daty publikacji",
+  article_extraction: "Ekstrakcja artykułu ze strony",
+  thematic_tagging: "Tagi tematyczne",
+  country_tagging: "Tagi krajów (lista otwarta)",
+  place_relevance: "Ocena istotności miejsc",
+  infrastructure_relevance: "Weryfikacja krajów z gazetteera",
 };
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
 const TASK_OF: Record<Variant, string> = {
@@ -58,6 +71,16 @@ const TASK_OF: Record<Variant, string> = {
   transcript_paragraphization: "transcript_paragraphization",
   transcript_chapter_suggestion: "transcript_chapter_suggestion",
   outline_boundaries: "outline_boundaries",
+  transcript_spellcheck: "transcript_spellcheck",
+  transcript_spellcheck_reanalysis: "transcript_spellcheck_reanalysis",
+  speaker_extraction: "speaker_extraction",
+  author_extraction: "author_extraction",
+  publication_date_extraction: "publication_date_extraction",
+  article_extraction: "article_extraction",
+  thematic_tagging: "thematic_tagging",
+  country_tagging: "country_tagging",
+  place_relevance: "place_relevance",
+  infrastructure_relevance: "infrastructure_relevance",
 };
 const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
 const CHAPTER_VARIANTS: readonly Variant[] = [
@@ -67,9 +90,15 @@ const CHAPTER_VARIANTS: readonly Variant[] = [
 const TRANSCRIPT_VARIANTS: readonly Variant[] = [
   "chunk_combined_analysis", "chunk_rewrite", "chunk_summary", "chunk_semantic_analysis",
 ];
-const DOCUMENT_VARIANTS: readonly Variant[] = ["article_chunk_analysis", "topic_grouping", "document_synthesis"];
+const DOCUMENT_VARIANTS: readonly Variant[] = [
+  "article_chunk_analysis", "topic_grouping", "document_synthesis", "speaker_extraction", "author_extraction",
+  "publication_date_extraction", "thematic_tagging", "country_tagging", "place_relevance", "infrastructure_relevance",
+];
 const SEGMENTATION_VARIANTS: readonly Variant[] = [
   "transcript_paragraphization", "transcript_chapter_suggestion", "outline_boundaries",
+];
+const DOCUMENT_SYSTEM_VARIANTS: readonly Variant[] = [
+  ...SEGMENTATION_VARIANTS, "transcript_spellcheck", "transcript_spellcheck_reanalysis", "article_extraction",
 ];
 const DAY_OPTIONS = [{ value: 30, label: "30 dni" }, { value: 90, label: "90 dni" }, { value: 365, label: "rok" }, { value: 0, label: "całość" }];
 const TIMEOUT_MS = 20_000;
@@ -110,12 +139,12 @@ export default function PromptTemplates() {
   const isChapterAnalysis = CHAPTER_VARIANTS.includes(variant);
   const isTranscript = TRANSCRIPT_VARIANTS.includes(variant);
   const isCombinedTranscript = variant === "chunk_combined_analysis";
-  const isSegmentation = SEGMENTATION_VARIANTS.includes(variant);
-  const isDocumentAnalysis = DOCUMENT_VARIANTS.includes(variant) || isSegmentation;
+  const documentSystemPrompt = DOCUMENT_SYSTEM_VARIANTS.includes(variant);
+  const isDocumentAnalysis = DOCUMENT_VARIANTS.includes(variant) || documentSystemPrompt;
   const syntheticPreview = isSearchQuery || isSearchAnswer || isSearchTerms || isChapterAnalysis || isTranscript || isDocumentAnalysis;
-  const hasSystemPrompt = isCombinedTranscript || isSegmentation
+  const hasSystemPrompt = isCombinedTranscript || documentSystemPrompt
     || !(isPrAnalysis || isSearchTerms || isChapterAnalysis || isTranscript || isDocumentAnalysis);
-  const requiresSystemPrompt = isSearchQuery || isSearchAnswer || isCombinedTranscript || isSegmentation;
+  const requiresSystemPrompt = isSearchQuery || isSearchAnswer || isCombinedTranscript || documentSystemPrompt;
   const documentPreview = isGeopolitics || isPrAnalysis;
   const showComparison = task === "content_group_suggestion";
   const headers = React.useMemo(() => ({ "x-api-key": apiKey || "", "Content-Type": "application/json" }), [apiKey]);

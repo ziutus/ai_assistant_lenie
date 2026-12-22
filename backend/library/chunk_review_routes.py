@@ -46,6 +46,7 @@ from library.db.models import (
     Document, DocumentEmbedding,
 )
 from library.default_models import DEFAULT_LLM_MODEL
+from library.document_prompt_provenance import set_output_version, set_speaker_version
 
 logger = logging.getLogger(__name__)
 
@@ -1373,6 +1374,7 @@ def extract_document_author(doc_id: int):
 
     names = [] if context_text else extract_article_authors(doc.text_raw, doc.url or "")
     method = "html" if names else "llm"
+    provenance = {}
     if not names:
         source_text = (context_text or _document_head_tail(doc)).strip()[:12000]
         if not source_text:
@@ -1381,7 +1383,7 @@ def extract_document_author(doc_id: int):
             from library.chunk_llm_analysis import extract_author_info
             from library.document_analysis_service import DEFAULT_ANALYSIS_MODEL
 
-            names = extract_author_info(source_text, DEFAULT_ANALYSIS_MODEL)
+            names = extract_author_info(source_text, DEFAULT_ANALYSIS_MODEL, provenance=provenance)
             method = "llm"
         except Exception:
             logger.exception("document author extraction failed for %d", doc_id)
@@ -1389,7 +1391,8 @@ def extract_document_author(doc_id: int):
 
     if not names:
         return jsonify({"status": "success", "byline": None, "byline_method": None})
-    author_persons = set_document_authors(session, doc, names, method=method)
+    author_persons = set_document_authors(session, doc, names, method=method,
+                                         prompt_version=provenance.get("author_extraction"))
     biography = None
     if biography_text and len(names) == 1:
         from library.author_biography import process_author_biography
@@ -1427,6 +1430,7 @@ def extract_document_publication_date(doc_id: int):
         doc.ingested_at,
     )
     date_str = relative_date.isoformat() if relative_date else None
+    provenance = {}
     method = "relative" if relative_date else "html"
     if not date_str and not context_text:
         date_str = extract_article_publication_date(doc.text_raw, doc.url or "")
@@ -1440,7 +1444,7 @@ def extract_document_publication_date(doc_id: int):
             from library.chunk_llm_analysis import extract_publication_date_info
             from library.document_analysis_service import DEFAULT_ANALYSIS_MODEL
 
-            date_str = extract_publication_date_info(source_text, DEFAULT_ANALYSIS_MODEL)
+            date_str = extract_publication_date_info(source_text, DEFAULT_ANALYSIS_MODEL, provenance=provenance)
             method = "llm"
         except Exception:
             logger.exception("document publication-date extraction failed for %d", doc_id)
@@ -1462,6 +1466,7 @@ def extract_document_publication_date(doc_id: int):
             "message": f"Rozpoznana wartość nie jest poprawną datą: {date_str}",
         })
     doc.published_on_method = method
+    set_output_version(doc, "publication_date_extraction", provenance.get("publication_date_extraction"))
     session.commit()
     return jsonify({
         "status": "success", "published_on": doc.published_on.isoformat(),
@@ -3932,12 +3937,14 @@ def extract_speakers(run_id: int):
 
     try:
         from library.chunk_llm_analysis import extract_speaker_info
-        speakers = extract_speaker_info(intro_text, run.model)
+        provenance = {}
+        speakers = extract_speaker_info(intro_text, run.model, provenance=provenance)
     except Exception:
         logger.exception("extract_speaker_info failed for run %d", run_id)
         return jsonify({"status": "error", "message": "LLM call failed"}), 500
 
     run.speakers = speakers
+    set_speaker_version(run, provenance.get("speaker_extraction"))
     try:
         session.commit()
     except Exception:
@@ -3976,6 +3983,7 @@ def set_monologue_speaker(run_id: int):
         }), 400
 
     run.speakers = speakers
+    set_speaker_version(run, None)
     try:
         session.commit()
     except Exception:
@@ -4046,7 +4054,8 @@ def extract_author(run_id: int):
 
     try:
         from library.chunk_llm_analysis import extract_author_info
-        author_names = extract_author_info(source_text, run.model)
+        provenance = {}
+        author_names = extract_author_info(source_text, run.model, provenance=provenance)
     except Exception:
         logger.exception("extract_author_info failed for run %d", run_id)
         return jsonify({"status": "error", "message": "LLM call failed"}), 500
@@ -4058,7 +4067,8 @@ def extract_author(run_id: int):
     if doc is None:
         abort(404, f"Document {run.document_id} not found")
     from library.author_service import set_document_authors
-    author_persons = set_document_authors(session, doc, author_names, method="llm")
+    author_persons = set_document_authors(session, doc, author_names, method="llm",
+                                         prompt_version=provenance.get("author_extraction"))
 
     # The byline was just discovered by this manual action, so — same as the
     # 11b2 automatic fallback in document_analysis_service.create_run() —
@@ -4145,7 +4155,8 @@ def extract_publication_date(run_id: int):
 
     try:
         from library.chunk_llm_analysis import extract_publication_date_info
-        date_str = extract_publication_date_info(source_text, run.model)
+        provenance = {}
+        date_str = extract_publication_date_info(source_text, run.model, provenance=provenance)
     except Exception:
         logger.exception("extract_publication_date_info failed for run %d", run_id)
         return jsonify({"status": "error", "message": "LLM call failed"}), 500
@@ -4164,6 +4175,7 @@ def extract_publication_date(run_id: int):
         abort(404, f"Document {run.document_id} not found")
     doc.published_on = parsed_date
     doc.published_on_method = "llm"
+    set_output_version(doc, "publication_date_extraction", provenance.get("publication_date_extraction"))
     try:
         session.commit()
     except Exception:
@@ -4206,6 +4218,7 @@ def set_published_on(doc_id: int):
             return jsonify({"status": "error", "message": f"Invalid date {date_str!r}, expected YYYY-MM-DD"}), 400
         doc.published_on_method = "manual"
 
+    set_output_version(doc, "publication_date_extraction", None)
     try:
         session.commit()
     except Exception:

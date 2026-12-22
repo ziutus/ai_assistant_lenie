@@ -96,7 +96,11 @@ def preview_prompt_template():
     if task in prompt_templates.DOCUMENT_ANALYSIS_TASKS:
         draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),
                                                   system_template, user_template)
-        rendered = prompt_templates.render_document_analysis_prompt(task, draft, **prompt_templates._samples(task)[0])
+        samples = prompt_templates._samples(task)
+        sample_index = body.get("sample_index", 0)
+        if type(sample_index) is not int or not 0 <= sample_index < len(samples):
+            abort(400, "Nieznana próbka podglądu.")
+        rendered = prompt_templates.render_document_analysis_prompt(task, draft, **samples[sample_index])
         return jsonify(system=rendered.system, user=rendered.user)
     if task in prompt_templates.TRANSCRIPT_TASKS:
         draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),

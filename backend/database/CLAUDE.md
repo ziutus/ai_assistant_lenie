@@ -12,6 +12,11 @@ To re-initialize the database, delete the named volume (`lenie-ai-db-data-3`) an
 
 PostgreSQL 18 with the **pgvector** extension for vector similarity search.
 
+Revision `f61dc2073a8b` adds nullable prompt labels to the country detection audit, its per-country
+decisions, transcript spellcheck memory and transcript correction applications. It also initializes
+the database-local signing key for spellcheck proposal provenance. Document and analysis-run results
+reuse the existing JSON prompt-version columns.
+
 ### Table: `public.organization_relations`
 
 Company-only KRS shareholder evidence with dates, source and check time; nullable person FK is reserved. Migration `d91f7a6b203e` (parent `c82e6f904ab1`) uses dated/undated unique indexes per organization/role/source/subject, manual subject links with rejection, owner CASCADE and subject SET NULL.

@@ -6,6 +6,8 @@ domyślnie Bielik.
 
 import datetime
 import re
+
+from library import prompt_templates
 from library.default_models import DEFAULT_LLM_MODEL
 
 DEFAULT_TAGGING_MODEL = DEFAULT_LLM_MODEL
@@ -27,23 +29,21 @@ def _tagging_model() -> str:
     return load_config().get("TAGGING_MODEL") or DEFAULT_TAGGING_MODEL
 
 
-def tag_article_with_llm(text: str, title: str) -> list[str]:
+def tag_article_with_llm(text: str, title: str, *, provenance: dict | None = None) -> list[str]:
     """Klasyfikuj artykuł według kategorii tematycznych. Zwraca listę tagów."""
     from library.ai import ai_ask
 
     tags_list = ", ".join(THEMATIC_TAGS)
-    prompt = (
-        f"Przeczytaj poniższy artykuł i wybierz kategorie tematyczne, które są w nim WYRAŹNIE omawiane.\n\n"
-        f"Dostępne kategorie: {tags_list}\n\n"
-        f"Zwróć TYLKO listę wybranych kategorii oddzielonych przecinkami, bez żadnych wyjaśnień.\n"
-        f"Jeśli żadna kategoria nie pasuje, zwróć pustą odpowiedź.\n\n"
-        f"TYTUŁ: {title}\n\nTREŚĆ:\n{text[:3000]}"
+    prompt = prompt_templates.resolve_document_analysis_prompt(
+        "thematic_tagging", categories=tags_list, title=title, text=text[:3000],
     )
     try:
-        response = ai_ask(prompt, model=_tagging_model(), temperature=0.0, max_token_count=100,
-                          operation="thematic_tagging")
+        response = ai_ask(prompt.user, model=_tagging_model(), temperature=0.0, max_token_count=100,
+                          operation="thematic_tagging", prompt_version=prompt.label)
         raw = response.response_text.strip().lower()
         found = [t.strip() for t in raw.split(",") if t.strip() in THEMATIC_TAGS]
+        if provenance is not None:
+            provenance["thematic_tagging"] = prompt.label
         return found
     except Exception as e:
         print(f"  OSTRZEŻENIE: klasyfikacja tematyczna nie powiodła się: {e}")
@@ -54,16 +54,12 @@ def extract_countries_with_llm(text: str, title: str) -> list[str]:
     """Wyciągnij nazwy krajów z artykułu. Zwraca listę tagów w formacie 'kraj-nazwa'."""
     from library.ai import ai_ask
 
-    prompt = (
-        f"Przeczytaj poniższy artykuł i wymień kraje, które są w nim WYRAŹNIE omawiane.\n\n"
-        f"Zwróć TYLKO listę nazw krajów oddzielonych przecinkami, małymi literami, po polsku, bez wyjaśnień.\n"
-        f"Nazwy wielowyrazowe zapisuj z myślnikiem (np. korea-polnocna, arabia-saudyjska).\n"
-        f"Jeśli żaden kraj nie jest wyraźnie omawiany, zwróć pustą odpowiedź.\n\n"
-        f"TYTUŁ: {title}\n\nTREŚĆ:\n{text[:3000]}"
+    prompt = prompt_templates.resolve_document_analysis_prompt(
+        "country_tagging", title=title, text=text[:3000],
     )
     try:
-        response = ai_ask(prompt, model=_tagging_model(), temperature=0.0, max_token_count=150,
-                          operation="country_tagging")
+        response = ai_ask(prompt.user, model=_tagging_model(), temperature=0.0, max_token_count=150,
+                          operation="country_tagging", prompt_version=prompt.label)
         raw = response.response_text.strip().lower()
         if not raw:
             return []
@@ -100,7 +96,7 @@ def _mention_snippets(text: str, mention: str, window: int = 200, max_snippets: 
     return "\n[...]\n".join(snippets)
 
 
-def confirm_places_with_llm(text: str, title: str, candidate_names: list[str]) -> list[str]:
+def confirm_places_with_llm(text: str, title: str, candidate_names: list[str], *, provenance: dict | None = None) -> list[str]:
     """Z listy zweryfikowanych geokoderem miejsc wybierz te WYRAŹNIE omawiane w artykule.
 
     Ten sam wzorzec co extract_countries_hybrid: LLM dostaje zamkniętą listę
@@ -123,17 +119,12 @@ def confirm_places_with_llm(text: str, title: str, candidate_names: list[str]) -
     context = "\n\n".join(snippet_parts) if snippet_parts else text[:3000]
 
     names = ", ".join(candidate_names)
-    prompt = (
-        f"Poniżej są fragmenty artykułu wokół wzmianek miejsc-kandydatów. Wybierz TYLKO te miejsca,\n"
-        f"które są WYRAŹNIE omawiane (nie tylko przelotnie wspomniane).\n\n"
-        f"Kandydaci: {names}\n\n"
-        f"Zwróć TYLKO wybrane nazwy dokładnie tak, jak podano na liście kandydatów, oddzielone przecinkami.\n"
-        f"Jeśli żaden z kandydatów nie jest wyraźnie omawiany, zwróć pustą odpowiedź.\n\n"
-        f"TYTUŁ: {title}\n\nFRAGMENTY:\n{context[:6000]}"
+    prompt = prompt_templates.resolve_document_analysis_prompt(
+        "place_relevance", candidates=names, title=title, text=context[:6000],
     )
     try:
-        response = ai_ask(prompt, model=_tagging_model(), temperature=0.0, max_token_count=150,
-                          operation="place_relevance")
+        response = ai_ask(prompt.user, model=_tagging_model(), temperature=0.0, max_token_count=150,
+                          operation="place_relevance", prompt_version=prompt.label)
         raw = response.response_text.strip()
         if not raw:
             return []
@@ -143,6 +134,8 @@ def confirm_places_with_llm(text: str, title: str, candidate_names: list[str]) -
             name = by_lower.get(item.strip().lower())
             if name and name not in result:
                 result.append(name)
+        if provenance is not None:
+            provenance["place_relevance"] = prompt.label
         return result
     except Exception as e:
         print(f"  OSTRZEŻENIE: potwierdzenie miejsc nie powiodło się: {e}")
@@ -314,21 +307,15 @@ def _extract_countries_from_gazetteer(text: str, title: str, audit: dict | None 
     later_block = "".join(
         f"\n- {name}: " + " … ".join(snippets) for name, snippets in later.items()
     )
-    later_section = f"\n\nFRAGMENTY Z DALSZEJ CZĘŚCI TEKSTU:{later_block}" if later_block else ""
-    prompt = (
-        f"Przeczytaj poniższy artykuł. Z listy krajów-kandydatów wybierz TYLKO te, które są w nim\n"
-        f"WYRAŹNIE omawiane (nie tylko przelotnie wspomniane).\n\n"
-        f"Kandydaci: {candidate_names}\n\n"
-        f"Zwróć TYLKO wybrane nazwy dokładnie tak, jak podano na liście kandydatów, oddzielone przecinkami.\n"
-        f"Jeśli żaden z kandydatów nie jest wyraźnie omawiany, zwróć pustą odpowiedź.\n\n"
-        f"TYTUŁ: {title}\n\nTREŚĆ:\n{text[:_COUNTRY_EXCERPT_CHARS]}{later_section}"
+    prompt = prompt_templates.resolve_document_analysis_prompt(
+        "infrastructure_relevance", candidates=candidate_names, title=title, text=text[:_COUNTRY_EXCERPT_CHARS], later=later_block,
     )
     try:
         model = model if model is not None else _tagging_model()
         if audit is not None:
-            audit["llm"].update(model=model, prompt=prompt, called=True)
-        response = ai_ask(prompt, model=model, temperature=0.0, max_token_count=150,
-                          operation="infrastructure_relevance")
+            audit["llm"].update(model=model, prompt=prompt.user, called=True, prompt_version=prompt.label)
+        response = ai_ask(prompt.user, model=model, temperature=0.0, max_token_count=150,
+                          operation="infrastructure_relevance", prompt_version=prompt.label)
         if audit is not None:
             audit["llm"].update(response=response.response_text,
                                 usage_log_id=getattr(getattr(response, "usage", None), "usage_log_id", None))
@@ -341,12 +328,14 @@ def _extract_countries_from_gazetteer(text: str, title: str, audit: dict | None 
         if audit is not None:
             for decision in audit["decisions"]:
                 if decision["decision"] != "auto_threshold":
-                    decision["decision"] = "llm_confirmed" if f"kraj-{decision['slug']}" in result else "llm_rejected"
+                    confirmed = f"kraj-{decision['slug']}" in result
+                    decision.update(decision="llm_confirmed" if confirmed else "llm_rejected",
+                                    llm_confirmed=confirmed, prompt_version=prompt.label)
         return result
     except Exception as e:
         print(f"  OSTRZEŻENIE: potwierdzenie krajów nie powiodło się: {e}")
         if audit is not None:
-            audit["llm"].update(prompt=prompt, error=str(e))
+            audit["llm"].update(prompt=prompt.user, error=str(e))
             for decision in audit["decisions"]:
                 if decision["decision"] != "auto_threshold":
                     decision["decision"] = "llm_error"

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from library.article_pipeline import extract_article
 from library.article_cleaner import clean_article_text
 from library.db.models import Document, Job
+from library.document_prompt_provenance import set_output_version
 from library.job_queue import enqueue, heartbeat
 from library.lenie_markdown import md_remove_markdown
 from library.storage import ObjectStorage
@@ -125,12 +126,14 @@ class DocumentProcessingService:
             (scratch / f"{document_id}.html").write_bytes(self.storage.get_bytes(html_key))
 
         self._progress(job, "html_to_markdown", document_id)
+        provenance = {}
         markdown_text, article = extract_article(
             document,
             str(scratch),
             verbose=False,
             operation="document_prepare",
             storage=self.storage,
+            provenance=provenance,
         )
         if not markdown_text:
             raise RuntimeError("HTML to Markdown conversion failed")
@@ -156,6 +159,7 @@ class DocumentProcessingService:
             }
 
         document.text_extracted = article
+        set_output_version(document, "article_extraction", provenance.get("article_extraction"))
         document.text_md = cleaned["text"]
         # Same derivation as an editor save: views such as the NER chapter
         # review read the plain text.
