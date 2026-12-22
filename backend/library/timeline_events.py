@@ -10,6 +10,7 @@ import dateparser
 from sqlalchemy import delete, or_, select
 from unidecode import unidecode
 
+from library import prompt_templates
 from library.ai import ai_ask
 from library.config_loader import load_config
 from library.db.models import DocumentEvent, NerTemporalCandidate
@@ -557,37 +558,6 @@ def split_timeline_fragments(text: str, max_chars: int = MAX_FRAGMENT_CHARS) -> 
     return fragments
 
 
-# A publication is a source of information, not an event of the world: "w 2015 roku opublikowano badanie X"
-# says when a study appeared, while the events it describes (and their dates) are what the timeline needs.
-# Studies and books are recorded as information sources (`information_provenance`) instead.
-PUBLICATION_RULE = """Każdemu obiektowi nadaj "type": "event" (wydarzenie ze świata) albo "source" (źródło informacji).
-Ukazanie się badania, artykułu naukowego, pracy naukowej, książki lub analizy to "source", a nie wydarzenie. Przykład:
-"w 2015 roku opublikowano badanie o masowych strzelaninach" -> "type": "source" (w "description" podaj autorów i/lub
-tytuł badania), a wydarzenia, które badanie opisuje, o ile tekst podaje ich daty, to osobne obiekty "type": "event".
-Wynik badania ("badanie wykazało, że...") bez daty zdarzenia też jest "source". Raport, ustawę lub dokument oznacz jako
-"event" tylko wtedy, gdy jego opublikowanie samo wywołało skutki opisane w tekście (np. dymisję, protesty). Dla "source"
-data jest opcjonalna."""
-
-# A date that only dates the thing something is compared to ("załamanie na wzór kryzysu 2008 roku") is not the date
-# of the event described: without this rule the model took it as such, because it was the only date in the sentence.
-COMPARISON_RULE = """Data z porównania ("na wzór kryzysu 2008 roku", "jak w 1938 roku", "niczym w 1989") należy do
-przywołanego wydarzenia, a nie do opisywanego: nie przypisuj jej do opisywanego wydarzenia. Jeśli opisywane wydarzenie
-nie ma w tekście własnej daty, pomiń je."""
-
-# Doc 11351 ("Senat pozbawił Sarę Duterte urzędu ... drogę do prezydentury w wyborach w 2028 roku"): the only date in the
-# sentence was the year of the elections the decision closes off, so the verdict landed in 2028, after the publication.
-FUTURE_TARGET_RULE = """Data przyszłego celu, planu lub skutku ("zamknął drogę do wyborów w 2028 roku", "zakaz
-obowiązuje do 2030 roku", "plan na 2035 rok") nie jest datą opisanego zdarzenia: zdarzenie już się stało albo trwa, a ta
-data mówi tylko, czego dotyczy. Nie przypisuj jej do tego zdarzenia. Jeśli tekst nie podaje innej daty zdarzenia,
-pomiń je. Zapowiedź lub prognozę wprost ("w 2030 roku Chiny zaatakują") zapisz jak zwykle, z jej datą."""
-
-# Doc 11355 ("W grudniu 2012 r. ... Miesiąc później ..."): the second event is dated only against the first one. The
-# model names the date it counts from, and the code does the arithmetic (``resolve_offset_date``).
-RELATIVE_DATE_RULE = """Data liczona od innej daty z tekstu ("miesiąc później", "dwa lata wcześniej", "trzy dni później")
-też jest datą wydarzenia: w "date_text" zostaw to wyrażenie ("Miesiąc później"), a w "relative_to" przepisz dosłownie z
-fragmentu datę, od której się je liczy (np. "grudniu 2012 r."). Nie przeliczaj jej sam. Przy datach podanych wprost
-"relative_to" to pusty tekst. Jeśli nie wiadomo, od której daty liczyć, pomiń wydarzenie."""
-
 # The same check in code, narrow on purpose: comparison phrases that lead to the date, and a bare "jak" only when the
 # date closes the clause - "po tym jak w 2014 roku Rosja zajęła Krym" and "jak w 2014 roku, kiedy ..." are events.
 _COMPARISON_BEFORE_DATE_RE = re.compile(
@@ -640,16 +610,6 @@ def is_publication_statement(description: str) -> bool:
     return bool(_PUBLICATION_STATEMENT_RE.search(" ".join((description or "").split())))
 
 
-# Optional mode for a model that knows history (a frontier model): the text often only NAMES a historical event as an
-# analogy ("Monachium 38", "kongres westfalski") and gives no usable date, so the year comes from the model. The
-# description and the quote still come from the text, and the proposal says that the year is the model's.
-KNOWLEDGE_RULE = """Tryb z wiedzą historyczną: wydarzenie historyczne przywołane w tekście z nazwy, także jako analogia
-lub porównanie (np. "Monachium 38", "Jałta 45", "kongres westfalski"), jest wydarzeniem do wyodrębnienia, nawet gdy tekst nie
-podaje pełnej daty. W "date_text" zostaw zapis z tekstu. Gdy tekst nie podaje roku wprost (jest sama nazwa wydarzenia albo
-skrót typu "38"), a wiesz, o które wydarzenie historyczne chodzi, wpisz jego rok w polu "year" jako liczbę czterocyfrową.
-Gdy rok da się odczytać z tekstu, "year" ma być null. Nie zgaduj: jeśli nie masz pewności, które to wydarzenie i kiedy się
-odbyło, pomiń je. Pola "description" i "quote" opisują to, co mówi tekst; wiedza służy tylko do ustalenia roku."""
-
 YEAR_FROM_REFERENCE_NOTE = " (rok ustalony z daty publikacji dokumentu, nie podany w tekście)"
 DATE_FROM_REFERENCE_NOTE = " (data ustalona z daty publikacji dokumentu, nie podana w tekście)"
 # A document without ``published_on`` falls back to the day it was ingested (``event_reference_date``); the note must
@@ -677,60 +637,20 @@ def _knowledge_date(candidate: dict) -> dict | None:
     return _date_result("year", year, datetime.date(year, 1, 1), datetime.date(year, 12, 31))
 
 
-def _timeline_prompt(
+def prompt_variables(
     fragment: str,
     temporal_hints: list[dict] | None = None,
     reference_date: datetime.date | None = None,
     knowledge: bool = False,
     reference_source: str = REFERENCE_PUBLISHED,
-) -> str:
-    hints = ""
-    if temporal_hints:
-        listing = "\n".join(
-            f'- {hint["entity_type"]}: "{hint["raw_text"]}"'
-            for hint in temporal_hints
-        )
-        hints = f"""
-NER wykrył w tym fragmencie następujące kandydatury dat/godzin:
-{listing}
-Traktuj je wyłącznie jako wskazówki do sprawdzenia. Nie każda wzmianka musi
-opisywać wydarzenie i NER może się mylić.
-"""
-    reference = (
-        f"\nDatą odniesienia jest {'data dodania dokumentu do bazy (brak daty publikacji)' if reference_source == REFERENCE_INGESTED else 'data publikacji dokumentu'}: {reference_date.isoformat()}. "
-        "Użyj jej tylko do interpretacji zapisów bez roku; zachowaj oryginalny zapis w date_text.\n"
-        if reference_date else ""
-    )
-    outside_knowledge = (
-        "Poza ustalaniem roku według reguły wiedzy historycznej poniżej nie dodawaj wiedzy zewnętrznej."
-        if knowledge else "Nie dodawaj wiedzy zewnętrznej ani nie zgaduj dat."
-    )
-    knowledge_block = f"\n\n{KNOWLEDGE_RULE}" if knowledge else ""
-    year_field = '"year": 1938 lub null, ' if knowledge else ""
-    return f"""Przeanalizuj poniższy fragment dokumentu i wyodrębnij wyłącznie wydarzenia opisywane w tekście,
-którym tekst przypisuje datę albo okres. {outside_knowledge}
-
-{PUBLICATION_RULE}
-
-{COMPARISON_RULE}
-
-{FUTURE_TARGET_RULE}
-
-{RELATIVE_DATE_RULE}{knowledge_block}
-{hints}
-{reference}
-
-Zwróć WYŁĄCZNIE poprawny JSON: listę obiektów:
-[
-  {{"type": "event lub source", "date_text": "oryginalny zapis daty z tekstu", "description": "jedno rzeczowe zdanie",
-    "relative_to": "data, od której liczy się date_text, albo pusty tekst", {year_field}"quote": "dokładny krótki cytat z fragmentu, maksymalnie około 200 znaków"}}
-]
-
-Pole quote musi być dosłownym cytatem obecnym w przekazanym fragmencie. Jeśli nie ma wydarzeń, zwróć [].
-
-FRAGMENT:
-{fragment}
-"""
+) -> dict:
+    return {
+        "fragment": fragment,
+        "temporal_hints": temporal_hints or [],
+        "reference_date": reference_date.isoformat() if reference_date else "",
+        "reference_source": reference_source if reference_date else "",
+        "knowledge": knowledge,
+    }
 
 
 def extract_fragment_events(
@@ -743,22 +663,32 @@ def extract_fragment_events(
     reference_date: datetime.date | None = None,
     knowledge: bool = False,
     reference_source: str = REFERENCE_PUBLISHED,
+    template: prompt_templates.ResolvedTemplate | None = None,
 ) -> tuple[list[dict], dict]:
     """Make one LLM call and retain only grounded events with normalizable dates.
 
     ``knowledge`` lets the model supply the year of a historical event the text only names (see ``KNOWLEDGE_RULE``).
     """
+    task = prompt_templates.TASK_TIMELINE_EVENTS
+    variables = prompt_variables(fragment, temporal_hints, reference_date, knowledge, reference_source)
+    prompt = prompt_templates.render_with_fallback(
+        task, task, template or prompt_templates.load_active_prompt(task, task),
+        lambda selected: prompt_templates.render_chapter_prompt(selected, **variables),
+    )
     response = ai_ask(
-        _timeline_prompt(fragment, temporal_hints, reference_date, knowledge, reference_source),
+        prompt.user,
         model=model, temperature=0.1, max_token_count=4000,
-        operation="timeline_event_extraction",
+        operation=task,
         document_id=document_id,
+        prompt_version=prompt.label,
     )
     candidates, invalid_json = _parse_events_response(response.response_text)
     events, report = validate_fragment_events(
         candidates, fragment, chapter_position, reference_date=reference_date, knowledge=knowledge,
         reference_source=reference_source,
     )
+    for item in events + report["sources"]:
+        item["prompt_version"] = prompt.label
     return events, {
         **report,
         "invalid_json": int(invalid_json),
@@ -927,6 +857,8 @@ def extract_document_events(
     chapter_reports: list[dict] = []
     reference_date = event_reference_date(doc)
     reference_source = event_reference_source(doc)
+    task = prompt_templates.TASK_TIMELINE_EVENTS
+    template = prompt_templates.load_active_prompt(task, task)
     for chapter in _chapters_for_document(doc, chapter_position, editor_numbering=editor_numbering):
         chapter_events: list[dict] = []
         fragment_reports: list[dict] = []
@@ -935,7 +867,7 @@ def extract_document_events(
             extracted, report = extract_fragment_events(
                 fragment, chapter["position"], selected_model, document_id=getattr(doc, "id", None),
                 temporal_hints=temporal_hints, reference_date=reference_date, knowledge=knowledge,
-                reference_source=reference_source,
+                reference_source=reference_source, template=template,
             )
             chapter_events.extend(extracted)
             publication_sources.extend(report.get("sources", []))

@@ -89,6 +89,17 @@ payload capture disabled. Search terms pass capped text and the document title t
 user message. Document analysis and on-demand generation both save the terms with their prompt
 label. A changed value submitted through the document editor clears the label.
 
+`timeline_event_extraction` and `time_period_classification` have editable user messages
+and synthetic previews. Standalone runs load one template in a separate read session and
+record the rendered prompt label in LLM usage and on events, cited publication links and
+periods. All fragments merged into one chapter's periods use the same rendered version.
+An event correction or a changed source value clears the corresponding label. Approval,
+dismissal and review flags preserve it. Timeline extraction reads the document's publication
+date as a reference and stores cited publications as information-source links.
+`combined_chapter_analysis` uses the shared built-in timeline and period wording until its
+own migration in batch 5. Its existing geopolitics template still applies. Combined event,
+period and publication rows have a NULL prompt version.
+
 **Managing topics.** `PATCH /content_groups/<id>` renames (409 on a duplicate active name
 or an archived topic), `DELETE` archives only an unused topic (409 + counts otherwise), and
 `POST /content_groups/<id>/merge` (`{target_id}`, `content_group_service.merge_groups()`) is the

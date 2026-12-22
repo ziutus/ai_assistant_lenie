@@ -15,6 +15,7 @@ from library.geopolitics_service import GeopoliticsError  # noqa: E402
 def _entry():
     return DocumentEvent(
         id=7, date_text="2014 roku", description="opis", date_precision="year", sort_year=2014,
+        prompt_version="timeline_event_extraction-v3",
         event_date=datetime.date(2014, 1, 1), event_date_end=datetime.date(2014, 12, 31),
     )
 
@@ -35,12 +36,19 @@ def test_mark_and_unmark_with_a_comment():
     assert row.review_requested_at is None and row.review_comment is None
 
 
+def test_resolving_a_request_without_changing_produced_values_keeps_provenance():
+    row = _entry()
+    review.apply_fix(_session(row), 7, {"description": row.description, "resolved": True})
+    assert row.prompt_version == "timeline_event_extraction-v3"
+
+
 def test_fix_extends_the_range_and_closes_the_request():
     row = _entry()
     row.review_requested_at = datetime.datetime(2026, 12, 19)
 
     review.apply_fix(_session(row), 7, {"date_text": "od 2014 roku", "event_date_end": "2026-12-16", "resolved": True})
 
+    assert row.prompt_version is None
     assert row.event_date_end == datetime.date(2026, 12, 16)
     assert row.date_text == "od 2014 roku" and row.review_requested_at is None
 

@@ -2,7 +2,8 @@ import React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 
-type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "search_query_parse" | "search_answer" | "search_terms_generation";
+type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "search_query_parse" | "search_answer" | "search_terms_generation"
+  | "timeline_event_extraction" | "time_period_classification";
 type Template = {
   id: number; variant: Variant; version: number; label: string; system_template: string | null; user_template: string;
   note: string | null; is_active: boolean; created_at: string | null;
@@ -20,12 +21,14 @@ const VARIANT_LABELS: Record<Variant, string> = {
   feed_item: "Kuracja feedów", document: "Dokumenty (Tematy)", event_extraction: "Geopolityka (wydarzenia)",
   pr_analysis: "Analiza działań PR", search_query_parse: "Interpretacja zapytań",
   search_answer: "Odpowiedź ze źródeł", search_terms_generation: "Frazy wyszukiwania",
+  timeline_event_extraction: "Wydarzenia na osi czasu", time_period_classification: "Okresy historyczne",
 };
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
 const TASK_OF: Record<Variant, string> = {
   feed_item: "content_group_suggestion", document: "content_group_suggestion", event_extraction: "geopolitics_events",
   pr_analysis: "pr_analysis", search_query_parse: "search_query_parse",
   search_answer: "search_answer", search_terms_generation: "search_terms_generation",
+  timeline_event_extraction: "timeline_event_extraction", time_period_classification: "time_period_classification",
 };
 const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
 const DAY_OPTIONS = [{ value: 30, label: "30 dni" }, { value: 90, label: "90 dni" }, { value: 365, label: "rok" }, { value: 0, label: "całość" }];
@@ -63,8 +66,9 @@ export default function PromptTemplates() {
   const isSearchQuery = variant === "search_query_parse";
   const isSearchAnswer = variant === "search_answer";
   const isSearchTerms = variant === "search_terms_generation";
-  const syntheticPreview = isSearchQuery || isSearchAnswer || isSearchTerms;
-  const hasSystemPrompt = !isPrAnalysis && !isSearchTerms;
+  const isChapterAnalysis = variant === "timeline_event_extraction" || variant === "time_period_classification";
+  const syntheticPreview = isSearchQuery || isSearchAnswer || isSearchTerms || isChapterAnalysis;
+  const hasSystemPrompt = !isPrAnalysis && !isSearchTerms && !isChapterAnalysis;
   const requiresSystemPrompt = isSearchQuery || isSearchAnswer;
   const documentPreview = isGeopolitics || isPrAnalysis;
   const showComparison = task === "content_group_suggestion";
@@ -221,6 +225,8 @@ export default function PromptTemplates() {
           ? <p>W odpowiedzi kod sprawdza listę <code>paragraphs</code> i odsyłacze <code>source_ids</code> do wybranych źródeł.</p>
           : isSearchTerms
           ? <p>Podaj modelowi format listy fraz oddzielonych przecinkami. Aplikacja zapisuje do sześciu fraz.</p>
+          : isChapterAnalysis
+          ? <p>Ten prompt działa przy osobnym uruchomieniu analizy. „Uruchom wszystkie analizy” korzysta z wbudowanych instrukcji.</p>
           : isPrAnalysis
           ? <p>Tytuł, tekst, kody technik i format odpowiedzi są dołączane automatycznie. Cytaty są sprawdzane względem tekstu dokumentu.</p>
           : <p>{showComparison && <>Dla modeli bez trybu strukturalnego schemat JSON trafia do <code>schema</code>; dla pozostałych <code>schema</code> jest pusty, a schemat idzie osobno jako <code>response_format</code>. </>}

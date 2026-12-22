@@ -17,7 +17,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from library import document_event_sources as des
 from library import geopolitics_service as svc
-from library import timeline_events
+from library import prompt_templates, timeline_events
 from library import world_events_routes as we_routes
 from library import world_events_service as world
 from library.db.engine import Base
@@ -45,6 +45,7 @@ class StubDocument(_StubBase):
     __tablename__ = "stub_documents"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(100), default="t")
+    text: Mapped[str | None] = mapped_column(Text)
     text_md: Mapped[str | None] = mapped_column(Text)
 
 
@@ -103,7 +104,10 @@ def test_events_that_merely_mention_a_publication_are_kept(text):
 
 
 def test_prompt_asks_the_model_to_type_every_entry_and_to_mark_publications_as_sources():
-    prompt = timeline_events._timeline_prompt("Fragment tekstu.")
+    task = prompt_templates.TASK_TIMELINE_EVENTS
+    prompt = prompt_templates.render(
+        prompt_templates.builtin(task, task).user, **timeline_events.prompt_variables("Fragment tekstu."),
+    )
 
     assert '"type": "source"' in prompt and '"type": "event"' in prompt
     assert "opublikowano badanie" in prompt
