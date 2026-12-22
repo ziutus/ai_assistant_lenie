@@ -18,8 +18,12 @@ export const KIND_COLORS: Record<HighlightKind, string> = {
   ethnicGroup: "#fbcfe8",
 };
 
-/** Whitespace-collapsed, trimmed, lower-cased: quotes and sentences are compared in this form. */
-const squash = (value: string) => value.replace(/\s+/g, " ").trim().toLowerCase();
+/**
+ * Whitespace-collapsed, trimmed, lower-cased: quotes and sentences are compared in this form. The import's `[linkN]` /
+ * `[imgN]` markers (and the space before them) are dropped on both sides, because a model quotes "Epstein przyjechał"
+ * where the text reads "Epstein [link3] przyjechał" (the backend ignores them the same way, `_quote_is_grounded`).
+ */
+const squash = (value: string) => value.replace(/\s*\[(?:link|img)\d+\]/gi, "").replace(/\s+/g, " ").trim().toLowerCase();
 
 /**
  * The sentences (array indexes) a quoted passage touches. A dated-event proposal carries a verbatim `anchor_quote`;

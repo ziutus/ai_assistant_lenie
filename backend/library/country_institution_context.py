@@ -1,4 +1,4 @@
-"""Contextual country resolution for otherwise unresolved named state institutions."""
+"""Contextual country resolution for otherwise unresolved state institutions."""
 
 import json
 import logging
@@ -14,6 +14,8 @@ CONTEXT_WINDOW = 500
 UNKNOWN = "uncertain"
 _SYSTEM = """Ustal, do którego państwa należy każda oznaczona [[...]] instytucja państwowa.
 Rozstrzygaj każdą wzmiankę osobno na podstawie jej kontekstu i tytułu rozdziału.
+Dla rzeczownika pospolitego (named: false) wybierz państwo tylko wtedy, gdy kontekst zdania
+lub sąsiednich zdań jednoznacznie wskazuje, że wzmianka dotyczy instytucji tego państwa.
 Lista państw to kandydaci występujący w rozdziale. Sama obecność państwa, nawet jedynego
 kandydata, nie wystarcza do przypisania. Uwzględnij związki z urzędnikami, miastami,
 działaniami i właściwością prawną. Wybierz uncertain, jeśli nie ma wystarczających dowodów
@@ -73,7 +75,8 @@ def classify_institution_countries(section, mentions, *, document_id=None):
         start, end = mention["head"]
         body = section.body
         context = body[max(0, start - CONTEXT_WINDOW):start] + "[[" + body[start:end] + "]]" + body[end:end + CONTEXT_WINDOW]
-        candidates.append({"number": number, "institution": mention["institution"].canonical,
+        institution = mention["institution"]
+        candidates.append({"number": number, "institution": institution.canonical, "named": institution.named,
                            "context": " ".join(context.split())})
 
     def verify(batch):
