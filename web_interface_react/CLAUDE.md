@@ -83,6 +83,10 @@ entries by their stored excerpt, using chapter NER for older organization source
 review display review actions in reading mode. When testing the chapter view, verify a named speaker and an
 organization under the same heading and check which actions each review status exposes.
 
+The same panel lists, computed from the chapter text and never stored, "Anonimowe źródła" (`utils/anonymousSources.ts`)
+and "Bez rozliczenia" (`utils/unaccountable.ts`: time limitation, immunity, pardon or amnesty, discontinued case,
+destroyed records — closed rules, negations skipped; it never states guilt).
+
 ### Analyses of a chapter and of the whole document (`/ner/:id`)
 
 - Always exclude actions that use expensive paid models from **Uruchom wszystkie analizy** and say so in the action's

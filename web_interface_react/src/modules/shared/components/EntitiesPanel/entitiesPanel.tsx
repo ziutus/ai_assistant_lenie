@@ -155,6 +155,7 @@ export interface EntityItem {
   information_source_domain?: string | null;
   information_source_description?: string | null;
   // How the text attributes the source: anonymous / official / leaked_document / unspecified (null = not evaluated).
+  source_role?: string | null;
   source_attribution?: string | null;
   source_attribution_counts?: AttributionCounts;
   source_attribution_method?: string | null;
@@ -449,7 +450,10 @@ export const EntityChips = ({
             )}
             {(() => {
               const badge = item.information_source_id != null
-                ? attributionBadge(item.source_attribution, item.source_attribution_counts, item.source_attribution_method)
+                ? attributionBadge(
+                    item.source_attribution, item.source_attribution_counts, item.source_attribution_method,
+                    item.source_role,
+                  )
                 : null;
               return badge && (
                 <span title={badge.title} data-testid="source-attribution"

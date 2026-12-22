@@ -23,6 +23,13 @@ describe("attributionBadge", () => {
     expect(attributionBadge("leaked_document", { leaked_document: 2 }, "llm")?.title).toContain("ocena modelu");
   });
 
+  it("marks original reporting whose basis the text does not disclose", () => {
+    expect(attributionBadge("unspecified", {}, "rule", "original_reporting")?.text)
+      .toBe("🔎 ustalenia własne, podstawa nieujawniona");
+    expect(attributionBadge("anonymous", { anonymous: 1 }, "rule", "original_reporting")?.text).toBe("🕵 anonimowe");
+    expect(attributionBadge("unspecified", {}, "rule", "cited")).toBeNull();
+  });
+
   it("labels the values for the edit form", () => {
     expect(attributionLabel("anonymous")).toBe("anonimowe");
     expect(attributionLabel("unspecified")).toBe("nie ustalono");

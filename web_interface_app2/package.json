@@ -11,7 +11,7 @@
     "react-bootstrap": "^2.10.7",
     "react-dom": "^18.3.1",
     "react-redux": "^9.2.0",
-    "react-router-dom": "^7.18.3",
+    "react-router-dom": "^7.18.7",
     "sass": "^1.97.3"
   },
   "devDependencies": {
@@ -20,7 +20,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "prettier": "^3.8.1",
     "typescript": "^5.7.3",
-    "vite": "^6.4.5"
+    "vite": "^6.4.6"
   },
   "scripts": {
     "dev": "vite",
