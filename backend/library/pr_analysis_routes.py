@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 
 from library import ai, app_settings, llm_model_registry, pr_analysis
 from library.db.engine import get_scoped_session
-from library.db.models import Document, DocumentPrAnalysis, DocumentPrSignal
+from library.db.models import Document, DocumentPrAnalysis, DocumentPrSignal, LlmUsageLog
 from library.entity_text import document_ner_text
 from library.llm_usage.context import document_usage_context
 
@@ -61,6 +61,19 @@ def _serialize(row) -> dict:
     return data
 
 
+def _serialize_analysis(session, analysis) -> dict:
+    """The analysis row plus what its model call cost, read from the usage log it points at (null when unknown)."""
+    usage = session.get(LlmUsageLog, analysis.usage_log_id) if analysis.usage_log_id is not None else None
+    cost = None
+    if usage is not None:
+        cost = {
+            "amount": None if usage.cost_amount is None else str(usage.cost_amount),
+            "currency": usage.cost_currency, "status": usage.cost_status,
+            "prompt_tokens": usage.prompt_tokens, "completion_tokens": usage.completion_tokens,
+        }
+    return {**_serialize(analysis), "cost": cost}
+
+
 def _signals(session, doc_id: int):
     return session.scalars(
         select(DocumentPrSignal).where(DocumentPrSignal.document_id == doc_id).order_by(DocumentPrSignal.id),
@@ -75,7 +88,7 @@ def get_analysis(doc_id: int):
     latest = session.scalar(select(DocumentPrAnalysis).where(
         DocumentPrAnalysis.document_id == doc_id,
     ).order_by(DocumentPrAnalysis.id.desc()).limit(1))
-    return jsonify(latest_analysis=_serialize(latest) if latest is not None else None,
+    return jsonify(latest_analysis=_serialize_analysis(session, latest) if latest is not None else None,
                    signals=[_serialize(row) for row in _signals(session, doc_id)])
 
 
@@ -97,7 +110,7 @@ def _store_result(session, doc_id, model, result, usage_log_id):
             session.add(DocumentPrSignal(analysis_id=analysis.id, document_id=doc_id, **fields))
             seen.add(key)
     session.flush()
-    response = jsonify(latest_analysis=_serialize(analysis), signals=[_serialize(s) for s in _signals(session, doc_id)])
+    response = jsonify(latest_analysis=_serialize_analysis(session, analysis), signals=[_serialize(s) for s in _signals(session, doc_id)])
     session.commit()
     return response
 

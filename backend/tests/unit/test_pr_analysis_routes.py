@@ -1,4 +1,5 @@
 import datetime
+import decimal
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -9,7 +10,7 @@ from sqlalchemy.dialects import postgresql
 
 from library import llm_model_registry as registry
 from library import pr_analysis_routes as routes
-from library.db.models import Document, DocumentPrAnalysis, DocumentPrSignal
+from library.db.models import Document, DocumentPrAnalysis, DocumentPrSignal, LlmUsageLog
 from library.llm_model_store import ModelEntry
 from library.llm_usage.context import current_usage_context
 
@@ -153,3 +154,16 @@ def test_special_model_allowlist_requires_structured_outputs(monkeypatch):
     for model in ("ordinary", "special-unstructured", "openrouter/other/unstructured"):
         assert not registry.is_selectable(model, routes.TASK)
         assert registry.is_selectable(model, "chapter_analysis")
+
+
+def test_response_carries_the_cost_of_the_model_call(client, setup):
+    doc, session, _, _ = setup
+    usage = LlmUsageLog(cost_amount=decimal.Decimal("0.0125"), cost_currency="USD", cost_status="reported",
+                        prompt_tokens=2000, completion_tokens=900)
+    rows = {(Document, doc.id): doc, (LlmUsageLog, 7): usage}
+    session.get.side_effect = lambda cls, key, **kw: rows.get((cls, key))
+
+    cost = client.post(URL, json={"model": MODEL}).get_json()["latest_analysis"]["cost"]
+
+    assert cost == {"amount": "0.0125", "currency": "USD", "status": "reported",
+                    "prompt_tokens": 2000, "completion_tokens": 900}

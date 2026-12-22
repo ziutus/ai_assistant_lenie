@@ -840,6 +840,8 @@ const NerChapters = () => {
   // An article without `##` headings is one section: the chapter list, scope switch and chapter links say nothing then.
   const headless = sections.length === 1 && sections[0].position === 0;
   const chaptered = !headless && !noText;
+  const prEnabled = Boolean(doc && doc.loadedFor === id && !doc.is_private && !noText &&
+    ["webpage", "link", "youtube", "movie"].includes(doc.document_type ?? ""));
   // With a filter active only content chapters that still have matching entities stay listed;
   // without one every chapter is shown, skipped (ad/noise/source) chapters included.
   const loadingEntities = entityData === null && !entityError;
@@ -1018,11 +1020,8 @@ const NerChapters = () => {
               })}
               onAdded={(message) => { setSelectionMenu(null); setAddedMessage(message); setPanelKey((current) => current + 1); setVersion((current) => current + 1); }} />
           )}
-          <PrAnalysisPanel key={base} apiUrl={apiUrl} apiKey={apiKey} docId={id}
-            enabled={Boolean(id && doc && doc.loadedFor === id && !doc.is_private && !noText && sections.length &&
-              ["webpage", "link", "youtube", "movie"].includes(doc.document_type ?? ""))}
-            disabled={analysing}>
-          {(prAction, prResults) => <EntitiesPanel
+          <PrAnalysisPanel key={id} apiUrl={apiUrl} apiKey={apiKey} docId={id} enabled={prEnabled} disabled={analysing}>
+          {(prAction, prPicker, prResults) => <EntitiesPanel
             docId={id}
             hideCountriesRow={chapterMode}
             headerExtra={chaptered ? scopeSwitch : null}
@@ -1042,7 +1041,7 @@ const NerChapters = () => {
               </button>
               ),
               last: prAction,
-              status: <><DocumentAnalysisStatus analyses={analyses} />{prResults}</>,
+              status: <><DocumentAnalysisStatus analyses={analyses} />{prPicker}</>,
             }}
             refreshKey={panelKey}
             onShowInText={showInText}
@@ -1197,6 +1196,8 @@ const NerChapters = () => {
                               <ToneSpansPanel docId={id} currentChapter={section.position} compact={false}
                                 spans={toneSpans} onSpansChange={setToneSpans}
                                 onToneChanged={() => setToneVersion((current) => current + 1)} />
+                              {/* Results of a whole-document analysis, shown once: in the first content chapter's column. */}
+                              {section.position === visible.find((item) => item.type === "TEMAT")?.section.position && prResults}
                             </div>
                           )}
                           {(countries.length > 0 || groups.length > 0) && (

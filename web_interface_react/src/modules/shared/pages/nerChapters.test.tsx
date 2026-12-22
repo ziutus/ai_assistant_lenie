@@ -1106,34 +1106,36 @@ it("does nothing when the whole-document analysis is not confirmed", async () =>
   expect(axios.post).not.toHaveBeenCalled();
 });
 
-it("confirms the selected special model before posting PR analysis and shows an empty run", async () => {
+it("asks for the model only after the PR button is clicked and posts on the explicit run button", async () => {
   const model = "openrouter/anthropic/claude-sonnet-5.5";
   mockApi({ "/pr_analysis/model": {
     default_model: model, models: [{ id: model, label: "Claude Sonnet 5.5", currency: "USD",
       input_price_per_million: "3", output_price_per_million: "15" }],
   } });
-  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
-  vi.stubGlobal("confirm", confirm);
   vi.mocked(axios.post).mockResolvedValue({ data: {
     latest_analysis: { id: 2, model, created_at: "2026-12-22T11:00:00Z", reference_date: "2026-12-21",
-      reference_date_source: "published_on", truncated: true },
+      reference_date_source: "published_on", truncated: true,
+      cost: { amount: "0.0125", currency: "USD", status: "estimated", prompt_tokens: 2000, completion_tokens: 900 } },
     signals: [],
   } });
   await open();
   const header = within(screen.getByRole("group", { name: "Akcje dla całego dokumentu" }));
   const button = header.getByRole("button", { name: "💰 Analiza działań PR" });
-  expect(header.getByText("Drogi model do zadań specjalnych. Nie jest uruchamiany przez „Uruchom wszystkie analizy”."))
-    .toBeTruthy();
-  expect(header.getByText(/\$3 \/ \$15 za 1 mln tok\./)).toBeTruthy();
+  expect(button.getAttribute("title"))
+    .toBe("Drogi model do zadań specjalnych. Nie jest uruchamiany przez „Uruchom wszystkie analizy”.");
+  expect(screen.queryByRole("button", { name: "Uruchom płatną analizę" })).toBeNull();
   await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(button);
-  expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Claude Sonnet 5.5"));
+  const run = screen.getByRole("button", { name: "Uruchom płatną analizę" });
+  await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.getByText(/\$3 \/ \$15 za 1 mln tok\./)).toBeTruthy();
   expect(axios.post).not.toHaveBeenCalled();
-  fireEvent.click(button);
+  fireEvent.click(run);
   expect(axios.post).toHaveBeenCalledWith("/document/42/pr_analysis", { model }, { headers: { "x-api-key": "test-key" } });
   const result = within(await screen.findByRole("region", { name: "Wyniki analizy działań PR" }));
   expect(result.getByText(/nic nie znaleziono/)).toBeTruthy();
   expect(result.getByText("Tekst skrócono do 30 000 znaków.")).toBeTruthy();
+  expect(result.getByText(/Koszt: 0\.0125 USD \(szacunek\) · tokeny: 2000/)).toBeTruthy();
 });
 
 it("shows all PR signal kinds, keeps rejected signals behind a toggle, and records a decision", async () => {

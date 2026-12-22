@@ -44,9 +44,25 @@ type Signal = { id: number; analysis_id: number; quote: string; status: SignalSt
   } }
 );
 
+interface Cost {
+  amount: string | null;
+  currency: string | null;
+  status: string;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+}
+
+function costText(cost: Cost | null | undefined): string {
+  if (!cost || cost.amount === null) return "Koszt: nieznany";
+  const estimated = cost.status === "estimated" ? " (szacunek)" : "";
+  const tokens = cost.prompt_tokens === null ? ""
+    : ` · tokeny: ${cost.prompt_tokens} wejściowych, ${cost.completion_tokens ?? 0} wyjściowych`;
+  return `Koszt: ${Number(cost.amount).toFixed(4)} ${cost.currency ?? ""}${estimated}${tokens}`;
+}
+
 interface Result {
   latest_analysis: { id: number; model: string; created_at: string; reference_date: string;
-    reference_date_source: string; truncated: boolean } | null;
+    reference_date_source: string; truncated: boolean; cost?: Cost | null } | null;
   signals: Signal[];
 }
 
@@ -94,7 +110,8 @@ interface Props {
   docId: string | undefined;
   enabled: boolean;
   disabled?: boolean;
-  children: (action: React.ReactNode, results: React.ReactNode) => React.ReactNode;
+  /** The button belongs to the document's action row, the model choice under it, the results to the right column. */
+  children: (action: React.ReactNode, picker: React.ReactNode, results: React.ReactNode) => React.ReactNode;
 }
 
 export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabled, children }: Props) {
@@ -107,13 +124,13 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
   const [busy, setBusy] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
   const [showRejected, setShowRejected] = React.useState(false);
+  const [choosing, setChoosing] = React.useState(false);
   const descriptionId = React.useId();
 
   React.useEffect(() => {
     if (!enabled) return;
     let active = true;
     const startedAt = Date.now();
-    load();
     setLoaded(false);
     setError(null);
     axios.get<Result>(url, { headers })
@@ -123,11 +140,12 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
       })
       .finally(() => { if (active) setLoaded(true); });
     return () => { active = false; };
-  }, [enabled, headers, load, url]);
+  }, [enabled, headers, url]);
 
   const selected = modelState.models.find((model) => model.id === modelState.model && !isModelUnavailable(model));
   const run = async () => {
-    if (!selected || !window.confirm(`Uruchomić płatną analizę działań PR modelem ${selected.label}?`)) return;
+    if (!selected) return;
+    setChoosing(false);
     setBusy(true);
     setError(null);
     const startedAt = Date.now();
@@ -157,19 +175,6 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
     }
   };
 
-  if (!enabled) return <>{children(null, null)}</>;
-  const action = <div>
-    <button className="button" type="button" title={description} aria-describedby={descriptionId}
-      disabled={disabled || busy || !loaded || !selected || modelState.loading}
-      onClick={() => void run()}>
-      💰 Analiza działań PR
-    </button>
-    <ChapterModelPicker state={modelState} ariaLabel="Model do analizy działań PR"
-      disabled={busy} externalText="tekst dokumentu" />
-    <small id={descriptionId}>{description}</small>
-    {!modelState.loading && !modelState.error && !selected && <div>Brak dostępnego modelu.</div>}
-  </div>;
-
   const latest = result?.latest_analysis;
   const signals = result?.signals ?? [];
   const rejectedCount = signals.filter(({ status }) => status === "rejected").length;
@@ -182,6 +187,7 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
         <p>
           {new Date(latest.created_at).toLocaleString("pl-PL")} · {latest.model}
           <br />Data odniesienia: {latest.reference_date} ({referenceLabels[latest.reference_date_source]})
+          <br />{costText(latest.cost)}
         </p>
         {latest.truncated && <p>Tekst skrócono do 30 000 znaków.</p>}
         <p>To sygnały do sprawdzenia, a nie werdykt.</p>
@@ -207,5 +213,34 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
       </>}
     </section>
   );
-  return <>{children(action, results)}</>;
+  if (!enabled) return <>{children(null, null, null)}</>;
+  const action = (
+    <button type="button" title={description} aria-describedby={descriptionId} aria-expanded={choosing}
+      disabled={disabled || busy || !loaded}
+      onClick={() => { load(); setChoosing((current) => !current); }}
+      style={{
+        background: "#c2410c", color: "#fff", border: "1px solid #9a3412", borderRadius: 4, padding: "4px 10px",
+        fontWeight: 600, cursor: "pointer", opacity: disabled || busy || !loaded ? 0.6 : 1,
+      }}>
+      {busy && !choosing ? "⏳ Analiza działań PR…" : "💰 Analiza działań PR"}
+    </button>
+  );
+  const picker = (
+    <>
+      <span id={descriptionId} hidden>{description}</span>
+      {choosing && (
+        <div style={{ marginTop: 6, padding: 8, border: "1px solid #fdba74", borderRadius: 6, background: "#fff7ed" }}>
+          <small>{description}</small>
+          <ChapterModelPicker state={modelState} ariaLabel="Model do analizy działań PR" initiallyOpen
+            disabled={busy} externalText="tekst dokumentu" />
+          {!modelState.loading && !modelState.error && !selected && <div>Brak dostępnego modelu.</div>}
+          <button type="button" disabled={disabled || busy || !selected || modelState.loading} onClick={() => void run()}>
+            Uruchom płatną analizę
+          </button>{" "}
+          <button type="button" onClick={() => setChoosing(false)}>Anuluj</button>
+        </div>
+      )}
+    </>
+  );
+  return <>{children(action, picker, results)}</>;
 }

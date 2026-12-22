@@ -82,7 +82,8 @@ organization under the same heading and check which actions each review status e
 ### Analyses of a chapter and of the whole document (`/ner/:id`)
 
 - Always exclude actions that use expensive paid models from **Uruchom wszystkie analizy** and say so in the action's
-  description. **Analiza działań PR** is a whole-document action with a separate picker and explicit confirmation.
+  description. **Analiza działań PR** covers the whole document: its (orange) button is in the header action row, the model picker
+  appears under the row only after a click, and the results are in the right column of the first content chapter.
 
 `components/ChapterAnalyses` (`useChapterAnalyses`) runs events, tone, historical period and office detection from the
 chapter bar (one chapter) and from the entities panel's header row (every non-empty content
