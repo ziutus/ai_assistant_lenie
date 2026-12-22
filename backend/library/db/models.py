@@ -1846,6 +1846,7 @@ class DocumentEvent(Base):
     sort_year: Mapped[int | None] = mapped_column(Integer)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     anchor_quote: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     # Set when the reader dismissed the proposal ("not an event"): hidden from the list and kept so that a new
     # detection does not bring the same passage back.
     ignored_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
@@ -1890,6 +1891,7 @@ class DocumentTimePeriod(Base):
     subject_period_end_year: Mapped[int | None] = mapped_column(Integer)
     confidence: Mapped[str] = mapped_column(String(10), nullable=False, default="low", server_default="low")
     evidence: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -2716,6 +2718,7 @@ class DocumentInformationSource(Base):
     evidence_excerpt: Mapped[str | None] = mapped_column(Text)
     confidence: Mapped[int | None] = mapped_column(Integer)
     extraction_method: Mapped[str] = mapped_column(String(30), nullable=False)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     review_status: Mapped[str] = mapped_column(
         String(30), nullable=False, server_default="auto_accepted",
     )

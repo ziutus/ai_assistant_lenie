@@ -188,6 +188,7 @@ def save_detected_publications(session, document_id: int, items: list[dict]) -> 
             evidence_excerpt=normalize_text(item.get("anchor_quote") or "") or None,
             confidence=70,
             extraction_method=DETECTED_METHOD,
+            prompt_version=item.get("prompt_version"),
             review_status="needs_review",
         ))
         saved.append(name)

@@ -2424,6 +2424,7 @@ def _event_to_dict(row) -> dict:
         "ignored": getattr(row, "ignored_at", None) is not None,
         "review_requested": getattr(row, "review_requested_at", None) is not None,
         "review_comment": getattr(row, "review_comment", None),
+        "prompt_version": getattr(row, "prompt_version", None),
     }
 
 
@@ -2671,6 +2672,7 @@ def document_time_periods(doc_id: int):
                 "subject_period_end_year": row.subject_period_end_year,
                 "confidence": row.confidence,
                 "evidence": row.evidence,
+                "prompt_version": getattr(row, "prompt_version", None),
             }
             for row in rows
         ],

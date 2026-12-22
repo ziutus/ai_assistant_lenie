@@ -375,3 +375,32 @@ def test_search_answer_and_terms_reject_invalid_templates(client, task, changes)
     draft = {"task": task, "variant": task, "system_template": default.system, "user_template": default.user, **changes}
     for path in ("/prompt_templates", "/prompt_templates/preview"):
         assert client.post(path, json=draft).status_code == 400
+
+
+@pytest.mark.parametrize("task", pt.CHAPTER_TASKS)
+def test_chapter_prompt_editor_lists_and_previews_user_templates(client, task):
+    session = routes.get_scoped_session()
+    session.scalars.return_value.all.return_value = []
+    listing = client.get("/prompt_templates", query_string={"task": task})
+    assert listing.json["variants"] == [task]
+    assert set(listing.json["variables"]) == pt.VARIABLES[task].keys()
+    assert listing.json["builtin"][task]["system_template"] is None
+    routes.get_scoped_session.reset_mock()
+
+    draft = {"task": task, "variant": task, "user_template": "{{ reference_date }}: {{ fragment }}"}
+    preview = client.post("/prompt_templates/preview", json=draft)
+    sample = pt._samples(task)[0]
+    assert preview.json == {"system": None, "user": f"{sample['reference_date']}: {sample['fragment']}"}
+    routes.get_scoped_session.assert_not_called()
+
+
+@pytest.mark.parametrize("task", pt.CHAPTER_TASKS)
+@pytest.mark.parametrize("changes", [
+    {"system_template": "Instrukcja"},
+    {"user_template": "{% if false %}{{ unknown }}{% endif %}ok"},
+    {"user_template": "{% if reference_date %}{{ fragment }}{% endif %}"},
+])
+def test_chapter_prompt_templates_validate_all_reference_date_branches(client, task, changes):
+    draft = {"task": task, "variant": task, "user_template": "{{ fragment }}", **changes}
+    for path in ("/prompt_templates", "/prompt_templates/preview"):
+        assert client.post(path, json=draft).status_code == 400

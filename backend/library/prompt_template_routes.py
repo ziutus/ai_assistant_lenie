@@ -93,6 +93,11 @@ def preview_prompt_template():
                                                   system_template, user_template)
         rendered = prompt_templates.render_search_prompt(task, draft, **prompt_templates._samples(task)[0])
         return jsonify(system=rendered.system, user=rendered.user)
+    if task in prompt_templates.CHAPTER_TASKS:
+        draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),
+                                                  system_template, user_template)
+        rendered = prompt_templates.render_chapter_prompt(draft, **prompt_templates._samples(task)[0])
+        return jsonify(system=rendered.system, user=rendered.user)
     session = get_scoped_session()
     if task == prompt_templates.TASK_PR_ANALYSIS:
         from library import pr_analysis

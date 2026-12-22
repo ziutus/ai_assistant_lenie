@@ -203,6 +203,8 @@ it("edits the search system prompt and previews a sample query with the user tem
 it.each([
   { variant: "search_answer", label: "Odpowiedź ze źródeł", system: "Instrukcje", user: "{{ material }}" },
   { variant: "search_terms_generation", label: "Frazy wyszukiwania", system: null, user: "{{ title }}: {{ text }}" },
+  { variant: "timeline_event_extraction", label: "Wydarzenia na osi czasu", system: null, user: "{{ fragment }}" },
+  { variant: "time_period_classification", label: "Okresy historyczne", system: null, user: "{{ fragment }}" },
 ])("edits and previews $variant with the correct message roles", async ({ variant, label, system, user }) => {
   const listing = {
     templates: [],

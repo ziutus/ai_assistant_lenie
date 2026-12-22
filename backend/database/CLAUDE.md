@@ -218,6 +218,7 @@ source fragment; Polish exact and coarse dates are normalized for chronological 
 | `sort_year` | `integer` | Sort key, including approximate years for coarse expressions |
 | `description` | `text NOT NULL` | One-sentence factual event description |
 | `anchor_quote` | `text` | Short exact quote grounding the event in the source fragment |
+| `prompt_version` | `varchar(64)` | Label of the standalone extractor prompt. Nullable for legacy, combined and manually corrected values. |
 | `created_at` | `timestamp` | Row creation timestamp |
 
 **Index:** `(document_id, sort_year)`.
@@ -235,12 +236,17 @@ search filtering by period ("texts about the 1980s" = range overlap); BCE years 
 | `document_id` | `integer NOT NULL` | FK to `documents.id` (CASCADE delete) |
 | `chapter_position` | `integer` | 1-based position from `detect_chapters()`; `NULL` for chapterless documents |
 | `position` | `integer NOT NULL` | Order within the chapter, `0` = main period |
-| `period_label` | `varchar(100) NOT NULL` | Short Polish period name returned by the LLM |
-| `period_start_year` | `integer` | Approximate first year; negative = BCE |
-| `period_end_year` | `integer` | Approximate last year; negative = BCE |
+| `subject_period_label` | `varchar(100) NOT NULL` | Short Polish period name returned by the LLM |
+| `subject_period_start_year` | `integer` | Approximate first year; negative = BCE |
+| `subject_period_end_year` | `integer` | Approximate last year; negative = BCE |
 | `confidence` | `varchar(10) NOT NULL` | `high`, `medium`, or `low` |
 | `evidence` | `text` | One LLM sentence: what in the text grounds the classification |
+| `prompt_version` | `varchar(64)` | Label of the standalone classifier prompt. Nullable for legacy and combined results. |
 | `created_at` | `timestamp` | Row creation timestamp |
+
+Revision `a6e31b7d4c92` adds these columns and the nullable `document_information_sources.prompt_version`
+for publication links produced by standalone timeline extraction. The init SQL also declares the columns
+on the tables it creates. Alembic creates and updates `document_time_periods`.
 
 **Indexes:** `(document_id, chapter_position)`, `(period_start_year, period_end_year)`.
 

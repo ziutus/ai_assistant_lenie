@@ -3,7 +3,7 @@
 
 A sentence such as "w 2015 roku opublikowano badanie Towers i in. o zarażaniu przemocą" says when a study appeared;
 it is a source of information, not an event of the world. Before the timeline extractor learned to skip such
-statements (`timeline_events.PUBLICATION_RULE`), they were stored in `document_events` and some were promoted to
+statements (`prompt_templates.PUBLICATION_RULE`), they were stored in `document_events` and some were promoted to
 `geo_events` (kind `other`). This script finds them and moves them over to information sources
 (`library/document_event_sources.py`):
 

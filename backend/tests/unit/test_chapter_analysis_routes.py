@@ -70,9 +70,15 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
     ask = MagicMock(return_value=SimpleNamespace(response_text=json.dumps(payload)))
     monkeypatch.setattr(combined, "ai_ask", ask)
     actions = []
-    monkeypatch.setattr(time_periods, "store_document_periods", lambda *a, **k: actions.append("periods"))
+    def store_unversioned(stage):
+        def store(_session, _doc, result, **_kwargs):
+            assert all(item.get("prompt_version") is None for item in result[stage])
+            actions.append(stage)
+        return store
+
+    monkeypatch.setattr(time_periods, "store_document_periods", store_unversioned("periods"))
     monkeypatch.setattr(tones, "store_document_tones", lambda *a, **k: actions.append("tone"))
-    monkeypatch.setattr(timeline_events, "store_document_events", lambda *a, **k: actions.append("events"))
+    monkeypatch.setattr(timeline_events, "store_document_events", store_unversioned("events"))
     monkeypatch.setattr(combined.geo, "store_fragment_candidates", lambda *a, **k: actions.append("geopolitics"))
     monkeypatch.setattr(combined.office_mentions_service, "detect", lambda *a, **k: actions.append("offices") or [])
     monkeypatch.setattr(combined, "record_offices_check", lambda *_: actions.append("office check"))
