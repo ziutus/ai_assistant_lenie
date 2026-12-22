@@ -239,7 +239,8 @@ def test_entity_decisions_store_complete_raw_envelope(db, monkeypatch, route):
     config = {"FABRYKA_API_KEY": "fake", "OPENROUTER_API_KEY": "fake", "OPENROUTER_ENABLED": True}
     monkeypatch.setattr("library.config_loader.load_config", lambda: config)
     monkeypatch.setattr("library.entity_sense_classifier._daily_calls", lambda: 0)
-    monkeypatch.setattr("library.external_service_events.record_external_service_event", Mock())
+    events = Mock()
+    monkeypatch.setattr("library.external_service_events.record_external_service_event", events)
     raw = ' {"answers":{"sense":{"choice":"kraj","confidence":0.95}},"usage":{"tokens":17}}\n'
     response = Mock(status_code=200, text=raw)
     response.json.return_value = json.loads(raw)
@@ -252,7 +253,9 @@ def test_entity_decisions_store_complete_raw_envelope(db, monkeypatch, route):
     assert row.response_text == raw and row.document_id == 42 and row.usage_log_id is None
     assert row.provider == ("fabryka" if route == "basal" else "openrouter-decisions")
     assert row.request_extra["state"]["candidate"] == "Salvador"
-    assert "sense" in row.request_extra["questions"] and row.operation == "entity_sense_decision"
+    assert "sense" in row.request_extra["questions"] and row.operation == "ner_entity_sense_decision"
+    assert row.request_extra["prompt_version"] == result["prompt_version"] == "ner_entity_sense_decision-builtin"
+    assert events.call_args.kwargs["prompt_version"] == result["prompt_version"]
 
 
 def test_decision_failure_and_global_opt_out(db, monkeypatch):

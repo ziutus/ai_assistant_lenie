@@ -101,6 +101,13 @@ def preview_prompt_template():
         sample_index = body.get("sample_index", 0)
         if type(sample_index) is not int or not 0 <= sample_index < len(samples):
             abort(400, "Nieznana próbka podglądu.")
+        if task in prompt_templates.DECISION_KEYS:
+            from library.fabryka_client import _choice_question
+
+            state = prompt_templates.decision_sample_state(task)
+            rendered, criteria = prompt_templates.render_decision_prompt(task, draft, state, **samples[sample_index])
+            return jsonify(system=rendered.system, user=rendered.user, state=state,
+                           questions=_choice_question(rendered.system, criteria))
         rendered = prompt_templates.render_document_analysis_prompt(task, draft, **samples[sample_index])
         return jsonify(system=rendered.system, user=rendered.user)
     if task in prompt_templates.TRANSCRIPT_TASKS:

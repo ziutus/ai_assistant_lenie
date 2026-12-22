@@ -2817,6 +2817,7 @@ class DocumentInformationSource(Base):
     attribution: Mapped[str | None] = mapped_column(String(20))
     attribution_counts: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     attribution_method: Mapped[str | None] = mapped_column(String(10))
+    attribution_prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -3116,6 +3117,7 @@ class DocumentSourceRelationship(Base):
     object_name: Mapped[str] = mapped_column(Text, nullable=False)
     evidence_excerpt: Mapped[str] = mapped_column(Text, nullable=False)
     confidence: Mapped[int] = mapped_column(Integer, nullable=False)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="proposed")
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     decided_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
@@ -3677,6 +3679,7 @@ class ExternalServiceEvent(Base):
     status_code: Mapped[int | None] = mapped_column(Integer)
     error_code: Mapped[str | None] = mapped_column(String(100))
     latency_ms: Mapped[int | None] = mapped_column(Integer)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     occurred_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -5620,6 +5623,8 @@ class EntityRelationEvidence(Base):
     source_url: Mapped[str | None] = mapped_column(Text)
     model: Mapped[str | None] = mapped_column(String(120))
     prompt_version: Mapped[str | None] = mapped_column(String(40))
+    verification_prompt_version: Mapped[str | None] = mapped_column(String(64))
+    verified: Mapped[bool | None] = mapped_column(Boolean)
     content_hash: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, server_default=func.now())
 

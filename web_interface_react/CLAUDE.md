@@ -439,6 +439,9 @@ person, geographic and organization verification with synthetic candidates and s
 panel forwards the server's signed proposal token when the displayed model replacement is applied
 unchanged, both to the transcript correction endpoint and to channel memory.
 
+The NER group includes typed sense decisions and their chat variants. Typed previews show the synthetic state and
+the named choice question. The source and relation group previews discovery, attribution, extraction and verification.
+
 ### Provider Hierarchy
 
 ```

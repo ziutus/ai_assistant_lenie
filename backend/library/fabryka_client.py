@@ -35,6 +35,7 @@ DEFAULT_MODEL = "basal-1.5-mini"
 REQUEST_TIMEOUT_S = 60
 MAX_QUESTIONS = 8
 MAX_INSTRUCTIONS_CHARS = 2000
+MAX_DECISION_BYTES = 6000
 
 
 class FabrykaError(Exception):
@@ -62,7 +63,7 @@ def _api_key() -> str | None:
     return load_config().get("FABRYKA_API_KEY")
 
 
-def decide(state, questions: dict[str, dict], model: str = DEFAULT_MODEL) -> dict:
+def decide(state, questions: dict[str, dict], model: str = DEFAULT_MODEL, *, prompt_version=None) -> dict:
     """Run one Basal decision call and return the raw JSON response.
 
     ``questions`` maps a caller-chosen name to a Question object
@@ -74,7 +75,8 @@ def decide(state, questions: dict[str, dict], model: str = DEFAULT_MODEL) -> dic
     key = _api_key()
     if not key:
         raise FabrykaNotConfigured("FABRYKA_API_KEY not configured")
-    return _request_decision(state, questions, model, key, DECISIONS_URL, "fabryka", "systemone")
+    return _request_decision(state, questions, model, key, DECISIONS_URL, "fabryka", "systemone",
+                             prompt_version=prompt_version)
 
 
 def _validate_questions(questions):
@@ -86,12 +88,12 @@ def _validate_questions(questions):
             raise ValueError(f"question {name!r}: instructions must be 1..{MAX_INSTRUCTIONS_CHARS} chars")
 
 
-def _request_decision(state, questions, model, key, url, service, operation):
+def _request_decision(state, questions, model, key, url, service, operation, *, prompt_version=None):
     captured = []
     error = None
     try:
         return _request_decision_response(state, questions, model, key, url, service, operation,
-                                          capture=lambda value: captured.append(value))
+                                          capture=captured.append, prompt_version=prompt_version)
     except Exception as exc:
         error = str(exc)
         raise
@@ -102,22 +104,26 @@ def _request_decision(state, questions, model, key, url, service, operation):
             if payload_enabled():
                 raw_text = captured[0] if captured else None
                 store_payload_standalone(
-                    operation="entity_sense_decision" if "sense" in questions else "narrative_decision",
+                    operation=prompt_version.rsplit("-", 1)[0] if prompt_version else
+                    ("entity_sense_decision" if "sense" in questions else "narrative_decision"),
                     provider="fabryka" if service == "fabryka" else "openrouter-decisions", model=model,
                     payload=build_payload(
                         system_prompt=None, request_text=json.dumps({"state": state, "questions": questions},
                                                                    ensure_ascii=False),
-                        response_text=raw_text, error=error, request_extra={"state": state, "questions": questions},
+                        response_text=raw_text, error=error,
+                        request_extra={"state": state, "questions": questions,
+                                       **({"prompt_version": prompt_version} if prompt_version else {})},
                     ),
                 )
         except (Exception, SystemExit):
             logger.warning("Decision payload audit failed")
 
 
-def _request_decision_response(state, questions, model, key, url, service, operation, capture):
+def _request_decision_response(state, questions, model, key, url, service, operation, capture, *, prompt_version=None):
     try:
         resp = observed_request(
             service=service, operation=operation,
+            **({"prompt_version": prompt_version} if prompt_version else {}),
             request_fn=lambda: requests.post(
                 url,
                 json={"model": model, "state": state, "questions": questions},
@@ -141,13 +147,16 @@ def _request_decision_response(state, questions, model, key, url, service, opera
         raise FabrykaError(f"{service} returned invalid JSON: {e}") from e
 
 
-def choose(state, instructions, options, model=DEFAULT_MODEL) -> tuple[str, dict]:
+def choose(state, instructions, options, model=DEFAULT_MODEL, *, prompt_version=None) -> tuple[str, dict]:
     """Return a validated choice and the unchanged answer entry.
 
     Choice payloads are not yet documented by the upstream API. Accept named
     labels or a probability distribution; never infer a choice from free text.
     """
-    result = decide(state, _choice_question(instructions, options), model=model)
+    if prompt_version is not None:
+        validate_choice_request(state, instructions, options, model)
+    result = decide(state, _choice_question(instructions, options), model=model,
+                    **({"prompt_version": prompt_version} if prompt_version else {}))
     return _parse_choice(result, options)
 
 
@@ -155,7 +164,18 @@ def _choice_question(instructions, options):
     return {"sense": {"type": "choice", "instructions": instructions, "criteria": options}}
 
 
-def choose_openrouter(state, instructions, options, model) -> tuple[str, dict]:
+def validate_choice_request(state, instructions, options, model):
+    questions = _choice_question(instructions, options)
+    _validate_questions(questions)
+    if any(not isinstance(value, str) or not value.strip() for value in options.values()):
+        raise ValueError("Each criterion must be a non-empty string")
+    # requests serializes its JSON body with ASCII escaping.
+    data = {"model": model, "state": state, "questions": questions}
+    if len(json.dumps(data).encode("ascii")) > MAX_DECISION_BYTES:
+        raise ValueError(f"Decision request exceeds {MAX_DECISION_BYTES} bytes")
+
+
+def choose_openrouter(state, instructions, options, model, *, prompt_version=None) -> tuple[str, dict]:
     """Return a choice and an answer copy with envelope usage for cost reporting.
 
     The shared parser preserves the original answer; only this new API adds
@@ -169,9 +189,12 @@ def choose_openrouter(state, instructions, options, model) -> tuple[str, dict]:
     if not key or enabled in {"false", "0", "no", "off", "none", ""}:
         raise FabrykaNotConfigured("OpenRouter disabled or OPENROUTER_API_KEY not configured")
     questions = _choice_question(instructions, options)
-    _validate_questions(questions)
+    if prompt_version is not None:
+        validate_choice_request(state, instructions, options, model)
+    else:
+        _validate_questions(questions)
     result = _request_decision(state, questions, model, key, OPENROUTER_DECISIONS_URL,
-                               "openrouter_decisions", "decisions")
+                               "openrouter_decisions", "decisions", prompt_version=prompt_version)
     selected, answer = _parse_choice(result, options)
     return selected, {**answer, "usage": result.get("usage", {})}
 
