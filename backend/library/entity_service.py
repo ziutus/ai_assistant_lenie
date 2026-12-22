@@ -769,6 +769,23 @@ def _institution_rows(
     return result, provenance
 
 
+def _apply_registry_products(session, doc, text, rows):
+    if doc is None:
+        return rows
+    try:
+        from library.product_detection import apply_product_plan, plan_product_mentions
+
+        with session.begin_nested():
+            plan = plan_product_mentions(session, doc, text)
+            product_rows = apply_product_plan(session, doc, plan)
+        removed = set(plan.removals)
+        removed.update(row for update in plan.updates for row in update.aliases_to_merge)
+        return list(dict.fromkeys([*(row for row in rows if row not in removed), *product_rows]))
+    except (Exception, SystemExit):
+        logger.warning("Product detection failed for document %s", doc.id, exc_info=True)
+        return rows
+
+
 def refresh_document_entities(session, document_id: int, text: str) -> list[DocumentEntity]:
     """Run NER on text and replace the document's rows in document_entities.
 
@@ -810,19 +827,19 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         if not raw:
             if is_available():
                 _record_ner_availability(session, document_id, unavailable=False)
-                # Registry concepts need no spaCy label. Preserve the existing empty-NER
-                # behavior for other entities, but still supplement missing concepts.
+                # Registry detection needs no spaCy label, even on an empty extraction.
+                doc = session.get(Document, document_id)
+                concept_rows = []
                 try:
                     from library.concept_detection import apply_concept_mentions
                     from library.entity_overrides import replay_manual_added_entities
 
                     with session.begin_nested():
-                        replay_manual_added_entities(session, document_id, session.get(Document, document_id))
+                        replay_manual_added_entities(session, document_id, doc)
                         concept_rows = apply_concept_mentions(session, document_id, scoped_text)
-                    return concept_rows
                 except (Exception, SystemExit):
                     logger.warning("Concept detection failed for document %s", document_id, exc_info=True)
-                return []
+                return _apply_registry_products(session, doc, scoped_text, concept_rows)
             _record_ner_availability(session, document_id, unavailable=True)
             raise NERServiceUnavailable(f"NER service unreachable while refreshing entities for document {document_id}")
 
@@ -1360,6 +1377,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             rows.extend(concept_rows)
         except (Exception, SystemExit):
             logger.warning("Concept detection failed for document %s", document_id, exc_info=True)
+        rows = _apply_registry_products(session, doc, scoped_text, rows)
         # Named facilities are semantic entities assembled from a recognised object
         # type and a NER place ("elektrownia jądrowa Gravelines"), not an extra
         # spaCy label.  Flush first so their links can safely refer to new place rows.
@@ -1377,6 +1395,19 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             refresh_scoped_mentions(final_rows, scoped_text, title=doc.title if doc else "", document_id=document_id)
         except (Exception, SystemExit):  # Scoped evidence must never prevent an entity refresh.
             logger.warning("Bare-head refresh failed for document %s", document_id, exc_info=True)
+        try:
+            from library.person_title_mentions import refresh_title_mentions
+
+            session.flush()
+            final_rows = session.execute(select(DocumentEntity).where(
+                DocumentEntity.document_id == document_id,
+            )).scalars().all()
+            refresh_title_mentions(
+                final_rows, scoped_text, title=doc.title if doc else "", document_id=document_id,
+                document_type=getattr(doc, "document_type", None), is_private=getattr(doc, "is_private", True),
+            )
+        except (Exception, SystemExit):  # Scoped evidence must never prevent an entity refresh.
+            logger.warning("Person title refresh failed for document %s", document_id, exc_info=True)
         try:
             from library.org_ambiguous_words import refresh_mentions
 
@@ -1556,7 +1587,7 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
     for row in rows:
         item: dict = {"id": row.id, "text": row.entity_text, "count": row.mention_count,
                       "variants": row.variants or [], "relevance": row.relevance or "central"}
-        if row.entity_type in (*PLACE_TYPES, "orgName") and row.scoped_mentions:
+        if row.entity_type in (*PLACE_TYPES, "orgName", "persName") and row.scoped_mentions:
             item["scoped_mentions"] = row.scoped_mentions
             item["count"] += len(row.scoped_mentions)
         if row.entity_type in {*place_types, "orgName"}:
@@ -1785,7 +1816,7 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
                 local_count += 1
 
             scoped_forms = []
-            if entity_type in (*PLACE_TYPES, "orgName") and item.get("scoped_mentions"):
+            if entity_type in (*PLACE_TYPES, "orgName", "persName") and item.get("scoped_mentions"):
                 from library.org_bare_heads import matched_scoped_forms
 
                 scoped_forms = matched_scoped_forms(item["scoped_mentions"], text, matched_spans)
@@ -1922,12 +1953,12 @@ def merge_document_entities(
         if value.casefold() != target.entity_text.casefold():
             combined_variants.setdefault(value)
     target.variants = list(combined_variants)
-    if target.entity_type in PLACE_TYPES:
+    if target.entity_type in (*PLACE_TYPES, "persName"):
         # Preserve occurrences, including repeated identical quotes, but do not
         # duplicate evidence when replaying a merge onto a surviving manual row.
         mentions = list(target.scoped_mentions or [])
         seen = Counter((m["form"], m["quote"]) for m in mentions)
-        source_mentions = source.scoped_mentions if source.entity_type in PLACE_TYPES else []
+        source_mentions = source.scoped_mentions if source.entity_type in (*PLACE_TYPES, "persName") else []
         for mention in source_mentions or []:
             key = (mention["form"], mention["quote"])
             if seen[key]:

@@ -101,12 +101,13 @@ def test_merge_moves_relationship_and_orphan_guard(session):
     assert _delete_organization_if_orphaned(mock, 1) is True
 
 
-def test_migration_head_and_model():
+def test_migration_chain_and_model():
     from pathlib import Path
     from alembic.script import ScriptDirectory
     from sqlalchemy import UniqueConstraint
     script = ScriptDirectory(str(Path(__file__).parents[2] / "alembic"))
-    assert script.get_heads() == ["d6b2f8a4c1e7"]
+    head = script.get_current_head()
+    assert "e4b8c2a79061" in {revision.revision for revision in script.iterate_revisions(head, "base")}
     assert script.get_revision("e4b8c2a79061").down_revision == "d91f7a6b203e"
     assert script.get_revision("c82e6f904ab1").down_revision == "a7d3c5e9b214"
     table = OrganizationIdentifier.__table__

@@ -1620,6 +1620,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_country_institutions.py` sprawdza oba cytaty z dokumentu, wariant bez rozstrzygniętego kraju, jawne wskazanie kraju, dziedziczenie kraju w rozdziale, rozdzielenie dworów Norwegii i Hiszpanii oraz zachowanie dłuższej nazwy własnej.
 - **Status:** implemented, not deployed
 
+### E130 — „sama księżna” nieprzypisana do Mette-Marit (dok. #11355, 2026-12-22)
+
+- **Kategoria:** sam tytuł (rzeczownik pospolity) zamiast nazwiska.
+- **Zdanie źródłowe:** „Według ustaleń stacji usunięcia informacji miała żądać sama księżna.”
+- **Przyczyna:** NER rozpoznaje nazwy, a `scoped_mentions` nie były liczone ani podświetlane dla osób.
+- **Poprawka:** `person_title_mentions.py` przypisuje tytuł do osoby z dokumentu na podstawie kontekstu (tylko pewność `high`, tylko gdy wszystkie wystąpienia formy w rozdziale wskazują tę samą osobę).
+
 ### E126 — „rodziny królewskiej” bez pojęcia „Rodzina królewska” (dok. #11355, PR n/d, 2026-12-21)
 
 - **Typ encji:** `conceptName`.
