@@ -13,6 +13,8 @@ from library.product_service import load_products, names_index, product_names
 
 _MODEL_SUFFIX = re.compile(r"(?:\s+|\s*[-–]\s*)(?:\d|Block\b)", re.IGNORECASE)
 _VETOES = {"deleted", "rejected", "product_to_entity", "renamed"}
+# Removing the standalone family entry ("Aster") does not say its mentions cannot mean the model ("Aster 30").
+_ENTRY_REMOVALS = {"deleted", "rejected"}
 
 
 @dataclass(frozen=True)
@@ -117,7 +119,7 @@ class ProductPlan:
         ], "skipped": self.skipped}
 
 
-def _veto(product, names, decisions, links, exclusions, doc):
+def _veto(product, names, decisions, links, exclusions, doc, *, ignored=frozenset()):
     from library.entity_service import is_excluded
 
     keys = {name_key(value) for value in names}
@@ -125,7 +127,7 @@ def _veto(product, names, decisions, links, exclusions, doc):
                    or (decision.decision == "product_to_entity" and keys.intersection(
                        name_key(value) for value in (decision.details or {}).get("variants", [])
                    ))), None)
-    if latest and (latest.decision in _VETOES or latest.decision.startswith("excluded_")):
+    if latest and latest.decision not in ignored and (latest.decision in _VETOES or latest.decision.startswith("excluded_")):
         return "reader decision: " + latest.decision
     if any(link.product_id == product.id and link.name_key in keys and link.status == "rejected" for link in links):
         return "rejected product link"
@@ -177,6 +179,7 @@ def plan_product_mentions(session, doc, text):
         for span in matches:
             if span.origin is not product and _veto(
                 span.origin, [*product_names(span.origin), span.surface], decisions, links, exclusions, doc,
+                ignored=_ENTRY_REMOVALS,
             ):
                 continue
             if any(

@@ -228,6 +228,17 @@ def test_reader_vetoes(session, family, veto):
     assert len(plan.skipped) == 1
 
 
+@pytest.mark.parametrize(("decision", "folds"), [
+    ("deleted", True), ("rejected", True), ("product_to_entity", False),
+])
+def test_removed_family_entry_still_resolves_to_the_model(session, family, decision, folds):
+    session.add(EntityReviewDecision(document_id=1, entity_type="productName", entity_text="Aster", decision=decision))
+    plan = detection.plan_product_mentions(session, session.get(TestDocument, 1), "Aster 30 oraz Astery")
+    assert [(update.product.name, update.mention_count) for update in plan.updates] == [
+        ("Aster 30", 2 if folds else 1),
+    ]
+
+
 def test_manual_retype_or_merge_keeps_its_own_name(session, family):
     row = add_entity(session, "Nazwa czytelnika", source="manual")
     row.variants = ["Astery"]
