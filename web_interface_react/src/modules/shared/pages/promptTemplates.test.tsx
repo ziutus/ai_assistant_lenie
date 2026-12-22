@@ -207,6 +207,7 @@ it.each([
   { variant: "time_period_classification", label: "Okresy historyczne", system: null, user: "{{ fragment }}" },
   { variant: "tone_classification", label: "Analiza tonu", system: null, user: "{{ emotions }} {{ fragment }}" },
   { variant: "tone_span_detection", label: "Wyróżnione fragmenty", system: null, user: "{{ outlier_labels }} {{ fragment }}" },
+  { variant: "combined_chapter_analysis", label: "Łączna analiza rozdziału", system: null, user: "{{ geopolitics }} {{ fragment }}" },
 ])("edits and previews $variant with the correct message roles", async ({ variant, label, system, user }) => {
   const listing = {
     templates: [],
@@ -229,6 +230,10 @@ it.each([
   const editor = await screen.findByDisplayValue(user);
   expect(Boolean(screen.queryByLabelText(/Prompt systemowy/))).toBe(system !== null);
   expect(screen.queryByLabelText(/na (wpisie|dokumencie) nr/)).toBeNull();
+  if (variant === "combined_chapter_analysis") {
+    expect(screen.getByText(/Edycja osobnych promptów tonu, okresów historycznych/).textContent)
+      .toMatch(/nie zmienia analizy łącznej.*dołącza aktywny prompt geopolityczny/);
+  }
   const updatedUser = "Próba " + user;
   fireEvent.change(editor, { target: { value: updatedUser } });
   fireEvent.click(screen.getByRole("button", { name: /Podgląd/ }));

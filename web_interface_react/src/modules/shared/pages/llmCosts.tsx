@@ -22,6 +22,7 @@ type Report = { totals: CostRow[]; providers?: ProviderRow[]; documents: Documen
   operations: OperationRow[]; prompt_versions?: PromptVersionRow[]; analyses: AnalysisRow[]; calls: CallRow[] };
 
 const OPERATION_LABELS: Record<string, string> = {
+  combined_chapter_analysis: "Łączna analiza rozdziału",
   pr_analysis: "Analiza działań PR",
   transcript_paragraphization: "Podział transkrypcji na akapity",
   chunk_rewrite: "Korekta transkrypcji STT",

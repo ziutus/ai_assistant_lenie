@@ -104,9 +104,20 @@ Recomputing the tone without outliers stores a separate label in `core_tone.prom
 Changing generated fields on stored tones or passages clears the corresponding row label.
 Confirming or rejecting a passage preserves it.
 
-`combined_chapter_analysis` uses its built-in tone, timeline and period wording until its
-own migration in batch 5. Its existing geopolitics template still applies. Combined tone,
-event, period and publication rows have a NULL prompt version.
+`combined_chapter_analysis` has its own editable user message and a synthetic preview
+with the built-in geopolitics component. Standalone tone, period and timeline template
+edits apply only to their own runs. The combined and standalone built-ins share the
+period publication-date rules and the timeline rules for publications, comparisons
+and relative dates. When country candidates exist, the combined prompt embeds the
+active `event_extraction` template (its system text and user text in the combined user
+message). The complete chapter is rendered before any model calls so a render fallback
+uses the built-in combined version for every fragment.
+
+LLM usage, tones, periods, timeline events and newly detected publication links
+carry the combined label. Geopolitical events and relation proposals record
+`combined-v2/<combined revision>/<geopolitics revision>` in their existing
+`prompt_version` columns, where each revision is `builtin` or `vN`. Historical combined
+geopolitics labels use `combined-v2/event_extraction-…`.
 
 **Managing topics.** `PATCH /content_groups/<id>` renames (409 on a duplicate active name
 or an archived topic), `DELETE` archives only an unused topic (409 + counts otherwise), and

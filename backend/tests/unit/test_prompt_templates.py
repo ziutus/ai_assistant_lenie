@@ -394,6 +394,24 @@ def test_chapter_prompt_editor_lists_and_previews_user_templates(client, task):
     routes.get_scoped_session.assert_not_called()
 
 
+def test_combined_builtin_preview_includes_sample_geopolitics_and_schema(client):
+    task = pt.TASK_COMBINED_CHAPTER_ANALYSIS
+    builtin = pt.builtin(task, task)
+    response = client.post("/prompt_templates/preview", json={
+        "task": task, "variant": task, "user_template": builtin.user,
+    })
+
+    assert response.status_code == 200
+    assert response.json["system"] is None
+    user = response.json["user"]
+    assert "polska, niemcy" in user
+    assert "Data publikacji tekstu: 2026-03-10." in user
+    schema, fragment = user.split("Schemat całej odpowiedzi:\n", 1)[1].split("\n\nWSPÓLNY FRAGMENT:\n")
+    assert json.loads(schema)["required"] == ["tone", "periods", "events", "geopolitics"]
+    assert fragment == "W marcu Polska i Niemcy podpisały umowę."
+    routes.get_scoped_session.assert_not_called()
+
+
 @pytest.mark.parametrize("task", pt.CHAPTER_TASKS)
 @pytest.mark.parametrize("changes", [
     {"system_template": "Instrukcja"},

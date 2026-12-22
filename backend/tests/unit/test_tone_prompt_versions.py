@@ -49,12 +49,16 @@ def test_combined_keeps_pre_migration_prompt(monkeypatch, publication, reference
     monkeypatch.setattr(pt, "load_active_prompt", Mock(side_effect=AssertionError("standalone lookup")))
     day = date(2026, 3, 10)
     geo = pt.builtin(pt.TASK_GEOPOLITICS, "event_extraction")
-    prompt = combined._prompt(
+    if countries == 2:
+        geo = replace(geo, system="Kraje: {{ countries }}")
+    component = combined.render_geopolitics(["polska", "niemcy"], day if reference else None, geo) if countries else None
+    variables = combined.prompt_variables(
         _FRAGMENT, [{"entity_type": "date", "raw_text": "W marcu"}] if hints else [],
-        day if publication else None, day if reference else None, ["polska", "niemcy"] if countries else [],
-        replace(geo, system="Kraje: {{ countries }}") if countries == 2 else geo,
+        day if publication else None, day if reference else None, component,
     )
-    assert sha256(prompt.encode("utf-8")).hexdigest() == _GOLDENS["combined"][
+    task = pt.TASK_COMBINED_CHAPTER_ANALYSIS
+    prompt = pt.render_chapter_prompt(pt.builtin(task, task), **variables)
+    assert sha256(prompt.user.encode("utf-8")).hexdigest() == _GOLDENS["combined"][
         f"{publication}-{reference}-{hints}-{countries}"
     ]
 

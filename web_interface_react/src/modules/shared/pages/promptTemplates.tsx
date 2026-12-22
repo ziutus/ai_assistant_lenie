@@ -3,7 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 
 type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "search_query_parse" | "search_answer" | "search_terms_generation"
-  | "timeline_event_extraction" | "time_period_classification" | "tone_classification" | "tone_span_detection";
+  | "timeline_event_extraction" | "time_period_classification" | "tone_classification" | "tone_span_detection"
+  | "combined_chapter_analysis";
 type Template = {
   id: number; variant: Variant; version: number; label: string; system_template: string | null; user_template: string;
   note: string | null; is_active: boolean; created_at: string | null;
@@ -23,6 +24,7 @@ const VARIANT_LABELS: Record<Variant, string> = {
   search_answer: "Odpowiedź ze źródeł", search_terms_generation: "Frazy wyszukiwania",
   timeline_event_extraction: "Wydarzenia na osi czasu", time_period_classification: "Okresy historyczne",
   tone_classification: "Analiza tonu", tone_span_detection: "Wyróżnione fragmenty",
+  combined_chapter_analysis: "Łączna analiza rozdziału",
 };
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
 const TASK_OF: Record<Variant, string> = {
@@ -31,10 +33,12 @@ const TASK_OF: Record<Variant, string> = {
   search_answer: "search_answer", search_terms_generation: "search_terms_generation",
   timeline_event_extraction: "timeline_event_extraction", time_period_classification: "time_period_classification",
   tone_classification: "tone_classification", tone_span_detection: "tone_span_detection",
+  combined_chapter_analysis: "combined_chapter_analysis",
 };
 const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
 const CHAPTER_VARIANTS: readonly Variant[] = [
   "timeline_event_extraction", "time_period_classification", "tone_classification", "tone_span_detection",
+  "combined_chapter_analysis",
 ];
 const DAY_OPTIONS = [{ value: 30, label: "30 dni" }, { value: 90, label: "90 dni" }, { value: 365, label: "rok" }, { value: 0, label: "całość" }];
 const TIMEOUT_MS = 20_000;
@@ -71,6 +75,7 @@ export default function PromptTemplates() {
   const isSearchQuery = variant === "search_query_parse";
   const isSearchAnswer = variant === "search_answer";
   const isSearchTerms = variant === "search_terms_generation";
+  const isCombinedAnalysis = variant === "combined_chapter_analysis";
   const isChapterAnalysis = CHAPTER_VARIANTS.includes(variant);
   const syntheticPreview = isSearchQuery || isSearchAnswer || isSearchTerms || isChapterAnalysis;
   const hasSystemPrompt = !isPrAnalysis && !isSearchTerms && !isChapterAnalysis;
@@ -201,6 +206,11 @@ export default function PromptTemplates() {
     {message && <p role="status" style={{ color: "#166534" }}>{message}</p>}
 
     <section aria-label="Edytor">
+      {isCombinedAnalysis && <p>
+        Tego szablonu używa „Uruchom wszystkie analizy”. Edycja osobnych promptów tonu, okresów historycznych
+        i wydarzeń na osi czasu nie zmienia analizy łącznej. Gdy wykryto kandydatów na państwa, analiza łączna
+        dołącza aktywny prompt geopolityczny. Podgląd pokazuje przykładowy fragment z wbudowanym promptem geopolitycznym.
+      </p>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
         <label htmlFor="pt-version">Wersja do edycji:</label>
         <select id="pt-version" value={selectedId} onChange={event => pick(event.target.value)} disabled={busy}>
@@ -230,8 +240,10 @@ export default function PromptTemplates() {
           ? <p>W odpowiedzi kod sprawdza listę <code>paragraphs</code> i odsyłacze <code>source_ids</code> do wybranych źródeł.</p>
           : isSearchTerms
           ? <p>Podaj modelowi format listy fraz oddzielonych przecinkami. Aplikacja zapisuje do sześciu fraz.</p>
+          : isCombinedAnalysis
+          ? <p>Kod sprawdza cztery pola odpowiedzi: <code>tone</code>, <code>periods</code>, <code>events</code> i <code>geopolitics</code>.</p>
           : isChapterAnalysis
-          ? <p>Ten prompt działa przy osobnym uruchomieniu analizy. „Uruchom wszystkie analizy” korzysta z wbudowanych instrukcji.</p>
+          ? <p>Ten prompt działa przy osobnym uruchomieniu analizy. „Uruchom wszystkie analizy” ma własny szablon.</p>
           : isPrAnalysis
           ? <p>Tytuł, tekst, kody technik i format odpowiedzi są dołączane automatycznie. Cytaty są sprawdzane względem tekstu dokumentu.</p>
           : <p>{showComparison && <>Dla modeli bez trybu strukturalnego schemat JSON trafia do <code>schema</code>; dla pozostałych <code>schema</code> jest pusty, a schemat idzie osobno jako <code>response_format</code>. </>}

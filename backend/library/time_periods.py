@@ -38,11 +38,6 @@ def prompt_variables(fragment: str, reference_date: datetime.date | None = None)
     }
 
 
-def _reference_date_rules(reference_date: datetime.date) -> str:
-    """Built-in date instructions shared with combined chapter analysis."""
-    return prompt_templates.render(prompt_templates.PERIOD_REFERENCE_RULES, **prompt_variables("", reference_date))
-
-
 def _parse_periods_response(raw_response: str) -> tuple[list[dict], bool]:
     """Parse a period list and report whether the original JSON was invalid."""
     raw = (raw_response or "").strip()
