@@ -41,6 +41,10 @@ def _countries(text):
     ("dwór królewski Norwegii", "Dwór królewski (Norwegia)"),
     ("norweski dwór królewski", "Dwór królewski (Norwegia)"),
     ("Dwór królewski Hiszpanii", "Dwór królewski (Hiszpania)"),
+    ("norweska rodzina królewska", "Rodzina królewska (Norwegia)"),
+    ("rodzina królewska Norwegii", "Rodzina królewska (Norwegia)"),
+    ("brytyjskiej rodziny królewskiej", "Rodzina królewska (Wielka Brytania)"),
+    ("Rodziny Królewskie  Norwegii", "Rodzina królewska (Norwegia)"),
 ])
 def test_country_of_one_mention(text, expected):
     assert list(_countries(text)) == [expected]
@@ -91,6 +95,78 @@ def test_royal_court_mentions_in_document_11355():
     assert request["countries"] == ["Norwegia"]
     assert [mention["institution"] for mention in request["mentions"]] == ["Dwór królewski", "Dwór królewski", "Policja"]
     assert [mention["named"] for mention in request["mentions"]] == [True, True, False]
+
+
+def test_royal_family_mentions_in_document_11355():
+    text = (
+        "Raporty dotyczyły ochrony rodziny królewskiej. "
+        "Mówiono o zapewnieniu ochrony rodziny królewskiej. "
+        "Sprawa dotyczyła norweskiej rodziny królewskiej. "
+        "Dwór królewski przedstawił inną wersję: o ochronę prywatności rodziny zabiegał ówczesny król Harald V."
+    )
+
+    def resolve_unknown(_section, mentions):
+        assert [mention["institution"].key for mention in mentions] == ["royal_family", "royal_family", "royal_court"]
+        return ["Norwegia"] * 3
+
+    entities = detect_institutions(text, resolve_unknown=resolve_unknown)
+    assert set(entities) == {"Rodzina królewska (Norwegia)", "Dwór królewski (Norwegia)"}
+    family = entities["Rodzina królewska (Norwegia)"]
+    assert family["institution"].key == "royal_family"
+    assert family["institution"].organization_type == "other"
+    assert family["explicit_forms"] == ["norweskiej rodziny królewskiej"]
+    expected_mentions = [
+        ("rodziny królewskiej", "Raporty dotyczyły ochrony rodziny królewskiej"),
+        ("rodziny królewskiej", "zapewnieniu ochrony rodziny królewskiej"),
+        ("norweskiej rodziny królewskiej", "Sprawa dotyczyła norweskiej rodziny królewskiej"),
+    ]
+    for (form, fragment), mention in zip(expected_mentions, family["mentions"], strict=True):
+        assert mention["form"] == form
+        assert fragment in mention["quote"]
+        assert mention["quote"] in text
+
+    court = entities["Dwór królewski (Norwegia)"]
+    assert court["institution"].key == "royal_court"
+    assert [mention["form"] for mention in court["mentions"]] == ["Dwór królewski"]
+
+
+def test_royal_family_requires_a_resolved_country():
+    bare = "Ochrona rodziny królewskiej była priorytetem."
+    assert detect_institutions(bare) == {}
+    resolve = MagicMock(return_value=[None])
+    assert detect_institutions(bare, resolve_unknown=resolve) == {}
+    resolve.assert_called_once()
+
+    text = f"Norweska rodzina królewska wydała komunikat. {bare}"
+    assert _countries(text) == {"Rodzina królewska (Norwegia)": ["Norweska rodzina królewska"]}
+
+
+def test_extract_institutions_replaces_bare_royal_family_ner_group():
+    name = "Rodzina królewska"
+    groups = {("orgName", name): {"count": 1, "variants": [name]}}
+    text = "Norweska rodzina królewska wydała komunikat. Rodzina królewska zabrała głos."
+    with patch("library.country_institution_context.classify_institution_countries", return_value=["Norwegia"]):
+        entities = extract_institutions(groups, text, document_type="webpage", is_private=False)
+
+    assert groups == {}
+    assert list(entities) == ["Rodzina królewska (Norwegia)"]
+    assert [mention["form"] for mention in entities["Rodzina królewska (Norwegia)"]["mentions"]] == [
+        "Norweska rodzina królewska", name,
+    ]
+
+
+@pytest.mark.parametrize("name", ["Rodzina królewska w Oslo", "Rodzina Królewska we Francji"])
+def test_royal_family_leaves_a_longer_proper_name_to_ner(name):
+    groups = {("orgName", name): {"count": 1, "variants": [name]}}
+    text = f"Norweska rodzina królewska wydała komunikat. {name} to nazwa wystawy."
+    with patch("library.country_institution_context.classify_institution_countries") as classify:
+        entities = extract_institutions(groups, text, document_type="webpage", is_private=False)
+
+    classify.assert_not_called()
+    assert set(groups) == {("orgName", name)}
+    assert [mention["form"] for mention in entities["Rodzina królewska (Norwegia)"]["mentions"]] == [
+        "Norweska rodzina królewska",
+    ]
 
 
 def test_police_mentions_in_document_11355():

@@ -127,6 +127,10 @@ def _institutions():
         Institution("royal_court", "Dwór królewski",
                     _p(r"(?:dwór|dwor(?:u|owi|em|ze))\s+"
                        r"(?!(?-i:K)\w+\s+(?:w|we)\s+(?-i:[A-ZĄĆĘŁŃÓŚŹŻ]))królewsk(?:i|iego|iemu|im)")),
+        Institution("royal_family", "Rodzina królewska",
+                    _p(r"rodzin(?:a|y|ie|ę|ą)\s+królewsk(?:a|iej|ą|ie|ich|im|imi)"
+                       r"(?!\s+(?:w|we)\s+(?-i:[A-ZĄĆĘŁŃÓŚŹŻ]))"),
+                    named=False, organization_type="other"),
         Institution("government", "Rząd", _p(r"rząd(?:u|owi|em|zie)?"), named=False),
         # "senat" is also a university or a Roman body: only with a country ("Senat Filipin", "filipiński senat").
         Institution("senate", "Senat", _p(r"senat(?:u|owi|em)?|senacie"), named=False),
@@ -284,14 +288,15 @@ def find_mentions(text):
     return sorted(found, key=lambda item: item["head"])
 
 
-def parse_name(name):
+def parse_name(name, *, allow_bare_for=None):
     """(Institution, country or None) when the WHOLE string is one institution mention, else None."""
     text = " ".join((name or "").split())
     for mention in find_mentions(text):
         start, end = mention["start"], mention["end"]
         if start == 0 and end == len(text) and not mention["blocked"]:
-            if mention["country"] or mention["institution"].named:
-                return mention["institution"], mention["country"]
+            institution = mention["institution"]
+            if mention["country"] or institution.named or institution.key == allow_bare_for:
+                return institution, mention["country"]
     return None
 
 
@@ -370,7 +375,7 @@ def extract_institutions(groups, text, *, document_id=None, document_type=None, 
     for key, group in list(groups.items()):
         if key[0] != "orgName" or group.get("manual"):
             continue
-        parsed = [parse_name(form) for form in (identity_variants(group) or [key[1]])]
+        parsed = [parse_name(form, allow_bare_for="royal_family") for form in (identity_variants(group) or [key[1]])]
         if all(item and item[0].key in detected for item in parsed):
             del groups[key]
     return entities
