@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -10,7 +11,7 @@ pytest.importorskip("flask")
 import flask  # noqa: E402
 from sqlalchemy import Boolean, Text, inspect  # noqa: E402
 
-from library import chunk_review_routes  # noqa: E402
+from library import chunk_review_routes, prompt_templates  # noqa: E402
 from library import control_question_selection as cqs  # noqa: E402
 from library.db.models import ControlQuestion, DocumentControlAnswer  # noqa: E402
 
@@ -22,6 +23,12 @@ def fake_usage(usage_log_id=1, total_tokens=5):
         total_tokens=total_tokens,
         cost=SimpleNamespace(total_cost=None, currency=None, status=SimpleNamespace(value="unknown")),
     )
+
+
+@pytest.fixture(autouse=True)
+def builtin_prompt(monkeypatch):
+    monkeypatch.setattr(prompt_templates, "get_active", lambda _session, task, variant: prompt_templates.builtin(task, variant))
+    monkeypatch.setattr(prompt_templates, "get_session", MagicMock())
 
 
 def _question(id_=1, header="Jaką ma armię?", tags="wojsko"):
@@ -51,6 +58,7 @@ class TestSelectFragment:
         assert selections == [{
             "question_id": 1, "question_header": "Jaką ma armię?", "tags": "wojsko",
             "answer_summary": "Ma silną armię.", "evidence": "cytat",
+            "prompt_version": "control_question_selection-builtin",
         }]
         assert report["invalid_json"] == 0
         assert report["rejected_invalid"] == 0
@@ -225,7 +233,7 @@ def test_document_control_answer_orm_model():
     assert DocumentControlAnswer.__tablename__ == "document_control_answers"
     assert set(columns.keys()) == {
         "id", "document_id", "chapter_position", "question_id", "question_header",
-        "tags", "answer_summary", "evidence", "created_at",
+        "tags", "answer_summary", "evidence", "created_at", "prompt_version",
     }
     assert list(columns["document_id"].foreign_keys)[0].target_fullname == "documents.id"
     assert list(columns["question_id"].foreign_keys)[0].target_fullname == "control_questions.id"
@@ -238,6 +246,7 @@ def test_document_control_questions_endpoint(monkeypatch):
     row = DocumentControlAnswer(
         document_id=7, chapter_position=2, question_id=3, question_header="Jaką ma armię?",
         tags="wojsko", answer_summary="Ma silną armię.", evidence="cytat",
+        prompt_version="control_question_selection-v2",
     )
     query = MagicMock()
     query.filter.return_value.order_by.return_value.all.return_value = [row]
@@ -254,4 +263,53 @@ def test_document_control_questions_endpoint(monkeypatch):
     assert response.get_json()["control_questions"] == [{
         "chapter_position": 2, "question_id": 3, "question_header": "Jaką ma armię?",
         "tags": "wojsko", "answer_summary": "Ma silną armię.", "evidence": "cytat",
+        "prompt_version": "control_question_selection-v2",
     }]
+
+
+def test_builtin_prompt_matches_previous_prompt_bytes(monkeypatch):
+    ask = MagicMock(return_value=SimpleNamespace(response_text="[]", usage=None))
+    monkeypatch.setattr(cqs, "ai_ask", ask)
+
+    cqs.select_fragment(
+        "Polska podpisała umowę.\nDrugi akapit.",
+        [_question(), _question(2, "Jakie ma sojusze?")],
+        "model",
+    )
+
+    golden = Path(__file__).with_name("fixtures") / "control_question_selection_prompt.txt"
+    assert ask.call_args.args[0].encode("utf-8") == golden.read_bytes()
+    assert ask.call_args.kwargs["prompt_version"] == "control_question_selection-builtin"
+
+
+@pytest.mark.parametrize("failure", [None, "render", "read"])
+def test_prompt_version_in_usage_and_stored_answers(monkeypatch, failure):
+    lookup = MagicMock(return_value=prompt_templates.ResolvedTemplate(
+        12, "control_question_selection-v3", None,
+        "{{ fragment }}\n{{ questions }}" if failure != "render" else "{{ unknown }}",
+    ))
+    monkeypatch.setattr(prompt_templates, "get_active", lookup)
+    read_session = MagicMock()
+    if failure == "read":
+        read_session.side_effect = RuntimeError("unavailable")
+    monkeypatch.setattr(prompt_templates, "get_session", read_session)
+    monkeypatch.setattr(cqs, "load_candidate_questions", lambda *_: [_question()])
+    monkeypatch.setattr(cqs, "_chapters_for_document", lambda *_: [
+        {"position": 1, "title": "Umowy", "text": "Podpisano umowę."},
+        {"position": 2, "title": "Armia", "text": "Ma silną armię."},
+    ])
+    ask = MagicMock(return_value=SimpleNamespace(
+        response_text='[{"index": 0, "answer_summary": "Ma silną armię."}]', usage=None,
+    ))
+    monkeypatch.setattr(cqs, "ai_ask", ask)
+
+    session = MagicMock()
+    result = cqs.refresh_document_control_answers(session, SimpleNamespace(id=7, tags="wojsko"), "model")
+
+    label = "control_question_selection-builtin" if failure else "control_question_selection-v3"
+    read_session.assert_called_once_with()
+    session.rollback.assert_not_called()
+    if not failure:
+        assert ask.call_args_list[0].args[0] == "Podpisano umowę.\n0. Jaką ma armię?"
+    assert [call.kwargs["prompt_version"] for call in ask.call_args_list] == [label, label]
+    assert [row.prompt_version for row in result["rows"]] == [label, label]

@@ -1,13 +1,6 @@
-"""Cheap-LLM (Bielik) router that narrows control questions down to the ones a document answers.
+"""Route document fragments to matching control questions from the database.
 
-Two-stage pipeline (brainstorming session 2026-07-24): today's `/lenie-obsidian-note`
-skill fetches the *entire* tag-matched set of control questions and asks the
-strong note-writing model to judge which ones are actually answered. This
-module is stage 1 — a cheap router that does that judgment call itself, so
-the strong model starts from an already-narrowed list. Candidate questions
-come from the `control_questions` DB table (imports/import_control_questions.py
-— the backend has no runtime access to the Obsidian vault where the question
-bank is authored).
+The router passes only questions answered by the text to later analyses.
 """
 
 import json
@@ -16,6 +9,7 @@ import re
 
 from sqlalchemy import delete, select
 
+from library import prompt_templates
 from library.ai import ai_ask
 from library.config_loader import load_config
 from library.db.models import ControlQuestion, DocumentControlAnswer
@@ -25,6 +19,7 @@ from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
+PROMPT_TASK = prompt_templates.TASK_CONTROL_QUESTION_SELECTION
 DEFAULT_CONTROL_QUESTIONS_MODEL = DEFAULT_LLM_MODEL
 MAX_FRAGMENT_CHARS = 8_000
 # Keeps the router prompt small even when a document carries many geopolitical tags.
@@ -43,27 +38,8 @@ def load_candidate_questions(session, tags: list[str]) -> list[ControlQuestion]:
     return matched[:MAX_QUESTIONS_PER_CALL]
 
 
-def _selection_prompt(fragment: str, candidates: list[ControlQuestion]) -> str:
-    numbered = "\n".join(f"{i}. {q.section_header}" for i, q in enumerate(candidates))
-    return f"""Poniżej jest lista ponumerowanych pytań analitycznych oraz fragment artykułu.
-Wskaż WYŁĄCZNIE te pytania, na które ten konkretny fragment daje faktyczną, konkretną
-odpowiedź (nie ogólnikową) popartą treścią fragmentu — pomiń pytania, których fragment
-nie porusza.
-
-PYTANIA:
-{numbered}
-
-Zwróć WYŁĄCZNIE poprawny JSON (tablica obiektów; pusta tablica [] jeśli żadne pytanie
-nie pasuje). Bądź maksymalnie zwięzły — to ma zmieścić się w limicie odpowiedzi:
-[
-  {{"index": <numer pytania z listy powyżej>,
-    "answer_summary": "JEDNO krótkie zdanie po polsku, maksymalnie ~20 słów",
-    "evidence": "krótki cytat, max ~15 słów (opcjonalne, pomiń jeśli zbędne)"}}
-]
-
-FRAGMENT:
-{fragment}
-"""
+def _numbered_questions(candidates: list[ControlQuestion]) -> str:
+    return "\n".join(f"{i}. {q.section_header}" for i, q in enumerate(candidates))
 
 
 def _parse_selection_response(raw_response: str) -> tuple[list | None, bool]:
@@ -96,6 +72,7 @@ def _parse_selection_response(raw_response: str) -> tuple[list | None, bool]:
 
 def select_fragment(
     fragment: str, candidates: list[ControlQuestion], model: str, *, document_id: int | None = None,
+    prompt: prompt_templates.ResolvedTemplate | None = None,
 ) -> tuple[list[dict], dict]:
     """Make one LLM call selecting which candidate questions this fragment answers.
 
@@ -105,10 +82,15 @@ def select_fragment(
     if not candidates:
         return [], {"invalid_json": 0, "rejected_invalid": 0, "skipped_no_candidates": 1}
 
+    if prompt is None:
+        template = prompt_templates.load_active_prompt(PROMPT_TASK, PROMPT_TASK)
+        prompt, = prompt_templates.render_chapter_prompts(
+            PROMPT_TASK, template, [{"questions": _numbered_questions(candidates), "fragment": fragment}],
+        )
     response = ai_ask(
-        _selection_prompt(fragment, candidates), model=model, temperature=0.1, max_token_count=3000,
-        operation="control_question_selection",
-        document_id=document_id,
+        prompt.user, model=model, temperature=0.1, max_token_count=3000,
+        operation=PROMPT_TASK,
+        document_id=document_id, prompt_version=prompt.label,
     )
     payload, invalid_json = _parse_selection_response(response.response_text)
     selections: list[dict] = []
@@ -131,6 +113,7 @@ def select_fragment(
                 "tags": question.tags,
                 "answer_summary": answer_summary,
                 "evidence": str(item.get("evidence") or "").strip() or None,
+                "prompt_version": prompt.label,
             })
     return selections, {
         "invalid_json": int(invalid_json),
@@ -153,10 +136,18 @@ def extract_document_control_answers(
     if not candidates:
         return {"model": selected_model, "answers": answers, "chapters": chapter_reports}
 
-    for chapter in _chapters_for_document(doc, chapter_position):
+    chapters = list(_chapters_for_document(doc, chapter_position))
+    if not chapters:
+        return {"model": selected_model, "answers": answers, "chapters": chapter_reports}
+    questions = _numbered_questions(candidates)
+    fragments = [chapter["text"][:MAX_FRAGMENT_CHARS] for chapter in chapters]
+    template = prompt_templates.load_active_prompt(PROMPT_TASK, PROMPT_TASK)
+    prompts = prompt_templates.render_chapter_prompts(
+        PROMPT_TASK, template, [{"questions": questions, "fragment": fragment} for fragment in fragments],
+    )
+    for chapter, fragment, prompt in zip(chapters, fragments, prompts, strict=True):
         selections, report = select_fragment(
-            chapter["text"][:MAX_FRAGMENT_CHARS], candidates, selected_model,
-            document_id=getattr(doc, "id", None),
+            fragment, candidates, selected_model, document_id=getattr(doc, "id", None), prompt=prompt,
         )
         for selection in selections:
             answers.append({"chapter_position": chapter["position"], **selection})

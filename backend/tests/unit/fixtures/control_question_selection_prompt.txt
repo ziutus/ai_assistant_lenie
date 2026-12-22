@@ -1,0 +1,20 @@
+Poniżej jest lista ponumerowanych pytań analitycznych oraz fragment artykułu.
+Wskaż WYŁĄCZNIE te pytania, na które ten konkretny fragment daje faktyczną, konkretną
+odpowiedź (nie ogólnikową) popartą treścią fragmentu — pomiń pytania, których fragment
+nie porusza.
+
+PYTANIA:
+0. Jaką ma armię?
+1. Jakie ma sojusze?
+
+Zwróć WYŁĄCZNIE poprawny JSON (tablica obiektów; pusta tablica [] jeśli żadne pytanie
+nie pasuje). Bądź maksymalnie zwięzły — to ma zmieścić się w limicie odpowiedzi:
+[
+  {"index": <numer pytania z listy powyżej>,
+    "answer_summary": "JEDNO krótkie zdanie po polsku, maksymalnie ~20 słów",
+    "evidence": "krótki cytat, max ~15 słów (opcjonalne, pomiń jeśli zbędne)"}
+]
+
+FRAGMENT:
+Polska podpisała umowę.
+Drugi akapit.

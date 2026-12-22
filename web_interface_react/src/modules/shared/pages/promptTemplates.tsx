@@ -4,7 +4,7 @@ import { AuthorizationContext } from "../context/authorizationContext";
 
 type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "search_query_parse" | "search_answer" | "search_terms_generation"
   | "timeline_event_extraction" | "time_period_classification" | "tone_classification" | "tone_span_detection"
-  | "combined_chapter_analysis";
+  | "combined_chapter_analysis" | "control_question_selection";
 type Template = {
   id: number; variant: Variant; version: number; label: string; system_template: string | null; user_template: string;
   note: string | null; is_active: boolean; created_at: string | null;
@@ -25,6 +25,7 @@ const VARIANT_LABELS: Record<Variant, string> = {
   timeline_event_extraction: "Wydarzenia na osi czasu", time_period_classification: "Okresy historyczne",
   tone_classification: "Analiza tonu", tone_span_detection: "Wyróżnione fragmenty",
   combined_chapter_analysis: "Łączna analiza rozdziału",
+  control_question_selection: "Dobór pytań kontrolnych",
 };
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
 const TASK_OF: Record<Variant, string> = {
@@ -34,11 +35,12 @@ const TASK_OF: Record<Variant, string> = {
   timeline_event_extraction: "timeline_event_extraction", time_period_classification: "time_period_classification",
   tone_classification: "tone_classification", tone_span_detection: "tone_span_detection",
   combined_chapter_analysis: "combined_chapter_analysis",
+  control_question_selection: "control_question_selection",
 };
 const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
 const CHAPTER_VARIANTS: readonly Variant[] = [
   "timeline_event_extraction", "time_period_classification", "tone_classification", "tone_span_detection",
-  "combined_chapter_analysis",
+  "combined_chapter_analysis", "control_question_selection",
 ];
 const DAY_OPTIONS = [{ value: 30, label: "30 dni" }, { value: 90, label: "90 dni" }, { value: 365, label: "rok" }, { value: 0, label: "całość" }];
 const TIMEOUT_MS = 20_000;

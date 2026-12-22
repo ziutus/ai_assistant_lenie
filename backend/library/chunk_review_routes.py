@@ -2749,6 +2749,7 @@ def document_control_questions(doc_id: int):
                 "tags": row.tags,
                 "answer_summary": row.answer_summary,
                 "evidence": row.evidence,
+                "prompt_version": row.prompt_version,
             }
             for row in rows
         ],
