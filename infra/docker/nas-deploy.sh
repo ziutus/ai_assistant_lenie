@@ -108,6 +108,9 @@ ok()    { echo -e "${GREEN}[OK]${NC} $*"; }
 warn()  { echo -e "${YELLOW}[WARN]${NC} $*"; }
 error() { echo -e "${RED}[ERROR]${NC} $*"; exit 1; }
 
+# Dziennik oczekiwan agentow (agent-log.sh). Blad zapisu nigdy nie przerywa wdrozenia.
+wait_log() { bash "${SCRIPT_DIR}/agent-log.sh" "$@" >/dev/null 2>&1 || true; }
+
 # --- Functions ---
 nas_ssh() {
     # BatchMode disables any interactive prompt (host key confirmation, password/
@@ -204,6 +207,7 @@ p=$(grep -h collect-host-health /etc/config/crontab 2>/dev/null | grep -oE '/sha
 exit 0
 REMOTE
     ); then
+        wait_log blocked --reason=preflight --detail="ssh/Docker nie odpowiada"
         error "Preflight: nie udalo sie zebrac danych z NAS (ssh/Docker nie odpowiada w 60 s). Uruchom: infra/docker/nas-health.sh"
     fi
 
@@ -234,6 +238,7 @@ REMOTE
         if [ "$SKIP_PREFLIGHT" = "true" ]; then
             warn "Preflight zawiodl, ale --skip-preflight - kontynuuje na wlasne ryzyko"
         else
+            wait_log blocked --reason=preflight --detail="${blockers[*]}"
             error "Preflight NAS zawiodl (${#blockers[@]}). Napraw (docs/deployment/nas/nas-incident-runbook.md) albo uzyj --skip-preflight."
         fi
     else
@@ -248,7 +253,7 @@ acquire_lock() {
     local info cur holder_host holder_pid holder_ts holder_user age reason=""
     info="$(hostname)|$$|$(date +%s)|${USER:-${USERNAME:-unknown}}"
     if nas_ssh "mkdir '${DEPLOY_LOCK_DIR}' 2>/dev/null && echo '${info}' > '${DEPLOY_LOCK_DIR}/owner'"; then
-        LOCK_HELD="true"; ok "Blokada deployu przejeta"; return
+        LOCK_HELD="true"; wait_log acquired; ok "Blokada deployu przejeta"; return
     fi
     cur=$(nas_ssh "cat '${DEPLOY_LOCK_DIR}/owner' 2>/dev/null" || true)
     if [ -z "$cur" ]; then
@@ -267,20 +272,24 @@ acquire_lock() {
         echo "Trwajace wdrozenia wedlug rejestru agentow:"
         agent_scan busy
         if [ "$AGENT_HITS" -eq 0 ]; then echo "  (brak wpisu w rejestrze - wdrozenie uruchomione starszym skryptem albo recznie)"; fi
+        wait_log blocked --reason=deploy_lock --detail="trzyma ${holder_user:-?}@${holder_host:-?} od ${age}s"
         error "Inny deploy trwa: ${holder_user:-?}@${holder_host:-?} (pid ${holder_pid:-?}, od ${age}s). Poczekaj albo, jesli to pozostalosc, uzyj --force-unlock."
     fi
     warn "Przejmuje nieaktualna blokade (${holder_user:-?}@${holder_host:-?}): ${reason}"
     nas_ssh "rm -rf '${DEPLOY_LOCK_DIR}'"
     nas_ssh "mkdir '${DEPLOY_LOCK_DIR}' && echo '${info}' > '${DEPLOY_LOCK_DIR}/owner'" \
         || error "Blokada przejeta w miedzyczasie przez inny deploy - ponow probe"
-    LOCK_HELD="true"; ok "Blokada deployu przejeta"
+    LOCK_HELD="true"; wait_log acquired; ok "Blokada deployu przejeta"
 }
 
 release_lock() {
     if [ "$LOCK_HELD" = "true" ]; then
         LOCK_HELD="false"
         # Deploy przerwany bledem/Ctrl+C: wpis nie moze zostac "deploying".
-        if [ "$AGENT_STATE" = "deploying" ]; then agent_write_entry failed >/dev/null 2>&1 || true; fi
+        if [ "$AGENT_STATE" = "deploying" ]; then
+            agent_write_entry failed >/dev/null 2>&1 || true
+            wait_log deploy_end --reason=nieudane
+        fi
         nas_ssh "rm -rf '${DEPLOY_LOCK_DIR}'" >/dev/null 2>&1 || warn "Nie udalo sie zdjac blokady ${DEPLOY_LOCK_DIR} (usun recznie albo --force-unlock)"
     fi
 }
@@ -595,6 +604,7 @@ if [ "$AGENT_HITS" -gt 0 ]; then
     if [ "$ACK_OVERWRITE" = "true" ]; then
         warn "Nadpisuje zmiany innego agenta (wyzej) - uzyto --ack-overwrite"
     else
+        wait_log blocked --reason=overwrite_conflict --detail="${SERVICES}"
         error "To wdrozenie nadpisze zmiany innego agenta (wyzej), ktore moga czekac na test uzytkownika. Zapytaj uzytkownika; po jego zgodzie ponow z --ack-overwrite. Wpis zamyka: --mark-done=NAZWA."
     fi
 fi
@@ -602,6 +612,7 @@ if [ -z "$AGENT_REASON" ]; then
     warn "Brak --reason: inni agenci nie dowiedza sie, po co to wdrozenie (podaj --reason \"...\")"
 fi
 agent_write_entry deploying
+wait_log deploy_start --detail="${SERVICES}"
 
 sync_site_rules
 
@@ -648,6 +659,8 @@ else
     AGENT_TEST_URL="http://${NAS_HOST}:5055"
 fi
 agent_write_entry deployed
+wait_log deploy_end --reason=udane
+wait_log blocked --reason=user_test --detail="${AGENT_REASON:-}"
 ok "Wpis w rejestrze: ${AGENT_ENTRY_NAME} (deployed, czeka na test). Po tescie: bash infra/docker/nas-deploy.sh --mark-done"
 
 echo ""
