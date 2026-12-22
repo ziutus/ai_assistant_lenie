@@ -90,7 +90,10 @@ def test_royal_court_mentions_in_document_11355():
         )) as ask,
     ):
         entities = extract_institutions({}, text, document_id=11355, document_type="webpage", is_private=False)
-    assert entities["Dwór królewski (Norwegia)"] == resolved
+    assert entities["Dwór królewski (Norwegia)"] == {
+        **resolved,
+        "mentions": [{**m, "prompt_version": "ner_institution_country-builtin"} for m in resolved["mentions"]],
+    }
     request = json.loads(ask.call_args.args[0].removeprefix("DANE JSON:\n"))
     assert request["countries"] == ["Norwegia"]
     assert [mention["institution"] for mention in request["mentions"]] == ["Dwór królewski", "Dwór królewski", "Policja"]

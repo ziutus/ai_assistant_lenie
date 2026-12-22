@@ -17,6 +17,11 @@ decisions, transcript spellcheck memory and transcript correction applications. 
 the database-local signing key for spellcheck proposal provenance. Document and analysis-run results
 reuse the existing JSON prompt-version columns.
 
+Revision `35be9240c8f1` adds nullable prompt labels to document person links and NER context verdicts.
+Person verdicts also retain the second-pass version when a confirmation verdict was returned.
+`document_entities.prompt_evidence` stores model provenance for counted mentions and contextual
+entity decisions. Scoped quotes carry their own labels in the existing `scoped_mentions` JSON.
+
 ### Table: `public.organization_relations`
 
 Company-only KRS shareholder evidence with dates, source and check time; nullable person FK is reserved. Migration `d91f7a6b203e` (parent `c82e6f904ab1`) uses dated/undated unique indexes per organization/role/source/subject, manual subject links with rejection, owner CASCADE and subject SET NULL.

@@ -2357,6 +2357,8 @@ class DocumentEntity(Base):
     entity_text: Mapped[str] = mapped_column(Text, nullable=False)
     mention_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=sa_text("1"))
     scoped_mentions: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    # Model evidence for counted mentions and entity-level context decisions.
+    prompt_evidence: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
     # variants: distinct surface forms seen in the text ("Kijów", "Kijowa") —
     # lets the chapter-scoped entity filter match regardless of Polish
     # inflection. Empty = row predates the column (refilled on next refresh).
@@ -2419,6 +2421,9 @@ class NerContextClassification(Base):
     """LLM verdict for an ambiguous NER candidate (persName or geogName/placeName)."""
 
     __tablename__ = "ner_context_classifications"
+
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
+    confirmation_prompt_version: Mapped[str | None] = mapped_column(String(64))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_id: Mapped[int | None] = mapped_column(
@@ -2705,6 +2710,8 @@ class DocumentPerson(Base):
 
     __tablename__ = "document_persons"
     __table_args__ = (UniqueConstraint("document_id", "person_id"),)
+
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_id: Mapped[int] = mapped_column(

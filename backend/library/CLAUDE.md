@@ -699,3 +699,13 @@ its entry. The country audit also keeps labels on the call and on decisions made
 Spellcheck returns a signed proposal token binding the document, source word, replacement and prompt
 label. Applying the same pair records the label in the correction audit, and accepting it in the
 channel memory carries the label forward. The apply and memory routes verify the token independently.
+
+### Person and geographic prompt provenance
+
+Person QID selection, person and place context verification, bare titles, capital metonymy, country
+abbreviations, institution countries, generic geographic heads and state descriptors resolve their
+active templates once per document operation. Retries reuse that selection and log the rendered
+version, including built-in fallback. Counted mentions carry evidence on the entity, scoped mentions
+carry an optional version with each quote, and person links and context verdicts carry nullable labels.
+Human edits remove the affected attribution. The abbreviation audit records the verdict's version and
+a newly added tag retains the version of the decision that actually added it.

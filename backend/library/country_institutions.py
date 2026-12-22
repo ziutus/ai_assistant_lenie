@@ -350,7 +350,10 @@ def detect_institutions(text, *, resolve_unknown=None):
             entry = entities.setdefault(name, {"institution": institution, "country": country,
                                                "mentions": [], "explicit_forms": []})
             form = " ".join(body[start:end].split())
-            entry["mentions"].append({"form": form, "quote": _snippet(body, start, end, 30)})
+            evidence = {"form": form, "quote": _snippet(body, start, end, 30)}
+            if "prompt_version" in mention:
+                evidence["prompt_version"] = mention["prompt_version"]
+            entry["mentions"].append(evidence)
             if mention["explicit"] and form not in entry["explicit_forms"]:
                 entry["explicit_forms"].append(form)
     return entities
@@ -362,14 +365,17 @@ def extract_institutions(groups, text, *, document_id=None, document_type=None, 
     A group is replaced only when every one of its spellings is such a mention; anything longer or
     differently qualified ("Główny Zarząd Wywiadu Ministerstwa Obrony Ukrainy") stays with NER.
     """
-    from functools import partial
+    from functools import cache, partial
 
-    from library.country_institution_context import classify_institution_countries
+    from library.country_institution_context import TASK, classify_institution_countries
+    from library.prompt_templates import load_active_prompt
     from library.org_ambiguous_words import PUBLIC_DOCUMENT_TYPES
 
     resolve_unknown = None
     if is_private is False and getattr(document_type, "name", document_type) in PUBLIC_DOCUMENT_TYPES:
-        resolve_unknown = partial(classify_institution_countries, document_id=document_id)
+        resolve_unknown = partial(
+            classify_institution_countries, document_id=document_id, get_template=cache(partial(load_active_prompt, TASK, TASK)),
+        )
     entities = detect_institutions(text, resolve_unknown=resolve_unknown)
     detected = {entry["institution"].key for entry in entities.values()}
     for key, group in list(groups.items()):

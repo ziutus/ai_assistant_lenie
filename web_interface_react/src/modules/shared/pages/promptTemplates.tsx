@@ -9,7 +9,16 @@ type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "
   | "article_chunk_analysis" | "topic_grouping" | "document_synthesis" | "transcript_paragraphization" | "transcript_chapter_suggestion" | "outline_boundaries"
   | "transcript_spellcheck" | "transcript_spellcheck_reanalysis" | "speaker_extraction" | "author_extraction"
   | "publication_date_extraction" | "article_extraction" | "thematic_tagging" | "country_tagging" | "place_relevance"
-  | "infrastructure_relevance";
+  | "infrastructure_relevance"
+  | "place_candidate_selection"
+  | "ner_capital_metonymy"
+  | "ner_country_abbreviation_verification"
+  | "ner_institution_country"
+  | "ner_generic_geo_head_verification"
+  | "ner_state_descriptor_verification"
+  | "ner_place_context_verification"
+  | "ner_person_context_verification"
+  | "ner_person_title";
 type Template = {
   id: number; variant: Variant; version: number; label: string; system_template: string | null; user_template: string;
   note: string | null; is_active: boolean; created_at: string | null;
@@ -51,6 +60,15 @@ const VARIANT_LABELS: Record<Variant, string> = {
   country_tagging: "Tagi krajów (lista otwarta)",
   place_relevance: "Ocena istotności miejsc",
   infrastructure_relevance: "Weryfikacja krajów z gazetteera",
+  place_candidate_selection: "Wybór osoby z Wikidanych",
+  ner_capital_metonymy: "Rozróżnianie stolicy i władz",
+  ner_country_abbreviation_verification: "Weryfikacja skrótów nazw państw",
+  ner_institution_country: "Przypisywanie instytucji do państwa",
+  ner_generic_geo_head_verification: "Rozpoznawanie ogólnych nazw geograficznych",
+  ner_state_descriptor_verification: "Przypisywanie określeń do państwa",
+  ner_place_context_verification: "Weryfikacja miejsc w kontekście",
+  ner_person_context_verification: "Weryfikacja osób w kontekście",
+  ner_person_title: "Przypisywanie tytułów do osób",
 };
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
 const TASK_OF: Record<Variant, string> = {
@@ -81,6 +99,15 @@ const TASK_OF: Record<Variant, string> = {
   country_tagging: "country_tagging",
   place_relevance: "place_relevance",
   infrastructure_relevance: "infrastructure_relevance",
+  place_candidate_selection: "place_candidate_selection",
+  ner_capital_metonymy: "ner_capital_metonymy",
+  ner_country_abbreviation_verification: "ner_country_abbreviation_verification",
+  ner_institution_country: "ner_institution_country",
+  ner_generic_geo_head_verification: "ner_generic_geo_head_verification",
+  ner_state_descriptor_verification: "ner_state_descriptor_verification",
+  ner_place_context_verification: "ner_place_context_verification",
+  ner_person_context_verification: "ner_person_context_verification",
+  ner_person_title: "ner_person_title",
 };
 const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
 const CHAPTER_VARIANTS: readonly Variant[] = [
@@ -93,12 +120,21 @@ const TRANSCRIPT_VARIANTS: readonly Variant[] = [
 const DOCUMENT_VARIANTS: readonly Variant[] = [
   "article_chunk_analysis", "topic_grouping", "document_synthesis", "speaker_extraction", "author_extraction",
   "publication_date_extraction", "thematic_tagging", "country_tagging", "place_relevance", "infrastructure_relevance",
+  "place_candidate_selection",
 ];
 const SEGMENTATION_VARIANTS: readonly Variant[] = [
   "transcript_paragraphization", "transcript_chapter_suggestion", "outline_boundaries",
 ];
 const DOCUMENT_SYSTEM_VARIANTS: readonly Variant[] = [
   ...SEGMENTATION_VARIANTS, "transcript_spellcheck", "transcript_spellcheck_reanalysis", "article_extraction",
+  "ner_capital_metonymy",
+  "ner_country_abbreviation_verification",
+  "ner_institution_country",
+  "ner_generic_geo_head_verification",
+  "ner_state_descriptor_verification",
+  "ner_place_context_verification",
+  "ner_person_context_verification",
+  "ner_person_title",
 ];
 const DAY_OPTIONS = [{ value: 30, label: "30 dni" }, { value: 90, label: "90 dni" }, { value: 365, label: "rok" }, { value: 0, label: "całość" }];
 const TIMEOUT_MS = 20_000;

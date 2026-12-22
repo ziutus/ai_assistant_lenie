@@ -410,6 +410,8 @@ def _merge_lemma_split_places(groups: dict[tuple[str, str], dict]) -> list[tuple
         if source.get("raw_lemmas"):
             lemmas = target.setdefault("raw_lemmas", [])
             lemmas.extend(value for value in source["raw_lemmas"] if value not in lemmas)
+        if evidence := source.get("prompt_evidence"):
+            target["prompt_evidence"] = [*target.get("prompt_evidence", []), *evidence]
         if source.get("country_mentions"):
             mentions = target.setdefault("country_mentions", Counter())
             mentions.update(source["country_mentions"])
@@ -476,13 +478,16 @@ def _apply_country_abbreviations(
             (key for key in groups if key[0] in {"placeName", "geogName"} and key[1].casefold() == country.casefold()),
             None,
         )
-        if existing_key is None:
-            groups[("placeName", country)] = {"count": info["count"], "variants": [abbreviation], "raw_lemmas": [country]}
-            continue
-        group = groups[existing_key]
+        group = groups.setdefault(existing_key or ("placeName", country), {
+            "count": 0, "variants": [], "raw_lemmas": [country],
+        })
         group["count"] += info["count"]
         if abbreviation not in group["variants"]:
             group["variants"].append(abbreviation)
+        if version := info.get("prompt_version"):
+            group.setdefault("prompt_evidence", []).append({
+                "prompt_version": version, "forms": [abbreviation], "count": info["count"],
+            })
 
 
 def _apply_state_descriptors(
@@ -513,13 +518,12 @@ def _apply_state_descriptors(
             (key for key in groups if key[0] in {"placeName", "geogName"} and key[1].casefold() == country.casefold()),
             None,
         )
-        if existing_key is None:
-            groups[("placeName", country)] = {
-                "count": info["count"], "variants": list(info["variants"]), "raw_lemmas": [country],
-            }
-            continue
-        group = groups[existing_key]
+        group = groups.setdefault(existing_key or ("placeName", country), {
+            "count": 0, "variants": [], "raw_lemmas": [country],
+        })
         group["count"] += info["count"]
+        if evidence := info.get("prompt_evidence"):
+            group.setdefault("prompt_evidence", []).extend(evidence)
         for variant in info["variants"]:
             if variant not in group["variants"]:
                 group["variants"].append(variant)
@@ -562,6 +566,8 @@ def _apply_bare_stany(groups: dict[tuple[str, str], dict], document_id: int) -> 
             continue
         bare = groups.pop(key)
         target["count"] += bare["count"]
+        if evidence := bare.get("prompt_evidence"):
+            target["prompt_evidence"] = [*target.get("prompt_evidence", []), *evidence]
         for form in spellings:
             if form not in target.setdefault("variants", []):
                 target["variants"].append(form)
@@ -1050,6 +1056,8 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     context_excerpt=result["context"][:2000],
                     model=result["model"],
                     dropped=result["dropped"],
+                    prompt_version=result.get("prompt_version"),
+                    confirmation_prompt_version=result.get("confirmation_prompt_version"),
                 )
                 for result in classifications
             ])
@@ -1301,6 +1309,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                 entity_text=entity_text,
                 mention_count=group["count"],
                 scoped_mentions=previous_scoped.get((entity_type, entity_text)),
+                prompt_evidence=group.get("prompt_evidence") or None,
                 variants=group["variants"],
             )
             for (entity_type, entity_text), group in sorted(
@@ -1934,6 +1943,15 @@ def suggest_place_split(text: str, variants: list[str] | None = None) -> list[st
 MERGEABLE_PLACE_SOURCE_TYPES = (*PLACE_TYPES, "orgName")
 
 
+def clear_entity_prompt_provenance(row) -> None:
+    """Keep the displayed mention evidence when a human takes over its attribution."""
+    if getattr(row, "prompt_evidence", None):
+        row.prompt_evidence = None
+    if any("prompt_version" in mention for mention in (getattr(row, "scoped_mentions", None) or [])):
+        row.scoped_mentions = [{key: value for key, value in mention.items() if key != "prompt_version"}
+                               for mention in row.scoped_mentions]
+
+
 def merge_document_entities(
     source: DocumentEntity, target: DocumentEntity, *, target_source: str = "manual", add_count: bool = True,
 ) -> None:
@@ -1977,3 +1995,9 @@ def merge_document_entities(
     if target.geocode_id is None and source.geocode_id is not None:
         target.geocode_id = source.geocode_id
     target.source = target_source
+    if target_source == "manual":
+        clear_entity_prompt_provenance(target)
+    else:
+        target.prompt_evidence = [
+            *(getattr(target, "prompt_evidence", None) or []), *(getattr(source, "prompt_evidence", None) or []),
+        ] or None

@@ -68,8 +68,9 @@ class TestPersonContextGuard:
         with patch("library.wikidata_client.search_persons", return_value=TUSK_CANDIDATES), \
                 patch("library.article_tagging.confirm_person_with_llm", return_value=None) as llm:
             resolve_document_persons(_session([_entity("Donald Tusk")]), doc, "tekst")
-        llm.assert_called_once_with("tekst", "Tytuł", "Donald Tusk", TUSK_CANDIDATES,
-                                    reference_date=expected[date_source])
+        llm.assert_called_once()
+        assert llm.call_args.args == ("tekst", "Tytuł", "Donald Tusk", TUSK_CANDIDATES)
+        assert llm.call_args.kwargs["reference_date"] == expected[date_source]
 
     @pytest.mark.parametrize("mention,label,expected", [
         ("John Tun", "John Alexander Hammerton", False),

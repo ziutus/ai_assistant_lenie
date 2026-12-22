@@ -175,7 +175,8 @@ def test_unresolved_west_routes_bloc_but_rejects_formation_fragment(etype, docum
         "library.place_verification._reclassify_as_organization"
     ) as reclassify, patch("library.article_tagging.confirm_places_with_llm") as relevance:
         summary = verify_document_places(session, doc, sentence)
-    classify.assert_called_once_with(
+    classify.assert_called_once()
+    assert classify.call_args.args[:4] == (
         sentence, "", {"Zachodzie": {"surface": "Zachodzie", "variants": []}}, document_id,
     )
     if verdict == "organization":

@@ -5,7 +5,7 @@ Flask REST API backend for Project Lenie. Provides document management, AI/LLM o
 ## Versioned prompts
 
 The prompt template editor also covers transcript spellcheck and reanalysis, document metadata,
-article boundaries, and thematic and geographic tagging. Usage and saved model results retain the
+article boundaries, thematic and geographic tagging, and contextual person and geographic entity resolution. Usage and saved model results retain the
 producing version. Transcript spellcheck verifies the proposal on both apply and channel-memory writes.
 
 ## YouTube outlines

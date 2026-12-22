@@ -129,6 +129,7 @@ def set_document_authors(session, doc, names: list[str], method: str, *, prompt_
             link.role = "author"
             if method == "manual":
                 link.confidence = CONFIDENCE_MANUAL_CONFIRMED
+                link.prompt_version = None
 
     for link in existing:
         if link.person_id not in kept_person_ids:

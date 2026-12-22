@@ -41,7 +41,7 @@ const OPERATION_LABELS: Record<string, string> = {
   tone_classification: "Analiza tonu",
   tone_span_detection: "Wyróżnione fragmenty",
   control_question_selection: "Odpowiedzi na pytania kontrolne",
-  place_candidate_selection: "Wybór kandydatów na miejsca",
+  place_candidate_selection: "Wybór osoby z Wikidanych",
   place_relevance: "Ocena istotności miejsc",
   ner_person_context_verification: "Weryfikacja osób w kontekście",
   ner_place_context_verification: "Weryfikacja miejsc w kontekście",
@@ -54,6 +54,12 @@ const OPERATION_LABELS: Record<string, string> = {
   publication_date_extraction: "Rozpoznawanie daty publikacji",
   article_extraction: "Ekstrakcja artykułu ze strony",
   document_prepare: "Przygotowanie treści strony",
+  ner_capital_metonymy: "Rozróżnianie stolicy i władz",
+  ner_country_abbreviation_verification: "Weryfikacja skrótów nazw państw",
+  ner_institution_country: "Przypisywanie instytucji do państwa",
+  ner_generic_geo_head_verification: "Rozpoznawanie ogólnych nazw geograficznych",
+  ner_state_descriptor_verification: "Przypisywanie określeń do państwa",
+  ner_person_title: "Przypisywanie tytułów do osób",
 };
 const operationLabel = (operation: string) => OPERATION_LABELS[operation] ?? operation;
 

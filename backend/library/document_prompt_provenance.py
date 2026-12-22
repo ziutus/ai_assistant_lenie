@@ -19,14 +19,17 @@ def add_tag_versions(doc, tags: dict[str, str]) -> None:
 
 
 def add_country_tag_versions(doc, audit: dict, added_slugs) -> None:
-    label = audit.get("llm", {}).get("prompt_version")
-    if label:
-        added = set(added_slugs)
-        add_tag_versions(doc, {
-            f"kraj-{decision['slug']}": label for decision in audit["decisions"]
-            if decision["slug"] in added and decision.get("prompt_version") == label
-            and decision.get("llm_confirmed")
-        })
+    added = set(added_slugs)
+    versions = {}
+    for decision in audit.get("decisions", []):
+        if decision["slug"] in added:
+            if decision["decision"] == "abbreviation_confirmed":
+                label = decision.get("tag_prompt_version")
+            else:
+                label = decision.get("prompt_version") if decision.get("llm_confirmed") else None
+            if label:
+                versions[f"kraj-{decision['slug']}"] = label
+    add_tag_versions(doc, versions)
 
 
 def set_speaker_version(run, label: str | None) -> None:

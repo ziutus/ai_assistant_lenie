@@ -89,8 +89,10 @@ def apply_ner_corrections(session, document_id: int, groups: dict[tuple[str, str
             # to do, and logging it would just be audit-log noise.
             continue
         del groups[key]
+        group.pop("prompt_evidence", None)
         if new_key in groups and new_key != key:
             target = groups[new_key]
+            target.pop("prompt_evidence", None)
             target["count"] += group["count"]
             target["variants"] = list(dict.fromkeys([*target.get("variants", []), *group.get("variants", [])]))
             target["raw_lemmas"] = list(dict.fromkeys([*target.get("raw_lemmas", []), *group.get("raw_lemmas", [])]))
