@@ -39,6 +39,26 @@ it("can skip the NER review and go straight to the chunk analysis, with the same
   expect(navigate).toHaveBeenCalledWith("/chunks/42");
 });
 
+it("continues to the chapter boundaries page, the next stage of the flow, with the same save", async () => {
+  const { result } = hook();
+  await act(async () => { await result.current.handleSaveWebsiteNext(youtube, "chapters"); });
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(navigate).toHaveBeenCalledWith("/chapters/42");
+});
+
+it("saves the transcript and chapter list without overwriting metadata when continuing from the content editor", async () => {
+  const initialValues = { ...youtube, url: "https://example.com/video" };
+  const values = { ...initialValues, title: "Lokalna zmiana tytułu", text: "Nowa treść", chapter_list: "0:00 Wstęp" };
+  const { result } = renderHook(() => useManageLLM({
+    formik: { values, initialValues }, selectedDocumentType: "youtube", selectedDocumentState: "ALL", section: "content",
+  }));
+  await act(async () => { await result.current.handleSaveWebsiteNext(values, "chapters"); });
+  expect(axios.post).toHaveBeenCalledWith("/website_save", {
+    id: 42, url: initialValues.url, text: "Nowa treść", chapter_list: "0:00 Wstęp", processing_status: "NEED_MANUAL_REVIEW",
+  }, expect.any(Object));
+  expect(navigate).toHaveBeenCalledWith("/chapters/42");
+});
+
 it("does not navigate when saving fails", async () => {
   vi.mocked(axios.post).mockRejectedValue(new Error("boom"));
   vi.spyOn(console, "error").mockImplementation(() => {});

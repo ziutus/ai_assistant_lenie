@@ -25,6 +25,7 @@ from library.db.models import (
     GeoEventAlias,
     GeoEventMentionLink,
 )
+from library.geo_event_source_anchor import reader_chapter
 from library.geopolitics_service import (
     GeopoliticsError,
     _add_source,
@@ -64,6 +65,23 @@ def _document_titles(session, ids) -> dict[int, str | None]:
     }
 
 
+def _reader_chapters(session, quotes: dict[tuple[int, int], str]) -> dict[tuple[int, int], int]:
+    """Chapter of ``/read/:id`` holding each quote, for the (event, document) pairs where ``text_md`` has it."""
+    if not quotes:
+        return {}
+    ids = {document_id for _, document_id in quotes}
+    texts = {
+        doc_id: text_md
+        for doc_id, text_md in session.execute(select(Document.id, Document.text_md).where(Document.id.in_(ids)))
+    }
+    found = {}
+    for key, quote in quotes.items():
+        chapter = reader_chapter(texts.get(key[1]), quote)
+        if chapter is not None:
+            found[key] = chapter
+    return found
+
+
 def world_events_index(
     session,
     *,
@@ -74,6 +92,9 @@ def world_events_index(
     country_id: int | None = None,
     year_from: str | None = None,
     year_to: str | None = None,
+    parent_id: int | None = None,
+    series: bool | None = None,
+    event_id: int | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[dict], int]:
@@ -87,6 +108,9 @@ def world_events_index(
         country_id=country_id,
         year_from=year_from,
         year_to=year_to,
+        parent_id=parent_id,
+        series=series,
+        event_id=event_id,
         limit=limit,
         offset=offset,
     )
@@ -100,10 +124,15 @@ def world_events_index(
         ):
             links[event_id].append((document_id, surface))
     per_event_documents: dict[int, dict[int, str]] = {}
+    chapters: dict[tuple[int, int], int] = {}  # (event, document) -> chapter of the first located quote
+    quotes: dict[tuple[int, int], str] = {}  # (event, document) -> the quote behind it
     for event in events:
         documents: dict[int, str] = {}
         for source in event.sources:
             documents.setdefault(source.document_id, "source")
+            if source.chapter_position is not None:
+                chapters.setdefault((event.id, source.document_id), source.chapter_position)
+                quotes.setdefault((event.id, source.document_id), source.anchor_quote)
         for document_id, _surface in links[event.id]:
             documents.setdefault(document_id, "mention")
         per_event_documents[event.id] = documents
@@ -111,6 +140,7 @@ def world_events_index(
         session,
         {doc_id for documents in per_event_documents.values() for doc_id in list(documents)[:MAX_DOCUMENTS_LISTED]},
     )
+    reader_chapters = _reader_chapters(session, quotes)
     items = []
     for event in events:
         documents = per_event_documents[event.id]
@@ -119,7 +149,14 @@ def world_events_index(
         item["document_count"] = len(documents)
         item["mention_names"] = sorted({surface for _doc, surface in links[event.id]})
         item["documents"] = [
-            {"id": doc_id, "title": titles.get(doc_id), "via": via}
+            {
+                "id": doc_id,
+                "title": titles.get(doc_id),
+                "via": via,
+                "chapter_position": chapters.get((event.id, doc_id)),
+                "reader_chapter": reader_chapters.get((event.id, doc_id)),
+                "quote": quotes.get((event.id, doc_id)),
+            }
             for doc_id, via in list(documents.items())[:MAX_DOCUMENTS_LISTED]
         ]
         items.append(item)
@@ -363,9 +400,14 @@ def promote_document_event(
     event_id: int | None = None,
     title: str | None = None,
     kind: str = "other",
+    participants=(),
     user_id=None,
 ) -> tuple[GeoEvent, bool]:
-    """Turn a timeline entry of one document into a registry event, or into a source of an existing one."""
+    """Turn a timeline entry of one document into a registry event, or into a source of an existing one.
+
+    ``participants`` (countries, organizations, persons; same specs as ``create_event``) are attached to a NEW
+    event only: a timeline entry carries none, so without them the event would have no country or person.
+    """
     row = session.get(DocumentEvent, document_event_id)
     if row is None:
         raise GeopoliticsError("Timeline entry not found", 404)
@@ -390,6 +432,37 @@ def promote_document_event(
         event_date=date_text,
         description=description or None,
         kind=kind,
+        participants=participants,
         source=source,
         user_id=user_id,
     )
+
+
+def suggest_countries(session, document_event_id: int, *, document_limit: int = 5) -> dict:
+    """Countries a timeline entry probably concerns, so the reviewer confirms instead of searching a list.
+
+    ``in_entry``: countries named in the entry itself (quote, description, date text) - the strong signal.
+    ``in_document``: the countries most mentioned in the whole document (by count, at most ``document_limit``),
+    without those already in ``in_entry`` - a weaker hint, e.g. "komendant policji w Oslo" names no country but the
+    document talks about Norway. Nothing is stored; the reader picks.
+    """
+    from library.country_gazetteer import count_country_mentions, detect_countries
+    from library.entity_text import document_ner_text
+    from library.db.models import Document
+
+    row = session.get(DocumentEvent, document_event_id)
+    if row is None:
+        raise GeopoliticsError("Timeline entry not found", 404)
+    entry_text = " ".join(filter(None, (row.anchor_quote, row.description, row.date_text)))
+    in_entry = [{"slug": c.slug, "name": c.name_pl} for c in detect_countries(entry_text)]
+    seen = {c["slug"] for c in in_entry}
+    in_document: list[dict] = []
+    doc = session.get(Document, row.document_id)
+    if doc is not None:
+        for entry, count in count_country_mentions(document_ner_text(doc)):
+            if entry.slug in seen:
+                continue
+            in_document.append({"slug": entry.slug, "name": entry.name_pl, "mentions": count})
+            if len(in_document) >= document_limit:
+                break
+    return {"in_entry": in_entry, "in_document": in_document}

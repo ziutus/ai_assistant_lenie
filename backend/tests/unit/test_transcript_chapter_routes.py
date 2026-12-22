@@ -14,7 +14,8 @@ from library import transcript_chapter_suggester as s
 def client(monkeypatch):
     session = MagicMock()
     session.get.return_value = SimpleNamespace(document_type="youtube", text="Pierwsze. Drugie. Trzecie.",
-                                             text_md="Original markdown", chapter_types=["SZUM"], chapter_notes=["Old note"])
+                                             text_md="Original markdown", chapter_types=["SZUM"], chapter_notes=["Old note"],
+                                             set_segmentation_prompt_versions=MagicMock())
     session.scalar.return_value = None
     monkeypatch.setattr(routes, "get_scoped_session", lambda: session)
     monkeypatch.setattr(routes, "_chapter_boundary_run_count", lambda *args: 2)

@@ -1,0 +1,1 @@
+{"sources": [{"id": 1, "title": "Onet", "text": "Onet podaje, że udział Wielkiej Brytanii w Legolandzie pozostaje niepotwierdzony."}, {"id": 2, "title": "WP", "text": "WP wymienia Wielką Brytanię wśród uczestników Legolandu."}], "question": "Co wiemy o operacji Legoland?"}

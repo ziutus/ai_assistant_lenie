@@ -122,3 +122,134 @@ it("edits the geopolitics prompt: asks for its own task, previews on a document 
   const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === "POST" && String(init.body).includes("activate"));
   expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ task: "geopolitics_events", variant: "event_extraction", activate: true });
 });
+
+it("edits only the PR instructions and previews the complete prompt for a document", async () => {
+  const prListing = {
+    templates: [], variables: { title: "tytuł", text: "tekst" },
+    builtin: { pr_analysis: { system_template: null, user_template: "PR {{ title }}" } },
+  };
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    if (url.endsWith("/prompt_templates/preview")) {
+      return Promise.resolve(json({ system: null, user: "PR Artykuł\nKody technik:", document_id: 42 }));
+    }
+    if (url.endsWith("/prompt_templates") && init?.method === "POST") {
+      return Promise.resolve(json({ template: { id: 8, label: "pr_analysis-v1" } }, 201));
+    }
+    if (url.includes("task=pr_analysis&variant=pr_analysis")) return Promise.resolve(json(prListing));
+    return Promise.reject(new TypeError("Unexpected request"));
+  }));
+  render(<MemoryRouter initialEntries={["/prompt-templates?variant=pr_analysis"]}><PromptTemplates /></MemoryRouter>);
+
+  const editor = await screen.findByDisplayValue("PR {{ title }}");
+  expect(screen.getByRole("tab", { name: "Analiza działań PR" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.queryByLabelText(/Prompt systemowy/)).toBeNull();
+  fireEvent.change(editor, { target: { value: "Nowe instrukcje dla {{ title }}" } });
+  fireEvent.change(screen.getByLabelText("na dokumencie nr"), { target: { value: "42" } });
+  fireEvent.click(screen.getByRole("button", { name: /Podgląd/ }));
+  expect(await screen.findByText(/Kody technik/)).toBeTruthy();
+  const preview = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/preview"));
+  expect(JSON.parse(String(preview?.[1]?.body))).toEqual({
+    task: "pr_analysis", variant: "pr_analysis", document_id: 42, system_template: null,
+    user_template: "Nowe instrukcje dla {{ title }}",
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz jako nową wersję i aktywuj" }));
+  expect((await screen.findByRole("status")).textContent).toContain("pr_analysis-v1");
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/comparison"))).toBe(false);
+});
+
+it("edits the search system prompt and previews a sample query with the user template fixed", async () => {
+  const searchListing = {
+    templates: [],
+    variables: { sort_values: "obsługiwane sposoby sortowania", query: "oryginalne zapytanie" },
+    builtin: { search_query_parse: { system_template: "Sortowanie: {{ sort_values }}", user_template: "{{ query }}" } },
+  };
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    if (url.endsWith("/prompt_templates/preview")) {
+      return Promise.resolve(json({ system: "Sortowanie: relevance", user: "Co wiemy o porozumieniu z Oslo?" }));
+    }
+    if (url.endsWith("/prompt_templates") && init?.method === "POST") {
+      return Promise.resolve(json({ template: { id: 12, label: "search_query_parse-v1" } }, 201));
+    }
+    if (url.includes("task=search_query_parse&variant=search_query_parse")) return Promise.resolve(json(searchListing));
+    return Promise.reject(new TypeError("Unexpected request"));
+  }));
+  render(<MemoryRouter initialEntries={["/prompt-templates?variant=search_query_parse"]}><PromptTemplates /></MemoryRouter>);
+
+  const editor = await screen.findByDisplayValue("Sortowanie: {{ sort_values }}");
+  expect(screen.getByRole("tab", { name: "Interpretacja zapytań" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByDisplayValue("{{ query }}").hasAttribute("readonly")).toBe(true);
+  expect(screen.queryByLabelText(/na (wpisie|dokumencie) nr/)).toBeNull();
+  fireEvent.change(editor, { target: { value: "Wybierz sortowanie: {{ sort_values }}" } });
+  fireEvent.click(screen.getByRole("button", { name: /Podgląd/ }));
+  expect(await screen.findByText("Co wiemy o porozumieniu z Oslo?")).toBeTruthy();
+  expect(screen.getByText("Sortowanie: relevance")).toBeTruthy();
+  const draft = {
+    task: "search_query_parse", variant: "search_query_parse",
+    system_template: "Wybierz sortowanie: {{ sort_values }}", user_template: "{{ query }}",
+  };
+  const preview = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/preview"));
+  expect(JSON.parse(String(preview?.[1]?.body))).toEqual(draft);
+
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz jako nową wersję i aktywuj" }));
+  expect((await screen.findByRole("status")).textContent).toContain("search_query_parse-v1");
+  const save = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith("/prompt_templates") && init?.method === "POST");
+  expect(JSON.parse(String(save?.[1]?.body))).toEqual({ ...draft, note: "", activate: true });
+  expect(screen.queryByRole("region", { name: "Porównanie" })).toBeNull();
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/comparison"))).toBe(false);
+});
+
+
+it.each([
+  { variant: "search_answer", label: "Odpowiedź ze źródeł", system: "Instrukcje", user: "{{ material }}" },
+  { variant: "search_terms_generation", label: "Frazy wyszukiwania", system: null, user: "{{ title }}: {{ text }}" },
+  { variant: "timeline_event_extraction", label: "Wydarzenia na osi czasu", system: null, user: "{{ fragment }}" },
+  { variant: "time_period_classification", label: "Okresy historyczne", system: null, user: "{{ fragment }}" },
+  { variant: "tone_classification", label: "Analiza tonu", system: null, user: "{{ emotions }} {{ fragment }}" },
+  { variant: "tone_span_detection", label: "Wyróżnione fragmenty", system: null, user: "{{ outlier_labels }} {{ fragment }}" },
+  { variant: "combined_chapter_analysis", label: "Łączna analiza rozdziału", system: null, user: "{{ geopolitics }} {{ fragment }}" },
+  { variant: "control_question_selection", label: "Odpowiedzi na pytania kontrolne", system: null, user: "{{ numbered }} {{ fragment }}" },
+  { variant: "chunk_combined_analysis", label: "Łączna analiza fragmentu transkrypcji", system: "System", user: "{{ text }}" },
+  { variant: "chunk_rewrite", label: "Korekta transkrypcji STT", system: null, user: "{{ text }}" },
+  { variant: "chunk_summary", label: "Streszczenia fragmentów", system: null, user: "{{ text }}" },
+  { variant: "chunk_semantic_analysis", label: "Klasyfikacja i streszczenia fragmentów", system: null, user: "{{ text }}" },
+])("edits and previews $variant with the correct message roles", async ({ variant, label, system, user }) => {
+  const listing = {
+    templates: [],
+    variables: {},
+    builtin: { [variant]: { system_template: system, user_template: user } },
+  };
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    if (url.endsWith("/prompt_templates/preview")) {
+      return Promise.resolve(json({ system, user: "Przykładowa treść po podstawieniu" }));
+    }
+    if (url.endsWith("/prompt_templates") && init?.method === "POST") {
+      return Promise.resolve(json({ template: { id: 21, label: variant + "-v1" } }, 201));
+    }
+    if (url.includes(`task=${variant}&variant=${variant}`)) return Promise.resolve(json(listing));
+    return Promise.reject(new TypeError("Unexpected request"));
+  }));
+  render(<MemoryRouter initialEntries={[`/prompt-templates?variant=${variant}`]}><PromptTemplates /></MemoryRouter>);
+
+  expect(screen.getByRole("tab", { name: label }).getAttribute("aria-selected")).toBe("true");
+  const editor = await screen.findByDisplayValue(user);
+  expect(Boolean(screen.queryByLabelText(/Prompt systemowy/))).toBe(system !== null);
+  expect(screen.queryByLabelText(/na (wpisie|dokumencie) nr/)).toBeNull();
+  if (variant === "combined_chapter_analysis") {
+    expect(screen.getByText(/Edycja osobnych promptów tonu, okresów historycznych/).textContent)
+      .toMatch(/nie zmienia analizy łącznej.*dołącza aktywny prompt geopolityczny/);
+  }
+  const updatedUser = "Próba " + user;
+  fireEvent.change(editor, { target: { value: updatedUser } });
+  fireEvent.click(screen.getByRole("button", { name: /Podgląd/ }));
+  expect(await screen.findByText("Przykładowa treść po podstawieniu")).toBeTruthy();
+  const draft = { task: variant, variant, system_template: system, user_template: updatedUser };
+  const preview = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/preview"));
+  expect(JSON.parse(String(preview?.[1]?.body))).toEqual(draft);
+
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz jako nową wersję i aktywuj" }));
+  expect((await screen.findByRole("status")).textContent).toContain(variant + "-v1");
+  const save = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith("/prompt_templates") && init?.method === "POST");
+  expect(JSON.parse(String(save?.[1]?.body))).toEqual({ ...draft, note: "", activate: true });
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/comparison"))).toBe(false);
+});

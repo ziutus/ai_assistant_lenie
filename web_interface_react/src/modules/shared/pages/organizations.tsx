@@ -40,6 +40,8 @@ interface OrganizationDetail {
   longitude: number | null;
   website: string | null;
   wikipedia_url?: string | null;
+  founded_on?: string | null;
+  dissolved_on?: string | null;
   // External pages about the organization (Wikipedia, ...), the same {url, label} list persons have.
   links?: PersonLink[];
   obsidian_note_path: string | null;
@@ -207,6 +209,8 @@ const Organizations = () => {
   const [editAddress, setEditAddress] = React.useState("");
   const [editWebsite, setEditWebsite] = React.useState("");
   const [editWikipediaUrl, setEditWikipediaUrl] = React.useState("");
+  const [editFoundedOn, setEditFoundedOn] = React.useState("");
+  const [editDissolvedOn, setEditDissolvedOn] = React.useState("");
   const [editLinks, setEditLinks] = React.useState<PersonLink[]>([]);
   const [editNotePath, setEditNotePath] = React.useState("");
   const [aliases, setAliases] = React.useState<OrganizationAlias[]>([]);
@@ -340,6 +344,8 @@ const Organizations = () => {
       setEditAddress(orgResponse.data.headquarters_address ?? "");
       setEditWebsite(orgResponse.data.website ?? "");
       setEditWikipediaUrl(orgResponse.data.wikipedia_url ?? "");
+      setEditFoundedOn(orgResponse.data.founded_on ?? "");
+      setEditDissolvedOn(orgResponse.data.dissolved_on ?? "");
       setEditLinks((orgResponse.data.links ?? []).map((link: PersonLink) => ({ ...link })));
       setEditNotePath(orgResponse.data.obsidian_note_path ?? "");
       setDocuments(docsResponse.data.documents ?? []);
@@ -498,6 +504,7 @@ const Organizations = () => {
         description: editDescription, organization_type: editType,
         headquarters_address: editAddress, website: editWebsite, obsidian_note_path: editNotePath,
         wikipedia_url: editWikipediaUrl.trim(),
+        founded_on: editFoundedOn.trim(), dissolved_on: editDissolvedOn.trim(),
         // Rows left empty in the form are dropped, like on the person page.
         links: editLinks.filter((link) => link.url.trim())
           .map((link) => ({ url: link.url.trim(), label: link.label.trim() })),
@@ -512,6 +519,8 @@ const Organizations = () => {
         longitude: response.data.longitude,
         website: response.data.website,
         wikipedia_url: response.data.wikipedia_url,
+        founded_on: response.data.founded_on,
+        dissolved_on: response.data.dissolved_on,
         links: response.data.links ?? [],
         obsidian_note_path: response.data.obsidian_note_path,
         primary_note_document_id: response.data.primary_note_document_id,
@@ -740,6 +749,24 @@ const Organizations = () => {
                 onChange={(e) => setEditWebsite(e.target.value)}
                 style={{ padding: "6px 10px" }}
               />
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <input
+                  type="text"
+                  value={editFoundedOn}
+                  aria-label="Data utworzenia"
+                  placeholder="Utworzona (RRRR lub RRRR-MM-DD)"
+                  onChange={(e) => setEditFoundedOn(e.target.value)}
+                  style={{ padding: "6px 10px" }}
+                />
+                <input
+                  type="text"
+                  value={editDissolvedOn}
+                  aria-label="Data zakończenia działalności"
+                  placeholder="Koniec działalności (jeśli był)"
+                  onChange={(e) => setEditDissolvedOn(e.target.value)}
+                  style={{ padding: "6px 10px" }}
+                />
+              </div>
               <input
                 type="url"
                 value={editWikipediaUrl}
@@ -780,8 +807,16 @@ const Organizations = () => {
           )}
 
           {!isEditing && (organization.headquarters_address || organization.website || organization.obsidian_note_path
-            || organization.wikipedia_url || !!organization.links?.length) && (
+            || organization.wikipedia_url || !!organization.links?.length
+            || organization.founded_on || organization.dissolved_on) && (
             <div style={{ marginTop: 10, fontSize: "0.9em", color: "#334155" }}>
+              {(organization.founded_on || organization.dissolved_on) && (
+                <div data-testid="organization-dates">
+                  📅 {organization.founded_on && `Utworzona: ${organization.founded_on}`}
+                  {organization.founded_on && organization.dissolved_on && " · "}
+                  {organization.dissolved_on && `Koniec działalności: ${organization.dissolved_on}`}
+                </div>
+              )}
               {organization.headquarters_address && <div>🏢 Siedziba: {organization.headquarters_address}</div>}
               {!!organization.links?.length && (
                 <div data-testid="organization-links">

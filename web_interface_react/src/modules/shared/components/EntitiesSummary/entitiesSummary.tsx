@@ -99,7 +99,7 @@ const EntitiesSummary = ({ docId, externalDisabled, onBusyChange, refreshKey }: 
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <strong>Etap 2: osoby, miejsca i organizacje</strong>
+        <strong>Osoby, miejsca i organizacje</strong>
         <button type="button" className="button" disabled={detecting || verifying || externalDisabled} onClick={detect}>
           {detecting ? "Wykrywam..." : "Wykryj osoby, miejsca i obiekty"}
         </button>

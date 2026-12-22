@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 # What the picker offers for a publication-like source. ``source_type`` is free text in the table (30 characters),
 # the closed list only keeps the UI and the extractor prompt in step.
-SOURCE_TYPES = ("study", "report", "book", "institution", "agency", "newspaper", "portal", "database", "other")
+SOURCE_TYPES = ("study", "report", "book", "institution", "agency", "newspaper", "portal", "database", "person", "other")
 DEFAULT_SOURCE_TYPE = "study"
 DEFAULT_ROLE = "cited"
 EXTRACTION_METHOD = "manual_from_event"
@@ -188,6 +188,7 @@ def save_detected_publications(session, document_id: int, items: list[dict]) -> 
             evidence_excerpt=normalize_text(item.get("anchor_quote") or "") or None,
             confidence=70,
             extraction_method=DETECTED_METHOD,
+            prompt_version=item.get("prompt_version"),
             review_status="needs_review",
         ))
         saved.append(name)

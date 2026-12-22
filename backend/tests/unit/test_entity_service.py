@@ -319,8 +319,9 @@ class TestRefreshDocumentEntities:
 
         # advisory lock + SELECT exclusions + replace temporal candidates +
         # SELECT ner_corrections + replace entities + replace
-        # document_organizations + facility refresh + final rows for both scoped mention steps
-        assert session.execute.call_count == 9
+        # document_organizations + source refresh and attribution + facility refresh
+        # + final rows for the three scoped mention steps, the public broadcaster and capital metonymy steps
+        assert session.execute.call_count == 14
         lock_query = session.execute.call_args_list[0].args[0]
         assert "pg_advisory_xact_lock" in str(lock_query.compile(dialect=postgresql.dialect()))
         assert session.add_all.call_args_list[0].args[0] == rows
@@ -843,6 +844,22 @@ class TestPlaceMentionSupplement:
         groups = {("placeName", "Warszawa"): {"count": 1, "variants": ["Warszawie"]}}
         _add_place_mentions(groups, "Mieszkam w Warszawie.", [])
         assert groups == {("placeName", "Warszawa"): {"count": 1, "variants": ["Warszawie"]}}
+
+
+class TestPersonMentionSupplement:
+    @pytest.mark.parametrize("raw", [[], [{"text": "Jinpingiem", "label": "persName", "lemma": "Jinping"}]])
+    def test_refresh_includes_missed_person(self, raw):
+        text = (
+            "Nastąpiło to, warto odnotować, trzy tygodnie po spotkaniu Trumpa z prezydentem Rosji Putinem podczas "
+            "trójstronnego szczytu z Xi Jinpingiem w Shenzhen"
+        )
+        session = _session_with_exclusions([])
+        raw = [*raw, {"text": "Shenzhen", "label": "placeName", "lemma": "Shenzhen"}]
+        with patch("library.entity_service.extract_entities", return_value=raw):
+            rows = refresh_document_entities(session, 11329, text)
+        persons = [row for row in rows if row.entity_type == "persName"]
+        assert [(row.entity_text, row.mention_count) for row in persons] == [("Xi Jinping", 1)]
+        assert "Xi Jinpingiem" in persons[0].variants
 
 
 class TestOrganizationMerging:
@@ -1404,6 +1421,22 @@ class TestBareStany:
         before = deepcopy(groups)
         _apply_bare_stany(groups, 11299)
         assert groups == before
+
+
+@pytest.mark.parametrize("text,label", [
+    ('Operację ujawnił holenderski dziennik "De Volkskrant".', "orgName"),
+    ('Operację ujawnił informator "De Volkskrant".', "persName"),
+])
+def test_quoted_media_title_is_retyped_before_org_resolution(text, label):
+    name = "De Volkskrant"
+    session = _session_with_exclusions([])
+    organization = MagicMock(id=42, canonical_name=name)
+    with patch("library.entity_service.extract_entities", return_value=[
+        {"text": name, "lemma": name, "label": "persName"},
+    ]), patch("library.entity_service.resolve_or_create", return_value=(organization, "canonical_matched")):
+        rows = refresh_document_entities(session, 11345, text)
+
+    assert [(row.entity_type, row.entity_text, row.mention_count) for row in rows] == [(label, name, 1)]
 
 
 @pytest.mark.parametrize("existing_person", [False, True])

@@ -13,22 +13,22 @@ const mount = (values: Record<string, unknown>, isLoading = false) => {
 };
 const youtube = { document_type: "youtube", text: "## Wstęp\n\nTekst." };
 
-it("offers the NER review and a direct chunk shortcut for a YouTube transcript", () => {
+const CONTINUE = "Zapisz i przejdź dalej: poprawienie rozdziałów →";
+
+it("continues a YouTube transcript to the next stage of the flow, with no shortcut that skips stages", () => {
   const { next } = mount(youtube);
-  fireEvent.click(screen.getByRole("button", { name: "Zapisz i przejdź do przeglądu NER" }));
-  expect(next).toHaveBeenLastCalledWith(youtube, "ner");
-  fireEvent.click(screen.getByRole("button", { name: "Przejdź prosto do chunków" }));
-  expect(next).toHaveBeenLastCalledWith(youtube, "chunks");
-  expect(screen.queryByText("Zapisz tekst i przejdź do analizy chunków")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: CONTINUE }));
+  expect(next).toHaveBeenLastCalledWith(youtube, "chapters");
+  expect(screen.queryByRole("button", { name: "Przejdź prosto do chunków" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /przeglądu NER/ })).toBeNull();
 });
 
-it("disables both continue buttons without a transcript or while saving", () => {
+it("disables the continue button without a transcript or while saving", () => {
   mount({ document_type: "youtube", text: "  " });
-  expect((screen.getByRole("button", { name: "Zapisz i przejdź do przeglądu NER" }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole("button", { name: "Przejdź prosto do chunków" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: CONTINUE }) as HTMLButtonElement).disabled).toBe(true);
   cleanup();
   mount(youtube, true);
-  expect((screen.getByRole("button", { name: "Przejdź prosto do chunków" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: CONTINUE }) as HTMLButtonElement).disabled).toBe(true);
 });
 
 it("keeps the other document types unchanged", () => {
@@ -36,9 +36,16 @@ it("keeps the other document types unchanged", () => {
   expect(screen.getByRole("button", { name: "Zatwierdź Markdown i przejdź do chunków" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Przejdź prosto do chunków" })).toBeNull();
   cleanup();
-  mount({ document_type: "movie", text: "x" });
+  mount({ document_type: "email", text: "x" });
   expect(screen.getByRole("button", { name: "Zapisz jako gotowy i przejdź dalej" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Przejdź prosto do chunków" })).toBeNull();
+});
+
+it("leads a movie transcript (e.g. a Spotify episode) to its chapters, like YouTube", () => {
+  const movie = { document_type: "movie", text: "## Wstęp\n\nTekst." };
+  const { next } = mount(movie);
+  fireEvent.click(screen.getByRole("button", { name: CONTINUE }));
+  expect(next).toHaveBeenLastCalledWith(movie, "chapters");
 });
 
 it("still has the plain save button", () => {

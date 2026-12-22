@@ -39,7 +39,16 @@ from unidecode import unidecode
 _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     # --- Europa ---
     ("Polska", ("polsk*", "polsc*")),
-    ("Niemcy", ("niemc*", "niemiec*")),
+    (
+        "Niemcy",
+        (
+            "niemc*",
+            "niemiec*",
+            "republik* federaln* niemiec*",
+            "federaln* republik* niemiec*",
+            "republice federaln* niemiec*",
+        ),
+    ),
     ("Francja", ("franc*",)),
     ("Wielka Brytania", ("wielk* brytani*", "brytyj*", "zjednoczon* krolestw*")),
     ("Włochy", ("wloch*", "wlos*")),
@@ -50,7 +59,7 @@ _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     ("Szwajcaria", ("szwajcar*",)),
     ("Austria", ("austri*",)),
     ("Szwecja", ("szwecj*", "szwedz*")),
-    ("Norwegia", ("norweg*",)),
+    ("Norwegia", ("norweg*", "norwesk*")),
     ("Dania", ("dani*", "dunsk*", "dunczy*")),
     ("Finlandia", ("finland*", "fins*")),
     ("Islandia", ("island*",)),
@@ -189,7 +198,7 @@ _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     ("Lesotho", ("lesotho",)),
     ("Republika Południowej Afryki", ("poludniow* afryk*", "rpa", "poludniowoafrykansk*")),
     # --- Ameryki ---
-    ("Stany Zjednoczone", ("stan* zjednoczon*", "amerykansk*", "usa")),
+    ("Stany Zjednoczone", ("stan* zjednoczon*", "stan* zjednoczon* ameryk*", "amerykansk*", "usa")),
     ("Kanada", ("kanad*",)),
     ("Meksyk", ("meksyk*",)),
     ("Gwatemala", ("gwatemal*",)),
@@ -305,6 +314,10 @@ def _compile_variant(variant: str) -> CountryPattern:
 _DERIVED_ENDING = re.compile(r"podobn|izacj|izowa|centryczn")
 
 
+# Names (and adjectives) of former states that contain a present country's stem (folded text).
+_FORMER_STATE_COMPOUND = re.compile(r"\b(?:czecho[\s-]?slowa\w*|(?:austro|austriacko)[\s-]+weg\w*)")
+
+
 def _is_derived_word(pattern: CountryPattern, matched: str) -> bool:
     """True when the ending after the pattern's last stem carries a derivational marker."""
     if pattern.last_stem_len is None:
@@ -314,14 +327,17 @@ def _is_derived_word(pattern: CountryPattern, matched: str) -> bool:
 
 
 def _valid_spans(pattern: CountryPattern, text: str, start: int = 0) -> list[tuple[int, int]]:
-    """Spans of `pattern` in a folded text that are real mentions (not derived words).
+    """Spans of `pattern` in a folded text that are real mentions (not derived words or parts of the name of a
+    state that no longer exists: "Austro-Węgry" is not Węgry, "Czechosłowacja" is not Czechy).
 
     The one filter behind detect_countries(), count_country_mentions() and mention_snippets().
     """
+    former = [match.span() for match in _FORMER_STATE_COMPOUND.finditer(text)]
     return [
         match.span()
         for match in pattern.regex.finditer(text, start)
         if not _is_derived_word(pattern, match.group())
+        and not any(begin < match.end() and match.start() < end for begin, end in former)
     ]
 
 

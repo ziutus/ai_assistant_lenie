@@ -16,6 +16,7 @@ from library.db.models import (
 from library.chat_contact_service import channel_group_name, group_community_name
 from library.whatsapp_groups_service import (
     ContactIndex, contact_dict, create_contact_from_member, group_dict, iso, member_dict, member_summary,
+    tag_known_members,
 )
 
 logger = logging.getLogger(__name__)
@@ -198,13 +199,14 @@ def add_contacts(group_id):
     if not isinstance(body, dict):
         return _error("Expected an object")
     ids = body.get("member_ids")
-    if not isinstance(ids, list) or not 1 <= len(ids) <= 50 or any(type(i) is not int for i in ids):
-        return _error("Expected 1 to 50 integer member_ids")
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 100 or any(type(i) is not int for i in ids):
+        return _error("Expected 1 to 100 integer member_ids")
     if ("category_id" in body and type(body["category_id"]) is not int or
             "fetch_photo" in body and type(body["fetch_photo"]) is not bool):
         return _error("Invalid category_id or fetch_photo")
     session = get_scoped_session()
-    if session.get(WhatsappGroup, group_id) is None:
+    group = session.get(WhatsappGroup, group_id)
+    if group is None:
         return _error("Group not found", 404)
     if "category_id" in body and session.get(ContactCategory, body["category_id"]) is None:
         return _error("Unknown category_id")
@@ -237,8 +239,10 @@ def add_contacts(group_id):
             result = {"outcome": "error", "reason": "could_not_create_contact"}
         counts[result["outcome"]] += 1
         results.append({"member_id": member_id, **result})
+    # Members who were in the book before get the same channel group as the new ones.
+    tagged = tag_known_members(session, [group], create=counts["linked_existing"] > 0)
     session.commit()
-    return jsonify(status="success", results=results, counts=counts)
+    return jsonify(status="success", results=results, counts=counts, tagged=tagged)
 
 
 @bp.post("/whatsapp_groups/sync")

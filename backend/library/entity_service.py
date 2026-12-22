@@ -27,10 +27,12 @@ from library.db.models import (
 )
 from library.ai_abbreviation_forms import normalize_ai_forms
 from library.org_descriptors import identity_variants
+from library.content_period import historical_periods
 from library.ner_channel_glossary import GlossaryEntry, apply_glossary, restore_original_variants
 from library.ner_client import NERServiceUnavailable, aggregate_entities_detailed, extract_entities, is_available
 from library.ner_normalization import normalize_ner_text, strip_content_markers, strip_markdown_emphasis
 from library.org_compound_names import merge_compound_org_names
+from library.org_generic_nouns import is_generic_group
 from library.organization_registry import (
     CONFIDENCE_CANONICAL_MATCHED,
     CONFIDENCE_CONTEXT_LLM_MATCHED,
@@ -43,7 +45,7 @@ from library.organization_registry import (
 logger = logging.getLogger(__name__)
 
 
-def _organization_document_context(doc) -> str:
+def _organization_document_context(doc, periods: list[str] | None = None) -> str:
     """Short cues about the document (channel, publication date, country tags) for resolving
     an ambiguous organization name. Country tags are only a hint: they are missing on many
     documents (doc #11237 is entirely about the USA and has none), so an empty result is normal."""
@@ -61,6 +63,8 @@ def _organization_document_context(doc) -> str:
         countries = [tag.strip() for tag in tags.split(",") if tag.strip().startswith("kraj-")]
         if countries:
             parts.append("tagi krajów: " + ", ".join(countries[:8]))
+    if periods:
+        parts.append("okresy, o których mowa: " + ", ".join(periods))
     return "; ".join(parts)
 
 
@@ -235,6 +239,13 @@ def _add_country_waters(groups: dict[tuple[str, str], dict], text: str, raw: lis
     from library.country_waters import detect_country_waters
 
     _merge_place_mentions(groups, detect_country_waters(text, raw))
+
+
+def _add_person_mentions(groups: dict[tuple[str, str], dict], text: str, raw: list[dict]) -> None:
+    """Supplement missing full person names and absorb overlapping NER fragments."""
+    from library.person_mention_gazetteer import merge_person_mentions
+
+    merge_person_mentions(groups, text, raw)
 
 
 def _merge_place_mentions(groups: dict[tuple[str, str], dict], mentions: dict) -> None:
@@ -758,6 +769,23 @@ def _institution_rows(
     return result, provenance
 
 
+def _apply_registry_products(session, doc, text, rows):
+    if doc is None:
+        return rows
+    try:
+        from library.product_detection import apply_product_plan, plan_product_mentions
+
+        with session.begin_nested():
+            plan = plan_product_mentions(session, doc, text)
+            product_rows = apply_product_plan(session, doc, plan)
+        removed = set(plan.removals)
+        removed.update(row for update in plan.updates for row in update.aliases_to_merge)
+        return list(dict.fromkeys([*(row for row in rows if row not in removed), *product_rows]))
+    except (Exception, SystemExit):
+        logger.warning("Product detection failed for document %s", doc.id, exc_info=True)
+        return rows
+
+
 def refresh_document_entities(session, document_id: int, text: str) -> list[DocumentEntity]:
     """Run NER on text and replace the document's rows in document_entities.
 
@@ -765,7 +793,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
     transaction) and returns the new DocumentEntity rows. When the raw
     extraction comes back empty, a cheap /healthz probe (ner_client.is_available)
     tells apart two cases — genuinely no entities (probe OK: clears any stale
-    doc.ner_unavailable_at, returns []) vs. the service being down (probe
+    doc.ner_unavailable_at, supplements registry concepts) vs. the service being down (probe
     fails: sets doc.ner_unavailable_at and raises NERServiceUnavailable). Both
     of those writes commit immediately, independent of the caller's
     transaction, so the flag survives even when the caller rolls back on the
@@ -799,7 +827,19 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         if not raw:
             if is_available():
                 _record_ner_availability(session, document_id, unavailable=False)
-                return []
+                # Registry detection needs no spaCy label, even on an empty extraction.
+                doc = session.get(Document, document_id)
+                concept_rows = []
+                try:
+                    from library.concept_detection import apply_concept_mentions
+                    from library.entity_overrides import replay_manual_added_entities
+
+                    with session.begin_nested():
+                        replay_manual_added_entities(session, document_id, doc)
+                        concept_rows = apply_concept_mentions(session, document_id, scoped_text)
+                except (Exception, SystemExit):
+                    logger.warning("Concept detection failed for document %s", document_id, exc_info=True)
+                return _apply_registry_products(session, doc, scoped_text, concept_rows)
             _record_ner_availability(session, document_id, unavailable=True)
             raise NERServiceUnavailable(f"NER service unreachable while refreshing entities for document {document_id}")
 
@@ -837,6 +877,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # "obwód kaliningradzki", "przesmyk suwalski"): a closed, text-grounded list.
         _add_place_mentions(groups, text, raw)
         _add_country_waters(groups, text, raw)
+        _add_person_mentions(groups, text, raw)
         _extend_places_to_registry_names(session, groups, text, raw)
         _add_named_events(session, groups, text)
         _add_named_vessels(groups, text)
@@ -864,6 +905,9 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         _apply_org_short_names(groups, text, getattr(doc, "title", None) or "", document_id)
         _apply_org_descriptors(groups, text, getattr(doc, "title", None) or "", document_id)
         _apply_common_word_media(groups, text, getattr(doc, "title", None) or "", document_id)
+        from library.country_institutions import fold_mivd_mentions
+
+        fold_mivd_mentions(groups, scoped_text)
         if merged_orgs:
             logger.info("NER compound organization names merged %d groups for doc %s", len(merged_orgs), document_id)
 
@@ -945,7 +989,10 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # Replaces those NER groups before any organization is resolved by its bare name.
         from library.country_institutions import extract_institutions
 
-        institutions = extract_institutions(groups, scoped_text)
+        institutions = extract_institutions(
+            groups, scoped_text, document_id=document_id,
+            document_type=getattr(doc, "document_type", None), is_private=getattr(doc, "is_private", True),
+        )
 
         folded_places = _merge_lemma_split_places(groups)
         if folded_places:
@@ -954,7 +1001,21 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # spaCy occasionally labels a capitalized common noun as persName. Verify
         # only ambiguous one-word candidates with cheap, batched Bielik calls.
         # Fail open: malformed/unavailable LLM results leave entities untouched.
-        from library.person_context_classifier import classify_single_word_person_candidates
+        from library.person_context_classifier import classify_single_word_person_candidates, explicit_media_candidates
+
+        for name in list(explicit_media_candidates(groups, scoped_text)):
+            person_key = ("persName", name)
+            org_key = ("orgName", name)
+            person_group = groups[person_key]
+            if is_excluded(exclusions, "orgName", name, getattr(doc, "byline", None),
+                           raw_terms=identity_variants(person_group), document_id=document_id):
+                continue
+            groups.pop(person_key)
+            target = groups.setdefault(org_key, person_group)
+            if target is not person_group:
+                target["count"] += person_group["count"]
+                target["variants"] = list(dict.fromkeys([*target["variants"], *person_group["variants"]]))
+            target["explicit_media"] = True
 
         classifications = classify_single_word_person_candidates(
             text,
@@ -1120,7 +1181,9 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                 )
                 organization = select_ambiguous_alias_candidate_with_llm(
                     text, getattr(doc, "title", "") or "", ambiguous_form or name, candidates,
-                    extra_context=_organization_document_context(doc),
+                    extra_context=_organization_document_context(
+                        doc, historical_periods(session, doc, [name, *identity_variants(group)]),
+                    ),
                 )
                 confidence = CONFIDENCE_CONTEXT_LLM_MATCHED
                 if organization is None and len(candidates) >= 2:
@@ -1129,6 +1192,9 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     # The entity is kept (unlinked) so a reviewer can pick the meaning.
                     logger.info("Organization %r left unresolved in doc %s: ambiguous alias %r",
                                 name, document_id, ambiguous_form)
+                elif organization is None and is_generic_group(name, identity_variants(group)):
+                    # A bare common noun ("trybunał") names no one organization: never a registry row or alias.
+                    logger.info("Organization %r left unresolved in doc %s: generic noun", name, document_id)
                 elif organization is None:
                     organization, confidence = resolve_or_create(session, name, identity_variants(group))
                 canonical_name = organization.canonical_name if organization is not None else name
@@ -1189,7 +1255,11 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             DocumentEntity.document_id == document_id,
             DocumentEntity.source != "manual",
         )).scalars().all()
-        previous_scoped = {(row.entity_type, row.entity_text): row.scoped_mentions for row in removable_entities}
+        previous_scoped = {
+            (row.entity_type, row.entity_text):
+                [m for m in (row.scoped_mentions or []) if not m.get("exclusive")] or None
+            for row in removable_entities
+        }
         # A scoped-only target may have no fresh NER group. Keep its row and link
         # until the sense step finishes, including when both providers fail.
         from library.org_ambiguous_words import target_rows
@@ -1280,10 +1350,11 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             for (entity_type, entity_text), group in groups.items()
             if entity_type == "orgName"
         ] + institution_groups
-        if doc is not None and organization_groups:
+        people = [row.entity_text for row in rows if row.entity_type == "persName"]
+        if doc is not None:
             from library.information_provenance import refresh_ner_cited_sources
 
-            refresh_ner_cited_sources(session, doc, text, organization_groups)
+            refresh_ner_cited_sources(session, doc, text, organization_groups, people=people)
         # After a reopen-for-editing every place row is fresh NER output; re-apply the
         # human renames/merges/deletions recorded in entity_review_decisions so those
         # corrections of the automation are not lost with the derived data.
@@ -1298,6 +1369,15 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         replay_manual_added_entities(session, document_id, doc)
         replay_product_merges(session, document_id)
         replay_entity_relevance_decisions(session, document_id, doc)
+        try:
+            from library.concept_detection import apply_concept_mentions
+
+            with session.begin_nested():
+                concept_rows = apply_concept_mentions(session, document_id, scoped_text)
+            rows.extend(concept_rows)
+        except (Exception, SystemExit):
+            logger.warning("Concept detection failed for document %s", document_id, exc_info=True)
+        rows = _apply_registry_products(session, doc, scoped_text, rows)
         # Named facilities are semantic entities assembled from a recognised object
         # type and a NER place ("elektrownia jądrowa Gravelines"), not an extra
         # spaCy label.  Flush first so their links can safely refer to new place rows.
@@ -1315,6 +1395,19 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             refresh_scoped_mentions(final_rows, scoped_text, title=doc.title if doc else "", document_id=document_id)
         except (Exception, SystemExit):  # Scoped evidence must never prevent an entity refresh.
             logger.warning("Bare-head refresh failed for document %s", document_id, exc_info=True)
+        try:
+            from library.person_title_mentions import refresh_title_mentions
+
+            session.flush()
+            final_rows = session.execute(select(DocumentEntity).where(
+                DocumentEntity.document_id == document_id,
+            )).scalars().all()
+            refresh_title_mentions(
+                final_rows, scoped_text, title=doc.title if doc else "", document_id=document_id,
+                document_type=getattr(doc, "document_type", None), is_private=getattr(doc, "is_private", True),
+            )
+        except (Exception, SystemExit):  # Scoped evidence must never prevent an entity refresh.
+            logger.warning("Person title refresh failed for document %s", document_id, exc_info=True)
         try:
             from library.org_ambiguous_words import refresh_mentions
 
@@ -1353,6 +1446,30 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             rows.extend(row for row in final_rows if row not in rows and row.source == "ner")
         except (Exception, SystemExit):
             logger.warning("Ambiguous-word refresh failed for document %s", document_id, exc_info=True)
+        try:
+            from library.public_broadcasters import apply_public_broadcasters
+
+            session.flush()
+            apply_public_broadcasters(session.execute(select(DocumentEntity).where(
+                DocumentEntity.document_id == document_id,
+            )).scalars().all(), scoped_text)
+        except (Exception, SystemExit):
+            logger.warning("Public broadcaster mentions failed for document %s", document_id, exc_info=True)
+        # "rozmów Moskwy z Waszyngtonem" are governments, "w Moskwie" is the city: decided per mention.
+        try:
+            from library.capital_metonymy import apply_capital_metonymy
+
+            session.flush()
+            with session.begin_nested():
+                final_rows = session.execute(select(DocumentEntity).where(
+                    DocumentEntity.document_id == document_id,
+                )).scalars().all()
+                before = list(final_rows)
+                final_rows = apply_capital_metonymy(session, document_id, before, scoped_text, doc, exclusions)
+            rows = [row for row in rows if row not in before or row in final_rows]
+            rows.extend(row for row in final_rows if row not in before)  # only rows this step created
+        except (Exception, SystemExit):
+            logger.warning("Capital metonymy failed for document %s", document_id, exc_info=True)
         return rows
 
 
@@ -1406,11 +1523,12 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
     persons_by_mention = {p["raw_mention"]: p for p in document_person_links}
     source_links = session.scalars(select(DocumentInformationSource).where(
         DocumentInformationSource.document_id == document_id,
-        DocumentInformationSource.role == "cited",
+        DocumentInformationSource.role.in_(("cited", "original_reporting")),
         DocumentInformationSource.review_status != "rejected",
     )).all()
     sources_by_name = {}
-    for link in source_links:
+    # Original reporting goes last, so it wins when the same source also has a plain "cited" row.
+    for link in sorted(source_links, key=lambda row: row.role == "original_reporting"):
         for name in [link.source.canonical_name, link.raw_mention]:
             sources_by_name[normalize_ner_text(name).casefold()] = link
     organization_links_by_entity = {
@@ -1470,7 +1588,7 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
     for row in rows:
         item: dict = {"id": row.id, "text": row.entity_text, "count": row.mention_count,
                       "variants": row.variants or [], "relevance": row.relevance or "central"}
-        if row.entity_type in (*PLACE_TYPES, "orgName") and row.scoped_mentions:
+        if row.entity_type in (*PLACE_TYPES, "orgName", "persName") and row.scoped_mentions:
             item["scoped_mentions"] = row.scoped_mentions
             item["count"] += len(row.scoped_mentions)
         if row.entity_type in {*place_types, "orgName"}:
@@ -1536,6 +1654,8 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
             item["person_id"] = link["person_id"]
             item["canonical_name"] = link["canonical_name"]
             item["person_description"] = link["description"]
+            if excerpt := link.get("long_description_excerpt"):
+                item["person_long_description_excerpt"] = excerpt
             item["wikidata_qid"] = link["wikidata_qid"]
             if link.get("wikipedia_url"):
                 item["wikipedia_url"] = link["wikipedia_url"]
@@ -1553,6 +1673,10 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
                 item["information_source_type"] = source_link.source.source_type
                 item["information_source_domain"] = source_link.source.domain
                 item["information_source_description"] = source_link.source.description
+                item["source_role"] = source_link.role
+                item["source_attribution"] = source_link.attribution
+                item["source_attribution_counts"] = source_link.attribution_counts or {}
+                item["source_attribution_method"] = source_link.attribution_method
             organization_link = organization_links_by_entity.get(row.id)
             if organization_link is not None:
                 item["organization_id"] = organization_link.organization_id
@@ -1663,8 +1787,10 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
                 needle = raw_needle.strip()
                 if needle:
                     needles_by_key.setdefault(needle.casefold(), needle)
-            needles = sorted(needles_by_key.values(), key=len, reverse=True)
-            if not needles:
+            # A name split by sense counts only its own quoted mentions, never every occurrence of the name.
+            exclusive = any(m.get("exclusive") for m in item.get("scoped_mentions") or [])
+            needles = [] if exclusive else sorted(needles_by_key.values(), key=len, reverse=True)
+            if not needles and not exclusive:
                 continue
 
             # An acronym ("NATO") is matched as a whole word, in capitals only: the legacy word-start prefix
@@ -1679,7 +1805,7 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
             matched_variant_indexes: set[int] = set()
             matched_spans = []
             local_count = 0
-            for match in pattern.finditer(text):
+            for match in (pattern.finditer(text) if needles else ()):
                 variant_index = int(match.lastgroup[1:])
                 needle = needles[variant_index]
                 matched_text = match.group(0)
@@ -1692,7 +1818,7 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
                 local_count += 1
 
             scoped_forms = []
-            if entity_type in (*PLACE_TYPES, "orgName") and item.get("scoped_mentions"):
+            if entity_type in (*PLACE_TYPES, "orgName", "persName") and item.get("scoped_mentions"):
                 from library.org_bare_heads import matched_scoped_forms
 
                 scoped_forms = matched_scoped_forms(item["scoped_mentions"], text, matched_spans)
@@ -1829,12 +1955,12 @@ def merge_document_entities(
         if value.casefold() != target.entity_text.casefold():
             combined_variants.setdefault(value)
     target.variants = list(combined_variants)
-    if target.entity_type in PLACE_TYPES:
+    if target.entity_type in (*PLACE_TYPES, "persName"):
         # Preserve occurrences, including repeated identical quotes, but do not
         # duplicate evidence when replaying a merge onto a surviving manual row.
         mentions = list(target.scoped_mentions or [])
         seen = Counter((m["form"], m["quote"]) for m in mentions)
-        source_mentions = source.scoped_mentions if source.entity_type in PLACE_TYPES else []
+        source_mentions = source.scoped_mentions if source.entity_type in (*PLACE_TYPES, "persName") else []
         for mention in source_mentions or []:
             key = (mention["form"], mention["quote"])
             if seen[key]:
@@ -1843,7 +1969,9 @@ def merge_document_entities(
                 mentions.append(mention)
         target.scoped_mentions = mentions or None
     else:
-        target.scoped_mentions = None  # Organization evidence needs reclassification.
+        # Organization evidence needs reclassification, except the only record of a split capital name.
+        target.scoped_mentions = [m for row in (target, source) for m in (row.scoped_mentions or [])
+                                  if m.get("exclusive")] or None
     if add_count:  # False when replaying onto a manual row that already carries this count
         target.mention_count += source.mention_count
     if target.geocode_id is None and source.geocode_id is not None:

@@ -1,0 +1,120 @@
+{
+  "batches": [
+    {
+      "document_id": 11336,
+      "title": "Ukrywają to na Temu i AliExpress. Tak paczki z Rosji i Korei Płn. trafiają do Polski",
+      "candidates": [
+        {
+          "id": 0,
+          "candidate": "Koreańczyków",
+          "surfaces": [
+            "Koreańczyków",
+            "Koreańczycy"
+          ],
+          "context": "ie nic albo nie mają większego związku z rzeczywistością.\n\n**Trzeba zobaczyć cały nieoficjalny i utajniony system finansowania reżimu:** broń sprzedawaną Rosji, dziesiątki tysięcy [[Koreańczyków]] kierowanych do pracy na rosyjskich budowach i w fabrykach, kopalnie uranu i wolframu, chińskie przedsiębiorstwa, więzienia produkujące towary eksportowe, peruki i sztuczne rzęsy w\n[...]\nksporcie broni z KRLD do Rosji, skąd trafia ona na front w Ukrainie. Mniej znana jest natomiast kwestia eksportu północnokoreańskich towarów oraz wykorzystywania pracy przymusowej Koreańczyków, z których reżim czerpie ogromne dochody — zwraca uwagę Hosaniak.\n\n**Z jej danych wynika, że w ramach umowy Kim Dzong Una z Władimirem Putinem Koreańczycy wysyłani są do pracy prz",
+          "following": " kierowanych do pracy na rosyjskich budowach i w fabrykach, ",
+          "expected": "not_place"
+        },
+        {
+          "id": 1,
+          "candidate": "Chongori",
+          "surfaces": [
+            "Chongori"
+          ],
+          "context": "niach do produkcji towarów, które później trafiają na chiński rynek.**\n\n[img2: Rysunek wykonany przez byłego więźnia, przedstawiający produkcję toreb z rattanu i sztucznych rzęs w [[Chongori]]]\n\nCitizens' Alliance for North Korean Human Rights\n\n— Przeprowadziliśmy śledztwo dotyczące zbrodni przeciwko ludzkości, które dotyczy jednego z głównych północnokoreańskich więzie\n[...]\nw zależności od zapotrzebowania odpowiednie materiały trafiają do Korei Północnej, do specjalnej strefy ekonomicznej Rason, położonej zaledwie około 100 km od obozu reedukacyjnego Chongori nr 12. Raz w miesiącu są one transportowane do obozu pracy, a osadzonym kobietom narzuca się konkretne limity produkcyjne. — Normy bywają tak wyśrubowane, że więźniarki muszą prac",
+          "following": "]"
+        },
+        {
+          "id": 2,
+          "candidate": "Daleki Wschód",
+          "surfaces": [
+            "Daleki Wschód"
+          ],
+          "context": "ca uwagę Hosaniak.\n\n**Z jej danych wynika, że w ramach umowy Kim Dzong Una z Władimirem Putinem Koreańczycy wysyłani są do pracy przede wszystkim w okolice Moskwy oraz na rosyjski [[Daleki Wschód]], w okolice Władywostoku**. Obecnie może ich być około 50 tys. Najbardziej uderzające jest jednak tempo wzrostu — w ciągu dwóch lat liczba ta podwoiła się.\n\n[img1: Joanna Hosaniak]",
+          "following": ", w okolice Władywostoku**",
+          "expected": "place"
+        },
+        {
+          "id": 3,
+          "candidate": "Xinjiangu",
+          "surfaces": [
+            "Xinjiangu"
+          ],
+          "context": "a europejskim rynku. **Dopóki producent nie udowodni, że jego produkty nie pochodzą z KRLD, powinien mieć zakaz handlu.** W ten sposób i Amerykanie zablokowali produkcję chińską z [[Xinjiangu]], za którą w większości odpowiadali więzieni Ujgurowie [od czerwca 2022 r. towary wyprodukowane w całości lub części w tym regionie są niedopuszczane na rynek USA]. To da się zrobi",
+          "following": ", za którą w większości odpowiadali więzieni Ujgurowie [od c"
+        },
+        {
+          "id": 4,
+          "candidate": "Koreanki",
+          "surfaces": [
+            "Koreanki"
+          ],
+          "context": "y, a osadzonym kobietom narzuca się konkretne limity produkcyjne. — Normy bywają tak wyśrubowane, że więźniarki muszą pracować nawet po 20 godzin dziennie — relacjonuje Hosaniak.\n\n[[Koreanki]] w obozach pracy nie otrzymują za tę pracę żadnego wynagrodzenia. Co więcej, jeśli nie zrealizują wyznaczonej dziennej normy, są pozbawiane jedzenia.\n\n[img3: Teren obozu reedukacyj",
+          "following": " w obozach pracy nie otrzymują za tę pracę żadnego wynagrodz",
+          "expected": "not_place"
+        },
+        {
+          "id": 5,
+          "candidate": "Więzieniami",
+          "surfaces": [
+            "Więzieniami"
+          ],
+          "context": "tórzy opowiadali nam, ile peruk, sztucznych rzęs i innych produktów powstaje w zakładzie. Szacujemy, że jedno więzienie mogło generować około 2 mln dol. przychodu rocznie — mówi.\n\n[[Więzieniami]] zarządzają struktury bezpieczeństwa i policja. To właśnie one, jak wskazuje ekspertka, uczestniczą w podziale dochodów z pracy więźniów.\n\n— Logika jest bezlitosna: aparat bezpiecz",
+          "following": " zarządzają struktury bezpieczeństwa i policja",
+          "expected": "not_place"
+        }
+      ],
+      "baseline": {
+        "model": "Bielik-11B-v3.2-Instruct",
+        "provider": "cloudferro",
+        "usage_log_id": 31161,
+        "called_at": "2026-12-15T21:11:50.852135",
+        "system_prompt_sha256": "c9db3eb4b9b0b1eb1a64a6371aa9461878f3c9a10dfd2bbc5d1aa962fb66d925",
+        "results": [
+          {
+            "id": 0,
+            "class": "place",
+            "confidence": "high",
+            "rationale": "Koreańczyków to mieszkańcy Korei Północnej, czyli konkretnego państwa (KRLD), a nie nazwa instytucji czy organizacji.",
+            "full_name": "Korea Północna"
+          },
+          {
+            "id": 1,
+            "class": "place",
+            "confidence": "high",
+            "rationale": "Chongori to nazwa własna obozu reedukacyjnego w Korei Północnej, wymieniona w kontekście produkcji towarów.",
+            "full_name": "Chongori"
+          },
+          {
+            "id": 2,
+            "class": "place",
+            "confidence": "high",
+            "rationale": "Daleki Wschód to region geograficzny Rosji, wskazany jako miejsce pracy Koreańczyków.",
+            "full_name": "Daleki Wschód"
+          },
+          {
+            "id": 3,
+            "class": "place",
+            "confidence": "high",
+            "rationale": "Xinjiang to region w Chinach, wymieniony w kontekście produkcji towarów z wykorzystaniem pracy przymusowej.",
+            "full_name": "Xinjiang"
+          },
+          {
+            "id": 4,
+            "class": "place",
+            "confidence": "high",
+            "rationale": "Koreanki to mieszkanki Korei Północnej, czyli konkretnego państwa (KRLD), a nie nazwa instytucji czy organizacji.",
+            "full_name": "Korea Północna"
+          },
+          {
+            "id": 5,
+            "class": "place",
+            "confidence": "high",
+            "rationale": "Więzieniami to obiekty geograficzne (miejsca położenia), a nie instytucje w sensie organizacyjnym.",
+            "full_name": "Więzienia"
+          }
+        ]
+      }
+    }
+  ]
+}

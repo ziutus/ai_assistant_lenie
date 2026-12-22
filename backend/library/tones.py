@@ -14,16 +14,18 @@ import re
 from sqlalchemy import delete
 from unidecode import unidecode
 
+from library import prompt_templates
 from library.ai import ai_ask
 from library.chapter_fragments import chapter_fragments, merge_fragment_reports
 from library.config_loader import load_config
 from library.db.models import DocumentTone
 from library.llm_usage.report import usage_report
 from library.timeline_events import _chapters_for_document
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TONE_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_TONE_MODEL = DEFAULT_LLM_MODEL
 MAX_FRAGMENT_CHARS = 8_000  # one model call; a longer chapter is split (``chapter_fragments``), never cut
 DOMINANT_SENTIMENT_SHARE = 0.7  # share of the text one sentiment needs, else the chapter is "mieszane"
 MAX_SECONDARY_EMOTIONS = 2
@@ -42,27 +44,16 @@ _INTENSITY_LOOKUP = {unidecode(value).casefold(): value for value in INTENSITIES
 _REGISTER_LOOKUP = {unidecode(value).casefold(): value for value in REGISTERS}
 
 
-def _tone_prompt(fragment: str) -> str:
-    return f"""Przeanalizuj poniższy tekst i określ jego ton emocjonalny oraz rejestr językowy.
-
-Zwróć WYŁĄCZNIE poprawny JSON (pojedynczy obiekt):
-{{
-  "emocja": "dokładnie jedna z: {" | ".join(EMOTIONS)}",
-  "emocje_dodatkowe": ["0-{MAX_SECONDARY_EMOTIONS} dodatkowe etykiety z tej samej listy"],
-  "nacechowanie": "{" | ".join(SENTIMENTS)}",
-  "intensywnosc": "{" | ".join(INTENSITIES)}",
-  "rejestry": ["0-{MAX_REGISTERS} z listy: {" | ".join(REGISTERS)}"],
-  "uzasadnienie": "jedno zdanie po polsku"
-}}
-
-Emocja opisuje, co tekst wyraża; rejestr — jakim językiem jest napisany. Przykład: wesoła relacja
-pisana językiem małego dziecka to emocja "radosny" i rejestr "dziecinny". Rzeczowy tekst bez
-szczególnego stylu: rejestry []. Rzeczowy reportaż o trudnych wydarzeniach może być emocjonalnie
-"neutralny" przy wysokiej intensywności opisywanych treści.
-
-TEKST:
-{fragment}
-"""
+def prompt_variables(fragment: str) -> dict:
+    return {
+        "fragment": fragment,
+        "emotions": " | ".join(EMOTIONS),
+        "sentiments": " | ".join(SENTIMENTS),
+        "intensities": " | ".join(INTENSITIES),
+        "registers": " | ".join(REGISTERS),
+        "max_secondary_emotions": MAX_SECONDARY_EMOTIONS,
+        "max_registers": MAX_REGISTERS,
+    }
 
 
 def parse_tone_response(raw_response: str) -> dict | None:
@@ -120,15 +111,26 @@ def normalize_tone(candidate: dict) -> dict | None:
     }
 
 
-def classify_fragment(fragment: str, model: str, *, document_id: int | None = None) -> tuple[dict | None, dict]:
+def classify_fragment(
+    fragment: str, model: str, *, document_id: int | None = None,
+    prompt: prompt_templates.ResolvedTemplate | None = None,
+) -> tuple[dict | None, dict]:
     """Make one LLM call and return the validated tone (or None) with a report."""
+    task = prompt_templates.TASK_TONE_CLASSIFICATION
+    if prompt is None:
+        prompt, = prompt_templates.render_chapter_prompts(
+            task, prompt_templates.load_active_prompt(task, task), [prompt_variables(fragment)],
+        )
     response = ai_ask(
-        _tone_prompt(fragment), model=model, temperature=0.1, max_token_count=500,
+        prompt.user, model=model, temperature=0.1, max_token_count=500,
         operation="tone_classification",
         document_id=document_id,
+        prompt_version=prompt.label,
     )
     candidate = parse_tone_response(response.response_text)
     tone = normalize_tone(candidate) if candidate is not None else None
+    if tone is not None:
+        tone["prompt_version"] = prompt.label
     return tone, {
         "invalid_json": int(candidate is None),
         "rejected_invalid": int(candidate is not None and tone is None),
@@ -191,20 +193,31 @@ def merge_tones(weighted: list[tuple[dict, int]]) -> dict | None:
     }
 
 
-def classify_chapter(text: str, model: str, *, document_id: int | None = None) -> tuple[dict | None, dict]:
+def classify_chapter(
+    text: str, model: str, *, document_id: int | None = None,
+    template: prompt_templates.ResolvedTemplate | None = None,
+) -> tuple[dict | None, dict]:
     """Classify the tone of a WHOLE chapter: one model call per fragment, merged by ``merge_tones``."""
     fragments, skipped = chapter_fragments(text, MAX_FRAGMENT_CHARS)
+    task = prompt_templates.TASK_TONE_CLASSIFICATION
+    prompts = prompt_templates.render_chapter_prompts(
+        task, template or prompt_templates.load_active_prompt(task, task),
+        [prompt_variables(fragment) for fragment in fragments],
+    ) if fragments else []
     weighted: list[tuple[dict, int]] = []
     reports: list[dict] = []
-    for fragment in fragments:
-        tone, report = classify_fragment(fragment, model, document_id=document_id)
+    for fragment, prompt in zip(fragments, prompts, strict=True):
+        tone, report = classify_fragment(fragment, model, document_id=document_id, prompt=prompt)
         reports.append(report)
         if tone is not None:
             weighted.append((tone, len(fragment)))
     merged_report = merge_fragment_reports(
         reports, counters=("invalid_json", "rejected_invalid"), fragments=len(fragments), skipped=skipped,
     )
-    return merge_tones(weighted), merged_report
+    tone = merge_tones(weighted)
+    if tone is not None:
+        tone = {**tone, "prompt_version": prompts[0].label}
+    return tone, merged_report
 
 
 def extract_document_tones(
@@ -214,12 +227,15 @@ def extract_document_tones(
 
     With ``editor_numbering`` ``chapter_position`` is numbered like ``/ner/:id`` (preamble = 0).
     """
-    del session  # Kept in the public API for symmetry with refresh_document_tones.
     selected_model = model or load_config().get("TONE_MODEL") or DEFAULT_TONE_MODEL
+    task = prompt_templates.TASK_TONE_CLASSIFICATION
+    template = prompt_templates.load_active_prompt(task, task)
     tones: list[dict] = []
     chapter_reports: list[dict] = []
     for chapter in _chapters_for_document(doc, chapter_position, editor_numbering=editor_numbering):
-        tone, report = classify_chapter(chapter["text"], selected_model, document_id=getattr(doc, "id", None))
+        tone, report = classify_chapter(
+            chapter["text"], selected_model, document_id=getattr(doc, "id", None), template=template,
+        )
         if tone is not None:
             tones.append({"chapter_position": chapter["position"], **tone})
         chapter_reports.append({
@@ -248,6 +264,11 @@ def refresh_document_tones(
         result["rows"] = []
         result["kept_previous"] = True
         return result
+    return store_document_tones(session, doc, result, chapter_position=chapter_position)
+
+
+def store_document_tones(session, doc, result: dict, *, chapter_position: int | None = None) -> dict:
+    """Replace stored tones with already classified results."""
     statement = delete(DocumentTone).where(DocumentTone.document_id == doc.id)
     if chapter_position is not None:
         statement = statement.where(DocumentTone.chapter_position == chapter_position)

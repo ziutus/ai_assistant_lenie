@@ -198,9 +198,13 @@ class TestRemoveSpanSurvivesSplit:
 
 class TestRemoveSpanSurvivesMerge:
     def test_merge_unions_removed_text_spans(self, monkeypatch, app):
-        chunk = _make_chunk(id=10, position=1, removed_text_spans=["reklama A"])
+        chunk = _make_chunk(
+            id=10, position=1, removed_text_spans=["reklama A"],
+            corrected_text="Pierwsza korekta.", prompt_versions={"corrected_text": "chunk_rewrite-v1"},
+        )
         next_chunk = _make_chunk(
             id=11, position=2, original_text="dalszy tekst", removed_text_spans=["reklama B"],
+            corrected_text="Druga korekta.", prompt_versions={"corrected_text": "chunk_rewrite-v2"},
         )
         fake_session = MagicMock()
         fake_session.get.side_effect = lambda model, pk: chunk if pk == chunk.id else None
@@ -216,6 +220,8 @@ class TestRemoveSpanSurvivesMerge:
 
         assert resp.status_code == 200
         assert sorted(data["chunk"]["removed_text_spans"]) == ["reklama A", "reklama B"]
+        assert data["chunk"]["corrected_text"] == "Pierwsza korekta.\n\nDruga korekta."
+        assert data["chunk"]["prompt_versions"] is None
 
 
 class TestSplitAtText:

@@ -13,7 +13,7 @@ from unidecode import unidecode
 from library import prompt_templates
 from library.content_group_suggestion_service import active_topic_catalog, target_text
 from library.db.engine import get_scoped_session
-from library.db.models import ContentGroup, ContentGroupSuggestionRun, FeedItem, FeedItemGroupMembership
+from library.db.models import ContentGroup, ContentGroupSuggestionRun, Document, FeedItem, FeedItemGroupMembership
 
 bp = Blueprint("prompt_templates", __name__)
 
@@ -79,7 +79,7 @@ def activate_prompt_template(template_id):
 
 @bp.post("/prompt_templates/preview")
 def preview_prompt_template():
-    """Render a draft against a real feed item (or sample text) without calling any model or saving anything."""
+    """Render a draft without calling any model or saving anything."""
     _principal()
     body = request.get_json(silent=True) or {}
     task, variant = _task_variant(body)
@@ -88,7 +88,47 @@ def preview_prompt_template():
         prompt_templates.validate(task, variant, system_template, user_template)
     except prompt_templates.TemplateInvalid as exc:
         abort(400, str(exc))
+    if task in prompt_templates.SEARCH_TASKS:
+        draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),
+                                                  system_template, user_template)
+        rendered = prompt_templates.render_search_prompt(task, draft, **prompt_templates._samples(task)[0])
+        return jsonify(system=rendered.system, user=rendered.user)
+    if task in prompt_templates.DOCUMENT_ANALYSIS_TASKS:
+        draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),
+                                                  system_template, user_template)
+        rendered = prompt_templates.render_document_analysis_prompt(task, draft, **prompt_templates._samples(task)[0])
+        return jsonify(system=rendered.system, user=rendered.user)
+    if task in prompt_templates.TRANSCRIPT_TASKS:
+        draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),
+                                                  system_template, user_template)
+        rendered = prompt_templates.render_transcript_prompt(task, draft, **prompt_templates._samples(task)[0])
+        return jsonify(system=rendered.system, user=rendered.user)
+    if task in prompt_templates.CHAPTER_TASKS:
+        draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),
+                                                  system_template, user_template)
+        rendered = prompt_templates.render_chapter_prompt(draft, **prompt_templates._samples(task)[0])
+        return jsonify(system=rendered.system, user=rendered.user)
     session = get_scoped_session()
+    if task == prompt_templates.TASK_PR_ANALYSIS:
+        from library import pr_analysis
+        from library.entity_text import document_ner_text
+
+        document_id = body.get("document_id")
+        if document_id is None:
+            variables = prompt_templates._samples(task)[0]
+        else:
+            if type(document_id) is not int or not 1 <= document_id <= 2**31 - 1:
+                abort(400, "Podaj prawidłowy numer dokumentu.")
+            doc = session.get(Document, document_id)
+            if doc is None:
+                abort(404, "Nie znaleziono dokumentu.")
+            if not pr_analysis.is_public(doc.document_type, doc.is_private):
+                abort(409, "Podgląd analizy działań PR jest dostępny dla dokumentów publicznych.")
+            text = document_ner_text(doc)
+            if not text[:pr_analysis.MAX_TEXT_CHARS].strip():
+                abort(409, "Dokument nie ma tekstu do analizy.")
+            variables = {"title": doc.title or "", "text": text}
+        return jsonify(system=None, user=pr_analysis.render_prompt(user_template, **variables), document_id=document_id)
     if task == prompt_templates.TASK_GEOPOLITICS:
         from library.geopolitics_detect import preview_variables
 

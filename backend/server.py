@@ -28,6 +28,7 @@ from library.organization_type_routes import organization_types_bp
 from library.organization_type_store import check_organization_type
 from library.auth import is_read_only_request_allowed, resolve_api_key
 from library.chunk_review_routes import bp as chunk_review_bp, start_analysis_worker
+from library.control_question_routes import bp as control_question_bp
 from library.llm_cost_routes import bp as llm_cost_bp
 from library.provider_balance_routes import bp as provider_balance_bp
 from library.service_status_routes import bp as service_status_bp
@@ -49,6 +50,7 @@ from library.geopolitics_routes import bp as geopolitics_bp
 from library.world_events_routes import bp as world_events_bp
 from library.document_sources_routes import bp as document_sources_bp
 from library.concept_routes import bp as concepts_bp
+from library.product_routes import bp as products_bp
 from library.project_card_routes import bp as project_cards_bp
 from library.recipe_routes import bp as recipes_bp
 from library.topic_routes import bp as topics_bp
@@ -64,6 +66,7 @@ from library.ner_channel_glossary_routes import bp as ner_channel_glossary_bp
 from library.obsidian_vault_routes import bp as obsidian_vault_bp
 from library.llm_model_routes import bp as llm_models_bp
 from library.tone_span_routes import bp as tone_spans_bp
+from library.pr_analysis_routes import bp as pr_analysis_bp
 from library.feed_review_reason_routes import bp as feed_review_reasons_bp
 from library.ner_gazetteer_routes import bp as ner_gazetteer_bp
 from library.entity_relation_routes import bp as entity_relation_bp
@@ -142,6 +145,7 @@ CORS(app)  # This will enable CORS for all routes
 
 app.register_blueprint(office_mentions_bp)
 app.register_blueprint(chunk_review_bp)
+app.register_blueprint(control_question_bp)
 app.register_blueprint(llm_cost_bp)
 app.register_blueprint(provider_balance_bp)
 app.register_blueprint(service_status_bp)
@@ -168,6 +172,7 @@ app.register_blueprint(entity_relation_bp)
 app.register_blueprint(world_events_bp)
 app.register_blueprint(document_sources_bp)
 app.register_blueprint(concepts_bp)
+app.register_blueprint(products_bp)
 app.register_blueprint(project_cards_bp)
 app.register_blueprint(recipes_bp)
 app.register_blueprint(topics_bp)
@@ -182,6 +187,7 @@ app.register_blueprint(places_bp)
 app.register_blueprint(ner_gazetteer_bp)
 app.register_blueprint(llm_models_bp)
 app.register_blueprint(tone_spans_bp)
+app.register_blueprint(pr_analysis_bp)
 app.register_blueprint(feed_review_reasons_bp)
 app.register_blueprint(ner_channel_glossary_bp)
 app.register_blueprint(obsidian_vault_bp)
@@ -391,6 +397,7 @@ def url_add():
                 ai_summary=url_data.get("ai_summary", False),
                 chapter_list=url_data.get("chapter_list", False),
                 byline=url_data.get("byline", ""),
+                channel_external_id=url_data.get("channel_external_id"),
                 email_sender=url_data.get("email_sender"),
                 images=url_data.get("images"),
                 original_id=url_data.get("original_id"),
@@ -794,7 +801,9 @@ def detect_countries_for_document(doc_id: int):
     session = get_scoped_session()
     try:
         with claim_document(doc_id, "wykrywanie państw"):
-            result = detect_document_countries(session, doc_id)
+            body = request.get_json(silent=True)
+            trigger = body.get("trigger", "detect_button") if isinstance(body, dict) else "detect_button"
+            result = detect_document_countries(session, doc_id, trigger)
     except DocumentBusy as busy:
         return busy_response(busy)
     except LookupError as exc:
@@ -1080,6 +1089,7 @@ def person_update(person_id: int):
     from sqlalchemy import select as sa_select
     from library import person_registry
     from library.db.models import Person
+    from library.person_life_dates import check_order
 
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or not data:
@@ -1123,7 +1133,11 @@ def person_update(person_id: int):
     from library import knowledge_sources
 
     try:
-        public_fields = knowledge_sources.validate_person_fields(data)  # kind / role / obsidian_note_path
+        # kind / role / obsidian_note_path / birth_date / death_date
+        public_fields = knowledge_sources.validate_person_fields(data)
+        if {"birth_date", "death_date"} & public_fields.keys():
+            check_order(public_fields.get("birth_date", person.birth_date),
+                        public_fields.get("death_date", person.death_date))
     except ValueError as exc:
         return {"status": "error", "message": str(exc)}, 400
 
@@ -1154,6 +1168,12 @@ def person_update(person_id: int):
                 # A new Wikidata id: take the article address from its sitelinks (fail-soft, no address = unchanged).
                 from library.wikidata_client import wikipedia_url_for_qid
                 person.wikipedia_url = wikipedia_url_for_qid(qid) or person.wikipedia_url
+            if qid and qid_changed and not {'birth_date', 'death_date'} & data.keys():
+                # The dates describe the Wikidata entity: replace both (fail-soft, no answer = unchanged).
+                from library.wikidata_life_dates import life_dates_for_qid
+                dates = life_dates_for_qid(qid)
+                if dates:
+                    person.birth_date, person.death_date = dates["birth_date"], dates["death_date"]
         if 'wikipedia_url' in data:
             person.wikipedia_url = wikipedia_url
         if aliases is not None:
@@ -1411,6 +1431,9 @@ def document_information_sources(doc_id: int):
         "confidence": link.confidence,
         "extraction_method": link.extraction_method,
         "review_status": link.review_status,
+        "attribution": link.attribution,
+        "attribution_counts": link.attribution_counts or {},
+        "attribution_method": link.attribution_method,
     } for link in links]
     return {"status": "success", "count": len(entries), "entries": entries}, 200
 
@@ -2132,9 +2155,8 @@ def website_entities_to_organization(entity_id: int):
     form of "X"); the mention stays a surface form. A person's document link is dropped like on a
     deletion and the decision is audited as ``person_to_organization`` and replayed after refreshes.
     """
-    from sqlalchemy import func as sa_func, select as sa_select
     from library import person_registry
-    from library.db.models import DocumentEntity, DocumentPerson
+    from library.db.models import DocumentEntity
     from library.entity_overrides import convert_place_to_organization
     from library.entity_review_audit import record_entity_decision
     from library.place_verification import PLACE_ENTITY_TYPES, remove_orphaned_tag
@@ -2155,12 +2177,7 @@ def website_entities_to_organization(entity_id: int):
         old_text, old_type, old_variants = entity.entity_text, entity.entity_type, list(entity.variants or [])
         removed_tag = None
         if from_person:
-            link = session.execute(sa_select(DocumentPerson).where(
-                DocumentPerson.document_id == entity.document_id,
-                sa_func.lower(DocumentPerson.raw_mention) == old_text.lower(),
-            )).scalars().first()
-            if link is not None:
-                person_registry.reject_review_link(session, link)
+            person_registry.reject_entity_links(session, entity)
         elif document is not None:
             removed_tag = remove_orphaned_tag(session, document, entity)
         record_entity_decision(
@@ -2191,10 +2208,9 @@ def website_entities_to_place(entity_id: int):
     instead) and the decision is audited as ``person_to_place`` / ``organization_to_place`` and replayed
     after entity refreshes (library/entity_overrides.py).
     """
-    from sqlalchemy import func as sa_func, select as sa_select
     from library import person_registry
     from library.country_gazetteer import country_tag_for
-    from library.db.models import DocumentEntity, DocumentPerson
+    from library.db.models import DocumentEntity
     from library.entity_overrides import convert_person_to_place
     from library.entity_review_audit import record_entity_decision
     from library.place_verification import geocode_single_place
@@ -2218,11 +2234,10 @@ def website_entities_to_place(entity_id: int):
             link = link_result = None
             drop_organization_links(session, entity)
         else:
-            link = session.execute(sa_select(DocumentPerson).where(
-                DocumentPerson.document_id == entity.document_id,
-                sa_func.lower(DocumentPerson.raw_mention) == old_text.lower(),
-            )).scalars().first()
-            link_result = person_registry.reject_review_link(session, link) if link is not None else None
+            links = person_registry.document_links_of_entity(session, entity)
+            link = links[0] if links else None
+            results = [person_registry.reject_review_link(session, row) for row in links]
+            link_result = results[0] if results else None
         place = convert_person_to_place(session, entity, new_text)
         tag = country_tag_for(place.entity_text)
         if tag is not None and document is not None:
@@ -2315,9 +2330,8 @@ def website_entities_to_product(entity_id: int):
     like on a deletion; the row becomes a ``source='manual'`` productName. Audited as ``entity_to_product``
     and replayed after entity refreshes (library/entity_overrides.py).
     """
-    from sqlalchemy import func as sa_func, select as sa_select
     from library import person_registry
-    from library.db.models import DocumentEntity, DocumentPerson
+    from library.db.models import DocumentEntity
     from library.entity_overrides import convert_entity_to_product, drop_organization_links
     from library.entity_review_audit import record_entity_decision
     from library.place_verification import PLACE_ENTITY_TYPES, remove_orphaned_tag
@@ -2340,12 +2354,7 @@ def website_entities_to_product(entity_id: int):
         old_text, old_type, old_variants = entity.entity_text, entity.entity_type, list(entity.variants or [])
         removed_tag = None
         if old_type == "persName":
-            link = session.execute(sa_select(DocumentPerson).where(
-                DocumentPerson.document_id == entity.document_id,
-                sa_func.lower(DocumentPerson.raw_mention) == old_text.lower(),
-            )).scalars().first()
-            if link is not None:
-                person_registry.reject_review_link(session, link)
+            person_registry.reject_entity_links(session, entity)
         elif old_type == "orgName":
             drop_organization_links(session, entity)
         elif document is not None:
@@ -2461,7 +2470,7 @@ def website_entities_transcription_error(entity_id: int):
     """
     from sqlalchemy import func as sa_func, select as sa_select
     from library import person_registry
-    from library.db.models import DocumentEntity, DocumentPerson, NerChannelGlossaryEntry
+    from library.db.models import DocumentEntity, NerChannelGlossaryEntry
     from library.entity_overrides import drop_organization_links
     from library.entity_review_audit import record_entity_decision
     from library.entity_service import PLACE_TYPES, merge_document_entities
@@ -2490,12 +2499,7 @@ def website_entities_transcription_error(entity_id: int):
     try:
         document = session.get(Document, entity.document_id)
         if wrong_type == "persName":
-            link = session.execute(sa_select(DocumentPerson).where(
-                DocumentPerson.document_id == entity.document_id,
-                sa_func.lower(DocumentPerson.raw_mention) == wrong.lower(),
-            )).scalars().first()
-            if link is not None:
-                person_registry.reject_review_link(session, link)
+            person_registry.reject_entity_links(session, entity)
         elif wrong_type == "orgName":
             drop_organization_links(session, entity)
         elif document is not None:
@@ -2532,7 +2536,7 @@ def website_entities_transcription_error(entity_id: int):
 
 @app.route('/website_entities/<int:entity_id>/real_name', methods=['POST'])
 def website_entities_real_name(entity_id: int):
-    """Give a person mention its real name (a nickname such as "Łacha Piachu" for Icchak Herzog).
+    """Give a person mention its real name (a nickname such as "Łacha Piachu" for Binjamin Netanjahu).
 
     Body {"name": "Icchak Herzog"}. The name is looked up in the person registry (canonical name or alias);
     a missing person is created. The mention (and its surface forms) become aliases of that person, so later
@@ -2598,16 +2602,17 @@ def put_entity_research_model():
 
 @app.route('/website_entities/<int:entity_id>/research_description', methods=['POST', 'PUT'])
 def website_entities_research_description(entity_id: int):
-    """POST drafts from pasted material; PUT appends the reviewed text to the registry.
+    """POST drafts from pasted material or a stored chapter; PUT appends the reviewed text.
 
     For an unlinked person with no name, POST separately proposes a mention-consistent
     nominative full name from the material. Returns name (null if unavailable/not requested)
     and description; name lookup failure falls back to the mention for drafting.
     PUT still requires a full name for unlinked persons.
     """
+    from sqlalchemy import select
     from sqlalchemy.exc import IntegrityError
     from library import entity_research as research
-    from library.db.models import DocumentEntity, Person
+    from library.db.models import DocumentEntity, DocumentOrganization, InformationSource, Organization, Person
     from library.person_registry import AmbiguousPersonNameError
     from library.place_registry import PLACE_TYPES
 
@@ -2625,10 +2630,11 @@ def website_entities_research_description(entity_id: int):
     entity = session.get(DocumentEntity, entity_id, with_for_update=saving)
     if entity is None:
         return jsonify(status="error", message="Nie znaleziono encji."), 404
-    if entity.entity_type not in ("persName", *PLACE_TYPES):
-        return jsonify(status="error", message="Uzupełnienie jest dostępne dla osób i miejsc."), 400
+    if entity.entity_type not in ("persName", "orgName", *PLACE_TYPES):
+        return jsonify(status="error", message="Uzupełnienie jest dostępne dla osób, organizacji i miejsc."), 400
     is_person = entity.entity_type == "persName"
-    if data.get("mention") != entity.entity_text or data.get("kind") != ("person" if is_person else "place"):
+    kind = {"persName": "person", "orgName": "organization"}.get(entity.entity_type, "place")
+    if data.get("mention") != entity.entity_text or data.get("kind") != kind:
         return jsonify(status="error", message="Wzmianka się zmieniła. Odśwież listę encji."), 409
 
     person_id = research.linked_person_id(session, entity) if is_person else None
@@ -2637,6 +2643,7 @@ def website_entities_research_description(entity_id: int):
 
     name = entity.entity_text
     person = None
+    organization = None
     if is_person:
         person = session.get(Person, person_id, with_for_update=saving) if person_id is not None else None
         if person_id is not None and person is None:
@@ -2647,26 +2654,52 @@ def website_entities_research_description(entity_id: int):
         elif not isinstance(name, str) or not name.strip() or len(name.strip()) > 500:
             return jsonify(status="error", message="Podaj pełną nazwę osoby (do 500 znaków)."), 400
         name = name.strip()
+    elif kind == "organization":
+        org_links = select(DocumentOrganization.organization_id).where(
+            DocumentOrganization.document_id == entity.document_id,
+            DocumentOrganization.document_entity_id == entity_id,
+        )
+        organization_id = data.get("organization_id")
+        if type(organization_id) is not int or session.scalar(
+            org_links.where(DocumentOrganization.organization_id == organization_id)
+        ) is None:
+            return jsonify(status="error", message="Powiązanie organizacji się zmieniło. Odśwież listę encji."), 409
+        organization = session.get(Organization, organization_id, with_for_update=saving)
+        if organization is None:
+            return jsonify(status="error", message="Nie znaleziono organizacji. Odśwież listę encji."), 409
+        name = organization.canonical_name
 
     if not saving:
-        source = data.get("source")
+        if "chapter_position" in data:
+            position = data["chapter_position"]
+            if type(position) is not int or position < 0 or kind == "place" or "source" in data:
+                return jsonify(status="error", message="Nieprawidłowe źródło opisu."), 400
+            document = session.get(Document, entity.document_id)
+            source = research.chapter_source(document, entity, position) if document is not None else None
+            if not source:
+                return jsonify(status="error", message="Nie znaleziono wzmianki w wybranym tekście. Odśwież widok."), 404
+        else:
+            source = data.get("source")
         if not isinstance(source, str) or not 1 <= len(source.strip()) <= research.MAX_SOURCE_CHARS:
             return jsonify(status="error", message="Wklej materiał źródłowy (do 12 000 znaków)."), 400
         model = data["model"] if "model" in data else entity_research_model.default_model(session)
         if model is None:
             return jsonify(status="error", message="Brak dostępnego modelu."), 503
+        from library.llm_usage.context import document_usage_context
+
         proposed_name = None
-        if is_person and person is None and not name:
+        with document_usage_context(entity.document_id):
+            if is_person and person is None and not name:
+                try:
+                    proposed_name = research.draft_person_name(entity.entity_text, source.strip(), model=model)
+                except Exception as exc:
+                    logging.error("Research name failed for entity %s: %s", entity_id, type(exc).__name__)
+                name = proposed_name or entity.entity_text
             try:
-                proposed_name = research.draft_person_name(entity.entity_text, source.strip(), model=model)
+                description = research.draft_description(entity.entity_type, name, source.strip(), model=model)
             except Exception as exc:
-                logging.error("Research name failed for entity %s: %s", entity_id, type(exc).__name__)
-            name = proposed_name or entity.entity_text
-        try:
-            description = research.draft_description(entity.entity_type, name, source.strip(), model=model)
-        except Exception as exc:
-            logging.error("Research draft failed for entity %s: %s", entity_id, type(exc).__name__)
-            return jsonify(status="error", message="Model nie przygotował propozycji. Spróbuj ponownie."), 502
+                logging.error("Research draft failed for entity %s: %s", entity_id, type(exc).__name__)
+                return jsonify(status="error", message="Model nie przygotował propozycji. Spróbuj ponownie."), 502
         if description and len(description) > research.MAX_DESCRIPTION_CHARS:
             return jsonify(status="error", message="Model zwrócił zbyt długi opis. Skróć materiał i ponów próbę."), 502
         return jsonify(status="success", description=description, name=proposed_name)
@@ -2677,6 +2710,14 @@ def website_entities_research_description(entity_id: int):
     try:
         if is_person:
             person_id = research.append_person_description(session, entity, person, name, description.strip())
+        elif organization is not None:
+            from library.organization_source_sync import set_description
+
+            linked_source = session.scalar(select(InformationSource).where(
+                InformationSource.organization_id == organization.id,
+            ).with_for_update())
+            current = organization.description or (linked_source.description if linked_source is not None else None)
+            set_description(organization, linked_source, research.append_description(current, description.strip()))
         else:
             research.append_place_note(session, name, description.strip())
         session.commit()
@@ -2888,7 +2929,7 @@ def website_entities_set_description(entity_id: int):
 
 
 def _named_entity_index(entity_type: str):
-    """Rows of one manual entity type grouped by case-folded name across documents (events, products).
+    """Rows of one manual entity type grouped by case-folded name across documents.
 
     Query: ``q`` (name or description contains, case-insensitive), ``limit`` (default 50, max 200),
     ``offset``. Returns ``(groups_page, total, limit, offset)`` or a 400 response. Each group: name, description (first
@@ -2932,95 +2973,6 @@ def entity_events_list():
         return result
     page, total, limit, offset = result
     return jsonify(status="success", total=total, limit=limit, offset=offset, events=page), 200
-
-
-@app.route('/entity_products', methods=['GET'])
-def entity_products_list():
-    """Index of the products/systems added to documents, grouped by case-folded name (``/products`` page).
-
-    Same query and row shape as ``/entity_events``, under ``products``.
-    """
-    result = _named_entity_index("productName")
-    if not isinstance(result, tuple):
-        return result
-    page, total, limit, offset = result
-    return jsonify(status="success", total=total, limit=limit, offset=offset, products=page), 200
-
-
-@app.route('/entity_product', methods=['GET'])
-def entity_product_detail():
-    """One product page (``/products/:name``): description, spellings and every document mentioning it.
-
-    Query: ``name`` (case-insensitive). Answers name, description, ``variants`` (surface forms found in
-    the documents), mentions and ``documents`` (id, title, mentions, entity_id, document_type, ingested_at),
-    most mentions first; 404 when no document has such a product.
-    """
-    from sqlalchemy import func as sa_func, select as sa_select
-    from library.db.models import DocumentEntity
-
-    name = (request.args.get('name') or "").strip()
-    if not name:
-        return jsonify(status="error", message="Brakuje parametru name."), 400
-    session = get_scoped_session()
-    rows = session.execute(
-        sa_select(DocumentEntity, Document.title, Document.document_type, Document.ingested_at)
-        .join(Document, Document.id == DocumentEntity.document_id)
-        .where(DocumentEntity.entity_type == "productName", sa_func.lower(DocumentEntity.entity_text) == name.lower())
-        .order_by(DocumentEntity.mention_count.desc(), DocumentEntity.document_id)
-    ).all()
-    if not rows:
-        return jsonify(status="error", message="Nie znaleziono produktu."), 404
-    variants: list[str] = []
-    for entity, _title, _type, _ingested in rows:
-        for form in entity.variants or []:
-            if form.casefold() != name.casefold() and form not in variants:
-                variants.append(form)
-    return jsonify(
-        status="success", name=rows[0][0].entity_text,
-        description=next((entity.description for entity, *_rest in rows if entity.description), None),
-        variants=variants, mentions=sum(entity.mention_count or 0 for entity, *_rest in rows),
-        documents=[{"id": entity.document_id, "title": title, "mentions": entity.mention_count, "entity_id": entity.id,
-                    "document_type": str(document_type) if document_type else None,
-                    "ingested_at": ingested_at.isoformat() if ingested_at else None}
-                   for entity, title, document_type, ingested_at in rows],
-    ), 200
-
-
-@app.route('/entity_product/description', methods=['PUT'])
-def entity_product_set_description():
-    """Store (or clear, with an empty string) the description of a product, shared by all its documents.
-
-    Body: ``{"name", "description"}``. Every ``productName`` row of that name gets the text and each is
-    audited as ``entity_described``, so it survives a reopen for editing (``replay_manual_added_entities``).
-    """
-    from sqlalchemy import func as sa_func, select as sa_select
-    from library.db.models import DocumentEntity
-    from library.entity_review_audit import record_entity_decision
-
-    data = request.get_json(silent=True) or {}
-    name, description = data.get('name'), data.get('description')
-    if not isinstance(name, str) or not name.strip() or not isinstance(description, str) or len(description) > 2000:
-        return jsonify(status="error", message="Nieprawidłowa nazwa lub opis."), 400
-    session = get_scoped_session()
-    entities = session.scalars(sa_select(DocumentEntity).where(
-        DocumentEntity.entity_type == "productName", sa_func.lower(DocumentEntity.entity_text) == name.strip().lower(),
-    )).all()
-    if not entities:
-        return jsonify(status="error", message="Nie znaleziono produktu."), 404
-    try:
-        for entity in entities:
-            entity.description = description.strip() or None
-            record_entity_decision(
-                session, document_id=entity.document_id, document_entity_id=entity.id, entity_type="productName",
-                entity_text=entity.entity_text, decision="entity_described", details={"description": entity.description},
-            )
-        session.commit()
-    except Exception:
-        session.rollback()
-        logging.exception("Saving the description of product %r failed", name)
-        return jsonify(status="error", message="Nie udało się zapisać opisu."), 500
-    return jsonify(status="success", name=entities[0].entity_text, description=entities[0].description,
-                   documents=len(entities)), 200
 
 
 @app.route('/document/<int:document_id>/entities/add_mention', methods=['POST'])
@@ -3237,9 +3189,9 @@ def website_entities_delete(entity_id: int):
     if request.method == 'OPTIONS':
         return {"status": "OK"}, 200
 
-    from sqlalchemy import func as sa_func, select as sa_select
+    from sqlalchemy import select as sa_select
     from library import person_registry
-    from library.db.models import DocumentEntity, DocumentOrganization, DocumentPerson
+    from library.db.models import DocumentEntity, DocumentOrganization
     from library.entity_review_audit import record_entity_decision
     from library.place_verification import PLACE_ENTITY_TYPES, remove_orphaned_tag
     from library.relationship_audit import audit_removals
@@ -3267,14 +3219,10 @@ def website_entities_delete(entity_id: int):
     link_result = None
     try:
         if entity.entity_type == "persName":
-            link = session.execute(
-                sa_select(DocumentPerson).where(
-                    DocumentPerson.document_id == entity.document_id,
-                    sa_func.lower(DocumentPerson.raw_mention) == entity.entity_text.lower(),
-                )
-            ).scalars().first()
-            if link is not None:
-                link_result = person_registry.reject_review_link(session, link)
+            links = person_registry.document_links_of_entity(session, entity)
+            link = links[0] if links else None
+            results = [person_registry.reject_review_link(session, row) for row in links]
+            link_result = results[0] if results else None
         record_entity_decision(
             session,
             document_id=entity.document_id,
@@ -3489,6 +3437,8 @@ def _organization_location_fields(organization) -> dict:
         "longitude": float(organization.longitude) if organization.longitude is not None else None,
         "website": organization.website,
         "wikipedia_url": organization.wikipedia_url,
+        "founded_on": organization.founded_on,
+        "dissolved_on": organization.dissolved_on,
         "links": organization.links or [],
         "obsidian_note_path": organization.obsidian_note_path,
         "primary_note_document_id": organization.primary_note_document_id,
@@ -3685,6 +3635,16 @@ def organization_update(organization_id: int):
             wikipedia_url = normalize_wikipedia_url(data['wikipedia_url'])
         except ValueError:
             return {"status": "error", "message": "Adres Wikipedii ma postać https://pl.wikipedia.org/wiki/Tytuł."}, 400
+    dates = {}
+    if 'founded_on' in data or 'dissolved_on' in data:
+        from library.partial_date import clean_partial_date, ends_before_start
+        try:
+            dates = {field: clean_partial_date(data[field]) for field in ('founded_on', 'dissolved_on') if field in data}
+        except ValueError:
+            return {"status": "error", "message": "Data ma postać RRRR, RRRR-MM albo RRRR-MM-DD."}, 400
+        if ends_before_start(dates.get('founded_on', organization.founded_on),
+                             dates.get('dissolved_on', organization.dissolved_on)):
+            return {"status": "error", "message": "Koniec działalności nie może być przed utworzeniem."}, 400
     organization_type = None
     if 'organization_type' in data:
         organization_type, problem = check_organization_type(data.get('organization_type'), session)
@@ -3727,6 +3687,8 @@ def organization_update(organization_id: int):
             setattr(organization, field, (data.get(field) or "").strip() or None)
     if cleaned_links is not None:
         organization.links = cleaned_links
+    for field, value in dates.items():
+        setattr(organization, field, value)
     if 'wikipedia_url' in data:
         organization.wikipedia_url = wikipedia_url
     if 'primary_note_document_id' in data:
@@ -4265,9 +4227,8 @@ def document_persons_merge(doc_id: int):
     if request.method == 'OPTIONS':
         return {"status": "OK"}, 200
 
-    from sqlalchemy import func as sa_func, select as sa_select
     from library import person_registry
-    from library.db.models import DocumentEntity, DocumentPerson, Person
+    from library.db.models import DocumentEntity
     from library.entity_review_audit import record_entity_decision
     from library.entity_service import merge_document_entities
 
@@ -4292,21 +4253,8 @@ def document_persons_merge(doc_id: int):
 
     source_text, source_variants = source.entity_text, list(source.variants or [])
 
-    def link_of(entity):
-        return session.execute(sa_select(DocumentPerson).where(
-            DocumentPerson.document_id == doc_id,
-            sa_func.lower(DocumentPerson.raw_mention) == entity.entity_text.lower(),
-        )).scalars().first()
-
     try:
-        source_link, target_link = link_of(source), link_of(target)
-        if source_link is not None:
-            if target_link is None:
-                person_registry.reject_review_link(session, source_link)
-            elif source_link.person_id == target_link.person_id:
-                session.delete(source_link)
-            else:
-                person_registry.merge_review_link(session, source_link, session.get(Person, target_link.person_id))
+        person_registry.merge_entity_links(session, source, target)
         merge_document_entities(source, target)
         session.delete(source)
         session.flush()
@@ -4982,6 +4930,19 @@ _YOUTUBE_CAPTIONS_RETRY_ALLOWED_STATES = {
 }
 
 
+@app.get('/youtube_metadata')
+def youtube_metadata():
+    from library.youtube_oembed import fetch_video_metadata, get_video_id
+
+    video_id = get_video_id(request.args.get('url', ''))
+    if not video_id:
+        return {"message": "Wklej link do filmu, transmisji lub Shortsa na YouTube."}, 400
+
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    metadata = fetch_video_metadata(url)
+    return {"url": url, "video_id": video_id, **metadata}
+
+
 @app.route('/website_youtube_retry_captions', methods=['POST'])
 def website_youtube_retry_captions():
     """Fetch YouTube captions for a document that has no transcript yet.
@@ -5241,10 +5202,10 @@ def generate_document_search_terms(document_id: int):
     from library.llm_usage.context import document_usage_context
 
     with document_usage_context(doc.id):
-        terms = generate_search_terms(text, doc.title or "")
+        terms, prompt_version = generate_search_terms(text, doc.title or "")
     if not terms:
         return {"status": "error", "message": "Could not generate search terms"}, 502
-    doc.search_terms = ", ".join(terms)
+    doc.set_search_terms(", ".join(terms), prompt_version)
     session.commit()
     return {"status": "success", "search_terms": doc.search_terms, "generated": True}, 200
 
@@ -5259,7 +5220,7 @@ def website_save():
     attrs = {}
     for attr in (
         'text', 'text_md', 'title', 'language', 'tags', 'search_terms', 'summary',
-        'outline_md', 'source', 'byline', 'email_sender', 'note',
+        'outline_md', 'source', 'byline', 'email_sender', 'note', 'chapter_list',
     ):
         value = request.form.get(attr)
         if value is not None:
@@ -5311,7 +5272,7 @@ def website_save():
             document_type=request.form.get('document_type'),
             **attrs,
         )
-        return {"status": "success", "message": f"Dane strony {doc.id} zaktualizowane pomyślnie."}, 200
+        return {"status": "success", "id": doc.id, "message": f"Dane strony {doc.id} zaktualizowane pomyślnie."}, 200
     except ValueError as e:
         logging.error("Validation error in /website_save: %s", e)
         return jsonify({"status": "error", "message": "Invalid document type provided."}), 400

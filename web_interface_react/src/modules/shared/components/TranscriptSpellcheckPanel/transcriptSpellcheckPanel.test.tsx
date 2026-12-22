@@ -43,7 +43,16 @@ function confirm() {
   fireEvent.click(button("Potwierdź"));
 }
 
-it("calls nothing before opening, fetches models once and previews suspects without a model call", async () => {
+it("opened by default (the page shows only this panel): loads the models at once and leaves the section open", async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: settings });
+  render(<TranscriptSpellcheckPanel docId="42" onApplied={vi.fn()} defaultOpen />);
+  await waitFor(() => expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("local"));
+  expect(axios.get).toHaveBeenCalledExactlyOnceWith("/transcript_spellcheck/model", config);
+  expect((screen.getByText("Błędy transkrypcji (słownik + model)").closest("details") as HTMLDetailsElement).open).toBe(true);
+  expect(axios.post).not.toHaveBeenCalled();
+});
+
+it("calls nothing before opening,fetches models once and previews suspects without a model call", async () => {
   vi.mocked(axios.get).mockResolvedValue({ data: settings });
   render(<TranscriptSpellcheckPanel docId="42" onApplied={vi.fn()} />);
   expect(axios.get).not.toHaveBeenCalled();

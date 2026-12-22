@@ -19,6 +19,7 @@ NER lemma aggregation keeps that form).
 
 import logging
 import unicodedata
+from textwrap import shorten
 from urllib.parse import urlparse
 
 from sqlalchemy import func, select
@@ -60,7 +61,7 @@ def label_matches_mention(mention: str, label: str) -> bool:
 
     The LLM over-confirms on STT-garbled single mentions (live E2E 2026-07-10,
     doc 9216: "demokratas" -> the writer Žemaitė, "Talibanu" -> a Taliban
-    commander with an unrelated name). A pick only counts when some token of
+    commander with an unrelated name). A pick only counts when the last token of
     the mention (>=3 chars, accents stripped) prefixes a token of the label or
     vice versa — "Lepen" matches "Marine Le Pen", "Macrona" matches "Emmanuel
     Macron", "demokratas" does not match "Žemaitė".
@@ -68,7 +69,7 @@ def label_matches_mention(mention: str, label: str) -> bool:
     mention_tokens = [t for t in _strip_accents(adjectival_surname_nominative(mention).lower()).split() if len(t) >= 3]
     label_tokens = [t for t in _strip_accents(label.lower()).replace("-", " ").split() if len(t) >= 2]
     label_joined = "".join(label_tokens)
-    for m in mention_tokens:
+    for m in mention_tokens[-1:]:
         if any(lt.startswith(m) or m.startswith(lt) for lt in label_tokens):
             return True
         if m in label_joined:  # "Lepen" vs "Le Pen"
@@ -125,6 +126,15 @@ def matches_person_name(mention: str, label: str) -> bool:
     return all(_tokens_compatible(m, t) for m, t in zip(mention_tokens, tail))
 
 
+def _matches_person_names(mention: str, canonical_name: str, aliases) -> bool:
+    """Match full names by surname/inflection, but one-word aliases only exactly."""
+    return matches_person_name(mention, canonical_name) or any(
+        matches_person_name(mention, alias) if len(alias.split()) >= 2
+        else mention.casefold() == alias.casefold()
+        for alias in aliases
+    )
+
+
 def find_document_person(name: str, people) -> Person | None:
     """The ONE person among those already linked to the document that this mention names.
 
@@ -133,9 +143,7 @@ def find_document_person(name: str, people) -> Person | None:
     """
     matches: dict[int, Person] = {}
     for person in people:
-        if matches_person_name(name, person.canonical_name) or (
-            len(name.split()) == 1 and any(name.casefold() == alias.alias.casefold() for alias in person.aliases)
-        ):
+        if _matches_person_names(name, person.canonical_name, (alias.alias for alias in person.aliases)):
             matches[person.id if person.id is not None else id(person)] = person
     return next(iter(matches.values())) if len(matches) == 1 else None
 
@@ -150,9 +158,8 @@ def person_link_for_mention(entity_text: str, variants, links: list[dict]) -> di
     """
     people: dict[int, dict] = {}
     for link in links:
-        if any(matches_person_name(form, link["canonical_name"]) or (
-            len(form.split()) == 1 and any(form.casefold() == alias.casefold() for alias in link.get("aliases", []))
-        ) for form in (entity_text, *(variants or []))):
+        if any(_matches_person_names(form, link["canonical_name"], link.get("aliases", []))
+               for form in (entity_text, *(variants or []))):
             people[link["person_id"]] = link
     return next(iter(people.values())) if len(people) == 1 else None
 
@@ -164,6 +171,26 @@ def _persons_linked_to_document(session, document_id: int) -> list[Person]:
         .filter(DocumentPerson.document_id == document_id)
         .all()
     )
+
+
+def document_links_of_entity(session, entity: DocumentEntity) -> list[DocumentPerson]:
+    """The person links of one persName row; the link stored under the row's own text comes first.
+
+    A link keeps only the FIRST mention as ``raw_mention``, which may be another spelling than the row's text
+    ("Gadiy Eisenkot" for the row "Gadi Eisenkot"), so the row's variants count too — except a spelling that
+    another persName row of the document also carries, whose link may be that row's.
+    """
+    own = entity.entity_text.casefold()
+    forms = {form.casefold() for form in (entity.variants or [])} - {own}
+    if forms:
+        for row in session.scalars(select(DocumentEntity).where(
+            DocumentEntity.document_id == entity.document_id, DocumentEntity.entity_type == "persName",
+            DocumentEntity.id != entity.id,
+        )).all():
+            forms -= {form.casefold() for form in (row.entity_text, *(row.variants or []))}
+    links = session.scalars(select(DocumentPerson).where(DocumentPerson.document_id == entity.document_id)).all()
+    return sorted((link for link in links if link.raw_mention.casefold() in forms | {own}),
+                  key=lambda link: link.raw_mention.casefold() != own)
 
 
 class AmbiguousPersonNameError(ValueError):
@@ -244,16 +271,14 @@ def assign_mention_real_name(
         session.flush()
     for form in dict.fromkeys([entity.entity_text, *(entity.variants or [])]):
         add_person_alias(session, person, form)
-    link = session.execute(select(DocumentPerson).where(
-        DocumentPerson.document_id == entity.document_id,
-        func.lower(DocumentPerson.raw_mention) == entity.entity_text.lower(),
-    )).scalars().first()
-    if link is None:
+    links = document_links_of_entity(session, entity)
+    if not links:
         _link(session, entity.document_id, person, entity.entity_text, CONFIDENCE_MANUAL_CONFIRMED)
-    elif link.person_id != person.id:
-        merge_review_link(session, link, person)
-    else:
-        link.confidence = CONFIDENCE_MANUAL_CONFIRMED
+    for link in links:
+        if link.person_id != person.id:
+            merge_review_link(session, link, person)
+        else:
+            link.confidence = CONFIDENCE_MANUAL_CONFIRMED
     return person, created
 
 
@@ -391,6 +416,8 @@ def resolve_document_persons(
 
     with document_usage_context(doc.id):
         from library.wikidata_client import search_persons
+        from library.person_life_dates import fill_life_dates
+        from library.wikidata_life_dates import life_dates_for_qid
 
         entities = (
             session.query(DocumentEntity)
@@ -486,7 +513,24 @@ def resolve_document_persons(
 
                     qid = pick_wikidata_by_territory(candidates, territory_people)
                 if not qid:
-                    qid = confirm_person_with_llm(text, doc.title or "", name, candidates)
+                    reference_date = getattr(doc, "published_on", None)
+                    ingested_at = getattr(doc, "ingested_at", None)
+                    if not reference_date and ingested_at:
+                        reference_date = ingested_at.date()
+                    qid = confirm_person_with_llm(
+                        text, doc.title or "", name, candidates, reference_date=reference_date,
+                    )
+                    # The historical periods are a second chance only: given up front they replaced correct
+                    # people of today with older namesakes (docs 10480, 11321).
+                    if qid is None:
+                        from library.content_period import historical_periods
+
+                        periods = historical_periods(session, doc, [name, *(ent.variants or [])])
+                        if periods:
+                            qid = confirm_person_with_llm(
+                                text, doc.title or "", name, candidates, reference_date=reference_date,
+                                periods=periods,
+                            )
                 if qid:
                     chosen = next(c for c in candidates if c["qid"] == qid)
                     if not label_matches_mention(name, chosen["label"]):
@@ -510,9 +554,12 @@ def resolve_document_persons(
                             wikipedia_url=chosen.get("wikipedia_url"),
                             description=chosen["description"] or None,
                         )
+                        fill_life_dates(person, life_dates_for_qid(qid))
                         session.add(person)
                         session.flush()
                     else:
+                        if not person.birth_date:
+                            fill_life_dates(person, life_dates_for_qid(qid))
                         if person.wikidata_qid is None:
                             person.wikidata_qid = qid
                         if not person.wikipedia_url and chosen.get("wikipedia_url"):
@@ -647,6 +694,38 @@ def reject_review_link(session, link: DocumentPerson) -> dict:
             "person_deleted": person_deleted}
 
 
+def reject_entity_links(session, entity: DocumentEntity) -> list[dict]:
+    """Drop every person link of a persName row that is removed or changes its type."""
+    return [reject_review_link(session, link) for link in document_links_of_entity(session, entity)]
+
+
+def merge_entity_links(session, source: DocumentEntity, target: DocumentEntity) -> None:
+    """Re-point the links of a person row folded into another row of the same document.
+
+    The target's person comes from its own links, else from the unambiguous name match the entity view uses.
+    Without one the source links are dropped, as there is nobody to re-point them at.
+    """
+    target_links = document_links_of_entity(session, target)
+    target_ids = {link.id for link in target_links}
+    source_links = [link for link in document_links_of_entity(session, source) if link.id not in target_ids]
+    if not source_links:
+        return
+    person_id = target_links[0].person_id if target_links else None
+    if person_id is None:
+        source_ids = {link.id for link in source_links}
+        others = [link for link in get_document_persons(session, target.document_id)
+                  if link["link_id"] not in source_ids]
+        match = person_link_for_mention(target.entity_text, target.variants, others)
+        person_id = match["person_id"] if match else None
+    for link in source_links:
+        if person_id is None:
+            reject_review_link(session, link)
+        elif link.person_id == person_id:
+            session.delete(link)
+        else:
+            merge_review_link(session, link, session.get(Person, person_id))
+
+
 def merge_review_link(session, link: DocumentPerson, target: Person) -> dict:
     """Human says the mention is really the target person.
 
@@ -708,6 +787,10 @@ def get_document_persons(session, document_id: int) -> list[dict]:
             "raw_mention": r.raw_mention,
             "canonical_name": r.person.canonical_name,
             "description": r.person.description,
+            "long_description_excerpt": (
+                shorten(r.person.long_description or "", width=500, placeholder="…") or None
+                if not (r.person.description or "").strip() else None
+            ),
             "wikidata_qid": r.person.wikidata_qid,
             "wikipedia_url": r.person.wikipedia_url,
             "confidence": r.confidence,

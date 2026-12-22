@@ -20,9 +20,12 @@ from dataclasses import dataclass
 logger = logging.getLogger(__name__)
 
 # Providers a model of the allowlist can belong to (what ``ai_ask`` can dispatch for an arbitrary model id).
-PROVIDERS = ("cloudferro", "openai", "google-vertexai", "openrouter")
-STATUSES = ("active", "deprecated", "retired")
+PROVIDERS = ("cloudferro", "openai", "google-vertexai", "openrouter", "mistral")
+STATUSES = ("active", "deprecated", "retired", "suspended")
+# Statuses hidden from every picker and rejected by the endpoints.
+HIDDEN_STATUSES = ("retired", "suspended")
 OPENROUTER_PREFIX = "openrouter/"
+MISTRAL_PREFIX = "mistral/"
 SOURCE_DATABASE = "database"
 SOURCE_SEED = "seed"
 TTL_SECONDS = 60
@@ -48,13 +51,15 @@ class ModelEntry:
     # Provider limits in tokens (None = unknown); OpenRouter models read theirs from the live catalog instead.
     context_length: int | None = None
     max_output_tokens: int | None = None
+    suspended_reason: str | None = None
+    special_tasks: bool = False
 
 
 # Same content as the seed of migration f2c8a4d6b190 plus the limits of a4c8e2f6b913 (a unit test keeps them in step).
 # ``verified`` False = id/price/quality not yet checked by a human.
 SEED_MODELS: tuple[ModelEntry, ...] = (
     ModelEntry("Bielik-11B-v3.0-Instruct", "Bielik 11B v3.0 (CloudFerro)", "cloudferro", verified=True,
-               context_length=32768),
+               status="deprecated", retires_on=datetime.date(2026, 12, 31), context_length=32768),
     # Direct OpenAI and Google Vertex models are hidden (migration f6b1a9c4d7e2): spending is kept to OpenRouter and
     # CloudFerro for now. ``PATCH /llm_models/<id>`` with ``status: active`` brings one back.
     ModelEntry("gpt-4o-mini", "GPT-4o mini (OpenAI)", "openai", verified=True, status="retired",
@@ -71,9 +76,19 @@ SEED_MODELS: tuple[ModelEntry, ...] = (
     ModelEntry("openrouter/google/gemma-3-27b-it", "Gemma 3 27B (OpenRouter)", "openrouter", external=True),
     ModelEntry("openrouter/meta-llama/llama-3.1-8b-instruct", "Llama 3.1 8B (OpenRouter)", "openrouter", external=True),
     # Frontier models for analyses that need the model's own knowledge (migration d8a2f5c1e963).
-    ModelEntry("openrouter/anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5 (OpenRouter)", "openrouter", external=True),
-    ModelEntry("openrouter/anthropic/claude-fable-5.2", "Claude Fable 5.2 (OpenRouter)", "openrouter", external=True),
+    ModelEntry("openrouter/anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5 (OpenRouter)", "openrouter",
+               external=True, special_tasks=True),
+    ModelEntry("openrouter/anthropic/claude-fable-5.2", "Claude Fable 5.2 (OpenRouter)", "openrouter",
+               external=True, special_tasks=True),
     ModelEntry("openrouter/google/gemma-4-31b-it", "Gemma 4 31B (OpenRouter)", "openrouter", external=True),
+    # Successor of Bielik v3.0 (migration e7a3c9d15b24); last, because the database orders rows by id.
+    ModelEntry("Bielik-11B-v3.2-Instruct", "Bielik 11B v3.2 (CloudFerro)", "cloudferro", verified=True,
+               context_length=32768),
+    # Mistral called directly (migration c5a9e1f3b7d2); public preview, so external until its data terms are checked.
+    ModelEntry("mistral/mistral-5-flash", "Mistral 5 Flash (Mistral)", "mistral", external=True,
+               context_length=1048576, max_output_tokens=262144),
+    ModelEntry("mistral/mistral-5-nano", "Mistral 5 Nano (Mistral)", "mistral", external=True,
+               context_length=1048576, max_output_tokens=262144),
 )
 
 
@@ -99,7 +114,7 @@ def _fetch_rows() -> list[ModelEntry]:
     try:
         return [
             ModelEntry(r.model_id, r.label, r.provider, r.external, r.verified, r.status, r.retires_on, r.note,
-                       r.context_length, r.max_output_tokens)
+                       r.context_length, r.max_output_tokens, r.suspended_reason, r.special_tasks)
             for r in session.scalars(select(LlmModel).order_by(LlmModel.id))
         ]
     finally:
@@ -140,7 +155,7 @@ def invalidate_cache() -> None:
 
 def provider_of(model_id: str) -> str | None:
     """Provider of a non-retired allowlisted model (how ``ai_ask`` routes an id it has no built-in rule for)."""
-    return next((m.provider for m in get_models() if m.model_id == model_id and m.status != "retired"), None)
+    return next((m.provider for m in get_models() if m.model_id == model_id and m.status not in HIDDEN_STATUSES), None)
 
 
 def _clean_text(value, name: str, max_length: int, *, required: bool = True) -> tuple[str | None, str | None]:
@@ -176,7 +191,8 @@ def _clean_limit(value, name: str) -> tuple[int | None, str | None]:
 
 
 def check_model(*, model_id, label, provider, external=None, verified=False, status="active", retires_on=None,
-                note=None, context_length=None, max_output_tokens=None) -> tuple[dict | None, str | None]:
+                note=None, context_length=None, max_output_tokens=None,
+                suspended_reason=None, special_tasks=False) -> tuple[dict | None, str | None]:
     """Validate a row without raising: ``(normalized fields, None)`` or ``(None, Polish message)``.
 
     The REST layer uses this form, so no exception object ever reaches an HTTP response.
@@ -193,15 +209,26 @@ def check_model(*, model_id, label, provider, external=None, verified=False, sta
             return None, "model OpenRouter musi mieć postać openrouter/<dostawca>/<model>"
     elif model_id.startswith(OPENROUTER_PREFIX):
         return None, "prefiks openrouter/ jest zarezerwowany dla providera openrouter"
+    if (provider == "mistral") != model_id.startswith(MISTRAL_PREFIX):
+        return None, "model Mistral musi mieć postać mistral/<model>, a ten prefiks jest tylko dla providera mistral"
     label, error = _clean_text(label, "label", MAX_LABEL_LENGTH)
     if error:
         return None, error
     if status not in STATUSES:
         return None, f"status musi być jednym z: {', '.join(STATUSES)}"
+    suspended_reason, error = _clean_text(suspended_reason or None, "suspended_reason", MAX_NOTE_LENGTH, required=False)
+    if error:
+        return None, error
+    if status == "suspended" and not suspended_reason:
+        return None, "Zawieszenie modelu wymaga podania powodu (suspended_reason)"
+    if status != "suspended":
+        suspended_reason = None
     if external is None:
         external = provider == "openrouter"  # an intermediary that receives the text
     if not isinstance(external, bool) or not isinstance(verified, bool):
         return None, "external i verified muszą być wartościami logicznymi"
+    if not isinstance(special_tasks, bool):
+        return None, "special_tasks musi być wartością logiczną"
     note, error = _clean_text(note or None, "note", MAX_NOTE_LENGTH, required=False)
     if error:
         return None, error
@@ -216,7 +243,7 @@ def check_model(*, model_id, label, provider, external=None, verified=False, sta
         return None, error
     return {"model_id": model_id, "label": label, "provider": provider, "external": external, "verified": verified,
             "status": status, "retires_on": retires, "note": note, "context_length": context,
-            "max_output_tokens": max_output}, None
+            "max_output_tokens": max_output, "suspended_reason": suspended_reason, "special_tasks": special_tasks}, None
 
 
 def validate_model(**fields) -> dict:

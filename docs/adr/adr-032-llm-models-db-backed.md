@@ -34,7 +34,7 @@ Option 3.
 
 - Table `llm_models` (`model_id` unique, `label`, `provider`, `external`, `verified`, `status`, `retires_on`,
   `note`). `status` is `active`, `deprecated` (still offered, with `status` and `retires_on` in the picker
-  data) or `retired` (hidden from every picker and no longer routed). The first migration seeds it with the
+  data) or `retired` (hidden from every picker and no longer routed) or `suspended` (the same, but temporary: requires a reason, shown apart with a resume button). The first migration seeds it with the
   list that was in code.
 - `library/llm_model_store.py` reads the rows through a short own session with a 60 s cache (REST writes bust
   it). **An LLM call never fails because of this lookup:** any database error, including the `SystemExit` of
@@ -51,6 +51,11 @@ Option 3.
   `kind=service` key. `model_id` and `provider` are immutable (delete and re-add). `POST` validates the shape
   (`openrouter/<vendor>/<model>` only for provider `openrouter`) and returns a warning when a non-OpenRouter
   model has no active `llm_pricing` row, because its calls would then have an unknown cost.
+
+- **History.** `added_on` and `retired_on` record when Lenie got a model and when it stopped offering it
+  (`created_at` is only the day of the row). `POST` and a status `PATCH` set them. Retire a model, do not delete
+  its row: retired rows are the history shown on `/llm-models`. Migration `b4d9e2a7c1f6` reconstructed the past
+  from git and `llm_usage_logs`; history rows of providers outside `PROVIDERS` cannot be edited or reactivated.
 
 What stays in code, on purpose:
 
@@ -75,3 +80,5 @@ What stays in code, on purpose:
   - *Rows are not in git.* Back them up with the database; `GET /llm_models` is the export.
 - **Not in this change:** the React page that lists the models and warns about `retires_on` (the REST API is
   enough for a skill or curl), and moving adapter capabilities into the table.
+
+The catalog-monitor follow-up is complete: daily CloudFerro/OpenRouter snapshots detect retirement, disappearance and price changes, with a React model page, shared warning banner and NAS health warnings.

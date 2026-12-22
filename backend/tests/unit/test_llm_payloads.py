@@ -80,12 +80,13 @@ def test_provider_exception_keeps_prompt_error_and_usage(db, provider):
     exc = RuntimeError("Provider failed")
     provider.side_effect = exc
     with pytest.raises(RuntimeError) as raised:
-        ai.ai_ask("Question", MODEL)
+        ai.ai_ask("Question", MODEL, prompt_version="pr_analysis-v2")
     assert raised.value is exc
     row = db.scalar(select(LlmCallPayload))
     assert row.request_text == "Question" and row.response_text is None and row.error == str(exc)
     usage = db.get(LlmUsageLog, row.usage_log_id)
     assert not usage.success and usage.error_code == "RuntimeError"
+    assert usage.prompt_version == "pr_analysis-v2"
 
 
 def test_real_savepoint_failure_preserves_usage_and_ai_result(db, provider, monkeypatch):
@@ -197,6 +198,38 @@ def test_payload_endpoint_and_bulk_has_payload(db, provider, client):
     assert client.get(f"/llm_usage/{first}/payload").status_code == 200
     client.application.config["KEY_KIND"] = "read_only"
     assert client.get(f"/llm_usage/{first}/payload").status_code == 403
+
+
+def test_cost_report_groups_by_operation_and_prompt_version(db, provider, client):
+    for operation, version, currency, amount in [
+        ("pr_analysis", "pr_analysis-v1", "USD", "0.1"),
+        ("pr_analysis", "pr_analysis-v1", "USD", "0.2"),
+        ("pr_analysis", "pr_analysis-v1", "EUR", "0.3"),
+        ("pr_analysis", "pr_analysis-v2", "USD", "0.4"),
+        ("ai_ask", None, None, None),
+    ]:
+        result = ai.ai_ask("Question", MODEL, document_id=42, operation=operation, prompt_version=version)
+        usage = db.get(LlmUsageLog, result.usage.usage_log_id)
+        assert usage.prompt_version == version
+        usage.cost_amount = Decimal(amount) if amount else None
+        usage.cost_currency = currency
+        db.commit()
+    ai.ai_ask("Other scope", MODEL, operation="pr_analysis", prompt_version="pr_analysis-v3")
+    provider.side_effect = RuntimeError("offline")
+    with pytest.raises(RuntimeError):
+        ai.ai_ask("Question", MODEL, document_id=42, operation="pr_analysis", prompt_version="pr_analysis-v2")
+
+    response = client.get("/llm_costs?document_id=42")
+    assert response.status_code == 200
+    rows = {(row["operation"], row["prompt_version"], row["currency"]): row for row in response.json["prompt_versions"]}
+    assert len(rows) == 5
+    row = rows["pr_analysis", "pr_analysis-v1", "USD"]
+    assert (row["calls"], row["tokens"], row["failed_calls"], Decimal(row["cost"])) == (2, 30, 0, Decimal("0.3"))
+    assert rows["pr_analysis", "pr_analysis-v1", "EUR"]["calls"] == 1
+    assert rows["pr_analysis", "pr_analysis-v2", "USD"]["cost"] == "0.4000000000"
+    failed = rows["pr_analysis", "pr_analysis-v2", None]
+    assert (failed["calls"], failed["tokens"], failed["failed_calls"], failed["cost"]) == (1, 0, 1, None)
+    assert rows["ai_ask", None, None]["calls"] == 1
 
 
 @pytest.mark.parametrize("route", ["basal", "decisions"])

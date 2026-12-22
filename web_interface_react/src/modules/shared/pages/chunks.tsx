@@ -10,8 +10,45 @@ import { toOpenableSourceUrl } from "../utils/sourceUrl";
 import ChannelBadge from "../components/ChannelBadge";
 import SkillHint from "../components/SkillHint";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
+import { hasAnalysisBar } from "../utils/analysisProgress";
 
 // ── Types ────────────────────────────────────────────────────────────────────
+
+interface ControlAnswer {
+  chapter_position: number | null;
+  question_header: string;
+  answer_summary: string;
+  evidence: string | null;
+}
+
+function ControlAnswers({ answers }: { answers: ControlAnswer[] }) {
+  const chapters = new Map<number | null, ControlAnswer[]>();
+  for (const answer of answers) {
+    const group = chapters.get(answer.chapter_position) ?? [];
+    group.push(answer);
+    chapters.set(answer.chapter_position, group);
+  }
+
+  return (
+    <div style={{ flex: "1 0 100%" }}>
+      {!answers.length && <p>Brak zapisanych odpowiedzi.</p>}
+      {[...chapters].map(([chapter, group]) => (
+        <div key={chapter ?? "document"}>
+          {chapter !== null && <h4>Rozdział {chapter}</h4>}
+          <ul>
+            {group.map((answer, index) => (
+              <li key={index}>
+                <strong>{answer.question_header}</strong>
+                <p>{answer.answer_summary}</p>
+                {answer.evidence && <blockquote>{answer.evidence}</blockquote>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 interface Segment {
   start: number;
@@ -166,7 +203,7 @@ const OPTIONAL_ENRICHMENTS: { stage: EnrichmentStage; label: string; description
   { stage: "time_periods", label: "Okresy historyczne", description: "Rozpoznaje epoki i zakresy lat omawiane w materiale." },
   { stage: "tones", label: "Ton wypowiedzi", description: "Opisuje emocje, rejestr i nastawienie treści." },
   { stage: "information_sources", label: "Źródła informacji", description: "Wskazuje osoby i organizacje, na których opiera się materiał." },
-  { stage: "control_questions", label: "Pytania kontrolne", description: "Dobiera pytania i odpowiedzi pomocne przy późniejszym przeglądzie." },
+  { stage: "control_questions", label: "Pytania kontrolne", description: "Dobiera pytania do treści dokumentu. Zapisane odpowiedzi pojawią się tutaj." },
 ];
 
 const QUALITY_PENALTY_LABELS: Record<string, string> = {
@@ -257,8 +294,7 @@ interface SegGroup {
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 const MODELS = [
-  "Bielik-11B-v3.0-Instruct",
-  "Bielik-4.5B-v3.0-Instruct",
+  "Bielik-11B-v3.2-Instruct",
   "gpt-4o-mini",
   "gpt-4o",
 ];
@@ -662,6 +698,9 @@ const Chunks = () => {
   const [reanalyzingAll, setReanalyzingAll] = React.useState(false);
   const [approvingAll, setApprovingAll] = React.useState(false);
   const [enrichingStage, setEnrichingStage] = React.useState<EnrichmentStage | null>(null);
+  const [answersVersion, setAnswersVersion] = React.useState(0);
+  const [controlAnswers, setControlAnswers] = React.useState<ControlAnswer[] | null>(null);
+  const [controlAnswersError, setControlAnswersError] = React.useState("");
   const [enrichmentResults, setEnrichmentResults] = React.useState<
     Partial<Record<EnrichmentStage, { ok: boolean; message: string }>>
   >({});
@@ -846,6 +885,27 @@ const Chunks = () => {
       } catch { /* buttons just stay at their default "Uruchom" label */ }
     })();
   }, [id, apiUrl, apiKey]);
+  React.useEffect(() => {
+    if (!id) return;
+    let current = true;
+    setControlAnswers(null);
+    setControlAnswersError("");
+
+    const load = async () => {
+      try {
+        const response = await fetch(`${apiUrl}/document/${id}/control_questions`, {
+          headers: { "x-api-key": apiKey ?? "" },
+        });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (current) setControlAnswers(data.control_questions ?? []);
+      } catch {
+        if (current) setControlAnswersError("Nie udało się pobrać odpowiedzi na pytania kontrolne.");
+      }
+    };
+    void load();
+    return () => { current = false; };
+  }, [id, apiUrl, apiKey, answersVersion]);
   // Clean documents (articles, webpages) default to article mode for new analyses
   React.useEffect(() => {
     if (docType && docType !== "youtube" && docType !== "movie") setNewMode("article");
@@ -1464,6 +1524,7 @@ const Chunks = () => {
       if (!r.ok || data.status !== "success") {
         throw new Error(data.message ?? "Nie udało się uruchomić analizy");
       }
+      if (stage === "control_questions") setAnswersVersion(version => version + 1);
       // result shape varies per stage — pick whichever array key is present.
       const resultArray = ["events", "periods", "tones", "sources", "answers", "rows"]
         .map(key => data.result?.[key])
@@ -1837,6 +1898,7 @@ const Chunks = () => {
   const adsCount = chunks.filter(c => c.type === "REKLAMA").length;
   const noiseCount = chunks.filter(c => c.type === "SZUM").length;
   const classificationSummary = `${tematChunks.length} TEMAT · ${zrodlaCount} ŹRÓDŁA · ${adsCount} REKLAMA · ${noiseCount} SZUM`;
+  const canRunOptionalEnrichments = selectedRun !== null && runStatus === "reviewed";
   const processComplete = runStatus === "reviewed" && embeddedCount > 0 && !embedJobId;
   // TEMAT chunks that neither carry an Obsidian note nor are flagged "not needed"
   // — using the same condition as the pre-completion toolbar.
@@ -2434,7 +2496,7 @@ const Chunks = () => {
           Przegląd chunków — {docTitle || `dokument #${id}`}
           {docType && <span style={{ fontWeight: 400, color: "#64748b", fontSize: "0.7em" }}> ({DOC_TYPE_LABELS[docType] ?? docType}, #{id})</span>}
         </h2>
-        {runMode !== "article" && <ChannelBadge channel={docAuthor} />}
+        {runMode !== "article" && <ChannelBadge channel={docAuthor} documentId={id} />}
         <span style={{
           fontSize: "0.8em", fontWeight: 700, padding: "3px 9px", borderRadius: 10,
           background: ["MD_SIMPLIFIED", "EMBEDDING_EXIST"].includes(docProcessingStatus) ? "#dcfce7" : "#f1f5f9",
@@ -2559,8 +2621,8 @@ const Chunks = () => {
         <div style={{ marginLeft: "auto" }}><ReaderIdentityBadge identity={identity} /></div>
       </div>
 
-      {id && (docType === "youtube" || docType === "movie") &&
-        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={`/${docType}/${id}`} onChunksPage
+      {id && hasAnalysisBar(docType) &&
+        <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={`/${docType}/${id}`} page="chunks"
           refreshKey={`${selectedRun}|${chunks.length}|${chunks.filter(c => c.status === "approved").length}|${chunks.filter(c => c.has_embeddings).length}|${docProcessingStatus}|${jobStatus}|${enrichingStage}|${reanalyzingAll}`} />}
 
       <p style={{ margin: "0 0 12px", fontSize: "0.85em", color: "#64748b", maxWidth: 900 }}>
@@ -2929,18 +2991,20 @@ const Chunks = () => {
         </aside>
       )}
 
-      {selectedRun !== null && runStatus === "reviewed" && (
+      {id && (
         <section style={{
           marginBottom: 14, padding: "14px 16px", border: "1px solid #cbd5e1",
           borderRadius: 10, background: "#f8fafc",
         }}>
-          <strong style={{ color: "#0f172a" }}>Dodatkowe analizy — na żądanie</strong>
-          <p style={{ margin: "5px 0 12px", fontSize: "0.82em", color: "#475569", lineHeight: 1.45 }}>
-            Embeddingi nie uruchamiają tych etapów automatycznie. Wybierz tylko informacje,
-            których użyjesz w czytniku, filtrach lub notatce.
-          </p>
+          {canRunOptionalEnrichments && <>
+            <strong style={{ color: "#0f172a" }}>Dodatkowe analizy — na żądanie</strong>
+            <p style={{ margin: "5px 0 12px", fontSize: "0.82em", color: "#475569", lineHeight: 1.45 }}>
+              Embeddingi nie uruchamiają tych etapów automatycznie. Wybierz tylko informacje,
+              których użyjesz w czytniku, filtrach lub notatce.
+            </p>
+          </>}
           <div style={{ display: "grid", gap: 8 }}>
-            {OPTIONAL_ENRICHMENTS.map(item => (
+            {OPTIONAL_ENRICHMENTS.filter(item => canRunOptionalEnrichments || item.stage === "control_questions").map(item => (
               <div key={item.stage} style={{
                 display: "flex", gap: 12, alignItems: "center", padding: "8px 10px",
                 border: "1px solid #e2e8f0", background: "#fff", borderRadius: 6, flexWrap: "wrap",
@@ -2948,6 +3012,7 @@ const Chunks = () => {
                 <div style={{ flex: "1 1 320px" }}>
                   <div style={{ fontWeight: 700, fontSize: "0.84em", color: "#334155" }}>{item.label}</div>
                   <div style={{ marginTop: 2, fontSize: "0.78em", color: "#64748b" }}>{item.description}</div>
+                  {item.stage === "control_questions" && <NavLink to="/control-questions">Lista pytań</NavLink>}
                 </div>
                 {enrichmentResults[item.stage] && (
                   <span style={{
@@ -2957,14 +3022,19 @@ const Chunks = () => {
                     {enrichmentResults[item.stage]!.message}
                   </span>
                 )}
-                <button className="button" type="button" onClick={() => runOptionalEnrichment(item.stage)}
+                {canRunOptionalEnrichments && <button className="button" type="button" onClick={() => runOptionalEnrichment(item.stage)}
                   disabled={enrichingStage !== null} style={{ whiteSpace: "nowrap" }}>
                   {enrichingStage === item.stage
                     ? "Analizuję…"
                     : enrichmentResults[item.stage]
                       ? "Uruchom ponownie"
                       : "Uruchom"}
-                </button>
+                </button>}
+                {item.stage === "control_questions" && (
+                  controlAnswersError
+                    ? <p className="errorText" role="alert">{controlAnswersError}</p>
+                    : controlAnswers !== null && <ControlAnswers answers={controlAnswers} />
+                )}
               </div>
             ))}
           </div>

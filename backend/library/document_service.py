@@ -102,6 +102,7 @@ class DocumentService:
         published_on=None,
         external_uuid: str | None = None,
         ingested_at=None,
+        channel_external_id: str | None = None,
     ) -> Document:
         """Create a new document, optionally storing text/html to S3 or local disk.
 
@@ -163,6 +164,9 @@ class DocumentService:
             doc.text_raw = text or None
             doc.document_length = len(doc.text) if doc.text else None
         doc.byline = byline or None
+        from library.source_channels import apply_channel_paywall
+
+        apply_channel_paywall(self.session, doc, channel_external_id)
         doc.original_id = original_id
         if published_on:
             doc.published_on = published_on
@@ -178,6 +182,8 @@ class DocumentService:
         if url_type == "webpage":
             doc.text_raw = html or None
         doc.set_processing_status("URL_ADDED")
+        if url_type == "movie" and text:
+            self._store_captured_transcript(doc, text)
 
         self.session.add(doc)
         self.session.commit()
@@ -187,6 +193,21 @@ class DocumentService:
 
         logger.info("Successfully saved document to database with ID: %s", doc.id)
         return doc
+
+    @staticmethod
+    def _store_captured_transcript(doc: Document, text: str) -> None:
+        """Keep a transcript captured by the client (e.g. a Spotify episode).
+
+        Same shape and state as YouTube captions: corrections learned for the
+        author are applied to ``text``, ``text_raw`` keeps what was captured,
+        and the document goes to manual review.
+        """
+        from library.transcript_corrections import apply_transcript_corrections
+
+        doc.text_raw = text
+        doc.text, _ = apply_transcript_corrections(text, author=doc.byline)
+        doc.document_length = len(doc.text)
+        doc.set_processing_status("NEED_MANUAL_REVIEW")
 
     def replace_social_post(self, url: str, text: str) -> Document:
         """Replace an explicitly selected existing LinkedIn capture atomically.
@@ -398,7 +419,8 @@ class DocumentService:
         """Look up or create a document, apply attribute updates, and commit.
 
         Accepted keyword attrs: text, text_md, title, language, tags, search_terms,
-        summary, outline_md, outline_anchors, source, byline, email_sender, note.
+        summary, outline_md, outline_anchors, source, byline, email_sender, note,
+        chapter_list (youtube/movie only, non-empty).
 
         For webpages ``text_md`` is the canonical editable article body.
         ``text`` is maintained as a derived plain-text compatibility/search
@@ -428,13 +450,23 @@ class DocumentService:
         if processing_status is not None:
             doc.set_processing_status(processing_status)
 
-        for attr in ("title", "language", "tags", "search_terms", "summary", "outline_md", "byline", "note"):
+        for attr in ("title", "language", "tags", "summary", "outline_md", "byline", "note"):
             value = attrs.get(attr)
             if value is not None:
                 setattr(doc, attr, value)
 
+        terms = attrs.get("search_terms")
+        if terms is not None and terms != doc.search_terms:
+            doc.set_search_terms(terms)
+
         if "outline_anchors" in attrs:
             doc.outline_anchors = attrs["outline_anchors"]
+
+        # Only transcripts have a chapter list; other editors post the field empty,
+        # and an empty value never erases a stored list.
+        chapter_list = attrs.get("chapter_list")
+        if (document_type or doc.document_type) in ("youtube", "movie") and (chapter_list or "").strip():
+            doc.chapter_list = chapter_list.replace("\r\n", "\n")
 
         # "source" arrives as a NAME (wire format) and resolves to the
         # discovery_sources FK, auto-creating unknown names (stage 11d).

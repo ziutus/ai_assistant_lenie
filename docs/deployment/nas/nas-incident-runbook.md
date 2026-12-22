@@ -13,6 +13,20 @@ bash infra/docker/nas-deploy.sh --preflight-only   # the same blockers the deplo
 Exit code of `nas-health.sh`: `0` healthy, `1` warnings, `2` critical / NAS unreachable.
 Both tools only read from the NAS.
 
+`nas-health` also reports new firmware crash logs (`BERT_*.crashlog`, last 3 days), segfaults, I/O and new
+EXT4 errors (the known bad inodes are skipped, `NAS_KNOWN_BAD_INODES`), stuck, long-waiting and failed jobs,
+and admission-gate deferrals of both workers in the last hour (read from the log files, because `docker logs`
+fails on the NUL blocks a hard restart leaves behind).
+
+Continuous monitoring (one line per run, plus the warnings; flags a NAS restart between runs):
+
+```bash
+bash infra/docker/nas-health.sh --watch=900 --log-file=nas-health.log
+```
+
+PowerShell: `.\infra\docker\nas-health.ps1 -Watch 900 -LogFile nas-health.log`. It runs on the dev machine,
+so it only watches while that machine is on and on the home LAN.
+
 ## 2. What is checked, and why
 
 | Check | Where | Blocks a deploy? | Why it matters |

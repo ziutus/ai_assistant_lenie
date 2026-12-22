@@ -1,25 +1,31 @@
 import React from "react";
 import CountryDetectionHistory from "../CountryDetectionHistory/countryDetectionHistory";
+import ChapterSourcesPanel from "../ChapterSourcesPanel/chapterSourcesPanel";
 import "./entitiesPanel.css";
 import axios from "axios";
 import { Link } from "react-router-dom";
 import { AuthorizationContext } from "../../context/authorizationContext";
 import { copyText } from "../../utils/copyText";
+import { DEBUG_DATA_LABEL, type DebugData } from "../../utils/debugData";
+import { entityDescription, KIND_LABELS } from "../../utils/entityHighlight";
 import { describeRequestError } from "../../utils/requestError";
 import { probeBackend } from "../../utils/backendProbe";
+import { attributionBadge, type AttributionCounts } from "../../utils/sourceAttribution";
 import { isModelUnavailable, modelOptionText, type ModelOption } from "../../utils/modelDetails";
 import type { CountryTag } from "../CountryMap/countryMap";
 import InfoTip from "../InfoTip";
 import SkillHint from "../SkillHint";
 import RejectedPlaces from "./rejectedPlaces";
 import EntityResearchDialog from "./entityResearchDialog";
+import { emptySearchCriteria, explicitSearchParams } from "../../utils/searchCriteria";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import OrganizationMergePreview, { type MergePreviewData } from "./organizationMergePreview";
+import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
 
 type CountryMode = "none" | "local" | "remote";
 type CountryModeStatus = { global_mode: CountryMode; document_mode: CountryMode | null; local_available: boolean };
 
-async function countryModeError(err: unknown, operation: string, apiUrl: string, docId: number | string, startedAt: number) {
+async function documentRequestError(err: unknown, operation: string, apiUrl: string, docId: number | string, startedAt: number) {
   const info = describeRequestError(err, operation, { startedAt, context: { Dokument: docId } });
   if (axios.isAxiosError(err) && !err.response) {
     info.details += `\n${(await probeBackend(apiUrl)).join("\n")}`;
@@ -42,7 +48,7 @@ function CountryModeControls({ docId }: { docId: number | string }) {
         if (active && data?.global_mode) setStatus(data);
       } catch (err) {
         console.error("Country mode settings", err);
-        const info = await countryModeError(err, "Nie udało się pobrać ustawień automatu państw", apiUrl, docId, startedAt);
+        const info = await documentRequestError(err, "Nie udało się pobrać ustawień automatu państw", apiUrl, docId, startedAt);
         if (active) setError(info);
       }
     };
@@ -58,7 +64,7 @@ function CountryModeControls({ docId }: { docId: number | string }) {
       setStatus(data);
     } catch (err) {
       console.error("Country mode settings", err);
-      setError(await countryModeError(err, "Nie udało się zapisać ustawień automatu państw", apiUrl, docId, startedAt));
+      setError(await documentRequestError(err, "Nie udało się zapisać ustawień automatu państw", apiUrl, docId, startedAt));
     } finally { setSaving(false); }
   };
   const labels = { none: "bez LLM", local: `lokalny LLM${status?.local_available ? "" : " (jeszcze niedostępny – działa jak bez LLM)"}`, remote: "zdalny LLM" };
@@ -137,6 +143,7 @@ export interface EntityItem {
   person_id?: number;
   canonical_name?: string;
   person_description?: string | null;
+  person_long_description_excerpt?: string | null;
   wikidata_qid?: string | null;
   confidence?: string;
   // Organization classified as an explicitly cited information source.
@@ -147,6 +154,11 @@ export interface EntityItem {
   information_source_type?: string | null;
   information_source_domain?: string | null;
   information_source_description?: string | null;
+  // How the text attributes the source: anonymous / official / leaked_document / unspecified (null = not evaluated).
+  source_role?: string | null;
+  source_attribution?: string | null;
+  source_attribution_counts?: AttributionCounts;
+  source_attribution_method?: string | null;
   // Global organization registry (orgName only) — present once resolved
   // (library/organization_registry.py). Lets the editor offer "Połącz z…".
   organization_id?: number;
@@ -177,12 +189,13 @@ export interface EntitiesByType {
   productName?: EntityItem[];
   // A concept or ideology ("Ciemne oświecenie"), hand-marked; its canonical entry lives in /concepts.
   conceptName?: EntityItem[];
+  ethnicGroup?: EntityItem[];
 }
 
 type ManualTarget = "persName" | "orgName" | "placeName" | "productName" | "eventName" | "conceptName";
 
 // Kinds the /ner/:id page can highlight; also what "Podświetl w tekście" reports back.
-export type ShownInTextKind = "persName" | "orgName" | "place" | "event" | "product" | "concept";
+export type ShownInTextKind = "persName" | "orgName" | "place" | "event" | "product" | "concept" | "ethnicGroup";
 
 interface PersonSearchResult {
   id: number;
@@ -262,6 +275,10 @@ interface MenuEntry {
 const retypeSubmenu = (children: MenuEntry[]): MenuEntry[] =>
   children.length ? [{ label: "Zmień na…", children }] : [];
 
+const entityLabel = (item: EntityItem): string =>
+  item.person_id != null && item.canonical_name && item.confidence !== "manual_review"
+    ? item.canonical_name : item.text;
+
 // First two entries of every entity menu: copy the name, then search it on Google (new tab).
 const baseMenuEntries = (text: string): MenuEntry[] => [
   { label: "Kopiuj nazwę", action: () => void copyText(text) },
@@ -297,7 +314,7 @@ export const EntityChips = ({
   onHighlight,
   menuActions,
 }: {
-  label: string;
+  label?: string;
   items: EntityItem[];
   // Resolved persons (person_id) become links to /persons/:id — used by the reader view.
   linkPersons?: boolean;
@@ -367,19 +384,20 @@ export const EntityChips = ({
   if (!items.length) {
     return null;
   }
-  const alphabeticalItems = [...items].sort((a, b) => a.text.localeCompare(b.text, "pl"));
+  const alphabeticalItems = [...items].sort((a, b) => entityLabel(a).localeCompare(entityLabel(b), "pl"));
   return (
     <div style={{ marginTop: "6px" }}>
-      <strong>{label}:</strong>{" "}
+      {label && <><strong>{label}:</strong>{" "}</>}
       {alphabeticalItems.map((item) => {
+        const displayLabel = entityLabel(item);
         const key = `${item.entity_type ?? ""}:${item.id ?? item.text}`;
         const entries = menuActions
-          ? [...baseMenuEntries(item.text), ...menuActions(item)]
+          ? [...baseMenuEntries(displayLabel), ...menuActions(item)]
           : [];
         const menuOpen = openMenu === key;
         const isResolvedPerson = item.person_id != null;
         const personTitle = isResolvedPerson
-          ? [item.canonical_name, item.person_description, item.wikidata_qid, item.confidence]
+          ? [item.canonical_name, entityDescription(item), item.wikidata_qid, item.confidence]
               .filter(Boolean)
               .join(" | ")
           : undefined;
@@ -395,15 +413,15 @@ export const EntityChips = ({
         const chipContent = (
           <>
             {entries.length ? (
-              <button type="button" aria-label={item.text} aria-haspopup="menu" aria-expanded={menuOpen}
+              <button type="button" aria-label={displayLabel} aria-haspopup="menu" aria-expanded={menuOpen}
                 style={{ border: 0, background: "transparent", padding: 0, color: "inherit", font: "inherit", cursor: "pointer" }}
                 onClick={(event) => { triggerRef.current = event.currentTarget; setOpenMenu(menuOpen ? null : key); }}>
-                {item.text}
+                {displayLabel}
               </button>
-            ) : item.text}
+            ) : displayLabel}
             {item.wikipedia_url && (
               <a href={item.wikipedia_url} target="_blank" rel="noopener noreferrer" title="Artykuł w Wikipedii"
-                aria-label={`Wikipedia: ${item.text}`} style={{ textDecoration: "none" }}> 📖</a>
+                aria-label={`Wikipedia: ${displayLabel}`} style={{ textDecoration: "none" }}> 📖</a>
             )}
             {item.pipeline && <span title={`Rurociąg (${item.pipeline.substance ?? "?"}) — dane © OpenStreetMap`}> 🛢️</span>}
             {(item.organization_description || item.information_source_description) && (
@@ -430,6 +448,21 @@ export const EntityChips = ({
             {item.registry_concept && (
               <span style={{ color: "#2e7d43" }} title={`W rejestrze pojęć: #${item.registry_concept.id} ${item.registry_concept.name}`}> 🔗</span>
             )}
+            {(() => {
+              const badge = item.information_source_id != null
+                ? attributionBadge(
+                    item.source_attribution, item.source_attribution_counts, item.source_attribution_method,
+                    item.source_role,
+                  )
+                : null;
+              return badge && (
+                <span title={badge.title} data-testid="source-attribution"
+                  style={{ marginLeft: 4, padding: "0 5px", borderRadius: 3, fontSize: "0.85em",
+                    background: badge.background, color: badge.color }}>
+                  {badge.text}
+                </span>
+              );
+            })()}
             {item.count > 1 && <span style={{ color: "#667" }}> ×{item.count}</span>}
             {actions && actions(item)}
           </>
@@ -464,7 +497,7 @@ export const EntityChips = ({
           >
             {isDimmed ? <span style={{ opacity: 0.55 }}>{chipContent}</span> : chipContent}
             {menuOpen && entries.length > 0 && (
-              <span role="menu" ref={panelRef} aria-label={`Działania: ${item.text}`}
+              <span role="menu" ref={panelRef} aria-label={`Działania: ${displayLabel}`}
                 style={{ position: "absolute", ...(placement.up ? { bottom: "100%" } : { top: "100%" }),
                   ...(placement.right ? { right: 0 } : { left: 0 }), zIndex: 10, padding: 4,
                   background: "white", border: "1px solid #b9c8de", borderRadius: 6, minWidth: 230,
@@ -590,11 +623,15 @@ export const EntityChips = ({
   );
 };
 
+type StoredDescriptionText = { position: number; title?: string; wholeDocument: boolean };
+
 const EntitiesPanel = ({
   docId,
   externalDisabled = false,
   onBusyChange,
   onEntitiesChanged,
+  onNerRefreshed,
+  onDocumentReopened,
   countries: providedCountries,
   hideCountriesRow = false,
   headerExtra,
@@ -608,14 +645,17 @@ const EntitiesPanel = ({
   onMergeProducts,
   mentionMenu,
   onMentionMenuClose,
+  onDebugData,
 }: {
   docId?: string | number;
   // A click on a highlighted mention in the text (the /ner/:id page): opens the same action menu a
   // chip has, at the click point. The host passes a fresh object per click and clears it on close.
   mentionMenu?: {
     item: EntityItem; kind: "persName" | "orgName" | "place"; x: number; y: number; chapterPersons?: EntityItem[];
+    storedText?: StoredDescriptionText;
   } | null;
   onMentionMenuClose?: () => void;
+  onDebugData?: (data: DebugData) => void;
   // When set, every chip menu offers "Podświetl w tekście" and calls this with the chip's entity
   // and its kind (the /ner/:id page marks that entity's mentions in the transcript).
   onShowInText?: (item: EntityItem, kind: ShownInTextKind) => void;
@@ -631,7 +671,8 @@ const EntitiesPanel = ({
   // chapter, through renderGroups(), so every chip keeps this panel's action menus and
   // dialogs. Dialogs then dock to the bottom of the window because the chips can be far
   // above the panel's end. Without it the panel renders its usual document-level groups.
-  chapterRenderer?: (renderGroups: (source: Partial<EntitiesByType> | null | undefined) => React.ReactNode) => React.ReactNode;
+  chapterRenderer?: (renderGroups: (source: Partial<EntitiesByType> | null | undefined,
+    storedText?: StoredDescriptionText, chapterSources?: { text: string; refreshKey: number }) => React.ReactNode) => React.ReactNode;
   // Bump to force a full reset + refetch for the same document (e.g. after the
   // editor reopened it, which deletes all derived entities server-side).
   refreshKey?: number;
@@ -641,6 +682,9 @@ const EntitiesPanel = ({
   // that keeps its own copy of this document's entities (e.g. read.tsx's
   // chapter-scoped sidebar) know it should refetch too.
   onEntitiesChanged?: () => void;
+  onNerRefreshed?: () => void;
+  // The NER page can offer to discard derived data and retry detection.
+  onDocumentReopened?: () => void;
   // kraj-* tags (country_gazetteer + extract_countries_hybrid, LLM-vetted),
   // scoped by the caller (read.tsx passes the chapter- or document-level
   // list) — rendered as the first block, ahead of Osoby. When omitted, use
@@ -654,11 +698,22 @@ const EntitiesPanel = ({
   headerExtra?: React.ReactNode;
   // Page-owned actions (/ner/:id), placed among the panel's own buttons in the one header row: `detection` after
   // "Wykryj państwa", `analysis` before the geopolitics button, `text` before "Edytuj"; `status` goes under the row.
-  actionGroups?: { detection?: React.ReactNode; analysis?: React.ReactNode; text?: React.ReactNode; status?: React.ReactNode };
+  actionGroups?: {
+    first?: React.ReactNode; detection?: React.ReactNode; analysis?: React.ReactNode; text?: React.ReactNode;
+    last?: React.ReactNode; status?: React.ReactNode;
+  };
 }) => {
   const { apiKey, apiUrl } = React.useContext(AuthorizationContext);
   const [entities, setEntities] = React.useState<EntitiesByType | null>(null);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [reopenFor, setReopenFor] = React.useState<string | number | null>(null);
+  const reopenTitleId = React.useId();
+  const reopenDetailsId = React.useId();
+  const showReopenDialog = React.useCallback((dialog: HTMLDialogElement | null) => {
+    if (!dialog) return;
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }, []);
   const [isDetectingCountries, setIsDetectingCountries] = React.useState(false);
   const [detectionId, setDetectionId] = React.useState<number>();
   // The automatic-detection settings stay hidden until "Wykryj państwa" is pressed for this document.
@@ -691,7 +746,9 @@ const EntitiesPanel = ({
   // miejsce-* tags of Document.tags (summary of verified places), read-only.
   const [placeTags, setPlaceTags] = React.useState<string[]>([]);
   const [editMode, setEditMode] = React.useState(false);
-  const [researchFor, setResearchFor] = React.useState<{ item: EntityItem; kind: "person" | "place" } | null>(null);
+  const [researchFor, setResearchFor] = React.useState<{
+    item: EntityItem; kind: "person" | "place" | "organization"; storedText?: StoredDescriptionText;
+  } | null>(null);
   // "To inna osoba…" flow: chip whose person link is being re-pointed
   const [mergeFor, setMergeFor] = React.useState<EntityItem | null>(null);
   const [searchQ, setSearchQ] = React.useState("");
@@ -860,6 +917,7 @@ const EntitiesPanel = ({
 
   React.useEffect(() => {
     sawActiveJobRef.current = false;
+    setReopenFor(null);
     setEntities(null);
     setPlaceTags([]);
     setFetchedCountries([]);
@@ -937,6 +995,7 @@ const EntitiesPanel = ({
       const response = await axios.post(
         `${apiUrl}/document/${docId}/geopolitics/detect`, {}, { headers: jsonHeaders, timeout: 180000 },
       );
+      window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
       const d = response.data;
       const rejected = Object.values((d.rejected ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0);
       const cost = d.usage?.llm_cost_amount != null
@@ -958,15 +1017,28 @@ const EntitiesPanel = ({
     }
   };
 
-  const handleRefresh = async () => {
-    if (!docId) {
-      return;
-    }
+  const handleRefresh = async (reopen = false) => {
+    if (!docId || isRefreshing || externalDisabled || enrichmentActive) return;
+    setReopenFor(null);
     setIsRefreshing(true);
     onBusyChange?.(true);
     setMessage("");
-    const startedAt = Date.now();
+    let startedAt = Date.now();
+    let operation = "Nie udało się wykryć encji";
     try {
+      if (reopen) {
+        operation = "Nie udało się ponownie otworzyć dokumentu do edycji";
+        await axios.post(`${apiUrl}/document/${docId}/reopen_editing`, {}, { headers: jsonHeaders });
+        sawActiveJobRef.current = false;
+        setEntities(null);
+        setEnrichmentJob(null);
+        setPlaceTags([]);
+        setNerUnavailableAt(null);
+        onDocumentReopened?.();
+        setMessage("Dokument otwarto do edycji. Ponawiam wykrywanie encji…");
+        operation = "Nie udało się wykryć encji po ponownym otwarciu dokumentu";
+        startedAt = Date.now();
+      }
       // A long transcript needs minutes of server work (NER, LLM checks), and the first
       // call after an ner_service restart also loads the spaCy model (~90s).
       const response = await axios.post(
@@ -978,6 +1050,7 @@ const EntitiesPanel = ({
       setEnrichmentJob(response.data.enrichment_job ?? null);
       setNerUnavailableAt(null);
       onEntitiesChanged?.();
+      onNerRefreshed?.();
       if (response.data.refreshed === 0) {
         setMessage("Nie wykryto żadnych osób ani miejsc w tym dokumencie.");
       } else {
@@ -985,15 +1058,22 @@ const EntitiesPanel = ({
       }
     } catch (error: any) {
       console.error("Error refreshing entities", error);
-      if (error.response?.data?.ner_unavailable) {
+      if (!reopen && onDocumentReopened && error.response?.status === 409
+        && error.response.data?.message === "Document has embeddings. Reopen it for editing before refreshing entities.") {
+        setReopenFor(docId);
+      } else if (error.response?.data?.ner_unavailable) {
         setNerUnavailableAt(new Date().toISOString());
-        setMessage("Serwis NER jest niedostępny — spróbuj ponownie za chwilę.");
+        setMessage((reopen ? "Dokument otwarto do edycji. " : "")
+          + "Serwis NER jest niedostępny — spróbuj ponownie za chwilę.");
       } else {
-        reportError(error, "Nie udało się wykryć encji", { startedAt });
+        const info = await documentRequestError(error, operation, apiUrl, docId, startedAt);
+        setMessageText(info.summary);
+        setMessageDetails(info.details);
       }
+    } finally {
+      setIsRefreshing(false);
+      onBusyChange?.(false);
     }
-    setIsRefreshing(false);
-    onBusyChange?.(false);
   };
 
   const openMergePreview = async (sourceItem: EntityItem, targetOrganizationId: number, targetEntityId?: number) => {
@@ -1797,9 +1877,18 @@ const EntitiesPanel = ({
     label: "To błąd transkrypcji…", action: () => { resetFlows(); setSlipFor(item); setSlipText(""); },
   });
 
-  const organizationMenuActions = (item: EntityItem): MenuEntry[] => {
+  const storedDescriptionEntry = (item: EntityItem, kind: "person" | "organization",
+    storedText: StoredDescriptionText): MenuEntry => ({
+    label: storedText.wholeDocument ? "Wygeneruj opis z tekstu dokumentu" : "Wygeneruj opis z tego rozdziału",
+    action: () => { resetFlows(); setResearchFor({ item, kind, storedText }); },
+  });
+
+  const organizationMenuActions = (item: EntityItem, storedText?: StoredDescriptionText): MenuEntry[] => {
     if (item.id == null) return [];
     const entries: MenuEntry[] = [...showInTextEntry(item, "orgName")];
+    if (storedText && item.organization_id != null && !item.is_country) {
+      entries.unshift(storedDescriptionEntry(item, "organization", storedText));
+    }
     if (item.information_source_id != null) {
       entries.push({ label: "Otwórz w rejestrze źródeł", to: `/information-sources?id=${item.information_source_id}` });
     } else if (item.organization_id != null) {
@@ -1866,7 +1955,9 @@ const EntitiesPanel = ({
       action: () => void handleRelevanceChange(item, option.value),
     })),
   }];
-  const personMenuActions = (item: EntityItem, chapterPersons?: EntityItem[]): MenuEntry[] => item.id == null ? [] : [
+  const personMenuActions = (item: EntityItem, chapterPersons?: EntityItem[],
+    storedText?: StoredDescriptionText): MenuEntry[] => item.id == null ? [] : [
+    ...(storedText ? [storedDescriptionEntry(item, "person", storedText)] : []),
     { label: "Uzupełnij opis z LLM…", action: () => { resetFlows(); setResearchFor({ item, kind: "person" }); } },
     ...showInTextEntry(item, "persName"),
     ...relevanceEntries(item),
@@ -1950,7 +2041,7 @@ const EntitiesPanel = ({
       action: () => { resetFlows(); onDescribeEvent(item); } }] : []),
     ...(item.registry_event ? [
       { label: `🔗 W rejestrze: #${item.registry_event.id} ${item.registry_event.title}`,
-        to: `/world-events?q=${encodeURIComponent(item.registry_event.title)}`, newTab: true },
+        to: `/world-events?id=${item.registry_event.id}`, newTab: true },
       ...(onLinkEvent ? [{ label: "Zmień powiązanie z rejestrem…", action: () => { resetFlows(); onLinkEvent(item); } }] : []),
       { label: "Odłącz od wydarzenia z rejestru", action: () => { resetFlows(); void unlinkEventName(item); } },
     ] : onLinkEvent ? [{ label: "Dodaj do rejestru wydarzeń…", action: () => { resetFlows(); onLinkEvent(item); } }] : []),
@@ -1970,6 +2061,12 @@ const EntitiesPanel = ({
     } },
     ...manualRetypeEntries(item, "conceptName"),
     { label: "× Usuń encję", action: () => { resetFlows(); setDeleteFor(item); } },
+  ];
+  const ethnicGroupMenuActions = (item: EntityItem): MenuEntry[] => [
+    ...showInTextEntry(item, "ethnicGroup"),
+    { label: "Szukaj dokumentów o tej grupie", newTab: true, to: `/search?${new URLSearchParams(
+      explicitSearchParams({ ...emptySearchCriteria(), ethnic_group: item.text }, "10"),
+    )}` },
   ];
 
   const reviewFields = (
@@ -2139,11 +2236,26 @@ const EntitiesPanel = ({
     </>
   );
 
+  const debugEntries = (item: EntityItem, element: string, entityType?: string, chapter?: StoredDescriptionText): MenuEntry[] =>
+    onDebugData ? [{
+      label: DEBUG_DATA_LABEL,
+      action: () => onDebugData({ chapter, element, name: entityLabel(item), entityType: item.entity_type ?? entityType, item }),
+    }] : [];
+
+  const withDebugData = (menuActions: (item: EntityItem) => MenuEntry[], element: string,
+    entityType?: string, chapter?: StoredDescriptionText) =>
+    (item: EntityItem) => [...menuActions(item), ...debugEntries(item, element, entityType, chapter)];
+
   // Same grouping, filters and actions as the document-level chips below, applied to any
   // subset of entities (chapter mode). Items keep their ids, so every action still acts on
   // the document's entity rows.
-  const renderGroups = (source: Partial<EntitiesByType> | null | undefined) => {
+  const renderGroups = (
+    source: Partial<EntitiesByType> | null | undefined,
+    storedText?: StoredDescriptionText,
+    chapterSources?: { text: string; refreshKey: number },
+  ) => {
     const scopedOrganizations = (source?.orgName ?? []).filter((item) => !item.is_country);
+    const citedOrganizations = scopedOrganizations.filter((item) => item.information_source_id != null);
     const scopedPlaces = [
       ...(source?.geogName ?? []).map((item) => ({ ...item, entity_type: "geogName" as const })),
       ...(source?.placeName ?? []).map((item) => ({ ...item, entity_type: "placeName" as const })),
@@ -2151,15 +2263,25 @@ const EntitiesPanel = ({
     return (
       <>
         <EntityChips label={"Osoby"} items={source?.persName ?? []}
-          menuActions={(item) => personMenuActions(item, source?.persName)}
+          menuActions={withDebugData((item) => personMenuActions(item, source?.persName, storedText), "Osoby", "persName", storedText)}
           actions={editMode ? editActions("persName") : undefined} />
-        <EntityChips label={"Źródła cytowane"} items={scopedOrganizations.filter((item) => item.information_source_id != null)}
-          linkInformationSources menuActions={organizationMenuActions}
-          actions={editMode ? editActions("orgName") : undefined} />
+        {chapterSources && docId ? (
+          <ChapterSourcesPanel apiUrl={apiUrl} apiKey={apiKey ?? ""} docId={docId}
+            chapterText={chapterSources.text} refreshKey={chapterSources.refreshKey} editMode={editMode}
+            organizationSourceIds={citedOrganizations.map((item) => item.information_source_id).filter((id) => id != null)}
+            renderOrganization={(sourceId, sectionLabel) => {
+              const item = citedOrganizations.find((candidate) => candidate.information_source_id === sourceId);
+              return item && <EntityChips items={[item]} linkInformationSources
+                menuActions={withDebugData((candidate) => organizationMenuActions(candidate, storedText), sectionLabel, "orgName", storedText)}
+                actions={editMode ? editActions("orgName") : undefined} />;
+            }} />
+        ) : <EntityChips label={"Źródła cytowane"} items={citedOrganizations}
+          linkInformationSources menuActions={withDebugData((item) => organizationMenuActions(item, storedText), "Źródła cytowane", "orgName", storedText)}
+          actions={editMode ? editActions("orgName") : undefined} />}
         <EntityChips label={"Organizacje"} items={scopedOrganizations.filter((item) => item.information_source_id == null)}
-          linkOrganizations menuActions={organizationMenuActions}
+          linkOrganizations menuActions={withDebugData((item) => organizationMenuActions(item, storedText), "Organizacje", "orgName", storedText)}
           actions={editMode ? editActions("orgName") : undefined} />
-        <EntityChips label={"Miejsca"} items={scopedPlaces} menuActions={placeMenuActions}
+        <EntityChips label={"Miejsca"} items={scopedPlaces} menuActions={withDebugData(placeMenuActions, "Miejsca", undefined, storedText)}
           actions={(item) => <>
             {item.place_verification_status === "needs_review" && item.proposed_geocode_id != null
               && item.proposed_lat != null && item.proposed_lon != null && (
@@ -2172,35 +2294,59 @@ const EntitiesPanel = ({
             )}
             {editMode && editActions("placeName")(item)}
           </>} />
-        <EntityChips label={"Nazwy wydarzeń"} items={source?.eventName ?? []} menuActions={eventMenuActions} />
-        <EntityChips label={"Produkty i systemy"} items={source?.productName ?? []} menuActions={productMenuActions} />
-        <EntityChips label={"Pojęcia i ideologie"} items={source?.conceptName ?? []} menuActions={conceptMenuActions} />
+        <EntityChips label={"Nazwy wydarzeń"} items={source?.eventName ?? []}
+          menuActions={withDebugData(eventMenuActions, "Nazwy wydarzeń", "eventName", storedText)} />
+        <EntityChips label={"Produkty i systemy"} items={source?.productName ?? []}
+          menuActions={withDebugData(productMenuActions, "Produkty i systemy", "productName", storedText)} />
+        <EntityChips label={"Pojęcia i ideologie"} items={source?.conceptName ?? []}
+          menuActions={withDebugData(conceptMenuActions, "Pojęcia i ideologie", "conceptName", storedText)} />
+        <EntityChips label={"Grupy etniczne"} items={source?.ethnicGroup ?? []}
+          menuActions={withDebugData(ethnicGroupMenuActions, "Grupy etniczne", "ethnicGroup", storedText)} />
       </>
     );
   };
 
   const mentionEntries: MenuEntry[] = !mentionMenu ? [] : [
-    ...baseMenuEntries(mentionMenu.item.text),
-    ...(mentionMenu.kind === "persName" ? personMenuActions(mentionMenu.item, mentionMenu.chapterPersons)
-      : mentionMenu.kind === "orgName" ? organizationMenuActions(mentionMenu.item)
+    ...baseMenuEntries(entityLabel(mentionMenu.item)),
+    ...(mentionMenu.kind === "persName" ? personMenuActions(mentionMenu.item, mentionMenu.chapterPersons, mentionMenu.storedText)
+      : mentionMenu.kind === "orgName" ? organizationMenuActions(mentionMenu.item, mentionMenu.storedText)
         : placeMenuActions(mentionMenu.item)),
+    ...debugEntries(mentionMenu.item,
+      `Wzmianka w tekście (${KIND_LABELS[mentionMenu.item.is_country ? "country" : mentionMenu.kind]})`,
+      mentionMenu.kind === "place" ? undefined : mentionMenu.kind, mentionMenu.storedText),
   ];
   const mentionItemStyle: React.CSSProperties = { display: "block", width: "100%", textAlign: "left",
     padding: "6px 8px", boxSizing: "border-box", background: "transparent", border: 0, cursor: "pointer" };
 
   return (
     <div style={{ marginTop: "10px", padding: "8px", border: "1px solid #ddd", borderRadius: "6px" }}>
+      {reopenFor === docId && (
+        <dialog ref={showReopenDialog} aria-labelledby={reopenTitleId} aria-describedby={reopenDetailsId}
+          style={{ margin: "auto", maxWidth: "min(32rem, calc(100vw - 3rem))" }}
+          onCancel={(event) => { event.preventDefault(); setReopenFor(null); }}>
+          <h3 id={reopenTitleId}>Otworzyć dokument do edycji?</h3>
+          <div id={reopenDetailsId}>
+            <p>Dokument ma zapisane embeddingi. Ponowne otwarcie usunie je razem z chunkami, encjami i wynikami analiz.</p>
+            <p>Pasek przeliczy statusy etapów na podstawie zapisanych wyników. Ręczne oznaczenia ukończenia zostaną zachowane.</p>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
+            <button type="button" className="button" autoFocus onClick={() => setReopenFor(null)}>Anuluj</button>
+            <button type="button" className="button" disabled={externalDisabled || enrichmentActive}
+              onClick={() => void handleRefresh(true)}>Otwórz do edycji i ponów NER</button>
+          </div>
+        </dialog>
+      )}
       {researchFor && <EntityResearchDialog {...researchFor} docId={docId} apiUrl={apiUrl} headers={jsonHeaders}
         onClose={() => setResearchFor(null)}
         onSaved={() => { setResearchFor(null); setMessage("Zapisano uzupełnienie w rejestrze."); fetchEntities(); }} />}
       {mentionMenu && mentionEntries.length > 0 && (
-        <div role="menu" ref={mentionMenuRef} aria-label={`Działania: ${mentionMenu.item.text}`}
+        <div role="menu" ref={mentionMenuRef} aria-label={`Działania: ${entityLabel(mentionMenu.item)}`}
           style={{ position: "fixed", zIndex: 30, minWidth: 230, maxWidth: "calc(100vw - 16px)", maxHeight: mentionPlace?.maxHeight ?? "70vh",
             overflowY: "auto", padding: 4, background: "white", border: "1px solid #b9c8de", borderRadius: 6,
             boxShadow: "0 2px 8px #0003",
             left: Math.max(8, Math.min(mentionMenu.x, window.innerWidth - 250)),
             top: mentionPlace?.top ?? Math.max(8, mentionMenu.y) }}>
-          <div style={{ padding: "2px 8px", fontSize: "0.8em", color: "#667" }}>{mentionMenu.item.text}</div>
+          <div style={{ padding: "2px 8px", fontSize: "0.8em", color: "#667" }}>{entityLabel(mentionMenu.item)}</div>
           {mentionEntries.map((entry) => {
             if (entry.to) {
               return (
@@ -2235,13 +2381,13 @@ const EntitiesPanel = ({
       {(() => {
         const detectButtons = (
           <>
-        <button className={"button"} type="button" disabled={isRefreshing || isDetectingCountries || isProposingGeopolitics || enrichmentActive || externalDisabled} onClick={handleRefresh}>
-          {isRefreshing ? "Wykrywam..." : "Wykryj osoby, miejsca i obiekty"}
-        </button>
         <button className={"button"} type="button"
           disabled={isRefreshing || isDetectingCountries || isProposingGeopolitics || enrichmentActive || externalDisabled}
           onClick={handleDetectCountries}>
           {isDetectingCountries ? "Wykrywam państwa..." : "Wykryj państwa"}
+        </button>
+        <button className={"button"} type="button" disabled={isRefreshing || isDetectingCountries || isProposingGeopolitics || enrichmentActive || externalDisabled} onClick={() => void handleRefresh()}>
+          {isRefreshing ? "Wykrywam..." : "Wykryj osoby, miejsca i obiekty"}
         </button>
           </>
         );
@@ -2263,13 +2409,15 @@ const EntitiesPanel = ({
             <div role="group" aria-label="Akcje dla całego dokumentu"
               style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
               <strong>Osoby, miejsca i obiekty (NER)</strong>
-              {detectButtons}
-              {actionGroups?.detection}
-              {actionGroups?.analysis}
-              {geopoliticsButton}
+              {actionGroups?.first}
               {actionGroups?.text}
+              {detectButtons}
+              {actionGroups?.analysis}
+              {actionGroups?.detection}
+              {geopoliticsButton}
               {editButton}
               {headerExtra}
+              {actionGroups?.last}
             </div>
             {actionGroups?.status}
           </>
@@ -2328,23 +2476,23 @@ const EntitiesPanel = ({
         </div>
       )}
       {chapterRenderer ? chapterRenderer(renderGroups) : <>
-      <EntityChips label={"Osoby"} items={persons} menuActions={personMenuActions}
+      <EntityChips label={"Osoby"} items={persons} menuActions={withDebugData(personMenuActions, "Osoby", "persName")}
         actions={editMode ? editActions("persName") : undefined} />
       <EntityChips
         label={"Źródła cytowane"}
         items={citedSources}
         linkInformationSources
-        menuActions={organizationMenuActions}
+        menuActions={withDebugData(organizationMenuActions, "Źródła cytowane", "orgName")}
         actions={editMode ? editActions("orgName") : undefined}
       />
       <EntityChips
         label={"Organizacje"}
         items={otherOrganizations}
         linkOrganizations
-        menuActions={organizationMenuActions}
+        menuActions={withDebugData(organizationMenuActions, "Organizacje", "orgName")}
         actions={editMode ? editActions("orgName") : undefined}
       />
-      <EntityChips label={"Miejsca"} items={places} menuActions={placeMenuActions}
+      <EntityChips label={"Miejsca"} items={places} menuActions={withDebugData(placeMenuActions, "Miejsca")}
         actions={(item) => <>
           {item.place_verification_status === "needs_review" && item.proposed_geocode_id != null
             && item.proposed_lat != null && item.proposed_lon != null && (

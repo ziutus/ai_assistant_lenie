@@ -27,7 +27,7 @@ interface PageMetadata {
   stored: Record<string, string | null>;
 }
 
-const ArticlePreparationPanel = ({ formik }: { formik: any }) => {
+const ArticlePreparationPanel = ({ formik, section }: { formik: any; section: "metadata" | "content" }) => {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const [preview, setPreview] = React.useState<CleanupPreview | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -36,13 +36,14 @@ const ArticlePreparationPanel = ({ formik }: { formik: any }) => {
     chunk_count: number; chunk_sizes: number[]; text_length: number;
   } | null>(null);
   const [pageMeta, setPageMeta] = React.useState<PageMetadata | null>(null);
+  const [publicationDate, setPublicationDate] = React.useState<string | null>(null);
   const headers = React.useMemo(() => ({
     "x-api-key": `${apiKey ?? ""}`,
     "Content-Type": "application/json",
   }), [apiKey]);
 
   const loadPreview = React.useCallback(async () => {
-    if (!formik.values.id) return;
+    if (section !== "content" || !formik.values.id) return;
     try {
       const response = await axios.post(
         `${apiUrl}/document/${formik.values.id}/reclean_preview`,
@@ -52,12 +53,12 @@ const ArticlePreparationPanel = ({ formik }: { formik: any }) => {
     } catch {
       setPreview(null);
     }
-  }, [apiUrl, formik.values.id, headers]);
+  }, [apiUrl, formik.values.id, headers, section]);
 
   React.useEffect(() => { void loadPreview(); }, [loadPreview]);
 
   React.useEffect(() => {
-    if (!formik.values.id) return;
+    if (section !== "content" || !formik.values.id) return;
     const text = formik.values.text_md || formik.values.text || "";
     if (!text.trim()) { setSplitPreview(null); return; }
     const controller = new AbortController();
@@ -73,17 +74,17 @@ const ArticlePreparationPanel = ({ formik }: { formik: any }) => {
       }
     }, 350);
     return () => { window.clearTimeout(timeout); controller.abort(); };
-  }, [apiUrl, formik.values.id, formik.values.text_md, formik.values.text, headers]);
+  }, [apiUrl, formik.values.id, formik.values.text_md, formik.values.text, headers, section]);
 
   const refreshDocument = async () => {
     const response = await axios.get(`${apiUrl}/website_get`, {
       params: { id: formik.values.id }, headers,
     });
-    formik.setFormikState({ values: { ...formik.values, ...response.data } });
+    formik.resetForm({ values: { ...formik.values, ...response.data } });
   };
 
   const saveCleanup = async () => {
-    if (!window.confirm("Zapisać oczyszczony Markdown jako kanoniczną treść artykułu?")) return;
+    if (!window.confirm("Zastosować reguły czyszczenia i zapisać wynik jako treść artykułu? Etap zakończy dopiero „Zatwierdź Markdown”.")) return;
     setBusy("cleanup"); setMessage("");
     try {
       const response = await axios.post(
@@ -118,7 +119,7 @@ const ArticlePreparationPanel = ({ formik }: { formik: any }) => {
       if (field === "byline") {
         await axios.post(`${apiUrl}/document/${formik.values.id}/byline`, { byline: value }, { headers });
       } else if (field === "published_on") {
-        await axios.post(`${apiUrl}/document/${formik.values.id}/published_on`, { published_on: value }, { headers });
+        await axios.post(`${apiUrl}/document/${formik.values.id}/published_on`, { published_on: value || null }, { headers });
       } else {
         await axios.post(
           `${apiUrl}/website_save`,
@@ -127,7 +128,10 @@ const ArticlePreparationPanel = ({ formik }: { formik: any }) => {
         );
       }
       formik.setFieldValue(field, value);
-      await refreshDocument();
+      if (field === "published_on") {
+        formik.setFieldValue("published_on_method", value ? "manual" : null);
+        setPublicationDate(null);
+      }
       setPageMeta((current) => current && {
         ...current,
         stored: { ...current.stored, [field]: value },
@@ -149,6 +153,7 @@ const ArticlePreparationPanel = ({ formik }: { formik: any }) => {
         formik.setFieldValue("byline", response.data.byline);
         setMessage(`Autor: ${response.data.byline} (${response.data.byline_method}).`);
       } else if (kind === "date" && response.data.published_on) {
+        setPublicationDate(null);
         formik.setFieldValue("published_on", response.data.published_on);
         formik.setFieldValue("published_on_method", response.data.published_on_method || "llm");
         setMessage(`Data publikacji: ${response.data.published_on} (${response.data.published_on_method}).`);
@@ -165,10 +170,20 @@ const ArticlePreparationPanel = ({ formik }: { formik: any }) => {
   const changed = !!preview && preview.before_length !== preview.after_length;
   return (
     <section style={{ border: "1px solid #cbd5e1", borderRadius: 6, padding: 12, marginBottom: 14 }}>
-      <strong>Przygotowanie artykułu</strong>
-      <p style={{ margin: "6px 0", color: "#475569" }}>
-        Ten etap działa niezależnie od chunków. Kanoniczną treścią strony jest Markdown.
-      </p>
+      <strong>{section === "metadata" ? "Metadane ze źródła" : "Przygotowanie artykułu"}</strong>
+      {section === "metadata" && (
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, margin: "8px 0" }}>
+          <label htmlFor="publication-date">Data publikacji</label>
+          <input id="publication-date" type="date" disabled={!!busy}
+            value={publicationDate ?? formik.values.published_on ?? ""}
+            onChange={(event) => setPublicationDate(event.target.value)} />
+          <button type="button" className="button" disabled={!!busy || publicationDate === null
+            || publicationDate === (formik.values.published_on ?? "")}
+            onClick={() => publicationDate !== null && applyMetaField("published_on", publicationDate)}>
+            Zapisz datę
+          </button>
+        </div>
+      )}
       {preview && (
         <div style={{ fontSize: "0.9em", marginBottom: 8 }}>
           Źródło: <code>{preview.source_field}</code> · portal: {preview.portal ?? "nierozpoznany"} · {preview.before_length} → {preview.after_length} znaków
@@ -198,10 +213,12 @@ const ArticlePreparationPanel = ({ formik }: { formik: any }) => {
         </div>
       )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {section === "content" ? <>
         <button type="button" className="button" onClick={loadPreview} disabled={!!busy}>Sprawdź czyszczenie</button>
         <button type="button" className="button" onClick={saveCleanup} disabled={!!busy || !preview}>
-          {busy === "cleanup" ? "Czyszczę…" : "Zapisz oczyszczony Markdown"}
+          {busy === "cleanup" ? "Czyszczę…" : "Zastosuj reguły czyszczenia"}
         </button>
+        </> : <>
         <button type="button" className="button" onClick={() => extract("author")} disabled={!!busy}>
           {busy === "author" ? "Szukam…" : "Znajdź autora"}
         </button>
@@ -211,6 +228,7 @@ const ArticlePreparationPanel = ({ formik }: { formik: any }) => {
         <button type="button" className="button" onClick={loadPageMetadata} disabled={!!busy}>
           {busy === "meta" ? "Pobieram…" : "Metadane ze strony"}
         </button>
+        </>}
       </div>
       {pageMeta && pageMeta.source !== "unavailable" && (
         <div style={{ marginTop: 10, overflowX: "auto" }}>

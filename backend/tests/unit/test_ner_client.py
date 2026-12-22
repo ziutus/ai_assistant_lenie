@@ -29,6 +29,376 @@ def _response(entities):
     return resp
 
 
+class TestHyphenatedPersons:
+    @staticmethod
+    def spans(text, names):
+        return [
+            {"text": name, "lemma": lemma, "label": "persName",
+             "start": text.index(name), "end": text.index(name) + len(name)}
+            for name, lemma in names
+        ]
+
+    def test_document_11326_regression(self):
+        text = (
+            "W poniedziałek zresztą no jest cytowany Kosiniak-Kamysz w amerykańskich mediach, "
+            "który powiedział, że nie stać Stanów Zjednoczonych na wycofanie wojsk"
+            ". przedstawiane przez Kosiniaka-Kamysza jako element wewnętrznego sporu politycznego w USA"
+        )
+        raw = self.spans(text, [("Kosiniak", "Kosiniak"), ("Kamysz", "Kamysz"),
+                                ("Kosiniaka-Kamysza", "Kosiniak-Kamysza")])
+        with patch("library.ner_client.requests.post", return_value=_response(raw)), \
+                patch("library.ner_client._service_url", return_value="http://ner:8090"):
+            result = extract_entities(text)
+        assert result == [
+            {"text": "Kosiniak-Kamysz", "lemma": "Kosiniak-Kamysz", "label": "persName",
+             "start": raw[0]["start"], "end": raw[1]["end"]},
+            raw[2],
+        ]
+        assert not {"Kosiniak", "Kamysz"}.intersection(entity["text"] for entity in result)
+
+    def test_trump_putin_without_corroboration(self):
+        text = "Spotkali się Trump-Putin w Helsinkach."
+        raw = self.spans(text, [("Trump", "Trump"), ("Putin", "Putin")])
+        with patch("library.ner_client.requests.post", return_value=_response(raw)), \
+                patch("library.ner_client._service_url", return_value="http://ner:8090"):
+            assert extract_entities(text) == raw
+
+    @pytest.mark.parametrize("separator", [" ", " - ", "--", "–", ", "])
+    def test_requires_exact_single_hyphen(self, separator):
+        text = f"Kosiniak{separator}Kamysz. Kosiniaka-Kamysza."
+        raw = self.spans(text, [("Kosiniak", "Kosiniak"), ("Kamysz", "Kamysz"),
+                                ("Kosiniaka-Kamysza", "Kosiniak-Kamysza")])
+        with patch("library.ner_client.requests.post", return_value=_response(raw)), \
+                patch("library.ner_client._service_url", return_value="http://ner:8090"):
+            assert extract_entities(text) == raw
+
+    def test_corroboration_from_later_window(self):
+        windows = ["Kosiniak-Kamysz mówi. ", "Słowa Kosiniaka-Kamysza."]
+        first = self.spans(windows[0], [("Kosiniak", "Kosiniak"), ("Kamysz", "Kamysz")])
+        second = self.spans(windows[1], [("Kosiniaka-Kamysza", "Kosiniak-Kamysza")])
+        with patch("library.ner_client._iter_windows", return_value=iter(windows)), \
+                patch("library.ner_client.requests.post", side_effect=[_response(first), _response(second)]), \
+                patch("library.ner_client._service_url", return_value="http://ner:8090"):
+            result = extract_entities("".join(windows))
+        assert result == [
+            {"text": "Kosiniak-Kamysz", "lemma": "Kosiniak-Kamysz", "label": "persName", "start": 0, "end": 15},
+            second[0],
+        ]
+
+    @pytest.mark.parametrize("standalone", [False, True])
+    def test_document_11342_counts_full_sisi_name_once(self, standalone):
+        name = "Abd al-Fattah as-Sisi"
+        window = (
+            "Przypomnijmy, że w październiku prezydent Egiptu Abd al-Fattah as-Sisi "
+            "gościł przywódców Erytrei i Somalii oraz dowódcę sudańskiej armii."
+        )
+        raw = self.spans(window, [("Abd al-", "Abd al-"), ("Sisi", "Sisi")])
+        raw[0]["pos"] = "VERB"
+        raw[1]["pos"] = "PROPN"
+        if standalone:
+            window += " Później Sisi zabrał głos."
+            start = window.rindex("Sisi")
+            raw.append({**raw[1], "start": start, "end": start + len("Sisi")})
+
+        with (
+            patch("library.ner_client.requests.post", return_value=_response(raw)),
+            patch("library.ner_client._service_url", return_value="http://ner:8090"),
+        ):
+            result = extract_entities(window)
+
+        expected = ["Sisi"] if standalone else []
+        assert sorted(entity["text"] for entity in result) == [name, *expected]
+        groups = aggregate_entities_detailed(result)
+        assert groups[("persName", name)]["count"] == 1
+        assert groups[("persName", name)]["variants"] == [name]
+
+
+class TestIceMentions:
+    def test_document_11342_full_organization(self):
+        text = (
+            "Do zabójstwa Prettiego doszło niespełna trzy tygodnie po tym, jak funkcjonariusz "
+            "Urzędu do spraw Imigracji i Ceł zastrzelił Rene Good. ICE. Imigracji."
+        )
+        names = [("Urzędu", "urząd"), ("Imigracji", "Imigracja"), ("Ceł", "Ceł"), ("ICE", "ICE")]
+        raw = [
+            {"text": name, "lemma": lemma, "label": "orgName", "pos": "PROPN",
+             "start": text.index(name), "end": text.index(name) + len(name)}
+            for name, lemma in names
+        ]
+        standalone = text.rindex("Imigracji")
+        raw.append({**raw[1], "start": standalone, "end": standalone + len("Imigracji")})
+        with (
+            patch("library.ner_client.requests.post", return_value=_response(raw)),
+            patch("library.ner_client._service_url", return_value="http://ner:8090"),
+        ):
+            result = extract_entities(text)
+        groups = aggregate_entities_detailed(result)
+        assert set(groups) == {("orgName", "ICE"), ("orgName", "Imigracja")}
+        assert groups[("orgName", "ICE")]["count"] == 2
+        assert "Urzędu do spraw Imigracji i Ceł" in groups[("orgName", "ICE")]["variants"]
+        assert groups[("orgName", "Imigracja")]["count"] == 1
+
+    @pytest.mark.parametrize("head", ["Urząd", "Urzędu", "Urzędowi", "Urzędem", "Urzędzie"])
+    def test_full_name_inflections(self, head):
+        name = f"{head} do spraw Imigracji i Ceł"
+        with (
+            patch("library.ner_client.requests.post", return_value=_response([])),
+            patch("library.ner_client._service_url", return_value="http://ner:8090"),
+        ):
+            groups = aggregate_entities_detailed(extract_entities(name))
+        assert groups[("orgName", "ICE")]["count"] == 1
+        assert groups[("orgName", "ICE")]["variants"] == [name]
+
+    def test_other_agency_unchanged(self):
+        text = "Urzędu Celnego i Ochrony Granic"
+        raw = [{"text": text, "lemma": text, "label": "orgName", "start": 0, "end": len(text)}]
+        with (
+            patch("library.ner_client.requests.post", return_value=_response(raw)),
+            patch("library.ner_client._service_url", return_value="http://ner:8090"),
+        ):
+            assert extract_entities(text) == raw
+
+
+class TestGluedPersons:
+    NOMINATIVE_PERSON = "Animacy=Hum|Case=Nom|Gender=Masc|Number=Sing"
+    AL_WADZLI_TOKENS = [("Al", NOMINATIVE_PERSON), ("-", NOMINATIVE_PERSON), ("Wadżli", NOMINATIVE_PERSON)]
+    SABA_TOKENS = [
+        ("Saba", "Case=Nom|Gender=Fem|Number=Sing"),
+        ("Al", "Case=Nom|Gender=Fem|Number=Sing"),
+        ("-", "PunctType=Dash"),
+        ("Wadżli", NOMINATIVE_PERSON),
+    ]
+
+    @staticmethod
+    def extract(windows, responses):
+        with patch("library.ner_client._iter_windows", return_value=iter(windows)), \
+                patch("library.ner_client.requests.post", side_effect=[_response(raw) for raw in responses]), \
+                patch("library.ner_client._service_url", return_value="http://ner:8090"):
+            return extract_entities("".join(windows))
+
+    @staticmethod
+    def span(text, name, lemma, morphs=None, *, tokens=None):
+        entity = {"text": name, "lemma": lemma, "label": "persName", "pos": "PROPN",
+                  "start": text.index(name), "end": text.index(name) + len(name)}
+        if tokens is None and morphs is not None:
+            tokens = zip(name.split(), morphs)
+        if tokens is not None:
+            entity["tokens"] = [{"text": word, "morph": morph} for word, morph in tokens]
+        return entity
+
+    @pytest.mark.parametrize("quote,name,lemma,case,other", [
+        ("No w każdym razie podczas spotkania z Putinem Gierasimow powiedział, że Rosja jest coraz bliżej",
+         "Putinem Gierasimow", "Putin Gierasimow", "Ins", "Gierasimow"),
+        ("po konferencji Putina Zełenski powołał się na informacje",
+         "Putina Zełenski", "Putin Zełenski", "Gen", "Zełenski"),
+    ])
+    def test_splits_with_inflected_evidence_in_later_window(self, quote, name, lemma, case, other):
+        later = f"Putina i {other}."
+        glued = self.span(quote, name, lemma, [f"Case={case}|Gender=Masc", "Case=Nom|Gender=Masc"])
+        singles = [self.span(later, "Putina", "Putin"), self.span(later, other, other)]
+        result = self.extract([quote, later], [[glued], singles])
+        assert [entity["text"] for entity in result] == name.split() + ["Putina", other]
+        for entity, token in zip(result, glued["tokens"]):
+            assert quote[entity["start"]:entity["end"]] == token["text"]
+            assert entity["morph"] == token["morph"]
+            assert entity["tokens"] == [token]
+        assert aggregate_entities(result) == {("persName", "Putin"): 2, ("persName", other): 2}
+
+    @pytest.mark.parametrize("name,morphs", [
+        ("Władimira Putina", ["Case=Acc|Gender=Masc", "Case=Acc|Gender=Masc"]),
+        ("Donalda Trumpa", ["Case=Gen|Gender=Masc", "Case=Gen|Gender=Masc"]),
+        ("Putinem Gierasimowem", ["Case=Ins|Gender=Masc", "Case=Ins|Gender=Masc"]),
+        ("Angelą Merkel", ["Case=Ins|Gender=Fem", "Case=Gen|Gender=Fem"]),
+        ("Giorgią Meloni", ["Case=Ins|Gender=Fem", "Case=Nom|Gender=Masc"]),
+        ("Kają Kallas", ["Gender=Fem", "Case=Nom|Gender=Fem"]),
+        ("Putin Gierasimow", ["Case=Nom|Gender=Masc", "Case=Nom|Gender=Masc"]),
+        ("Putinem Gierasimow", ["Case=Ins", "Case=Nom"]),
+        ("Putinem Gierasimow", None),
+    ])
+    def test_preserves_span_despite_singleton_evidence(self, name, morphs):
+        later = " i ".join(name.split())
+        glued = self.span(name, name, name, morphs)
+        singles = [self.span(later, word, word) for word in name.split()]
+        assert self.extract([name, later], [[glued], singles]) == [glued, *singles]
+
+    @pytest.mark.parametrize("evidence", [[], ["Putin"], ["Gierasimow"]])
+    def test_requires_both_standalone_persons(self, evidence):
+        name = "Putinem Gierasimow"
+        glued = self.span(name, name, "Putin Gierasimow", ["Case=Ins|Gender=Masc", "Case=Nom|Gender=Masc"])
+        later = " i ".join(evidence)
+        singles = [self.span(later, word, word) for word in evidence]
+        assert self.extract([name, later], [[glued], singles]) == [glued, *singles]
+
+    @pytest.mark.parametrize("full_name,subject_case,expected", [
+        ("Władimira Putina", "Nom", ["Putinem", "Gierasimow"]),
+        (None, "Nom", ["Putinem Gierasimow"]),
+        ("Władimira Putina", "Ins", ["Putinem Gierasimow"]),
+    ])
+    def test_document_11342_recovers_subject_with_wrong_case(self, full_name, subject_case, expected):
+        quote = ("Podczas transmitowanego w telewizji spotkania z Putinem Gierasimow, słynną doktryny "
+                 "Gierasimowa, szef sztabu generalnego wygłosił prezentację")
+        instrumental = "Animacy=Hum|Case=Ins|Gender=Masc|Number=Sing"
+        glued = self.span(quote, "Putinem Gierasimow", "Putin Gierasimow", [instrumental, instrumental])
+        context = "Władimira Putina. Putin. Czy Gierasimow. Relacje Gierasimowa."
+        evidence = [
+            self.span(context, "Putin", "putin"),
+            {**self.span(context, "Gierasimow", "Gierasimow"),
+             "morph": f"Case={subject_case}|Gender=Masc|Number=Sing"},
+            self.span(context, "Gierasimowa", "Gierasimowa"),
+        ]
+        if full_name:
+            evidence.append(self.span(context, full_name, "Władimir Putin"))
+        result = self.extract([quote, context], [[glued], evidence])
+        assert [entity["text"] for entity in result[:-len(evidence)]] == expected
+
+    def test_document_11342_splits_agency_and_person(self):
+        quote = (
+            "Przyjął generał Fadjat Al-Wadżli, szef sztabu. "
+            "Według jemeńskiej agencji Saba Al-Wadżli zapowiedział, że dowództwo nadal będzie "
+            "wspierać jemeńską radę."
+        )
+        fadjat_morph = "Animacy=Inan|Case=Gen|Gender=Masc|Number=Sing"
+        person = self.span(quote, "Fadjat Al-Wadżli", "Fadjat Al-wadżli", tokens=[
+            ("Fadjat", fadjat_morph),
+            ("Al", "Case=Gen|Gender=Fem|Number=Sing"),
+            ("-", "Animacy=Inan|Case=Nom|Gender=Masc|Number=Sing"),
+            ("Wadżli", self.NOMINATIVE_PERSON),
+        ])
+        person.update(pos="NOUN", morph=fadjat_morph)
+        glued = self.span(quote, "Saba Al-Wadżli", "Saba Al-Wadżli", tokens=self.SABA_TOKENS)
+        result = self.extract([quote], [[person, glued]])
+
+        assert result[0] == person
+        assert [(entity["label"], entity["text"], entity["lemma"]) for entity in result[1:]] == [
+            ("orgName", "Saba", "Saba"),
+            ("persName", "Al-Wadżli", "Al-wadżli"),
+        ]
+        for entity, tokens in zip(result[1:], (glued["tokens"][:1], glued["tokens"][1:])):
+            assert quote[entity["start"]:entity["end"]] == entity["text"]
+            assert entity["tokens"] == tokens
+
+    def test_splits_agency_with_standalone_person_in_later_window(self):
+        quote = (
+            "Według jemeńskiej agencji Saba Al-Wadżli zapowiedział, że dowództwo nadal będzie "
+            "wspierać jemeńską radę..."
+        )
+        glued = self.span(quote, "Saba Al-Wadżli", "Saba Al-Wadżla", tokens=self.SABA_TOKENS)
+        later = "Al-Wadżli zapowiedział."
+        person = self.span(later, "Al-Wadżli", "Al-Wadżli", tokens=self.AL_WADZLI_TOKENS)
+        result = self.extract([quote, later], [[glued], [person]])
+        assert [(entity["label"], entity["text"], entity["lemma"]) for entity in result] == [
+            ("orgName", "Saba", "Saba"),
+            ("persName", "Al-Wadżli", "Al-Wadżli"),
+            ("persName", "Al-Wadżli", "Al-Wadżli"),
+        ]
+        for entity in result[:2]:
+            assert quote[entity["start"]:entity["end"]] == entity["text"]
+        assert [entity["morph"] for entity in result[:2]] == [
+            "Case=Nom|Gender=Fem|Number=Sing", self.NOMINATIVE_PERSON,
+        ]
+        assert aggregate_entities(result) == {("orgName", "Saba"): 1, ("persName", "Al-Wadżli"): 2}
+
+    def test_keeps_agency_span_with_full_name_only_in_later_window(self):
+        quote = "agencji Reuters Smith zapowiedział"
+        glued = self.span(quote, "Reuters Smith", "Reuters Smith", [
+            "Animacy=Inan|Case=Nom|Gender=Masc|Number=Sing", self.NOMINATIVE_PERSON,
+        ])
+        later = "John Smith zapowiedział."
+        full_name = self.span(later, "John Smith", "John Smith", [self.NOMINATIVE_PERSON] * 2)
+        assert self.extract([quote, later], [[glued], [full_name]]) == [glued, full_name]
+
+    @pytest.mark.parametrize("other_name", [None, "John Brown", "REUTERS Smith"])
+    def test_keeps_agency_span_without_same_window_corroboration(self, other_name):
+        quote = "Według agencji Reuters Smith zapowiedział zmiany."
+        if other_name:
+            quote += f" Rozmawiał też {other_name}."
+        glued = self.span(quote, "Reuters Smith", "Reuters Smith", [self.NOMINATIVE_PERSON] * 2)
+        entities = [glued]
+        if other_name:
+            entities.append(self.span(quote, other_name, other_name, [self.NOMINATIVE_PERSON] * 2))
+        assert self.extract([quote], [entities]) == entities
+
+    def test_uses_surface_surname_when_full_name_lemma_has_different_word_count(self):
+        quote = "Agencji Reuters Smith zapowiedział. John Paul Smith potwierdził."
+        glued = self.span(quote, "Reuters Smith", "Reuters Smith", [self.NOMINATIVE_PERSON] * 2)
+        person = self.span(quote, "John Paul Smith", "John Smythe", [self.NOMINATIVE_PERSON] * 3)
+        result = self.extract([quote], [[glued, person]])
+        assert [(entity["label"], entity["lemma"]) for entity in result] == [
+            ("orgName", "Reuters"), ("persName", "Smith"), ("persName", "John Smythe"),
+        ]
+
+    def test_keeps_agency_span_when_corroborating_lemmas_disagree(self):
+        quote = "Agencji Reuters Smith zapowiedział. John Smith potwierdził."
+        glued = self.span(quote, "Reuters Smith", "Reuters Smith", [self.NOMINATIVE_PERSON] * 2)
+        person = self.span(quote, "John Smith", "John Smythe", [self.NOMINATIVE_PERSON] * 2)
+        later = "Smith wrócił."
+        standalone = self.span(later, "Smith", "Smith", [self.NOMINATIVE_PERSON])
+        assert self.extract([quote, later], [[glued, person], [standalone]]) == [glued, person, standalone]
+
+    def test_keeps_span_without_agency_indicator(self):
+        quote = "Według relacji Saba Al-Wadżli zapowiedział."
+        glued = self.span(quote, "Saba Al-Wadżli", "Saba Al-Wadżli", tokens=[
+            ("Saba", "Case=Nom|Gender=Fem|Number=Sing"),
+            ("Al", "Case=Nom|Gender=Fem|Number=Sing"),
+            ("-", self.NOMINATIVE_PERSON),
+            ("Wadżli", self.NOMINATIVE_PERSON),
+        ])
+        later = "Al-Wadżli zapowiedział."
+        person = self.span(later, "Al-Wadżli", "Al-Wadżli", tokens=self.AL_WADZLI_TOKENS)
+        assert self.extract([quote, later], [[glued], [person]]) == [glued, person]
+
+    def test_keeps_real_full_name_with_separately_attested_parts(self):
+        quote = "Rozmawiał z Donaldem Trumpem."
+        instrumental = "Animacy=Hum|Case=Ins|Gender=Masc|Number=Sing"
+        name = self.span(quote, "Donaldem Trumpem", "Donald Trump", [instrumental, instrumental])
+        context = "Donald. Trump. Donald Trump."
+        evidence = [
+            self.span(context, "Donald", "Donald"),
+            {**self.span(context, "Trump", "Trump"), "morph": "Case=Nom|Gender=Masc|Number=Sing"},
+            self.span(context, "Donald Trump", "Donald Trump"),
+        ]
+        assert self.extract([quote, context], [[name], evidence]) == [name, *evidence]
+
+    def test_document_11336_keeps_name_before_collective_subject(self):
+        quote = (
+            "Z jej danych wynika, że w ramach umowy Kim Dzong Una z Władimirem Putinem Koreańczycy "
+            "wysyłani są do pracy przede wszystkim w okolice Moskwy oraz na rosyjski Daleki Wschód, "
+            "w okolice Władywostoku."
+        )
+        glued = self.span(quote, "Władimirem Putinem Koreańczycy", "Władimir Putin Koreańczyk", [
+            "Animacy=Hum|Case=Ins|Gender=Masc|Number=Sing",
+            "Animacy=Hum|Case=Ins|Gender=Masc|Number=Sing",
+            "Animacy=Hum|Case=Nom|Gender=Masc|Number=Plur",
+        ])
+        result = self.extract([quote], [[glued]])
+        assert [entity["text"] for entity in result] == ["Władimirem Putinem"]
+        assert quote[result[0]["start"]:result[0]["end"]] == "Władimirem Putinem"
+        assert aggregate_entities(result) == {("persName", "Władimir Putin"): 1}
+
+    def test_keeps_three_word_person_name(self):
+        name = "Marii Skłodowskiej Curie"
+        person = self.span(name, name, "Maria Skłodowska Curie", [
+            "Case=Gen|Gender=Fem|Number=Sing",
+            "Case=Gen|Gender=Fem|Number=Sing",
+            "Case=Nom|Gender=Fem|Number=Sing",
+        ])
+        assert self.extract([name], [[person]]) == [person]
+
+    def test_document_11336_ethnic_group_replaces_person_and_adds_missed_inflection(self):
+        quote = (
+            "Amerykanie zablokowali produkcję chińską z Xinjiangu, "
+            "za którą w większości odpowiadali więzieni Ujgurowie"
+        )
+        other = "Tekst o Ujgurach, organizacji Rada Ujgurów i nazwisku Ujgurowski."
+        mislabeled = self.span(quote, "Ujgurowie", "Ujgurowie")
+        organization = {**self.span(other, "Rada Ujgurów", "Rada Ujgurów"), "label": "orgName"}
+        groups = aggregate_entities_detailed(self.extract([quote, other], [[mislabeled], [organization]]))
+        assert ("persName", "Ujgurowie") not in groups
+        assert groups[("ethnicGroup", "Ujgurowie")]["count"] == 2
+        assert groups[("ethnicGroup", "Ujgurowie")]["variants"] == ["Ujgurowie", "Ujgurach"]
+        assert ("orgName", "Rada Ujgurów") in groups
+
+
 class TestDocument11299ForeignMedia:
     """Chapter 4: preserve the foreign media organization through aggregation."""
 
@@ -501,8 +871,8 @@ class TestAggregateEntities:
             ("placeName", "Warszawa"): 1,
         }
 
-    def test_default_types_cover_persons_and_places(self):
-        assert ENTITY_TYPES == ("persName", "orgName", "geogName", "placeName")
+    def test_default_types_include_ethnic_groups(self):
+        assert ENTITY_TYPES == ("persName", "orgName", "geogName", "placeName", "ethnicGroup")
 
     def test_organizations_are_persisted_as_their_own_family(self):
         entities = [
@@ -1227,6 +1597,20 @@ class TestGeopoliticalRegionGazetteerOverride:
     def test_no_morph_evidence_still_resolves(self):
         entities = [{"text": "Bliskim Wschodzie", "label": "geogName", "lemma": "Bliskim Wschodzie"}]
         assert aggregate_entities(entities) == {("geogName", "Bliski Wschód"): 1}
+
+    def test_document_11342_folds_donbas_into_one_place(self):
+        # "zdobędą resztę Donbasu", "zajmie Donbas", "miast w Donbasie"
+        entities = [
+            {"text": "Donbasu", "label": "placeName", "lemma": "Donbas"},
+            {"text": "Donbas", "label": "orgName", "lemma": "Donbas"},
+            {"text": "Donbasie", "label": "orgName", "lemma": "Donbas"},
+            {"text": "Donbasie", "label": "geogName", "lemma": "Donbas"},
+            {"text": "Batalion Donbas", "label": "orgName", "lemma": "Batalion Donbas"},
+        ]
+        result = aggregate_entities_detailed(entities)
+        assert set(result) == {("placeName", "Donbas"), ("orgName", "Batalion Donbas")}
+        assert result["placeName", "Donbas"]["count"] == 4
+        assert set(result["placeName", "Donbas"]["variants"]) == {"Donbas", "Donbasu", "Donbasie"}
 
     def test_unknown_region_is_unaffected(self):
         """A region outside the small curated list still falls through to the

@@ -740,7 +740,7 @@ def update_feed(feed_id):
     if row is None:
         abort(404)
     body = request.get_json(silent=True) or {}
-    allowed = {"name", "type", "url", "channel_id", "author_name", "language", "tags", "default_topic_group_ids", "auto_import", "auto_detect_countries", "disabled", "auto_import_after", "default_state", "field_mapping", "skip_url_patterns", "skip_title_patterns"}
+    allowed = {"name", "type", "url", "channel_id", "author_name", "language", "tags", "default_topic_group_ids", "auto_import", "auto_detect_countries", "auto_analysis", "disabled", "auto_import_after", "default_state", "field_mapping", "skip_url_patterns", "skip_title_patterns"}
     if not isinstance(body, dict) or any(key not in allowed for key in body):
         abort(400, "unsupported feed field")
     if "name" in body:
@@ -769,6 +769,30 @@ def update_feed(feed_id):
         session.rollback()
         abort(409, "feed with this name already exists")
     return jsonify(feed_to_dict(row))
+
+
+@bp.post("/feed_sources/<int:feed_id>/auto_analysis/run")
+def run_feed_auto_analysis(feed_id):
+    """Queue the channel's automatic analysis for existing documents without entities (small batches).
+
+    Body: optional ``{"limit": 1..20 (default 5), "dry_run": bool}``. Call again for the next batch.
+    """
+    _user_or_service()
+    session = get_scoped_session()
+    row = session.get(FeedSource, feed_id)
+    if row is None:
+        abort(404)
+    body = request.get_json(silent=True) or {}
+    limit, dry_run = body.get("limit", 5), body.get("dry_run", False)
+    if not isinstance(limit, int) or isinstance(limit, bool) or not isinstance(dry_run, bool):
+        abort(400, "limit must be an integer and dry_run a boolean")
+    from library.channel_auto_analysis import backfill_feed
+
+    try:
+        return jsonify(backfill_feed(session, row, limit, dry_run))
+    except ValueError as exc:
+        session.rollback()
+        abort(400, str(exc))
 
 
 @bp.post("/feed_sources/<int:feed_id>/check")

@@ -2,7 +2,7 @@ import type { SearchInterpretation } from "../hooks/useSearch";
 
 export const SEARCH_FILTER_KEYS = [
   "author_name", "publisher_name", "publisher_domain", "discovery_source_name",
-  "collection_name", "published_on_from", "published_on_to", "ingested_at_from",
+  "collection_name", "ethnic_group", "published_on_from", "published_on_to", "ingested_at_from",
   "ingested_at_to", "subject_period_start_year", "subject_period_end_year",
   "document_types", "languages", "without_embedding",
 ] as const;

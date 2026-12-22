@@ -93,9 +93,9 @@ def match_person(session, candidate):
     return None
 
 
-def resolve(session, doc, row):
+def resolve(session, doc, row, *, editor_period=False):
     text = doc.text or doc.text_md or ""
-    pos = period_position(text, row.chapter_position)
+    pos = row.chapter_position if editor_period else period_position(text, row.chapter_position)
     periods = session.scalars(select(DocumentTimePeriod).where(
         DocumentTimePeriod.document_id == doc.id, DocumentTimePeriod.position == 0,
         DocumentTimePeriod.confidence != "low")).all()
@@ -128,7 +128,7 @@ def choose_candidate(row, candidate):
     row.person_name, row.wikidata_qid, row.person_id = candidate["name"], candidate["qid"], candidate.get("person_id")
 
 
-def create(session, doc, data):
+def create(session, doc, data, *, editor_period=False):
     if set(data) - {"chapter_position", "phrase", "anchor_quote", "office_code", "country_slug"}:
         raise OfficeInputError("fields")
     pos, phrase, code = data.get("chapter_position"), data.get("phrase"), data.get("office_code")
@@ -158,21 +158,23 @@ def create(session, doc, data):
         return existing, False, None
     row = DocumentOfficeMention(document_id=doc.id, chapter_position=pos, phrase=phrase, anchor_quote=quote,
                                 mention_hash=digest, office_code=code, country_slug=country, status="proposed")
-    warning = resolve(session, doc, row)
+    warning = resolve(session, doc, row, editor_period=editor_period)
     session.add(row)
     session.flush()
     return row, True, warning
 
 
-def detect(session, doc, pos):
+def detect(session, doc, pos, *, editor_period=False):
     text = _editor_chapter(doc, pos)["text"]
     session.execute(delete(DocumentOfficeMention).where(
         DocumentOfficeMention.document_id == doc.id, DocumentOfficeMention.chapter_position == pos,
         DocumentOfficeMention.status == "proposed"))
     warnings = []
     for mention in detect_mentions(text):
-        _, _, warning = create(session, doc, {k: v for k, v in dict(mention, chapter_position=pos).items()
-                                            if k not in ("start", "end")})
+        _, _, warning = create(
+            session, doc, {k: v for k, v in dict(mention, chapter_position=pos).items() if k not in ("start", "end")},
+            editor_period=editor_period,
+        )
         if warning:
             warnings.append(f"{mention['phrase']}: {warning}")
     return warnings

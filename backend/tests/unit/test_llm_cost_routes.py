@@ -19,8 +19,8 @@ def _call(monkeypatch, provider_rows, query="/llm_costs"):
     from library.llm_cost_routes import llm_costs
 
     session = MagicMock()
-    # The route runs six aggregate queries in this order: totals, providers, daily, operations, documents, jobs.
-    session.execute.side_effect = [_result([]), _result(provider_rows), _result([]), _result([]), _result([]), _result([])]
+    # Totals, providers, daily, operations, documents, jobs, then prompt versions.
+    session.execute.side_effect = [_result([]), _result(provider_rows), *(_result([]) for _ in range(5))]
     monkeypatch.setattr("library.llm_cost_routes.get_scoped_session", lambda: session)
     with Flask(__name__).test_request_context(query):
         return llm_costs().json

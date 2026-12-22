@@ -5,6 +5,8 @@ import { NavLink, useNavigate, useParams, useSearchParams } from "react-router-d
 import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination } from "../components/Pagination/pagination";
 import PersonTerritories from "../components/PersonTerritories/personTerritories";
+import SourceChannels from "../components/SourceChannels/sourceChannels";
+import { describeLifeDates } from "../utils/lifeDates";
 
 // Person registry browser (NER stage 4): fuzzy search over persons/aliases
 // (GET /persons?q=) and the person -> documents view (GET /person_documents).
@@ -38,6 +40,9 @@ export interface PersonItem {
   canonical_name: string;
   wikidata_qid: string | null;
   wikipedia_url?: string | null;
+  // "1946", "1946-06" or "1946-06-14"; "-0100" = BCE.
+  birth_date?: string | null;
+  death_date?: string | null;
   description: string | null;
   long_description?: string | null;
   links?: PersonLink[];
@@ -80,7 +85,7 @@ const CONFIDENCE_LABELS: Record<string, string> = {
   manual_review: "? do weryfikacji",
 };
 
-export const PersonHeader = ({ person }: { person: Pick<PersonItem, "canonical_name" | "description" | "wikidata_qid" | "wikipedia_url"> & { aliases?: string[]; kind?: string | null; role?: string | null; sources?: PersonSource[] } }) => (
+export const PersonHeader = ({ person }: { person: Pick<PersonItem, "canonical_name" | "description" | "wikidata_qid" | "wikipedia_url" | "birth_date" | "death_date"> & { aliases?: string[]; kind?: string | null; role?: string | null; sources?: PersonSource[] } }) => (
   <div style={{ display: "inline-block", verticalAlign: "top" }}>
     <strong>{person.canonical_name}</strong>
     {person.kind === "public" && (
@@ -110,6 +115,9 @@ export const PersonHeader = ({ person }: { person: Pick<PersonItem, "canonical_n
       </a>
     )}
     {person.description && <span style={{ marginLeft: 8, color: "#667" }}>{person.description}</span>}
+    {(person.birth_date || person.death_date) && (
+      <div style={{ fontSize: "0.85em", color: "#667" }}>{describeLifeDates(person.birth_date, person.death_date)}</div>
+    )}
     {!!person.aliases?.length && (
       <div style={{ fontSize: "0.85em", color: "#667" }}>Aliasy: {person.aliases.join(", ")}</div>
     )}
@@ -139,6 +147,7 @@ const Persons = () => {
     {
       canonical_name: string; description: string | null; long_description?: string | null; wikidata_qid: string | null;
       wikipedia_url?: string | null;
+      birth_date?: string | null; death_date?: string | null;
       links?: PersonLink[]; aliases?: string[]; kind?: string | null; role?: string | null;
       obsidian_note_path?: string | null; sources?: PersonSource[];
     } | null
@@ -148,7 +157,7 @@ const Persons = () => {
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState({
     name: "", description: "", long_description: "", qid: "", wikipediaUrl: "", aliases: "", links: [] as PersonLink[],
-    isPublic: false, role: "", note: "",
+    isPublic: false, role: "", note: "", birthDate: "", deathDate: "",
   });
   // "Add a public person" form on the list page.
   const [addForm, setAddForm] = React.useState({ name: "", role: "", url: "" });
@@ -230,6 +239,7 @@ const Persons = () => {
       aliases: (person.aliases ?? []).join("\n"),
       long_description: person.long_description ?? "", links: (person.links ?? []).map((link) => ({ ...link })),
       isPublic: person.kind === "public", role: person.role ?? "", note: person.obsidian_note_path ?? "",
+      birthDate: person.birth_date ?? "", deathDate: person.death_date ?? "",
     });
     setEditing(true);
   };
@@ -262,6 +272,9 @@ const Persons = () => {
       const response = await axios.patch(`${apiUrl}/persons/${id}`, {
         canonical_name: draft.name.trim(), description: draft.description, wikidata_qid: draft.qid.trim(),
         wikipedia_url: draft.wikipediaUrl.trim(),
+        // Only changed dates are sent: an absent key lets the backend take them from a new Wikidata id.
+        ...(draft.birthDate.trim() !== (person?.birth_date ?? "") ? { birth_date: draft.birthDate.trim() } : {}),
+        ...(draft.deathDate.trim() !== (person?.death_date ?? "") ? { death_date: draft.deathDate.trim() } : {}),
         long_description: draft.long_description,
         kind: draft.isPublic ? "public" : "", role: draft.role.trim(), obsidian_note_path: draft.note.trim(),
         links: draft.links.filter((link) => link.url.trim()).map((link) => ({ url: link.url.trim(), label: link.label.trim() })),
@@ -397,6 +410,16 @@ const Persons = () => {
                 <input value={draft.description} style={{ width: "100%" }}
                   onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
               </label>
+              <div style={{ display: "flex", gap: 6 }}>
+                <label style={{ flex: 1 }}>Data urodzenia
+                  <input value={draft.birthDate} maxLength={11} placeholder="RRRR-MM-DD, RRRR-MM lub RRRR" style={{ width: "100%" }}
+                    onChange={(e) => setDraft({ ...draft, birthDate: e.target.value })} />
+                </label>
+                <label style={{ flex: 1 }}>Data śmierci
+                  <input value={draft.deathDate} maxLength={11} placeholder="puste = żyje lub nie wiadomo" style={{ width: "100%" }}
+                    onChange={(e) => setDraft({ ...draft, deathDate: e.target.value })} />
+                </label>
+              </div>
               <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <input type="checkbox" checked={draft.isPublic}
                   onChange={(e) => setDraft({ ...draft, isPublic: e.target.checked })} />
@@ -452,6 +475,7 @@ const Persons = () => {
           )}
           {!editing && <RegistryRelations key={id} entity={{ type: "person", id: Number(id) }} wikidataQid={person.wikidata_qid} apiUrl={apiUrl} apiKey={apiKey ?? ""} />}
           {!editing && <PersonTerritories personId={Number(id)} apiUrl={apiUrl} apiKey={apiKey ?? ""} />}
+          {!editing && <SourceChannels personId={Number(id)} apiUrl={apiUrl} apiKey={apiKey ?? ""} />}
           <h3 style={{ margin: "12px 0 6px" }}>Artykuły autora ({authoredDocuments.length})</h3>
           {!authoredDocuments.length && <div style={{ color: "#667" }}>Brak dokumentów oznaczonych jako autorstwa tej osoby.</div>}
           <ul style={{ listStyle: "none", padding: 0 }}>

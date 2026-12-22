@@ -4,9 +4,11 @@ Model LLM jest konfigurowalny przez zmienną TAGGING_MODEL (config_loader),
 domyślnie Bielik.
 """
 
+import datetime
 import re
+from library.default_models import DEFAULT_LLM_MODEL
 
-DEFAULT_TAGGING_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_TAGGING_MODEL = DEFAULT_LLM_MODEL
 
 THEMATIC_TAGS = [
     "wojsko", "gospodarka", "geopolityka", "ideologia",
@@ -147,7 +149,9 @@ def confirm_places_with_llm(text: str, title: str, candidate_names: list[str]) -
         return []
 
 
-def confirm_person_with_llm(text: str, title: str, mention: str, candidates: list[dict]) -> str | None:
+def confirm_person_with_llm(text: str, title: str, mention: str, candidates: list[dict], *,
+                            reference_date: datetime.date | None = None,
+                            periods: list[str] | None = None) -> str | None:
     """Wybierz, który kandydat z Wikidaty to osoba wspomniana w artykule.
 
     Kandydaci: [{"qid", "label", "description"}, ...] — opis (zawód/funkcja)
@@ -164,9 +168,37 @@ def confirm_person_with_llm(text: str, title: str, mention: str, candidates: lis
     # w ogóle jej nie zawiera i LLM błędnie odpowiadał NONE
     context = _mention_snippets(text, mention) or text[:3000]
     listing = "\n".join(f"{c['qid']}: {c['label']} — {c['description'] or 'brak opisu'}" for c in candidates)
+    date_context = ""
+    if reference_date is not None:
+        rows = []
+        for c in candidates:
+            birth, death = c.get("birth_year"), c.get("death_year")
+            years = ""
+            if birth is not None and death is not None:
+                years = f" ({birth}-{death})"
+            elif birth is not None:
+                years = f" (ur. {birth})"
+            elif death is not None:
+                years = f" (zm. {death})"
+            rows.append(f"{c['qid']}: {c['label']}{years} — {c['description'] or 'brak opisu'}")
+        listing = "\n".join(rows)
+        date_context = (
+            f"DATA DOKUMENTU: {reference_date.year}\n"
+            "Kandydat zmarły przed datą dokumentu pasuje tylko, gdy fragmenty mówią o jego historycznej roli.\n"
+            "Jeśli fragmenty opisują BIEŻĄCĄ funkcję (np. lider większości w senacie, prezydent), "
+            "a kandydat tej funkcji nie pełnił lub nie żyje, zwróć NONE.\n"
+            "Wzmianka może być przekręcona przez automatyczną transkrypcję; samo podobieństwo imienia nie wystarcza.\n\n"
+        )
+    if periods:
+        date_context += (
+            f"OKRESY, O KTÓRYCH MOWA W ROZDZIAŁACH Z TĄ WZMIANKĄ: {'; '.join(periods)}\n"
+            "Kandydat musi pasować do okresu, o którym mówi fragment: osoba urodzona po jego zakończeniu nie pasuje, "
+            "a osoba zmarła przed datą dokumentu pasuje, jeśli żyła w tym okresie.\n\n"
+        )
     prompt = (
         f'Poniżej są fragmenty artykułu wokół wzmianek osoby "{mention}".\n'
         f"Z listy kandydatów wybierz tego, o którym faktycznie mowa w artykule.\n\n"
+        f"{date_context}"
         f"Kandydaci:\n{listing}\n\n"
         f"Zwróć TYLKO identyfikator wybranego kandydata (np. Q946), bez wyjaśnień.\n"
         f"Jeśli żaden kandydat nie pasuje do kontekstu artykułu, zwróć NONE.\n\n"

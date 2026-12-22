@@ -1,6 +1,8 @@
-"""Unit tests for imports.import_control_questions — pure parsing/tagging, no DB access."""
+"""Test parsing of source files and how the importer protects existing categories."""
 
-from imports.import_control_questions import _clean_header, _tags_for_header, load_questions_from_dir
+import pytest
+
+from imports.import_control_questions import _clean_header, _tags_for_header, import_questions, load_questions_from_dir
 
 
 class TestCleanHeader:
@@ -70,3 +72,39 @@ class TestLoadQuestionsFromDir:
         assert rows[0]["body"] == "przykładowe uzasadnienie w drugiej linii"
         assert rows[1]["body"] is None
         assert [r["position"] for r in rows] == [0, 1]
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_import_respects_existing_categories(replace, tmp_path, capsys):
+    pytest.importorskip("sqlalchemy")
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session
+
+    from library.db.models import ControlQuestion
+
+    (tmp_path / "existing.md").write_text("## Jaką ma armię?\n", encoding="utf-8")
+    (tmp_path / "new.md").write_text("## Jakie ma sojusze?\n", encoding="utf-8")
+    rows = load_questions_from_dir(str(tmp_path))
+    engine = create_engine("sqlite://")
+    ControlQuestion.__table__.create(engine)
+
+    with Session(engine) as session:
+        session.add_all([
+            ControlQuestion(source_file="existing.md", section_header="Edycja z aplikacji", active=False),
+            ControlQuestion(source_file="lenie", section_header="Pytanie dodane w aplikacji"),
+        ])
+        session.commit()
+        assert import_questions(session, rows, replace=replace) == (2 if replace else 1)
+        session.commit()
+        stored = {row.source_file: row for row in session.scalars(select(ControlQuestion))}
+
+        assert set(stored) == {"existing.md", "new.md", "lenie"}
+        assert stored["new.md"].section_header == "Jakie ma sojusze?"
+        assert stored["lenie"].section_header == "Pytanie dodane w aplikacji"
+        if replace:
+            assert stored["existing.md"].section_header == "Jaką ma armię?"
+            assert stored["existing.md"].active
+        else:
+            assert stored["existing.md"].section_header == "Edycja z aplikacji"
+            assert not stored["existing.md"].active
+            assert "Skipped existing.md" in capsys.readouterr().out

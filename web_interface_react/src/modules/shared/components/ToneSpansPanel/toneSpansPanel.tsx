@@ -194,6 +194,7 @@ const ToneSpansPanel: React.FC<Props> = ({
                   „{quote}”
                 </div>
                 {span.note && <div style={{ color: "#475569" }}>{span.note}</div>}
+                {span.prompt_version && <small style={{ color: "#64748b" }}>Prompt {span.prompt_version}</small>}
                 <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
                   {span.status !== "confirmed" && <button type="button" onClick={() => void review(span, "confirmed")}>✓ Potwierdź</button>}
                   {span.status !== "rejected" && <button type="button" onClick={() => void review(span, "rejected")}>✗ Odrzuć</button>}

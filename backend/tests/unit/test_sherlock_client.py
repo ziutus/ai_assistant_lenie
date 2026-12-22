@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from library.api.cloudferro.sherlock.sherlock import REQUEST_TIMEOUT_S, sherlock_get_completion
+from library.api.cloudferro.sherlock.sherlock import MAX_RETRIES, REQUEST_TIMEOUT_S, sherlock_get_completion
 
 
 def test_sherlock_client_has_bounded_request_timeout():
@@ -22,6 +22,7 @@ def test_sherlock_client_has_bounded_request_timeout():
 
     assert response.response_text == "ok"
     assert openai.call_args.kwargs["timeout"] == REQUEST_TIMEOUT_S
+    assert openai.call_args.kwargs["max_retries"] == MAX_RETRIES > 2
 
 
 def test_vision_uses_data_url_and_separate_system_message():

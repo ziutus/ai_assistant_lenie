@@ -54,6 +54,50 @@ def _session(entities):
     return session
 
 
+class TestPersonContextGuard:
+    @pytest.mark.parametrize("date_source", ["published", "ingested", "missing"])
+    def test_document_date_passed_to_llm(self, date_source):
+        from datetime import date, datetime
+        from types import SimpleNamespace
+
+        doc = SimpleNamespace(id=42, title="Tytuł")
+        if date_source != "missing":
+            doc.published_on = date(2026, 12, 1) if date_source == "published" else None
+            doc.ingested_at = datetime(2026, 12, 9, 12, 0)
+        expected = {"published": date(2026, 12, 1), "ingested": date(2026, 12, 9), "missing": None}
+        with patch("library.wikidata_client.search_persons", return_value=TUSK_CANDIDATES), \
+                patch("library.article_tagging.confirm_person_with_llm", return_value=None) as llm:
+            resolve_document_persons(_session([_entity("Donald Tusk")]), doc, "tekst")
+        llm.assert_called_once_with("tekst", "Tytuł", "Donald Tusk", TUSK_CANDIDATES,
+                                    reference_date=expected[date_source])
+
+    @pytest.mark.parametrize("mention,label,expected", [
+        ("John Tun", "John Alexander Hammerton", False),
+        ("John Tun", "John Thune", False),  # Tun is not a prefix of Thune.
+        ("Elon muskiem", "Elon Musk", True),
+        ("Macrona", "Emmanuel Macron", True),
+        ("Lepen", "Marine Le Pen", True),
+        ("Le Pen", "Marine Le Pen", True),
+        ("demokratas", "Žemaitė", False),
+    ])
+    def test_surname_required(self, mention, label, expected):
+        # Doc #11287: "Lider większości w senacie John Tun z Dakoty Południowej
+        # również zasygnalizował gotowość do negocjacji w tej sprawie."
+        assert label_matches_mention(mention, label) is expected
+
+    def test_hammerton_pick_does_not_create_link_or_alias(self):
+        session = _session([_entity("John Tun")])
+        candidates = [{"qid": "Q6218580", "label": "John Alexander Hammerton", "description": "dziennikarz"}]
+        with patch("library.wikidata_client.search_persons", return_value=candidates), \
+                patch("library.article_tagging.confirm_person_with_llm", return_value="Q6218580") as llm:
+            result = resolve_document_persons(session, _doc(), "Lider większości w senacie John Tun")
+        llm.assert_called_once()
+        assert result["linked"] == [("John Tun", "John Tun", CONFIDENCE_MANUAL_REVIEW)]
+        added = [call.args[0] for call in session.add.call_args_list]
+        assert all(p.wikidata_qid != "Q6218580" for p in added if isinstance(p, Person))
+        assert not any(isinstance(p, PersonAlias) and p.alias == "John Tun" for p in added)
+
+
 class TestLabelMatchesMention:
     @pytest.mark.parametrize("mention,label", [
         ("Lepen", "Marine Le Pen"),
@@ -137,6 +181,15 @@ class TestMatchesPersonName:
 
 
 class TestFindDocumentPerson:
+    @pytest.mark.parametrize("mention", ["Sigmund", "Sigmunda", "Ulrich Sigmunda"])
+    def test_multiword_alias_matches_surname_and_inflection(self, mention):
+        person = Person(id=1, canonical_name="Ulrich Siegmund", aliases=[PersonAlias(alias="Ulrich Sigmund")])
+        assert find_document_person(mention, [person]) is person
+        assert find_document_person("Ulrich", [person]) is None
+        other = Person(id=2, canonical_name="Stanislav Siegmund",
+                       aliases=[PersonAlias(alias="Stanislav Sigmund")])
+        assert find_document_person("Sigmunda", [person, other]) is None
+
     def test_exact_alias_and_ambiguity(self):
         person = Person(id=1, canonical_name="Andrij Osipow", aliases=[PersonAlias(alias="Kryminał")])
         other = Person(id=2, canonical_name="Jan Nowak", aliases=[PersonAlias(alias="Kryminał")])
@@ -164,6 +217,15 @@ class TestFindDocumentPerson:
 
 
 class TestPersonLinkForMention:
+    @pytest.mark.parametrize("mention", ["Sigmund", "Sigmunda", "Ulrich Sigmunda"])
+    def test_multiword_alias_matches_text_and_variants(self, mention):
+        link = {**self._link(1, "Ulrich Siegmund"), "aliases": ["Ulrich Sigmund"]}
+        assert person_link_for_mention(mention, [], [link]) is link
+        assert person_link_for_mention("unknown", [mention], [link]) is link
+        assert person_link_for_mention("Ulrich", [], [link]) is None
+        other = {**self._link(2, "Stanislav Siegmund"), "aliases": ["Stanislav Sigmund"]}
+        assert person_link_for_mention("Sigmunda", [], [link, other]) is None
+
     def test_document_links_include_alias_texts(self):
         from library.person_registry import get_document_persons
 
@@ -173,6 +235,27 @@ class TestPersonLinkForMention:
         session = MagicMock()
         session.query.return_value.filter.return_value.all.return_value = [link]
         assert get_document_persons(session, 42)[0]["aliases"] == ["Kryminał"]
+
+    @pytest.mark.parametrize("short_description", [None, " ", "Krótki opis."])
+    def test_document_links_use_an_excerpt_when_the_short_description_is_empty(self, short_description):
+        from library.person_registry import get_document_persons
+
+        person = Person(id=1, canonical_name="Anna Nowak", description=short_description,
+                        long_description="Zapisany opis.\n\n" + "Dalsza część opisu. " * 60)
+        link = DocumentPerson(id=1, document_id=42, person_id=1, person=person,
+                              raw_mention="Anna Nowak", confidence=CONFIDENCE_ALIAS)
+        session = MagicMock()
+        session.query.return_value.filter.return_value.all.return_value = [link]
+
+        result = get_document_persons(session, 42)[0]
+        assert result["description"] == short_description
+        excerpt = result["long_description_excerpt"]
+        if short_description and short_description.strip():
+            assert excerpt is None
+        else:
+            assert excerpt.startswith("Zapisany opis. Dalsza część opisu.")
+            assert excerpt.endswith("…")
+            assert len(excerpt) <= 500
 
     def test_aliases(self):
         link = {**self._link(1, "Andrij Osipow"), "aliases": ["Kryminał"]}
@@ -374,6 +457,20 @@ class TestMergeReviewLink:
 
 
 class TestResolveDocumentPersons:
+    @pytest.mark.parametrize("mention", ["Sigmund", "Sigmunda"])
+    def test_alias_surname_resolves_without_network(self, mention):
+        person = Person(id=1, canonical_name="Ulrich Siegmund", aliases=[PersonAlias(alias="Ulrich Sigmund")])
+        session = _session([_entity(mention)])
+        self._with_document_people(session, [person])
+        with patch("library.wikidata_client.search_persons", return_value=[]) as wd, \
+                patch("library.article_tagging.confirm_person_with_llm") as llm:
+            result = resolve_document_persons(session, _doc(doc_id=11326), "Ulrich Sigmund. Sigmunda.")
+        wd.assert_not_called()
+        llm.assert_not_called()
+        assert result["linked"] == [(mention, "Ulrich Siegmund", CONFIDENCE_ALIAS)]
+        links = [c.args[0] for c in session.add.call_args_list if isinstance(c.args[0], DocumentPerson)]
+        assert [(link.person_id, link.raw_mention) for link in links] == [(1, mention)]
+
     @pytest.mark.parametrize("explicit", [True, False])
     def test_pseudonym_resolves_without_network(self, explicit):
         person = Person(id=1, canonical_name="Andrij Osipow",
@@ -658,3 +755,14 @@ class TestResolveDocumentPersons:
         assert result["linked"] == [("Jimmy Ruston", "Jimmy Rushton", CONFIDENCE_MANUAL_REVIEW)]
         created = [c.args[0] for c in session.add.call_args_list if isinstance(c.args[0], Person)]
         assert created == []  # dopasowany do istniejącego, nie tworzy nowego
+
+
+@pytest.mark.parametrize("first,periods,calls", [(None, ["1939–1945"], 2), (None, [], 1), ("Q946", ["1939–1945"], 1)])
+def test_historical_periods_are_only_a_second_chance(first, periods, calls):
+    # Docs 10480/11321: periods given up front swapped correct people of today for older namesakes.
+    with patch("library.wikidata_client.search_persons", return_value=TUSK_CANDIDATES), \
+            patch("library.content_period.historical_periods", return_value=periods), \
+            patch("library.article_tagging.confirm_person_with_llm", return_value=first) as llm:
+        resolve_document_persons(_session([_entity("Donald Tusk")]), _doc(), "tekst")
+    assert llm.call_count == calls
+    assert "periods" not in llm.call_args_list[0].kwargs

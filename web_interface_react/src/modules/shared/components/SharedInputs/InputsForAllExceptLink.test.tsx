@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import InputsForAllExceptLink from "./InputsForAllExceptLink";
 
 vi.mock("axios", () => ({ default: { get: vi.fn(() => new Promise(() => {})), post: vi.fn() } }));
-vi.mock("../ArticlePreparationPanel/articlePreparationPanel", () => ({ default: () => null }));
 vi.mock("../MarkdownLineEditor/markdownLineEditor", () => ({ default: () => null }));
 vi.mock("../ArticleSourceComparison/articleSourceComparison", () => ({ default: () => null }));
 afterEach(cleanup);
@@ -12,7 +11,7 @@ const formik = { values: { document_type: "youtube", text: "## Rozdział\n\nTeks
   chapter_list: "0:00 Rozdział", outline_md: "Plan", note: "Notatka" }, handleChange: vi.fn() };
 
 it.each([undefined, false, true])("hides only the text input when hideText=%s without altering form values", hideText => {
-  render(<MemoryRouter><InputsForAllExceptLink formik={formik} isLoading={false} handleRemoveNotNeededText={vi.fn()} hideText={hideText} /></MemoryRouter>);
+  render(<MemoryRouter><InputsForAllExceptLink formik={formik} isLoading={false} hideText={hideText} /></MemoryRouter>);
   expect(screen.queryByLabelText("Website content") !== null).toBe(!hideText);
   expect(screen.getByLabelText("Note:")).toBeTruthy();
   expect(screen.getByLabelText("Chapter list:")).toBeTruthy();
@@ -22,8 +21,24 @@ it.each([undefined, false, true])("hides only the text input when hideText=%s wi
   expect(formik.handleChange).not.toHaveBeenCalled();
 });
 
-it("links the stage 2 summary to the NER review page of the document", () => {
-  const withId = { ...formik, values: { ...formik.values, id: 11239 } };
-  render(<MemoryRouter><InputsForAllExceptLink formik={withId} isLoading={false} handleRemoveNotNeededText={vi.fn()} /></MemoryRouter>);
-  expect(screen.getByRole("link", { name: /Przegląd NER/ }).getAttribute("href")).toBe("/ner/11239");
+it("shows only the private note on the metadata screen of a transcript", () => {
+  render(<MemoryRouter><InputsForAllExceptLink formik={formik} isLoading={false} section="metadata" /></MemoryRouter>);
+  expect(screen.getByLabelText("Note:")).toBeTruthy();
+  expect(screen.queryByLabelText("Website content")).toBeNull();
+  expect(screen.queryByLabelText("Chapter list:")).toBeNull();
+  expect(screen.queryByText("Website MarkDown content")).toBeNull();
+});
+
+it("shows transcript fields on the content screen", () => {
+  render(<MemoryRouter><InputsForAllExceptLink formik={formik} isLoading={false} section="content" /></MemoryRouter>);
+  expect(screen.getByLabelText("Website content")).toBeTruthy();
+  expect(screen.getByLabelText("Chapter list:")).toBeTruthy();
+  expect(screen.queryByLabelText("Note:")).toBeNull();
+});
+
+it.each(["youtube", "movie"])("has no entities summary on a %s transcript: the flow goes through the stage bar", (type) => {
+  const withId = { ...formik, values: { ...formik.values, id: 11239, document_type: type } };
+  render(<MemoryRouter><InputsForAllExceptLink formik={withId} isLoading={false} /></MemoryRouter>);
+  expect(screen.queryByRole("link", { name: /Przegląd NER/ })).toBeNull();
+  expect(screen.queryByText("Osoby, miejsca i organizacje")).toBeNull();
 });

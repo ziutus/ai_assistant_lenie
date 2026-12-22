@@ -75,9 +75,16 @@ the WHO declaring a pandemic (an organization, not a state), Log4Shell.
    candidate without participants), the match queue "same event as #N?" with scores and reasons, a catalogue of
    organizations/persons offered to the model.
 3. Merging two events (transaction, ordered locks, redirect of the old id, audit) and an immutable snapshot of the
-   evidence seen at the moment an assessment is confirmed; event families (a parent with stages: announcement,
-   vote, results). Families and snapshots are deliberately postponed until there is a case that needs them.
+   evidence seen at the moment an assessment is confirmed. Snapshots are deliberately postponed until there is a
+   case that needs them.
 4. Optional physical rename `geo_events` → `events`.
+
+**Event families (done, migration `a6f2c9d4e718`).** The case that needed them is the yearly G20 summit.
+`geo_events.parent_id` puts an event under another one and `is_series` marks a recurring series ("Szczyt G20"):
+a series has editions (one event per year, each with its own date, host, sources), an event may have stages
+(announcement, vote, results) — at most three levels, no cycles, a series has no parent. A series is an
+ordinary event without a date, so no second table or second mechanism of names and links is needed. The
+forum itself stays an organization, a participant of each edition.
 
 ## Consequences
 

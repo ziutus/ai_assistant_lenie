@@ -63,13 +63,15 @@ def test_describe_rejects_a_prompt_that_is_too_long(client):
 
 def test_describe_sends_the_custom_prompt_and_model_verbatim(client):
     reply = SimpleNamespace(response_text="Francuski operator energetyczny.")
+    # Whether the provider has credentials depends on the machine's config, not on this endpoint
     with patch("server.get_scoped_session", return_value=_session()), \
+            patch("library.llm_model_registry.is_selectable", return_value=True), \
             patch("library.ai.ai_ask", return_value=reply) as ask:
         response = client.post("/website_entities/7/describe",
-                               json={"model": "gpt-4o-mini", "prompt": "Mój prompt"}, headers=API_HEADERS)
+                               json={"model": "openrouter/openai/gpt-4o-mini", "prompt": "Mój prompt"}, headers=API_HEADERS)
     data = response.get_json()
-    assert response.status_code == 200 and data["result_status"] == "ok" and data["model"] == "gpt-4o-mini"
-    assert ask.call_args.args[0] == "Mój prompt" and ask.call_args.kwargs["model"] == "gpt-4o-mini"
+    assert response.status_code == 200 and data["result_status"] == "ok" and data["model"] == "openrouter/openai/gpt-4o-mini"
+    assert ask.call_args.args[0] == "Mój prompt" and ask.call_args.kwargs["model"] == "openrouter/openai/gpt-4o-mini"
 
 
 def test_describe_reports_a_model_failure_apart_from_brak(client):

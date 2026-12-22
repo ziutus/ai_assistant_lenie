@@ -43,12 +43,13 @@ przepływ, a nie tylko treść tabeli).
 ```mermaid
 flowchart TD
     TXT["Tekst dokumentu<br/>(text / text_md)"] --> NER["ner_client.extract_entities()<br/>ner_service: spaCy pl_core_news_lg"]
-    NER --> CANON["ner_client: kanonikalizacja span-ow<br/>country_gazetteer / city_gazetteer /<br/>geo_feature_gazetteer / region_gazetteer<br/>+ preferencja mianownika, guard truncated-lemma"]
+    NER --> CANON["ner_client: kanonikalizacja span-ow<br/>country_gazetteer / city_gazetteer /<br/>geo_feature_gazetteer / region_gazetteer<br/>+ odtworzenie pełnych nazw osób i organizacji<br/>+ preferencja mianownika, guard truncated-lemma"]
     CANON --> AGG["aggregate_entities_detailed()<br/>podział organizacji A na B (T18)<br/>grupowanie po (entity_type, lemma)"]
     AGG --> REFRESH["entity_service.refresh_document_entities()"]
     REFRESH --> EXCL["ner_exclusions<br/>falszywe pozytywy usuwane"]
     EXCL --> CORR["ner_corrections<br/>reczne poprawki lemat -> tekst/typ"]
-    CORR --> DE[("document_entities<br/>replace-per-document")]
+    CORR --> INST["country_institutions<br/>reguły kraju, LLM dla nierozstrzygniętych nazw"]
+    INST --> DE[("document_entities<br/>replace-per-document")]
     DE --> TYPE{"entity_type"}
     TYPE -->|"geogName / placeName"| PLACE[["Miejsca"]]
     TYPE -->|"persName"| PERSON[["Osoby"]]
@@ -192,23 +193,17 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T26 | Reguły NER z obrazu przesłonięte starą kopią w wolumenie | plik reguł w `data/` jest ukryty pod wolumenem `lenie-ai-data` (`/app/data`) ze starą kopią, więc nowy kod czyta stare dane i wzorce z repo nie działają na produkcji | „Polacy”, „Algierczycy” jako osobne miejsca | E039 |
 | T27 | Produkt/usługa/system bez kategorii encji | spaCy nie ma typu „produkt”, więc nazwa własna usługi (Starshield) trafia do `persName`, a jej odmiany („Starshielda”, „Starshieldu”) do osobnych encji | „Starshielda” jako osoba | E040 |
 | T28 | Metonimia stolicy/osoby: ten sam byt w dwóch typach i odmianach | stolica w znaczeniu rządu („między Kijowem i Waszyngtonem”) i nazwisko jako organizacja: narzędnik nie jest sprowadzany do mianownika, więc powstaje osobny `placeName`, a wzmianki o osobie trafiają także do `orgName`; rejestr organizacji utrwala to globalnie | „Kijowem”, „Waszyngtonem” jako miejsca; „Trump” jako organizacja | E041 |
-
 | T29 | Nazwa miejsca w związku frazeologicznym / eufemizmie, plus ucięta paczka klasyfikatora | nazwa miejsca jest tylko elementem zwrotu („odsyła do Jerozolimy” = zabija), a klasyfikator kontekstu nie ma takiej reguły; dodatkowo paczka 20 kandydatów przekraczała limit odpowiedzi, JSON się uciął i cała paczka zachowała encje bez werdyktów (fail-open) | „odsyła do Jerozolimy niewinnych cywilów” | E042 |
-
 | T30 | Nazwa kraju odrzucona przez filtr POS | Root poprawnego spanu kraju ma błędny POS, więc wzmianka znika przed kanonikalizacją z gazetteera | „Sri Lanki”, root „Sri” z `POS=X` | E043 |
 | T31 | Miejsce zbieżne z imieniem rozpoznane jako osoba | nazwa miejsca zaczyna się od imienia („Karolina Północna”), spaCy typuje ją jako `persName` ze zepsutym lematem (męski „Północny”); relabel „gazetteer miast → miejsce” obejmował tylko `orgName`, a rejestr osób utrwalał fałszywe osoby | „Karolina Północna / Południowa” (stany USA) | E046, E060 |
 | T35 | Wykluczenie etnonimu kasuje cały kraj | reguła `ner_exclusions` na etnonim (`Amerykanin`, `placeName`, global) pasowała do lematu włączonego do grupy kraju przez `demonym_patterns`, więc `refresh_document_entities` usuwał całą grupę „Stany Zjednoczone” razem z wzmiankami nazwy kraju | „…na łaskę Stanów Zjednoczonych…” + „Amerykanie” (dok. #11237) | E051 |
-
 | T32 | Kraj odrzucony przez gazetteer krajów: brak wariantu „Republika X”, limit końcówki i niejednoznaczny pień | oficjalna nazwa z członem „Republika” nie ma wzorca, końcówka dłuższa niż 4 znaki przekracza limit `stem*`, a szeroki pień innego kraju (`dominik*`) pasuje też do pełnej nazwy (`dominikan*`), więc wynik jest niejednoznaczny i `canonical_country_name()` zwraca `None`; nazwa idzie do geokodera jak zwykłe miejsce | „Republiki Dominikańskiej”, „Dominikana” (Dominika vs Dominikana) | E047 |
-
 | T33 | Nazwa kraju zapisana przez STT jak imię lub nazwisko | transkrypcja daje „Salvador” zamiast „Salwador”; spaCy typuje jednowyrazowe słowo jako `persName`, a rejestr osób pomija samo imię, więc nic nie rozstrzyga znaczenia z kontekstu | „Salvador walczy na Haiti”, „prezydent Salvadoru Bukele” | E048 |
 | T34 | Eufemizm kanału zamiast nazwy organizacji | autor kanału nazywa organizację omownie („siewcy pokoju” = CIA); żadna reguła nie zna tej frazy, więc nie powstaje encja organizacji | „W Wenezueli siewcy pokoju dostarczali informacje wywiadowcze…” | E050 |
 | T36 | Filtr istotności kraju na próbce tekstu | LLM widzi początek i krótkie fragmenty, bez liczby wzmianek; może odrzucić szeroko omawiany kraj, a brak audytu uniemożliwia odtworzenie odpowiedzi | Haiti / Kolumbia (dok. #11237) | E054 |
 | T37 | Data w roli nazwy wydarzenia | fraza „D miesiąca” bez roku („11 września”) oznacza w tekście znane wydarzenie, ale trafia tylko do `ner_temporal_candidates` jako zwykła data; kod nie odróżnia terminu kalendarzowego od nazwy zdarzenia, a reguła po przyimku pomyliłaby się na prawdziwych datach | „Po 11 września ze względu na masową inwigilację…” | E055 |
-
 | T38 | Awaria geokodera zapisana jako trwały brak trafienia | `geocode()` zwracał `None` zarówno dla czystego braku trafienia (404), jak i dla awarii (timeout, 429, 5xx, brak klucza); `_get_or_create_geocode()` cache'owało każde `None` jako `resolved=false` i nigdy nie pytało ponownie | „Kraków”, „Katowice”, „Łódź”, „Lublin” bez potwierdzenia (cache z 2026-07-13) | E056 |
 | T39 | Przypadek zależny bez mianownika w tekście tworzy nowy wpis rejestru organizacji | gdy dokument ma tylko formy zależne, `aggregate_entities_detailed` bierze formę powierzchniową (ścieżka nr 2), a rejestr dopasowuje tylko dokładnie po aliasie, więc każda nowa odmiana to osobna organizacja; do tego starsze wpisy mają zepsuty lemat jako `canonical_name`, a span ucięty na łączniku („Al-”) i człon rodzajowy („Grupa”) tworzą kolejne wpisy | „Departamentowi Sprawiedliwości” obok „departament sprawiedliwość”; „Polską Partię Socjalistyczną”; „Al-”, „Grupa Al-Kaidy” obok „Al-Kaida” | E057 |
-
 | T40 | Przezwisko lub skrót osoby w transkrypcji, błędnie dopasowane w Wikidata | autor kanału nazywa osobę własnym przezwiskiem („DJ Vans” dla J.D. Vance'a) i dalej skraca je lub STT przekręca („Wansa”, „VAN”, „VANSAP”); jednowyrazowe „Wansa” przechodzi filtr nazwiska, bo to nazwisko człowieka z Wikidata, a LLM wybiera z zamkniętej listy kandydatów nie tę osobę; glosariusz kanału z wieloczłonową nazwą kanoniczną zostawia wariant „Vance” bez oryginalnych zapisów, więc chip znika z rozdziału | „zwany przeze mnie DJ Vansem”, „wycofał WANsa z negocjacji” | E059 |
 | T41 | Skrócona nazwa organizacji jako osobna encja | autor pisze pełną nazwę raz, potem jej początek („Międzynarodowy Trybunał Karny” … „działania Międzynarodowego Trybunału”) albo samo rzeczowe określenie („trybunał”); rejestr organizacji dopasowuje tylko dokładnie, więc każda forma to osobny wiersz `orgName` i osobna organizacja; skrót bywa wieloznaczny w obrębie dokumentu (ICC i ICJ), a ręczne scalenie dopisuje globalny alias, który szkodzi innym dokumentom | „Międzynarodowego Trybunału”, „trybunał” obok „Międzynarodowy Trybunał Karny” | E065 |
 | T42 | Medium (telewizja, gazeta, portal, agencja) jako miejsce odrzucone, ale bez organizacji | spaCy typuje nazwę medium jako `geogName`; klasyfikator kontekstu słusznie odpowiada `not_place`, lecz prompt traktował media jako „nie miejsce i nie organizacja”, więc werdykt `organization` (jedyny, który kieruje encję do rejestru organizacji) nigdy nie padał; encja zostaje odrzuconym miejscem i nie powstaje `orgName` | „Telewizja satelitarna Almasar poinformowała…”, „RT1”, „Wall Street Journal” | E066 |
@@ -226,8 +221,11 @@ kodzie (zamiast kolejnej ręcznej reguły).
 | T54 | Przymiotnik kraju małą literą po rzeczowniku „wody” | spaCy nie oznacza frazy, a filtry małej litery i POS=ADJ w `aggregate_entities_detailed` odrzucają przymiotnik odkrajowy, więc wzmianka kraju nie jest liczona | „wodach libijskich” (dok. #11311) | E084 |
 | T55 | Człowiek jako organizacja utrwalona pustym wpisem rejestru | spaCy losowo nadaje obcemu, przekręconemu przez STT nazwisku typ `orgName`, a rejestr zakłada organizację bez typu i opisu, która przy kolejnych odświeżeniach potwierdza błąd | „Gidi Eisencot” jako organizacja | E085 |
 | T56 | Znana osoba nie trafia na listę kandydatów | Odmienione nazwisko przymiotnikowe idzie do Wikidata bez zmiany, a ranking trafności przy częstym nazwisku pomija najbardziej znaną osobę; LLM nie jest wtedy pytany albo nie ma kogo wybrać | „Czajkowskiego” bez osoby | E087 |
+| T57 | Scalenie organizacji blokowane przez tabelę z kluczem RESTRICT | `merge()` przepinał dokumenty, aliasy, kraje i identyfikatory, ale nie `geo_event_organizations` (FK `ON DELETE RESTRICT`), więc organizacja będąca uczestnikiem wydarzenia z rejestru nie dawała się scalić (HTTP 500 „DB error”); podgląd scalenia też o tym nie mówił | organizacja 1074 „Partii Demokratycznej” (organizator wydarzenia 68) do 1816 „Partia Demokratyczna” | E090 |
+| T58 | Przekręcone przez STT nazwisko dopasowane do nieżyjącej osoby z Wikidata | strażnik nazwiska przepuszczał wzmiankę, gdy pasowało samo imię, a LLM nie widział daty dokumentu ani lat życia kandydata; zły wybór utrwalał się jako globalny alias | „John Tun” → John Alexander Hammerton (zm. 1949) zamiast Johna Thune'a (doc #11287, #11326) | E093 |
+| T59 | Region geopolityczny w odmianie jako osoba | spaCy typuje dopełniacz nazwy regionu jako `persName`, więc lista regionów (tylko typy miejsc) go nie widzi i wzmianki znikają | „gubernator Darfuru” | E109 |
 
-Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T53,
+Jeśli nowy przypadek nie pasuje do żadnej kategorii, dopisz nowy kod (T60,
 ...) zamiast naciągać istniejącą.
 
 ## Szablon wpisu
@@ -1231,3 +1229,456 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** oba — `country_gazetteer.py` (`federacj* rosyjsk*`, bez podwójnego zliczania wzmianki), `city_gazetteer.py` (zamknięte formy Kaliningradu, bez przymiotników), `geopolitical_region_gazetteer.py` (Europa Północna); dane: `POST /website_entities/48085/to_organization` (decyzja `place_to_organization` jest odtwarzana po odświeżeniu NER).
 - **Test regresyjny:** `backend/tests/unit/test_country_gazetteer.py`, `test_city_gazetteer.py`, `test_geopolitical_region_gazetteer.py`, `test_ner_client.py`.
 - **Status:** żywy bug naprawiony w kodzie (stare dokumenty wymagają odświeżenia NER); „Nowy Kaliningrad” tylko dane.
+
+### E089 — „Kosiniak-Kamysz” rozbity na dwie osoby (dok. #11326, 2026-12-09)
+
+- **Typ encji:** persName.
+- **Kategoria:** rozcięcie dwuczłonowego nazwiska na łączniku.
+- **Zdanie źródłowe:** „W poniedziałek zresztą no jest cytowany Kosiniak-Kamysz w amerykańskich mediach, który powiedział, że nie stać Stanów Zjednoczonych na wycofanie wojsk”.
+- **Objaw:** samodzielny „Kosiniak” tworzy osobną grupę i trafia do niewłaściwej osoby w Wikidata (Bronisława Kosiniak).
+- **Przyczyna źródłowa:** spaCy zwraca osobne spany „Kosiniak” i „Kamysz”, ale późniejsze „Kosiniaka-Kamysza” jako jeden surowy span `persName` z lematem „Kosiniak-Kamysza”.
+- **Poprawka:** kod — `ner_client._join_hyphenated_person_spans()` łączy sąsiednie spany `persName` tylko przez pojedynczy `-` bez spacji i tylko przy potwierdzeniu obu członów pojedynczym surowym spanem z całego dokumentu (casefold, unidecode, do 3 dodatkowych liter odmiany na człon). Potwierdzenia zbierane ze wszystkich okien przed scalaniem; awaria dalszego okna zachowuje częściowy wynik, tryb strict zgłasza błąd. Bez zmian danych ani aliasów.
+- **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestHyphenatedPersons` — cytat #11326 (potwierdzona porażka na niezmienionym kodzie), „Trump-Putin” bez potwierdzenia, inne separatory i potwierdzenie z późniejszego okna.
+- **Status:** poprawka lokalna, bez wdrożenia; stary dokument wymaga odświeżenia NER po wdrożeniu.
+
+### E090 — „Demokrata” jako osobna organizacja obok Partii Demokratycznej; scalenie blokowane przez rejestr wydarzeń (dok. #11326, 2026-12-09)
+
+- **Typ encji:** orgName (oraz fałszywe `geogName` „Demokratę”).
+- **Kategoria:** T39 (każda odmiana to osobny wpis rejestru) oraz nowa T57 — scalenie organizacji blokowane przez tabelę z kluczem RESTRICT.
+- **Zdanie źródłowe:** „No więc jest to istotne w kontekście żądań demokratów, którzy próbują wykorzystać negocjacje budżetowe właśnie do ograniczenia amerykańskich działań wojennych przeciwko Iranowi.” Podobnie w 16 dokumentach: „Jamie Raskin, najwyższej rangą demokrata w Komisji Sądownictwa Izby Reprezentantów”, „Kongresmen Hakim Jeffries, lider Demokratów”.
+- **Objaw:** w `/ner/11326` organizacja „Demokrata” (5 wzmianek: Demokrat, Demokraci, Demokratami, Demokratów) osobno od „Partii Demokratycznej”; ta sama amerykańska partia była czterema wpisami rejestru (149 „demokrata” w 16 dokumentach, 1074 „Partii Demokratycznej” w 8, 1614 „Partię Demokratyczną”, 1816 „Partia Demokratyczna”) plus piąty z zepsutym znakiem nowej linii (246); bez opisu, typu dla 149 i linku do Wikipedii. Osobno: „Demokratę” („popierał Demokratę w wyścigu”) jako miejsce, odrzucone `not_place/high`.
+- **Przyczyna źródłowa:** rejestr organizacji dopasowuje tylko dokładnie po aliasie lub nazwie (ADR-038), więc zbiorcza forma „demokraci” i nazwa partii nie łączą się same. Przy scalaniu 1074 → 1816 `organization_registry.merge()` zgłosił `IntegrityError`: `geo_event_organizations.organization_id` (RESTRICT) wskazywał 1074 (organizator wydarzenia 68), a `absorb_organization()` tej tabeli nie przepinał. Po scaleniu w dokumentach, które miały już link do celu, link źródła był usuwany, a wiersz encji zostawał bez linku (6 dokumentów).
+- **Poprawka:** oba. Dane (za zgodą): `UPDATE geo_event_organizations` wiersza 2 na 1816; scalenie 149, 1074, 1614 i 246 do 1816 (opis i `wikipedia_url` z pl.wikipedia, aliasy Democratic Party i „Partia Demokratyczna USA”, kraj USA `based_in`); 7 osieroconych wierszy encji (dok. 11234, 11237 ×2, 11238, 11274, 11287, 11326) złożonych SQL-em w jednej transakcji do wiersza „Partia Demokratyczna” danego dokumentu (trasa `POST /document/<id>/organizations/merge` odmawia wierszom bez linku, 409); `DELETE /website_entities/48665`. Kod: `organization_location.absorb_organization()` przepina `geo_event_organizations` (duplikaty po wydarzeniu i roli odpadają), `organization_source_sync.merge_preview()` zwraca `event_roles_moved` i `event_roles_in_both`.
+- **Test regresyjny:** `backend/tests/unit/test_organization_location.py` — `test_merge_partii_demokratycznej_event_68_into_partia_demokratyczna` (SQLite z włączonym `PRAGMA foreign_keys`, pada na kodzie sprzed poprawki), warianty tej samej roli i różnych ról oraz liczniki podglądu.
+- **Status:** żywy bug naprawiony w kodzie (merge z uczestnictwem w wydarzeniu); dane naprawione ręcznie. Znana, nienaprawiona wada: gdy dokument ma już link do celu, `merge()` zostawia wiersz encji źródła bez linku (do osobnej poprawki).
+
+### E091 — „Republikanin” / „Republikanów” jako osobne organizacje zamiast Partii Republikańskiej (dok. #11326, 2026-12-09)
+
+- **Typ encji:** orgName.
+- **Kategoria:** rejestr organizacji — brak aliasu łączącego odmiany z partią (dokładne dopasowanie, bez fuzzy auto-merge, ADR-038).
+- **Zdanie źródłowe:** „Natomiast wezwał Republikanów do współpracy z Demokratami…”; „Rick Scott, Republikanin z Florydy…”; „…wewnątrz Partii Republikańskiej…”.
+- **Objaw:** partia miała w rejestrze 6 osobnych wpisów (id 145 „Republikanin”, 200 „Republikanów”, 2173 „Partii Republikańskiej”, 2236 „Partia Republikańska”, 2250 „Republikanom”, 2228 „Republikanów Izba Reprezentantów”), bez opisu, kraju i `wikipedia_url`; Demokraci byli już jedną organizacją (id 1816).
+- **Przyczyna źródłowa:** pierwsza wzmianka w odmienionej formie tworzyła osobną organizację, a nic nie dopisywało aliasów; nie żywy bug kodu (Etap 2b). Span „Republikanów Izba Reprezentantów” to dwie sklejone nazwy.
+- **Poprawka:** tylko dane, bez zmian w kodzie. `POST /organizations/<id>/merge` 145, 2173, 2236, 2250 → 200 (źródła informacji scalone automatycznie), `PATCH /organizations/200` (nazwa „Partia Republikańska”, typ `political`, opis, `wikipedia_url`), 9 aliasów (odmiany, GOP, Republican Party), kraj `stany-zjednoczone` (`based_in`), `POST /website_entities` dla dok. #11326 (bez embeddingów), `POST /website_entities/<id>/split_organization` dla „Republikanów Izba Reprezentantów” (→ org 200 + org 191 „Izba Reprezentantów”), `POST /website_entities/<id>/to_organization` dla „Republikanom”, które spaCy po odświeżeniu otypowało jako `placeName`. Wynik: jeden wiersz „Partia Republikańska”, 25 wzmianek, 23 dokumenty. `persName` „Republikanin” (opis Ricka Scotta) zostawiony bez zmian.
+- **Test regresyjny:** brak — kod bez zmian.
+- **Status:** stare dane w rejestrze, naprawione ręcznie; „Republikanom” jako `placeName` po odświeżeniu NER wymaga decyzji `to_organization` (jest odtwarzana).
+
+### E092 — „Stanom Zjednoczonym Ameryki” jako organizacja zamiast kraju (dok. #11326, 2026-12-09)
+
+- **Typ encji:** orgName (powinien być `placeName` — kraj).
+- **Kategoria:** luka w zamkniętym gazetteerze krajów (pełna oficjalna nazwa państwa).
+- **Zdanie źródłowe:** „…nie chcą udzielić pieniędzy i wsparcia niezbędnego Stanom Zjednoczonym Ameryki.”
+- **Objaw:** encja 49022 `orgName` „Stanom Zjednoczonym Ameryki” (1 wzmianka) z własnym wpisem rejestru organizacji (id 2219, `canonical_matched`) obok poprawnego `placeName` „Stany Zjednoczone” (26 wzmianek).
+- **Przyczyna źródłowa:** spaCy zwrócił trzy słowa jako jeden span `orgName`; `ner_client` zamienia taki span w kraj tylko, gdy `canonical_country_name()` dopasuje całą frazę, a wzorce USA (`stan* zjednoczon*`, `amerykansk*`, `usa`) nie obejmowały „Ameryki” (`canonical_country_name("Stanom Zjednoczonym Ameryki")` → `None`). Żywy bug kodu, nie stare dane (gazetteer ostatnio zmieniony 2026-12-06, bez tej formy).
+- **Poprawka:** oba — kod: wariant `stan* zjednoczon* ameryk*` we wpisie „Stany Zjednoczone” w `country_gazetteer.py` (nakładające się wzmianki liczone raz; samo „Ameryka”/„Ameryki” nadal nie jest krajem, „Ameryki Północnej” celowo bez wpisu); dane: `POST /website_entities/49022/to_place` (`text` = „Stany Zjednoczone”) i `DELETE /organizations/2219`.
+- **Test regresyjny:** `backend/tests/unit/test_country_gazetteer.py::TestUnitedStatesFullNameRegression` (zdanie z dok. #11326; oblewa na niezmienionym kodzie).
+- **Status:** żywy bug naprawiony w kodzie (wdrożone na NAS z brancha spoza `main`, PR #1146; stare dokumenty wymagają odświeżenia NER); dane dok. #11326 naprawione 2026-12-09: wzmianka dołączona do `placeName` „Stany Zjednoczone” (26 → 27 wzmianek, nowy wariant), organizacja 2219 usunięta bez zależności.
+
+### E093 — „John Tun” (STT dla John Thune) podpięty do Johna Alexandra Hammertona (dok. #11287, #11326, 2026-12-09)
+
+- **Typ encji:** persName.
+- **Kategoria:** T58 — przekręcone przez STT nazwisko dopasowane do nieżyjącej osoby z Wikidata.
+- **Zdanie źródłowe:** „Jeśli chodzi o Republikanów, no oni szukają kompromisu, czyli John Tun przed przywódca republikańskiej większości w Senacie potwierdził, że trwają negocjacje dotyczące ograniczenia finansowania wojny z Iranem do operacji defensywnych” (#11326); „Lider większości w senacie John Tun z Dakoty Południowej również zasygnalizował gotowość do negocjacji w tej sprawie.” (#11287).
+- **Objaw:** osoba z `/ner/11326` była linkiem do „John Alexander Hammerton” (brytyjski dziennikarz 1871–1949, Q6218580), choć zdanie mówi o liderze większości w Senacie USA.
+- **Przyczyna źródłowa:** w #11287 `label_matches_mention()` przepuszczało wybór LLM, bo wystarczało dopasowanie samego imienia („John”), a `confirm_person_with_llm()` widział tylko opis kandydata, bez daty dokumentu i lat życia. Wybór zapisał globalny alias „John Tun” → Hammerton, który w #11326 zadziałał jako `alias_matched`. Dodatkowo w dokumencie #11238 powstała osoba-śmieć „repub Tun” (`manual_review`).
+- **Poprawka:** oba — kod: `person_registry.label_matches_mention()` wymaga dopasowania ostatniego tokenu wzmianki wieloczłonowej; `wikidata_client.search_persons()` zwraca `birth_year`/`death_year` (P569/P570, ta sama prośba `wbgetentities`); `article_tagging.confirm_person_with_llm(reference_date=…)` dopisuje rok dokumentu i lata życia kandydatów jako miękką wskazówkę (bez twardego filtra zmarłych — kanały historyczne wspominają zmarłych); `resolve_document_persons()` przekazuje `published_on`, a w razie braku `ingested_at`. Dane: `PATCH /persons/1621` (→ „John Thune”, Q462981, alias „John Tun”, bez aliasu Hammertona), `POST /ner_channel_glossary` (wpis 89, bez fuzzy), odrzucenie linku 1960 („repub Tun”, osoba 1386 usunięta).
+- **Test regresyjny:** `backend/tests/unit/test_person_registry.py::TestPersonContextGuard` (cytat #11287, wybór Hammertona nie tworzy linku ani aliasu), `test_article_tagging.py`, `test_wikidata_client.py`, `test_wikidata_person_search_merge.py`.
+- **Status:** żywy bug naprawiony w kodzie (PR #1147, wdrożone na NAS 2026-12-09, przetestowane przez użytkownika) oraz stare dane naprawione ręcznie. Ograniczenie: wiersz encji „repub Tun” w #11238 został (wymaga `ner_exclusions` albo `DELETE /website_entities`), a Wikidata nadal nie znajduje Thune'a po „John Tun”, więc kolejne odcinki tego kanału zależą od aliasu i glosariusza.
+
+### E094 — „Republiki Federalnej Niemiec” jako organizacja zamiast kraju Niemcy (dok. #11326, 2026-12-09)
+
+- **Typ encji:** orgName (powinien być `placeName` — kraj Niemcy).
+- **Kategoria:** luka w zamkniętym gazetteerze krajów (pełna oficjalna nazwa państwa), jak E047 i E092.
+- **Zdanie źródłowe:** „…osłabiły poparcie dla partii rządzących Niemcami od momentu powstania Republiki Federalnej Niemiec. Trzeba pamiętać…”
+- **Objaw:** encja 49018 `orgName` „Republiki Federalnej Niemiec” (1 wzmianka) z własnym wpisem rejestru organizacji (id 2233, utworzonym 2026-12-09 przez nocny przebieg) obok `placeName` „Niemcy” (id 48976). Klasyfikator kontekstu trzykrotnie ocenił frazę jako `place/high`, ale encja zostawała `orgName`.
+- **Przyczyna źródłowa:** wpis „Niemcy” miał tylko wzorce jednowyrazowe (`niemc*`, `niemiec*`), więc `canonical_country_name("Republiki Federalnej Niemiec")` zwracało `None` i span nie przechodził ścieżki krajów w `ner_client`. Żywy bug kodu, nie stare dane.
+- **Poprawka:** oba — kod: warianty `republik* federaln* niemiec*`, `federaln* republik* niemiec*` i `republice federaln* niemiec*` we wpisie „Niemcy” (stem `republik*` nie obejmuje celownika „Republice”); dane: odświeżenie NER dok. #11326 i `DELETE /organizations/2233` (tylko ten dokument do niej linkuje).
+- **Test regresyjny:** `backend/tests/unit/test_country_gazetteer_germany_full_name.py` (zdanie z dok. #11326, scalenie z grupą „Niemcy”, brak podwójnego zliczania; oblewa na niezmienionym gazetteerze: 5 niepowodzeń).
+- **Status:** kod gotowy w PR (draft); dane dok. #11326 do naprawy po wdrożeniu.
+
+### E095 — „Bundestagu” jako nazwa kanoniczna organizacji (dok. #11326, 2026-12-09)
+
+- **Typ encji:** orgName.
+- **Kategoria:** nazwa kanoniczna w formie zależnej (rejestr, nazwa jednowyrazowa); dane, nie kod.
+- **Zdanie źródłowe:** „…przewodniczący klubu parlamentarnego w CDU w berlińskim Bundestagu wyraził przekonanie, że żaden z partyjnych kolegów nie prz…”
+- **Objaw:** encja 48997 `orgName` „Bundestagu” z organizacją 2101 o `canonical_name` „Bundestagu” (bez aliasów, 2 dokumenty), utworzoną 2026-12-01.
+- **Przyczyna źródłowa:** spaCy nie lematyzuje obcych nazw własnych, a `NOMINATIVE_PREFERENCE_TYPES` w `ner_client.py` działa tylko dla nazw wielowyrazowych (`len(surface.split()) >= 2`), więc nic nie sprowadza jednowyrazowego „Bundestagu” do mianownika. Brak nowego mechanizmu do dopisania: pojedyncza nazwa, bez heurystyki.
+- **Poprawka:** dane — `PATCH /organizations/2101` (`canonical_name` „Bundestag”, stara forma zostaje aliasem; zmiana nazwy przepisuje encje w obu dokumentach) i aliasy odmian.
+- **Test regresyjny:** brak (bez zmiany kodu); przypadek opisany tu.
+- **Status:** naprawione na NAS (organizacja 2101 → „Bundestag” z aliasami), zweryfikowane 2026-12-09.
+
+### E096 — „Saksonii Anhalt” rozbite na „Saksonia” i „Anhalt” (dok. #11326, 2026-12-09)
+
+- **Typ encji:** placeName.
+- **Kategoria:** luka w zamkniętym gazetteerze (nazwa dwuczłonowa, land Niemiec); brak wpisu `ner_gazetteer_entries`.
+- **Zdanie źródłowe:** „Otóż AfD idzie po władzę w Saksonii Anhalt.” oraz „…po zwycięstwie w Saksonii-Anhalt AfD ogłosiła głosowanie…”
+- **Objaw:** encja 48920 `placeName` „Saksonia” (6 wzmianek, geokodowana na Saksonię, Sachsen) i 48964 „Anhalt” (2 wzmianki, `resolved=false` w `geocode_cache`) zamiast jednego miejsca Saksonia-Anhalt. Klasyfikator kontekstu: oba `place/high`.
+- **Przyczyna źródłowa:** ani `city_gazetteer`, ani `region_gazetteer` nie mają niemieckich landów, więc każdy człon jest geokodowany osobno. Wzorzec `sakson* anhalt*` sprawdzony lokalnie: dopasowuje „Saksonii Anhalt”, „Saksonii-Anhalt” i „Saksonia-Anhalt”, ale nie same człony.
+- **Poprawka:** dane — wpis `POST /ner_gazetteer` (`kind=city`, `name_pl` „Saksonia-Anhalt”, `patterns` `sakson* anhalt*`, `source_document_id` 11326). Po odświeżeniu NER miejsca nadal były rozbite: przy pisowni ze spacją spaCy daje dwa spany, przy pisowni z myślnikiem tylko „Saksonii”. Kod — `ner_client._extend_multiword_city_spans()`: wieloczłonowa nazwa z gazetteera znaleziona w tekście wokół spanu miejsca (do 5 słów) tworzy jedną encję.
+- **Test regresyjny:** `tests/unit/test_ner_client_multiword_city_span.py` (zdania z dokumentu).
+- **Status:** wdrożone na NAS i zweryfikowane 2026-12-10: jedno miejsce „Saksonia-Anhalt” (5 wzmianek). Osobna „Saksonia” (1) pochodziła z uciętego tytułu rozdziału „Saksonii-A” w samym tekście.
+
+### E097 — „Zygmunt” / „Zygmunda” jako osobne osoby obok „Ulrich Sigmund” (dok. #11326, 2026-12-09)
+
+- **Typ encji:** persName.
+- **Kategoria:** polska forma imienia obcej osoby (egzonim) jako osobna encja; dane, nie kod.
+- **Zdanie źródłowe:** „…No więc Zygmunt może liczyć na 39 głosów AfD. Oczywiście państwo, że nawet jeżeli nie znamy je…”; „…poparli Zygmunda…”; „…wyborem swojego kandydata na premiera Ulricha Sigmunda…”
+- **Objaw:** trzy osobne `persName` (49112 „Ulrich Sigmund”, 5 wzmianek; 49122 „Zygmunda”; 48963 „Zygmunt”), choć prowadzący mówi o tym samym polityku AfD; tylko „Ulrich Sigmund” ma link do rejestru (osoba 1807, `manual_review`, bez Wikidata).
+- **Przyczyna źródłowa:** formy „Zygmunt” i „Sigmund” nie dzielą nazwiska w rozumieniu `find_document_person()` (porównuje ostatnie tokeny z tolerancją końcówki do 3 liter), a polskie „Zygmunt” to egzonim, którego nie wolno sprowadzać regułą globalną (Zygmunt Solorz, osoba 223).
+- **Poprawka:** dane — `POST /document/11326/persons/merge` (obie formy do „Ulrich Sigmund”), tylko w tym dokumencie. Poprawna pisownia osoby 1807 to „Ulrich Siegmund” („Sigmund” to transkrypcja STT): [biografia na stronie Landtagu Saksonii-Anhalt](https://www.landtag.sachsen-anhalt.de/landtag/abgeordnete/abgeordnetensuche/biografien/abgeordneter/ulrich-siegmund) — poprawka rejestru: `PATCH /persons/1807`.
+- **Test regresyjny:** brak (bez zmiany kodu).
+- **Status:** na NAS scalono formy „Zygmunt”/„Zygmunda” do „Ulrich Sigmund” i poprawiono nazwę osoby 1807 na „Ulrich Siegmund”; formy „Sigmund”/„Sigmunda” do scalenia po odświeżeniu NER.
+
+### E098 — „Sigmunda” podpięta do „Stanislava Sigmunda” z Wikidata (dok. #11326, 2026-12-10)
+
+- **Typ encji:** persName.
+- **Kategoria:** dopasowanie wewnątrz dokumentu nie obejmowało wieloczłonowych aliasów.
+- **Zdanie źródłowe:** „…wyborem swojego kandydata na premiera Ulricha Sigmunda…” oraz „Sigmund” / „Sigmunda” w dalszej części.
+- **Objaw:** po zmianie nazwy osoby 1807 na „Ulrich Siegmund” i odświeżeniu NER samo „Sigmunda” trafiło do nowej osoby 1824 „Stanislav Sigmund” (`wikidata_matched`).
+- **Przyczyna źródłowa:** `find_document_person()` porównywał nazwisko z `canonical_name` („Siegmund”), a alias „Ulrich Sigmund” tylko przez identyczność, więc wzmianka przeszła do Wikidata.
+- **Poprawka:** kod — aliasy z 2+ słowami dopasowywane jak nazwa kanoniczna (`_matches_person_names()`, także w `person_link_for_mention()`); dane — scalenie wiersza i odrzucenie błędnego linku.
+- **Test regresyjny:** `tests/unit/test_person_registry.py` (`test_multiword_alias_*`, `test_alias_surname_resolves_without_network`).
+- **Status:** kod gotowy do wdrożenia.
+
+### E099 — „Meklemburgii-Pomorzu Przednim” jako dwa miejsca (dok. #11326, 2026-12-11)
+
+- **Typ encji:** placeName / geogName.
+- **Kategoria:** wieloczłonowa nazwa spoza słownika miast.
+- **Zdanie źródłowe:** „…mieliśmy dwa tygodnie później porażkę też w Meklemburgii-Pomorzu Przednim…”.
+- **Objaw:** dwa miejsca, „Meklemburgia” i nieodmienione „Pomorzu Przednim” (bez geokodu).
+- **Przyczyna źródłowa:** NER dzieli nazwę na łączniku; `_extend_multiword_city_spans()` scala tylko nazwy z gazetteera, a tej nie było.
+- **Poprawka:** dane — wpisy `kind=city` (`POST /ner_gazetteer`) dla Meklemburgii-Pomorza Przedniego, Nadrenii Północnej-Westfalii, Nadrenii-Palatynatu i Badenii-Wirtembergii; odświeżenie NER.
+- **Test regresyjny:** mechanizm pokryty w `tests/unit/test_ner_client_multiword_city_span.py` (E096).
+- **Status:** zweryfikowane na NAS — jedno miejsce „Meklemburgia-Pomorze Przednie”.
+
+### E100 — „Xi Jinpingiem” niewykryty jako osoba (dok. #11329, 2026-12-11)
+
+- **Typ encji:** persName.
+- **Kategoria:** nazwa pominięta przez spaCy (nowa w taksonomii dla osób).
+- **Zdanie źródłowe:** „…trzy tygodnie po spotkaniu Trumpa z prezydentem Rosji Putinem podczas trójstronnego szczytu z Xi Jinpingiem w Shenzhen…”
+- **Objaw:** brak Xi Jinpinga na liście osób.
+- **Przyczyna źródłowa:** `pl_core_news_lg` oznacza „Xi” jako przymiotnik i w tym zdaniu nie zwraca żadnej encji (w krótszych tylko „Jinpingiem”).
+- **Poprawka:** kod — zamknięta lista form w `library/person_mention_gazetteer.py`, scalana w `entity_service._add_person_mentions()`.
+- **Test regresyjny:** `tests/unit/test_person_mention_gazetteer.py`, `TestPersonMentionSupplement` w `test_entity_service.py`.
+- **Status:** kod gotowy do wdrożenia.
+
+### E101 — portal „Axios” jako osoba i bez przypisania źródła (dok. #11329, 2026-12-11)
+
+- **Typ encji:** persName → orgName.
+- **Kategoria:** nazwa medium jako osoba; wzorzec cytowania źródła.
+- **Zdanie źródłowe:** „O niedawnej wizycie Patela donosił wcześniej portal Axios.” oraz „…Axios, zresztą powołując się na cztery źródła, informuje o wizycie…”
+- **Objaw:** brak „Axios” wśród organizacji i cytowanych źródeł.
+- **Przyczyna źródłowa:** spaCy taguje `persName`, klasyfikator kontekstu usuwa jako „nie osobę”; `extract_ner_cited_sources()` nie znał wzorców „donosił … portal X” ani „X, zresztą powołując się na”.
+- **Poprawka:** oba — `POST /ner_corrections` (persName „Axios” → orgName, globalnie); dwie reguły w `library/information_provenance.py`.
+- **Test regresyjny:** `tests/unit/test_information_provenance.py`.
+- **Status:** dane poprawione na NAS, kod gotowy do wdrożenia.
+
+### E102 — „OSINT” jako organizacja, błąd STT w nazwie konferencji (dok. #11329, 2026-12-11)
+
+- **Typ encji:** orgName / placeName; eventName.
+- **Kategoria:** skrót pojęcia jako encja; dane, nie kod.
+- **Zdanie źródłowe:** zdania z „OSINT” (metoda wywiadu) i „Regan National Defense Forum” (transkrypcja).
+- **Objaw:** „OSINT” wśród organizacji i miejsc; konferencja niewykryta.
+- **Przyczyna źródłowa:** błędy spaCy i transkrypcji.
+- **Poprawka:** dane — `POST /ner_exclusions` (OSINT orgName i placeName), usunięcie wierszy i pustej organizacji; `POST /transcript_corrections/apply` (Reagan); `add_mention` jako `eventName`.
+- **Test regresyjny:** brak (czysto danowa poprawka).
+- **Status:** naprawione na NAS.
+
+### E103 — „Patel” i „Kash Patel” jako dwie osoby (dok. #11329, 2026-12-11)
+
+- **Typ encji:** persName.
+- **Kategoria:** stan operacyjny, nie błąd NER: zadanie wzbogacania nie wystartowało.
+- **Zdanie źródłowe:** „O niedawnej wizycie Patela donosił wcześniej portal Axios.”
+- **Objaw:** dwa wiersze „Patel” (12) i „Kash Patel” (3), bez powiązania z rejestrem.
+- **Przyczyna źródłowa:** admission gate przez 3 h odrzucał wszystkie zadania z powodem `swap_high` (810 MB nieaktywnych stron przy ~4 GB wolnej RAM; ~735 MB należało do `lenie-ner-service`), więc `merge_entities_of_same_person()` nie ruszyło.
+- **Poprawka:** restart `lenie-ner-service`; kod — `swap_high` blokuje tylko przy `mem_available` < `WORKER_SWAP_IGNORE_MEM_AVAILABLE_BYTES` (`library/host_admission.py`); potem odświeżenie NER.
+- **Test regresyjny:** `tests/unit/test_host_admission.py`.
+- **Status:** kod gotowy do wdrożenia.
+
+### E104 — „Moskwy” geokodowana na polską wieś (dok. #11334, 2026-12-12)
+
+- **Typ encji:** placeName.
+- **Kategoria:** geokodowanie formy odmienionej.
+- **Zdanie źródłowe:** forma „Moskwy” w transkrypcji dok. #11334 (encja „Moskwa”).
+- **Objaw:** „Moskwa” z punktem we wsi w gminie Płoty; ten sam wzorzec dla „Kijowa”, „Nowego Jorku”, „Kłajpedy”.
+- **Przyczyna źródłowa:** trafienie dla dopełniacza było wiarygodne tekstowo, a zmiana na nazwę kanoniczną nie ponawiała geokodowania.
+- **Poprawka:** oba — `resolve_geocode()` pyta też o nazwę kanoniczną; przepięcie wpisów w `geocode_cache`.
+- **Test regresyjny:** `tests/unit/test_place_verification.py::TestCanonicalGeocodeRetry`.
+- **Status:** wdrożone na NAS 2026-12-12 (PR #1164), dane poprawione.
+
+### E105 — „Darfur” w Minnesocie (dok. #11334, 2026-12-12)
+
+- **Typ encji:** geogName.
+- **Kategoria:** region bez wiarygodnego obiektu w geokoderze.
+- **Zdanie źródłowe:** „związanych z konfliktem w Darfurze.”
+- **Objaw:** punkt „Darfur, Watonwan County, Minnesota”.
+- **Przyczyna źródłowa:** LocationIQ zwraca miejscowość o tej samej nazwie.
+- **Poprawka:** oba — region „Darfur” w `geopolitical_region_gazetteer.py`; poprawa wpisu w cache.
+- **Test regresyjny:** `tests/unit/test_geopolitical_region_gazetteer.py`.
+- **Status:** wdrożone na NAS 2026-12-12 (PR #1164), dane poprawione.
+
+### E106 — „Putinem Gierasimow” jako jedna osoba (dok. #11334, 2026-12-12)
+
+- **Typ encji:** persName.
+- **Kategoria:** sklejony span dwóch osób.
+- **Zdanie źródłowe:** „podczas spotkania z Putinem Gierasimow powiedział” oraz „po konferencji Putina Zełenski powołał się”.
+- **Objaw:** sklejone warianty przy Gierasimowie i Zełenskim (też dok. #11263).
+- **Przyczyna źródłowa:** spaCy łączy dwie nazwy bez przecinka w jeden `persName`.
+- **Poprawka:** oba — `_split_glued_person_spans()` i `tokens` w `ner_service`; usunięcie sklejonych wariantów.
+- **Test regresyjny:** `tests/unit/test_ner_client.py`, `ner_service/tests/test_main.py`.
+- **Status:** wdrożone na NAS 2026-12-12 (PR #1164), dane poprawione.
+
+### E107 — „koalangu” bez pojęcia „Koalang” (dok. #11334, 2026-12-13)
+
+- **Typ encji:** conceptName.
+- **Kategoria:** brak mechanizmu (pojęcia były wyłącznie ręczne).
+- **Zdanie źródłowe:** „Tutaj ze względu na cenzurę nie da się go rozbudować bardziej i będziemy używali też koalangu.”
+- **Objaw:** brak chipa, mimo że pojęcie jest w rejestrze; słowo w tekstach 80 dokumentów, oznaczony jeden.
+- **Przyczyna źródłowa:** odświeżenie NER nie szukało w tekście nazw z rejestru pojęć.
+- **Poprawka:** kod — `library/concept_detection.py`; stare dokumenty: `imports/backfill_concept_mentions.py`.
+- **Test regresyjny:** `tests/unit/test_concept_detection.py`.
+- **Status:** wdrożone na NAS 2026-12-13 (PR #1168); uzupełnienie starych dokumentów nieuruchomione.
+
+### E108 — „rozmów Moskwy z Waszyngtonem”: stolica jako władze państwa (dok. #11334, 2026-12-13)
+
+- **Typ encji:** placeName / orgName.
+- **Kategoria:** T28 — metonimia stolicy.
+- **Zdanie źródłowe:** „W tle rozmów Moskwy z Waszyngtonem znalazła się również niezapowiedziana podróż dyrektora FBI Kasza Patela do Rosji”.
+- **Objaw:** „Moskwy” jako miejsce, obok osobnej organizacji „Moskwa” z innymi formami.
+- **Przyczyna źródłowa:** `place_context_classifier` daje jeden werdykt na nazwę i widzi tylko 2 fragmenty (tego zdania nie widział); spaCy dodatkowo dzieli formy odmiany między `orgName` i `placeName`.
+- **Poprawka:** `library/capital_metonymy.py` — dla zamkniętej listy stolic ocena każdej wzmianki (reguły składniowe, reszta Bielik `NER_CONTEXT_MODEL`); przy dwóch znaczeniach oba wiersze mają tylko własne `scoped_mentions` (`exclusive`). Stolice pominięte w klasyfikatorze grupowym.
+- **Test regresyjny:** `tests/unit/test_capital_metonymy.py`.
+- **Status:** wdrożone na NAS 2026-12-13 (PR #1169), NER dok. #11334 odświeżony; przetestowane przez użytkownika 2026-12-13.
+- **Uwagi po odświeżeniu:** miejsce „Kijów” dostaje od geokodera pisownię „Kijow”; „Waszyngtonowi” zostaje też jako osobna `persName` (błąd NER, poza tą poprawką).
+
+### E109 — „Darfuru” jako osoba (dok. #11334, 2026-12-14)
+
+- **Typ encji:** geogName / placeName.
+- **Kategoria:** T59 — region jako osoba w odmianie.
+- **Zdanie źródłowe:** „Gubernator Darfuru zażądał, żeby dowódcy sił szybkiego wsparcia opuścili Sudan.”
+- **Objaw:** „Darfuru” bez oznaczenia; encja „Darfur” liczyła 3 wzmianki i miała tylko formę „Darfurze”.
+- **Przyczyna źródłowa:** spaCy typuje „Darfuru” jako `persName`; lista regionów była sprawdzana tylko dla typów miejsc, a jednowyrazową „osobę” bez trafienia pomija rejestr osób.
+- **Poprawka:** oba — `ner_client.aggregate_entities_detailed()` zmienia `persName` z listy regionów na `placeName`; odświeżenie NER dokumentu.
+- **Test regresyjny:** `tests/unit/test_geopolitical_region_gazetteer.py`.
+- **Status:** żywy bug naprawiony w kodzie, wdrożone na NAS 2026-12-14 (PR #1175), NER dok. #11334 odświeżony.
+
+### E110 — nazwy stanu, zapór, firmy i systemu jako osoby (dok. #11334, 2026-12-14)
+
+- **Typ encji:** persName → placeName / orgName / productName.
+- **Kategoria:** T9 — fałszywy pozytyw spaCy.
+- **Zdanie źródłowe:** „wyborców w stanie Ajoa”; „ma w Chillon”; „firmy technologicznej, takie jak Icewarp”; „programu rakiet przeciwbalistycznych o nazwie Freya”; „przekazywanie informacji wywiadowczych Kijawowi”; „projekty hydroenergetyczne, Kishen, Ganga i Ratle”.
+- **Objaw:** `Ajoa`, `Chillon`, `Icewarp`, `Freya`, `Kijawowi`, `Kishen` jako osoby; „Ratle” bez encji.
+- **Przyczyna źródłowa:** spaCy typuje obce i przekręcone przez STT nazwy jako `persName`.
+- **Poprawka:** dane — `to_place` („Iowa”, „Chinon”, „Zapora Kishanganga”), `to_organization` (Icewarp), `to_product` (Freya), jednorazowa zamiana tekstu „Kijawowi” → „Kijowowi” i usunięcie encji, `add_mention` („Zapora Ratle”). Bez wykluczenia `persName` dla Freyi: usunęłoby wzmiankę przed odtworzeniem decyzji.
+- **Test regresyjny:** brak — czysto danowa poprawka, decyzje w `entity_review_decisions`.
+- **Status:** tylko dane bez zmiany kodu. „Chinon” i obie zapory nie mają punktu na mapie.
+
+### E111 — sklejony Putin i etnonim „Ujgurowie” jako osoba (dok. #11336, 2026-12-15)
+
+- **Typ encji:** `persName`, `ethnicGroup`.
+- **Kategoria:** sklejony span osoby z podmiotem zbiorowym oraz T9 — fałszywy pozytyw spaCy.
+- **Zdanie źródłowe:** „w ramach umowy Kim Dzong Una z Władimirem Putinem Koreańczycy wysyłani są do pracy” oraz „za którą w większości odpowiadali więzieni Ujgurowie”.
+- **Objaw:** `persName` „Władimir Putin Koreańczyk” i osobne `persName` „Ujgurowie”.
+- **Przyczyna źródłowa:** spaCy objęło nazwisko i następujący po nim podmiot jednym spanem. Samodzielny etnonim został sklasyfikowany jako nazwisko.
+- **Poprawka:** `ner_client._split_glued_person_spans()` rozpoznaje trzy tokeny w tym układzie morfologicznym. `ethnic_groups.py` rozpoznaje pełne odmiany nazwy „Ujgurowie” jako `ethnicGroup`. Ten typ jest dostępny w filtrze wyszukiwania.
+- **Test regresyjny:** `tests/unit/test_ner_client.py`, `tests/unit/test_search_sql_filters.py`.
+- **Status:** wdrożone na NAS z gałęzi PR #1181. Próba na cytatach w uruchomionym backendzie zwróciła „Władimir Putin” i „Ujgurowie” bez zapisu nowych encji dokumentu.
+
+### E112 — sklejone nazwiska i Donbas jako organizacja (dok. #11342, 2026-12-16)
+
+- **Typ encji:** `persName`, `orgName` / `placeName`.
+- **Kategoria:** sklejony span dwóch osób oraz podział wzmianek regionu na miejsce i organizację.
+- **Zdanie źródłowe:** „Podczas transmitowanego w telewizji spotkania z Putinem Gierasimow, słynną doktryny Gierasimowa, szef sztabu generalnego wygłosił prezentację” oraz „rosyjskie siły zbrojne zdobędą resztę Donbasu do czerwca”.
+- **Przyczyna źródłowa:** spaCy przypisało obu nazwiskom narzędnik i przy samodzielnych wzmiankach podało dwa lematy rodziny „Gierasimow”. Podzieliło wzmianki Donbasu między dwa typy. Zapisany wynik geokodera wskazywał odrzucony budynek w Czechach.
+- **Poprawka:** `ner_client._split_glued_person_spans()` rozdziela nazwiska na podstawie niezależnych wzmianek z dokumentu, a `geopolitical_region_gazetteer.py` normalizuje zamknięte formy Donbasu. Agregacja zmienia typ samodzielnego Donbasu na `placeName`; dla regionu geokoder używa przybliżonego punktu.
+- **Test regresyjny:** `tests/unit/test_ner_client.py`, `tests/unit/test_place_verification.py`.
+- **Status:** PR #1184. Lokalny przebieg z modelem spaCy na rozdziałach 2 i 4 rozdzielił sklejone nazwiska i przypisał 15 wzmianek do jednego miejsca „Donbas”.
+
+### E113 — podzielona wzmianka „Abd al-Fattah as-Sisi” (dok. #11342, 2026-12-16)
+
+- **Typ encji:** `persName`.
+- **Kategoria:** rozpoznanie fragmentów zamiast pełnej nazwy osoby.
+- **Zdanie źródłowe:** „Przypomnijmy, że w październiku prezydent Egiptu Abd al-Fattah as-Sisi gościł przywódców Erytrei i Somalii oraz dowódcę sudańskiej armii.”
+- **Przyczyna źródłowa:** spaCy oznaczyło „Abd al-” i „Sisi” jako osobne encje, pomijając środkowe tokeny. W rejestrze tylko „Sisi” zostało powiązane z właściwą osobą (Q307871).
+- **Poprawka:** `person_mention_gazetteer.restore_sisi_mentions()` dopasowuje pełną formę w oknie NER, zastępuje fragmenty mieszczące się w tej wzmiance i zachowuje samodzielne wystąpienia „Sisi”.
+- **Test regresyjny:** `tests/unit/test_ner_client.py`.
+- **Status:** odtworzono podział w spaCy na rozdziale 6 dokumentu. Poprawkę obejmuje test regresyjny.
+
+### E114 — MIVD jako dwie organizacje, odmieniona SWW i dziennik jako osoba (dok. #11345, 2026-12-17)
+
+- **Typ encji:** `orgName`, `persName`.
+- **Kategoria:** opis i skrót jako osobne organizacje, odmieniona nazwa kanoniczna, medium błędnie rozpoznane jako osoba.
+- **Zdania źródłowe:** „Istotną rolę mają odgrywać holenderski wywiad wojskowy MIVD oraz Dowództwo Cybernetyczne (Defensie Cyber Commando).” „Były oficer Służby Wywiadu Wojskowego odnosi się w ten sposób do doniesień o operacji "Legoland", która ma być tajną siecią współpracy europejskich służb wywiadowczych przeciwko Rosji.” „Operację ujawnił holenderski dziennik "De Volkskrant".”
+- **Przyczyna źródłowa:** reguła krajowa wycięła tylko „holenderski wywiad”, rejestr SWW przejął dopełniacz, a klasyfikator osób ominął dwuwyrazowy tytuł. W audycie #31950 kandydatem był tylko „Korowaj”. Audyt #31955 potwierdził znaczenie skrótu MIVD.
+- **Poprawka:** `country_institutions` liczy opis ze skrótem jako jedną wzmiankę. Kontrola tytułu w cudzysłowie po „dziennik”, „gazeta” lub „agencja” przenosi grupę do organizacji. Naprawa rejestru korzysta z dokładnych korekt NER.
+- **Test regresyjny:** `tests/unit/test_country_institutions.py`, `tests/unit/test_entity_service.py`, `tests/unit/test_ner_corrections.py`.
+- **Status:** diagnoza potwierdzona na NAS, poprawka objęta testami regresyjnymi.
+
+### E115 — Rob Magowan rozpoznany jako osoba bez cytowanego źródła (dok. #11346, 2026-12-17)
+
+- **Typ encji:** `persName` oraz powiązanie ze źródłem informacji.
+- **Kategoria:** pominięcie osoby w regułach ustalania źródeł.
+- **Zdanie źródłowe:** „Gen. Rob Magowan powiedział stacji Sky News: - Rosja, Chiny, Iran i Korea Północna stanowią zagrożenie dla naszego stylu życia i prowadzą operacje w cyberprzestrzeni.”
+- **Przyczyna źródłowa:** NER zapisał Roba Magowana jako osobę, ale reguła cytowań przyjmowała tylko organizacje. Historia dokumentu nie zawierała operacji `information_provenance`.
+- **Poprawka:** reguła wykrywa pełną nazwę osoby przed formułą przypisania wypowiedzi. Zapisuje źródło osoby i dosłowny fragment, który panel przypisuje do rozdziału.
+- **Test regresyjny:** `backend/tests/unit/test_information_provenance.py`, `web_interface_react/src/modules/shared/components/ChapterSourcesPanel/chapterSourcesPanel.test.tsx`.
+- **Weryfikacja widoku:** pierwsze wdrożenie pokazało Centrum 16 w wierszu organizacji cytowanych, a Magowana w osobnym panelu. Oba komponenty poprawnie renderowały swoje dane. Brakowało testu składanego widoku z obiema pozycjami. Wspólny panel korzysta z danych powiązań źródeł i zachowuje menu encji organizacji. `entitiesPanel.test.tsx` wymaga jednej sekcji „Źródła cytowane (2)” i obu pozycji.
+- **Status:** odczyt danych z NAS potwierdził zapis źródeł. Testy obejmują wypowiedź, wzmianki bez cytowania oraz wspólną listę.
+
+### E116 — Centrum 16 jako cytowane źródło w zdaniu o zarzucie (dok. #11346, 2026-12-17)
+
+- **Typ encji:** `orgName` oraz powiązanie ze źródłem informacji.
+- **Kategoria:** mylne przypisanie źródła przez przyimek.
+- **Zdanie źródłowe:** „Za operację obwiniono jednostkę o nazwie Centrum 16, która miała stać także za podobnym atakiem w Polsce w grudniu 2025 r.”
+- **Przyczyna źródłowa:** prefiks cytowania dopasowywał „za” w „za operację” i sięgał przez „obwiniono” do nazwy obwinionej jednostki. API wskazało `ner_context_rule` dla błędnego powiązania.
+- **Poprawka:** `SOURCE_ATTRIBUTION_END` traktuje „obwiniono” jako granicę atrybucji. Odświeżenie NER przelicza automatyczne cytowania, zachowując organizację jako encję.
+- **Test regresyjny:** `backend/tests/unit/test_information_provenance.py` obejmuje oryginalne zdanie i prawdziwe przypisania „według AFP” i „za agencją AFP”.
+- **Status:** zdiagnozowane na danych NAS i odtworzone w teście regresyjnym.
+
+### E117 — podzielona pełna nazwa ICE (dok. #11342, 2026-12-18)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** jedna nazwa własna rozbita na kilka encji.
+- **Zdanie źródłowe:** „Do zabójstwa Prettiego doszło niespełna trzy tygodnie po tym, jak funkcjonariusz Urzędu do spraw Imigracji i Ceł zastrzelił Rene Good.”
+- **Przyczyna źródłowa:** NER zapisał urząd, Imigrację i Ceł jako trzy organizacje, obok istniejącego ICE (ID 775).
+- **Poprawka:** `organization_mention_gazetteer.restore_ice_mentions()` odtwarza pełną nazwę, usuwa fragmenty wewnątrz niej i grupuje wzmiankę pod ICE.
+- **Test regresyjny:** `backend/tests/unit/test_ner_client.py` obejmuje zdanie, odmiany nazwy, samodzielny fragment i odrębną agencję celną.
+- **Status:** diagnoza potwierdzona na NAS, poprawka objęta testami regresyjnymi.
+
+### E118 — dwa departamenty USA bez ustalonego kraju (dok. #11342, 2026-12-18)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** brak rozstrzygnięcia kontekstu instytucji państwowej.
+- **Zdania źródłowe:** „Departament Bezpieczeństwa Krajowego określił postawione zarzuty mianem politycznie motywowanego odwetu.” „Pod koniec 2025 roku w ramach operacji Metro Search administracja skierowała do Minneapolis ponad 3000 funkcjonariuszy Departamentu Bezpieczeństwa Krajowego.” „Co więcej, Departament Sprawiedliwości przekazał, że kontynuuje dochodzenie w sprawie śmierci Pretiego.”
+- **Przyczyna źródłowa:** reguły `country_institutions` nie przypisują kraju z pośrednich dowodów, mimo że lista krajów rozdziału zawiera USA.
+- **Poprawka:** dla nierozstrzygniętych nazwanych instytucji w dokumentach publicznych LLM ocenia każdą wzmiankę z kontekstem i listą krajów rozdziału; akceptowana jest wyłącznie pewność `high` i kraj z listy. Cytaty pozostają lokalne.
+- **Test regresyjny:** `backend/tests/unit/test_country_institutions.py` obejmuje trzy wzmianki z rozdziału 9, niejednoznaczność, kilka krajów i ochronę prywatności.
+- **Status:** diagnoza potwierdzona na NAS, poprawka objęta testami regresyjnymi.
+
+### E119 — Minnesota rozbita na trzy formy po odmianie (dok. #11342, 2026-12-18)
+
+- **Typ encji:** `placeName`.
+- **Kategoria:** błędna lematyzacja odmian nazwy własnej.
+- **Zdania źródłowe:** „Greg Abbott zwlekał z podpisaniem dokumentów ekstradycyjnych, które pozwoliłyby na przewiezienie Castro do Minnesoty. Pozew wycofano, gdy Castro ostatecznie stawił się przed sądem federalnym w Minnesocie.”
+- **Przyczyna źródłowa:** spaCy zgrupowało „Minnesocie” jako „Minnesot” (4), „Minnesoty” (1) i „Minnesota” (3). Tylko ostatnia grupa miała poprawnie rozstrzygnięte geokodowanie (cache 1740).
+- **Poprawka:** wpis `ner_gazetteer` ID 36, `kind=city`, `name_pl=Minnesota`, zamknięte formy `minnesota`, `minnesoty`, `minnesocie`, `minnesote`, `minnesoto`. Bez zmian kodu; odświeżenie NER normalizuje wszystkie formy do jednego stanu.
+- **Test regresyjny:** `backend/tests/unit/test_ner_gazetteer_store.py` sprawdza agregację 8 wzmianek i odrzucenie przymiotnika oraz dłuższej nazwy organizacji.
+- **Status:** po wpisie słownika nowy przebieg spaCy zwrócił jedną grupę Minnesota ×8. Naprawiono trzy wiersze dokumentu, zachowując poprawne geokodowanie, warianty i 119 embeddingów. Potwierdzono odczytem API rozdziału 9.
+
+### E120 — nazwisko doklejone do nazwy organizacji, „Rady Przywództwa Prezydenckiego Rashad Al-Alimi” (dok. #11342, 2026-12-18)
+
+- **Typ encji:** `orgName` (powinno być `orgName` + `persName`).
+- **Kategoria:** jedna encja zlepiona z dwóch różnych bytów.
+- **Zdanie źródłowe:** „Przewodniczący jemeńskiej Rady Przywództwa Prezydenckiego Rashad Al-Alimi przedstawił te postulaty podczas rozmów z Timem Hoperem, …”
+- **Przyczyna źródłowa:** spaCy zwrócił jeden span `orgName`, a rejestr utworzył z niego organizację 2712 obok istniejącej „Prezydenckiej Rady Przywództwa Jemenu” (838). Nazwisko „Al-Alimi” występowało w dokumencie także osobno jako `persName`, bez powiązania z osobą 1510. Przymiotnik „jemeńskiej” nie jest encją (rzeczownikowe demonimy nie obejmują przymiotników), a organizacja 838 nie miała powiązania z krajem.
+- **Poprawka:** `ner_client._split_org_person_tail()` rozcina taki span, gdy ostatni wyraz jest osobną wzmianką osoby w dokumencie. Dane dok. #11342 naprawiane osobno, bo dokument ma embeddingi.
+- **Test regresyjny:** `backend/tests/unit/test_ner_org_person_tail.py` cytuje zdanie źródłowe; przypadki bez rozcięcia: „Rada Bezpieczeństwa ONZ”, „Ministerstwo Obrony Narodowej Polski”, brak dowodu osobnej wzmianki.
+- **Status:** kod wdrożony na NAS (PR #1203). Dane dok. #11342 naprawione bez odświeżania NER (119 embeddingów): usunięto zlepioną encję i organizację 2712, dodano wzmiankę „jemeńskiej Rady Przywództwa Prezydenckiego” → organizacja 838 (z powiązaniem `based_in` Jemen), wzmiankę „Rashad Al-Alimi” → osoba 1510, a „Al-Alimi” i „Al-Alimiego” scalono z nią. Poza zakresem zostaje „Biuro Al-Alimiego” (organizacja 2713).
+
+### E121 — agencja Saba i Al-Wadżli jako jedna osoba (dok. #11342, PR n/d, 2026-12-18)
+
+- **Typ encji:** `persName` → `orgName` + `persName`.
+- **Kategoria:** T1 — sklejony span NER.
+- **Zdanie źródłowe:** „Według jemeńskiej agencji Saba Al-Wadżli zapowiedział, że dowództwo nadal będzie wspierać jemeńską radę...”
+- **Objaw:** panel encji pokazywał „Saba Al-Wadżli” jako jedną osobę zamiast osobnych wzmianek agencji i generała.
+- **Przyczyna źródłowa:** spaCy objęło nazwę agencji i następujące po niej nazwisko jednym spanem `persName`. Reguły w `ner_client._split_glued_person_spans()` obsługiwały układy z przypadkiem zależnym.
+- **Poprawka:** kod i dane. `ner_client._split_glued_person_spans()` rozdziela span po wskaźniku medium, gdy offsety są zgodne, pierwszy człon zaczyna się wielką literą, a nazwisko potwierdza samodzielna wzmianka lub pełna wzmianka o osobie w tym samym oknie. Zapisane wzmianki dokumentu poprawiono ręcznie przez REST.
+- **Test regresyjny:** `backend/tests/unit/test_ner_client.py::TestGluedPersons::test_document_11342_splits_agency_and_person`. Pierwsza wersja reguły pomijała ten span, bo przez łącznik w „Al-Wadżli” spaCy zwraca cztery tokeny dla dwóch słów, a test podawał dwa tokeny, dlatego testy NER powinny używać rzeczywistych tokenów z `ner_service`. Druga wersja też zawiodła, bo poza sklejonym spanem w dokumencie nazwisko występuje wyłącznie w pełnej wzmiance „Fadjat Al-Wadżli”, dlatego regułę trzeba sprawdzać lokalnym spaCy na pełnym tekście dokumentu.
+- **Status:** poprawka kodu niewdrożona. Dane dok. #11342 naprawione ręcznie przez REST.
+
+### E122 — „Unii Afrykańskiej” zamiast „Unia Afrykańska” i błędy STT w osobach (dok. #11342 rozdz. 11, 2026-12-18)
+
+- **Typ encji:** `orgName`, `persName`.
+- **Kategoria:** T11 — stare dane pod już naprawionym mechanizmem (organizacje); T23 i T22 — warianty STT jednej osoby i słowo STT jako osoba.
+- **Zdanie źródłowe (organizacja):** „Prezydent wymienił Stany Zjednoczone, Katar, Togo, Unię Afrykańską i Szwajcarię jako tych partnerów zaangażowanych w działania pokojowe.” W tekście nie ma formy „Unii Afrykańskiej”.
+- **Przyczyna źródłowa:** rejestr organizacji miał osobne wpisy 831 „Unii Afrykańskiej” (dopełniacz), 834 „Unię Afrykańską” (biernik) i 835 „Unia Afrykańska”, utworzone w jednej partii 2026-10-07 przy dok. #10330. Alias „Unię Afrykańską” (id 768, `ner_observed`) wskazywał na 831, więc dokumenty trafiały na złą organizację, a `entity_service` podmienia nazwę encji na `canonical_name` z rejestru. Kod nie był zepsuty; nie sprawdzono wersji kodu na NAS ani świeżego przebiegu NER.
+- **Przyczyna źródłowa (osoby):** „Felixa Czisekedi” (STT od Tshisekedi) i „emery Okundi” obok „Emeri Okurdżi” (ta sama osoba w tym samym rozdziale, ta sama rola i wypowiedź) były osobnymi encjami; „o Rendzie” („o Rwandzie”) typowano jako `persName`; `canonical_name` osoby 2239 zapisano małą literą i z błędną pisownią STT („Jean-Pier muteby”, poprawnie Jean-Pierre Muteba).
+- **Poprawka:** tylko dane, bez zmian kodu. Scalono organizacje 831→835 i 834→835 (`POST /organizations/<id>/merge`, stare formy zostały aliasami), zmieniono nazwę organizacji 2677 na „Rada Pokoju i Bezpieczeństwa Unii Afrykańskiej”, scalono w dokumencie Czisekedi→Tshisekedi i Okundi→Emeri Okurdżi (`POST /document/11342/persons/merge`), poprawiono `canonical_name` osoby 2239 na „Jean-Pierre Muteba” (pisownia z relacji RFI z 2026-12-15; „Jean-Pier Muteby” zostało aliasem), ustawiono prawdziwe imię i nazwisko „Bernard Maingain” dla „Mainażen” (`POST /website_entities/59336/real_name`, nowa osoba 2348, adwokat z zawiadomienia z lipca 2025), dodano wykluczenie `persName` „Rendzie” w zakresie dokumentu (`ner_exclusions` id 58) i usunięto wiersz encji 59351. W organizacjach: wiersz „RFI aktywista” (sklejenie źródła z rzeczownikiem w zdaniu „Według relacji RFI aktywista mówił…”) scalono z „RFI” (`POST /document/11342/organizations/merge`, `make_global_alias=false`, RFI ma 3 wzmianki), a organizację 2715 „Unię Narodu” przemianowano na „Święta Unia Narodu” (`PATCH /organizations/2715`, razem z powiązanym źródłem informacji 471; nazwa wynika ze zdania „prezydencką świętą Unię Narodu”, bez weryfikacji w źródłach). Osierocona organizacja 2716 „RFI aktywista” pozostaje w rejestrze.
+- **Test regresyjny:** brak — poprawka dotyczy wyłącznie danych rejestru i dokumentu, nie kodu.
+- **Status:** wdrożone na NAS 2026-12-18 i sprawdzone odczytem `chapter_entities` rozdziału 11. Wiersz encji „Jean-Pier muteby” zmieni zapis tekstu dopiero po odświeżeniu NER. Pisownię nazwisk Muteba i Maingain ustalono z artykułu RFI znalezionego przez `firecrawl_search` (`includeDomains: rfi.fr`, zapytanie po francusku o przeszukania z 14 października i „La Libre Belgique”); wcześniej zapisano „Jean-Pier Muteby” z samej transkrypcji i trzeba było to poprawiać drugi raz (https://www.rfi.fr/fr/afrique/20261215-rdc-belgique-questions-autour-des-perquisitions-dans-le-cercle-familial-du-pr%C3%A9sident-tshisekedi).
+
+### E123 — Norwegia znana tylko z przymiotnika, bez kraju w spisie (dok. #11355, 2026-12-21)
+
+- **Typ encji:** kraj (wykrywanie państw, tag `kraj-*`).
+- **Kategoria:** T21 — wzmianka, której generator kandydatów nie widzi (gazetteer krajów bez rdzenia przymiotnikowego).
+- **Zdanie źródłowe:** „…komendanta policji w Oslo oraz szefa norweskiej policji.”; „…w marcowej rozmowie z norweską telewizją publiczną…”
+- **Objaw:** artykuł o norweskiej rodzinie królewskiej miał tylko tag `kraj-stany-zjednoczone` (z „amerykańskim milionerem”); Norwegii nie było w spisie krajów.
+- **Przyczyna źródłowa:** wpis „Norwegia” w `country_gazetteer._COUNTRY_DATA` miał jedynie wzorzec `norweg*`, który nie pasuje do rdzenia „norwesk-”. Rzeczownik „Norwegia” w tekście nie padł, więc kraj nie był kandydatem i nie trafił do LLM (`GET /document/11355/country_detections`: kandydat tylko Stany Zjednoczone). „Oslo” jest celowo poza gazetteerem.
+- **Poprawka:** kod. Dodano wzorzec `norwesk*` do wpisu Norwegii; dotyczy wszystkich dokumentów z przymiotnikową Norwegią. Stary dokument wymaga ponownego wykrycia państw.
+- **Test regresyjny:** `backend/tests/unit/test_country_gazetteer.py::TestNorwayAdjectiveRegression` (trzy zdania z dok. #11355 → 3 wzmianki; „Oslo” bez dopasowania; „w Norwegii” nadal pasuje).
+- **Status:** wdrożone na NAS 2026-12-21 (PR #1237); państwa dok. #11355 wykryte ponownie, tag `kraj-norwegia` dodany i potwierdzony przez użytkownika.
+
+### E124 — pominięty „dwór królewski” (dok. #11355, rozdz. 0, PR n/d, 2026-12-21)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** T21 — wzmianka, której spaCy nie zgłasza.
+- **Zdanie źródłowe:** „Dwór królewski przedstawił inną wersję: o ochronę prywatności rodziny zabiegał ówczesny król Harald V.” oraz „Po wydaniu tej opinii dwór królewski wezwał na spotkanie komendanta policji w Oslo oraz szefa norweskiej policji.”
+- **Objaw:** w rozdziale 0 brakuje obu wzmianek o norweskim dworze królewskim.
+- **Przyczyna źródłowa:** spaCy rozpoznaje rzeczownik i przymiotnik (`NOUN` i `ADJ`) bez etykiety encji. `aggregate_entities_detailed()` odrzuciłoby też drugą wzmiankę ze względu na małą literę na początku.
+- **Poprawka:** `country_institutions.py` wykrywa odmiany frazy jako instytucję `royal_court` i tworzy jedną encję na kraj, np. „Dwór królewski (Norwegia)”. Kraj wynika ze wzmianki lub z wcześniejszej wzmianki w rozdziale. W dokumentach publicznych pozostałe wzmianki może rozstrzygnąć kontekstowy LLM. Bez rozstrzygnięcia nazwa to „Dwór królewski (kraj nieustalony)”.
+- **Stare dane:** odświeżenie NER dokumentu. Osobne naprawy rejestru to zmiana nazwy organizacji 2949 na „Dwór królewski (Norwegia)” i usunięcie jej nieaktualnego globalnego aliasu „Dwór królewski”.
+- **Test regresyjny:** `backend/tests/unit/test_country_institutions.py` sprawdza oba cytaty z dokumentu, wariant bez rozstrzygniętego kraju, jawne wskazanie kraju, dziedziczenie kraju w rozdziale, rozdzielenie dworów Norwegii i Hiszpanii oraz zachowanie dłuższej nazwy własnej.
+- **Status:** implemented, not deployed
+
+### E130 — „sama księżna” nieprzypisana do Mette-Marit (dok. #11355, 2026-12-22)
+
+- **Kategoria:** sam tytuł (rzeczownik pospolity) zamiast nazwiska.
+- **Zdanie źródłowe:** „Według ustaleń stacji usunięcia informacji miała żądać sama księżna.”
+- **Przyczyna:** NER rozpoznaje nazwy, a `scoped_mentions` nie były liczone ani podświetlane dla osób.
+- **Poprawka:** `person_title_mentions.py` przypisuje tytuł do osoby z dokumentu na podstawie kontekstu (tylko pewność `high`, tylko gdy wszystkie wystąpienia formy w rozdziale wskazują tę samą osobę).
+
+### E126 — „rodziny królewskiej” bez pojęcia „Rodzina królewska” (dok. #11355, PR n/d, 2026-12-21)
+
+- **Typ encji:** `conceptName`.
+- **Kategoria:** T3 — przypadek zależny poza wzorcem wykrywania.
+- **Fragment źródłowy:** „ochrony rodziny królewskiej”.
+- **Objaw:** wzmianka nie była wykrywana z nazwy „Rodzina królewska”. Obejściem było ręczne dodanie odmienionych aliasów.
+- **Przyczyna źródłowa:** `_word_pattern()` w `library/concept_detection.py` nie tworzył formy „królewskiej” dla „królewska” ani „rodzinie” dla „rodzina”.
+- **Poprawka:** kod. Wzorzec dodaje `-ej` dla zamkniętej listy końcówek przymiotnikowych i `-iej` po `k` dla końcówek `-ska`, `-cka`, `-dzka`. Dla wyrazów na `-ina` dodaje miejscownik na `-inie`. Istniejące dokumenty można sprawdzić przez `imports/backfill_concept_mentions.py` w trybie podglądu.
+- **Test regresyjny:** `backend/tests/unit/test_concept_detection.py` sprawdza cztery formy „Rodziny królewskiej” bez aliasów oraz odrzucenie „rodziny ministerialnej” i „rodzinej królewskiej”.
+- **Status:** poprawka lokalna, oczekuje na wdrożenie.
+### E125 — pominięte wzmianki o norweskiej policji (dok. #11355, 2026-12-21)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** pominięcie rzeczownika pospolitego przed klasyfikacją kraju z kontekstu.
+- **Zdanie źródłowe:** „Jak ustaliła NRK, policja początkowo zamierzała zachować raporty z 2016 r.”
+- **Objaw:** „Policja (Norwegia)” miała dwie wzmianki z przymiotnikiem, a formy bez jawnego określenia kraju zostały pominięte.
+- **Przyczyna źródłowa:** `detect_institutions()` odrzucało wzmianki `named=False` bez kraju przed wywołaniem `resolve_unknown`.
+- **Poprawka:** w dokumentach publicznych klasyfikator ocenia do 40 takich nieblokowanych wzmianek na rozdział. Wymaga jednoznacznego kontekstu i pewności `high` dla kraju obecnego w rozdziale. Potwierdzone wzmianki trafiają do `scoped_mentions` z cytatem. Wzmianki bez rozstrzygniętego kraju są pomijane.
+- **Test regresyjny:** `backend/tests/unit/test_country_institutions.py::test_police_mentions_in_document_11355` sprawdza pięć wzmianek z cytatami. Pozostałe testy obejmują brak rozstrzygnięcia, dokument prywatny i limit kandydatów na rozdział.
+- **Status:** poprawka kodu, niewdrożone.
+
+### E127 — pominięta rodzina królewska (dok. #11355, PR n/d, 2026-12-22)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** pominięcie rzeczownika pospolitego przed klasyfikacją kraju z kontekstu (jak w E125).
+- **Zdanie źródłowe:** „Dwór królewski przedstawił inną wersję: o ochronę prywatności rodziny zabiegał ówczesny król Harald V.” Odrębna wzmianka z tego dokumentu to „ochrony rodziny królewskiej” (E126).
+- **Objaw:** wzmianki o rodzinie królewskiej nie miały własnej encji organizacji. Wcześniej jako obejście dodano pojęcie nr 4 z rejestru `/concepts`.
+- **Przyczyna źródłowa:** `country_institutions.py` rozpoznawał dwór królewski i pomijał odmiany frazy „rodzina królewska”, więc wzmianki o rodzinie nie trafiały do `resolve_unknown`.
+- **Poprawka:** kod. `royal_family` tworzy osobny wpis „Rodzina królewska (<kraj>)” i zastępuje obejście z pojęciem nr 4. Kraj wynika z przymiotnika, dopełnienia lub kontekstu rozdziału w dokumencie publicznym. Wzmianka bez ustalonego kraju jest pomijana.
+- **Test regresyjny:** `backend/tests/unit/test_country_institutions.py::test_royal_family_mentions_in_document_11355` sprawdza cytaty przypisane rodzinie i odrębny wpis dworu. Pozostałe testy sprawdzają brak rozstrzygnięcia, kwalifikatory miejsca oraz zastąpienie grupy `orgName` z NER.
+- **Status:** implemented, not deployed
+
+
+### E128 — opisowa nazwa norweskiej jednostki nadzoru nad policją (dok. #11355, 2026-12-22)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** T21 — wzmianka, której spaCy nie zgłasza.
+- **Zdanie źródłowe:** „Sprawę bada policyjna kontrola wewnętrzna, ale ewentualna odpowiedzialność karna uległa przedawnieniu.” oraz „Sprawą rejestrów z 2016 r. zajęła się jednostka kontroli wewnętrznej norweskiej policji.”
+- **Objaw:** brak organizacji; z drugiej frazy liczone było tylko „norweskiej policji” w „Policja (Norwegia)”. Zgłoszone razem „komendant policji” to stanowisko, a „Policyjni prawnicy” to grupa osób z przymiotnikiem, więc nie są organizacjami.
+- **Przyczyna źródłowa:** artykuł opisuje Spesialenheten for politisaker słowami i nie podaje nazwy własnej. Żaden mechanizm nie łączy opisu z instytucją.
+- **Poprawka:** tylko dane. Dodano organizację 2977 „Spesialenheten for politisaker” z obiema frazami (`POST /document/11355/entities/add_mention`) i usunięto globalne aliasy utworzone z tych fraz, bo „policyjna kontrola wewnętrzna” w innym kraju oznacza inną instytucję. Jednostka nie należy do policji ([regjeringen.no](https://www.regjeringen.no/no/dep/jd/org/tilknyttede/spesialenheten-for-politisaker/id426362/)), więc nie dodano relacji „jest częścią”, tylko „powiązanie z” do „Policja (Norwegia)” (relacja 21, notatka „bada sprawy przeciwko pracownikom policji”, `POST /entity_relations`).
+- **Test regresyjny:** brak — poprawka dotyczy wyłącznie danych dokumentu.
+- **Status:** wpisane na NAS 2026-12-22. Po ponownym otwarciu dokumentu do edycji odtworzenie ręcznej encji utworzy aliasy od nowa i trzeba je ponownie usunąć.
+
+### E129 — „norweska telewizja publiczna” bez powiązania z NRK (dok. #11355, PR n/d, 2026-12-22)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** opisowe określenie organizacji niewykrywane przez NER.
+- **Zdanie źródłowe:** „Jak podaje norweska telewizja publiczna NRK…” oraz „W marcowej rozmowie z norweską telewizją publiczną przyznała…”.
+- **Objaw:** podświetlona była tylko nazwa „NRK”.
+- **Przyczyna źródłowa:** fraza składa się z rzeczownika pospolitego i przymiotników, więc spaCy nie tworzy z niej encji, a rejestr nie ma takiego aliasu.
+- **Poprawka:** kod. `public_broadcasters.py` przypisuje „przymiotnik kraju + telewizja publiczna” do organizacji nazwanej tuż za frazą w tym samym rozdziale, a gdy go brak, do jedynej tak nazwanej w dokumencie. Fraza z nazwą jest jedną wzmianką, sama fraza trafia do `scoped_mentions`. Bez globalnego aliasu; samo „telewizja” nie jest przypisywane.
+- **Test regresyjny:** `backend/tests/unit/test_public_broadcasters.py`.
+- **Status:** implemented, not deployed
+

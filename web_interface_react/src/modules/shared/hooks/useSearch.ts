@@ -11,6 +11,7 @@ export interface SearchInterpretation {
   publisher_domain: string | null;
   discovery_source_name: string | null;
   collection_name: string | null;
+  ethnic_group?: string | null;
   published_on_from: string | null;
   published_on_to: string | null;
   ingested_at_from: string | null;

@@ -16,6 +16,7 @@ type Feed = {
   default_topic_group_ids: number[];
   auto_import: boolean;
   auto_detect_countries: boolean;
+  auto_analysis?: string[];
   auto_import_after: string | null;
   disabled: boolean;
   default_state: string;
@@ -23,14 +24,18 @@ type Feed = {
   last_error: string | null;
 };
 
-type Form = Pick<Feed, "type" | "url" | "channel_id" | "author_name" | "language" | "tags" | "default_topic_group_ids" | "auto_import" | "auto_detect_countries" | "auto_import_after" | "disabled" | "default_state">;
+type Form = Pick<Feed, "type" | "url" | "channel_id" | "author_name" | "language" | "tags" | "default_topic_group_ids" | "auto_import" | "auto_detect_countries" | "auto_analysis" | "auto_import_after" | "disabled" | "default_state">;
 
 const emptyForm: Form = {
   type: "rss", url: "", channel_id: "", language: "pl", tags: [],
   author_name: "",
   default_topic_group_ids: [],
-  auto_import: false, auto_detect_countries: false, auto_import_after: null, disabled: false, default_state: "URL_ADDED",
+  auto_import: false, auto_detect_countries: false, auto_analysis: [], auto_import_after: null, disabled: false, default_state: "URL_ADDED",
 };
+
+const AUTO_ANALYSIS_OPTIONS: [string, string][] = [
+  ["ner", "Encje (NER, miejsca, osoby)"], ["periods", "Okresy historyczne"], ["events", "Wydarzenia z datą"], ["tones", "Ton rozdziałów"],
+];
 
 const toLocalInput = (value: string | null) => {
   if (!value) return "";
@@ -148,6 +153,7 @@ export default function Feeds() {
       default_topic_group_ids: feed.default_topic_group_ids || [],
       auto_import: feed.auto_import,
       auto_detect_countries: feed.auto_detect_countries ?? false,
+      auto_analysis: feed.auto_analysis ?? [],
       auto_import_after: toLocalInput(feed.auto_import_after),
       disabled: feed.disabled,
       default_state: feed.default_state,
@@ -237,6 +243,12 @@ export default function Feeds() {
         {form.type === "youtube_channel" && <div>
           <label style={{ display: "flex", gap: 8, marginTop: 14 }}><input type="checkbox" checked={form.auto_detect_countries} onChange={e => update("auto_detect_countries", e.target.checked)} /> Wykrywaj państwa automatycznie</label>
           <small style={{ color: "#64748b" }}>Po pobraniu napisów dokument bez państw dostaje tagi (domyślnie bez LLM).</small>
+          <fieldset style={{ border: 0, padding: 0, margin: "14px 0 0" }}>
+            <legend style={{ fontWeight: 600 }}>Automatyczna analiza po napisach</legend>
+            {AUTO_ANALYSIS_OPTIONS.map(([stage, label]) => <label key={stage} style={{ display: "flex", gap: 8, marginTop: 6 }}>
+              <input type="checkbox" checked={(form.auto_analysis ?? []).includes(stage)} onChange={e => update("auto_analysis", e.target.checked ? [...(form.auto_analysis ?? []), stage] : (form.auto_analysis ?? []).filter(item => item !== stage))} /> {label}</label>)}
+            <small style={{ color: "#64748b" }}>Worker robi to zaraz po zapisaniu napisów, modelem domyślnym analizy rozdziałów; nie nadpisuje istniejących wyników. Pisownię i podział na rozdziały nadal zatwierdzasz ręcznie.</small>
+          </fieldset>
         </div>}
         <label style={{ display: "flex", gap: 8, marginTop: 14 }}><input type="checkbox" checked={form.auto_import} onChange={e => update("auto_import", e.target.checked)} /> Automatyczny import</label>
         <label style={{ display: "flex", gap: 8, marginTop: 8 }}><input type="checkbox" checked={form.disabled} onChange={e => update("disabled", e.target.checked)} /> Feed wyłączony</label>
@@ -294,7 +306,7 @@ export default function Feeds() {
         <label><input type="checkbox" aria-label={`Zaznacz ${feed.name}`} checked={visibleSelected.includes(feed.id)} onChange={e => setSelected(current => e.target.checked ? [...current, feed.id] : current.filter(id => id !== feed.id))} /> Zaznacz</label>
         <button type="button" disabled={busy !== null} onClick={() => void changeDisabled(!feed.disabled, { feed_ids: [feed.id] }, feed)}>{feed.disabled ? "Wyłączony" : "Aktywny"}</button>
         <div style={{ display: "flex", gap: 6, margin: "6px 0" }}>{feed.tags?.map(tag => <span key={tag} style={{ borderRadius: 999, background: "#e2e8f0", padding: "3px 9px" }}>{tag}</span>)}</div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}><strong style={{ color: "#0f4c81", fontSize: "1.05rem" }}>{feed.name}</strong><span style={{ background: feed.auto_import ? "#dcfce7" : "#f1f5f9", color: feed.auto_import ? "#166534" : "#475569", borderRadius: 999, padding: "3px 9px", fontSize: ".78rem" }}>{feed.auto_import ? "auto import" : "ręcznie"}</span>{feed.type === "youtube_channel" && feed.auto_detect_countries && <span style={{ color: "#166534" }}>auto państwa</span>}{feed.disabled && <span style={{ color: "#b45309" }}>wyłączony</span>}<span style={{ marginLeft: "auto", display: "flex", gap: 8 }}><button className="button" type="button" onClick={() => startEdit(feed)}>Edytuj</button><button type="button" onClick={() => void check(feed.id)}>Sprawdź teraz</button></span></div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}><strong style={{ color: "#0f4c81", fontSize: "1.05rem" }}>{feed.name}</strong><span style={{ background: feed.auto_import ? "#dcfce7" : "#f1f5f9", color: feed.auto_import ? "#166534" : "#475569", borderRadius: 999, padding: "3px 9px", fontSize: ".78rem" }}>{feed.auto_import ? "auto import" : "ręcznie"}</span>{feed.type === "youtube_channel" && feed.auto_detect_countries && <span style={{ color: "#166534" }}>auto państwa</span>}{feed.type === "youtube_channel" && (feed.auto_analysis?.length ?? 0) > 0 && <span style={{ color: "#166534" }}>auto analiza: {feed.auto_analysis!.join(", ")}</span>}{feed.disabled && <span style={{ color: "#b45309" }}>wyłączony</span>}<span style={{ marginLeft: "auto", display: "flex", gap: 8 }}><button className="button" type="button" onClick={() => startEdit(feed)}>Edytuj</button><button type="button" onClick={() => void check(feed.id)}>Sprawdź teraz</button></span></div>
         <div style={{ color: "#64748b", fontSize: ".85rem", marginTop: 8 }}>{feed.url || feed.channel_id || "brak adresu"} · próg: {feed.auto_import_after ? new Date(feed.auto_import_after).toLocaleString("pl-PL") : "brak"}</div>
         {feed.author_name && <div style={{ color: "#475569", fontSize: ".85rem", marginTop: 6 }}>Autor / kanał: {feed.author_name}</div>}
         {!!feed.default_topic_group_ids?.length && <div style={{ color: "#475569", fontSize: ".85rem", marginTop: 6 }}>Tematy domyślne: {contentGroups.filter(group => feed.default_topic_group_ids.includes(group.id)).map(group => group.name).join(", ")}</div>}

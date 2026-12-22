@@ -524,6 +524,7 @@ def _feed_row(name, **extra):
         "type": "rss", "url": "https://example.com/feed", "language": "pl", "tags": [],
         "default_topic_group_ids": [], "field_mapping": {}, "skip_url_patterns": [], "skip_title_patterns": [],
         "default_state": "URL_ADDED", "auto_import": False, "auto_detect_countries": False, "disabled": False,
+        "auto_analysis": [],
     }
     values.update(extra)
     return FeedSource(name=name, **values)
@@ -777,13 +778,13 @@ class TestWebsiteSave:
 
                 resp = client.post("/website_save", data={
                     "url": "https://new.example.com",
-                    "id": "999",
                     "processing_status": "URL_ADDED",
                     "document_type": "link",
                     "title": "New Link",
                 }, headers=API_HEADERS)
 
         assert resp.status_code == 200
+        assert resp.get_json()["id"] == 100
         mock_service.save_document.assert_called_once()
 
     def test_error_handling(self, client):

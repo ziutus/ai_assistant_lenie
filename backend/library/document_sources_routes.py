@@ -22,6 +22,38 @@ logger = logging.getLogger(__name__)
 bp = Blueprint("document_sources", __name__)
 
 
+@bp.route("/document/<int:doc_id>/information_sources/attribution", methods=["POST"])
+def document_information_sources_attribution(doc_id: int):
+    """Recompute how the text attributes each source (anonymous / official / leaked / unspecified).
+
+    Body ``{model?}``: without it only the rules run (no LLM, free); with it the sentences the rules could not
+    decide are asked in one call per source. A value a reviewer set is kept.
+    """
+    from library.db.models import Document
+    from library.document_analysis_service import _extract_text
+    from library.information_provenance import apply_source_attribution
+
+    session = get_scoped_session()
+    data = request.get_json(silent=True) or {}
+    model = data.get("model") if isinstance(data, dict) else None
+    if model is not None and not isinstance(model, str):
+        return jsonify({"status": "error", "message": "model ma być tekstem"}), 400
+    doc = session.get(Document, doc_id)
+    if doc is None:
+        return jsonify({"status": "error", "message": "Nie znaleziono dokumentu"}), 404
+    text, _ = _extract_text(doc, prefer_md=True)
+    if not text:
+        return jsonify({"status": "error", "message": "Dokument nie ma tekstu"}), 400
+    try:
+        result = apply_source_attribution(session, doc, text, model or None)
+        session.commit()
+    except Exception:
+        session.rollback()
+        logger.exception("source attribution of document %s failed", doc_id)
+        return jsonify({"status": "error", "message": "Nie udało się ocenić źródeł"}), 500
+    return jsonify({"status": "success", **result}), 200
+
+
 @bp.route("/document/<int:doc_id>/information_sources/<int:link_id>", methods=["PATCH"])
 def document_information_source_update(doc_id: int, link_id: int):
     session = get_scoped_session()

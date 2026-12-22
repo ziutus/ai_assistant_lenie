@@ -20,8 +20,10 @@ which countries does it concern. A stored proposal, when one exists, is only a h
 
 Use `LENIE_API_KEY` from the agent environment with the `x-api-key` header.
 Base URL: `http://192.168.200.7:5055`. Never print keys or write them into files.
-If the key is missing, ask the user to configure it and stop. If the NAS is unreachable, report that and stop;
-retry at most once. Use REST only, never SQL. Send JSON bodies as UTF-8 bytes (Polish letters).
+If the key is missing, ask the user to configure it and stop. If a NAS API `GET` fails to connect
+from the Windows Codex sandbox, follow the retry rule under “Dostęp do NAS i wdrożenia” in `AGENTS.md`.
+Retry at most once and report the specific failure if the request still fails.
+Use REST only, never SQL. Send JSON bodies as UTF-8 bytes (Polish letters).
 
 ```powershell
 $headers = @{ 'x-api-key' = $env:LENIE_API_KEY }
@@ -100,7 +102,10 @@ For every entry worth adding:
 
 1. **Title.** A standalone, correctly spelled title that names the occurrence and, when the name alone would be
    ambiguous or recurring, the year or place: "Wybory parlamentarne w Niemczech 2028", "Wstrzymanie dostaw
-   Nord Stream 1 (sierpień 2022)".
+   Nord Stream 1 (sierpień 2022)". A title is a NAME, not a sentence: never paste the quote or the description
+   into it ("W 2022 roku Sara Duterte i Ferdinand Marcos Junior startowali pod wspólnym szyldem w wyborach." is
+   wrong; "Wybory prezydenckie na Filipinach 2022" is right). Over about 90 characters or ending with a full stop
+   means it is still a sentence - rewrite it; the sentence belongs in `description`.
 2. **Kind.** `GET /geo_event_kinds` and pick one `code`. Never invent a code; `other` only when nothing fits.
 3. **Duplicate check.** `GET /world_events/candidates?name=<title>` (exact alias first, then similar names), then
    `GET /world_events?q=<main keyword>` and compare dates. Decide per entry:
@@ -109,12 +114,25 @@ For every entry worth adding:
    - **same name, different occurrence** (a recurring election, another round of sanctions) -> a new event, because
      a name is not an identity;
    - **unsure** -> a question for the user in the plan. Do not guess.
-4. **Countries.** `GET /countries` once (`slug`, `name_pl`). Choose the countries the quote names or the subject
+4. **Countries and persons are required, not optional.** An event with no country and no person cannot be found
+   by country, by person or on the map, and the registry already holds such leftovers. Every event in the plan
+   MUST carry at least one participant (a country, or a person, or an organization) unless it really has none
+   (a global outage, a product launch): then say so in the plan ("brak kraju i osoby: <why>"). Never leave the
+   column silently empty.
+
+   **Countries.** `GET /countries` once (`slug`, `name_pl`). Choose the countries the quote names or the subject
    unambiguously implies (a party such as AfD -> Niemcy; mark these "wywnioskowane"). For each pick a role from
    `GET /geo_event_roles`: `location` for where it happened or where an election is held, `actor` / `target` /
    `affected` for conflicts, sanctions, attacks and outages, `host` / `organizer` / `winner` where the text says
-   so. Do not add a country only because it is the neighbour of the story. Organizations and persons are optional
-   and only by their exact registry name (`type: organization|person`, `ref` = that name); skip when unsure.
+   so. Do not add a country only because it is the neighbour of the story.
+
+   **Persons and organizations.** When the quote or the title names a person (a candidate, a head of state, a
+   speaker, the victim), add them as `type: person` with a role from `GET /geo_event_roles` (`location` is not
+   allowed for a person; use `subject`, `actor`, `target`, `winner`...). Find the person first with
+   `GET /persons?q=<surname>` and use the registry `id` as `ref`; an exact registry name also works. If the person
+   is not in the registry, or two persons match, do not guess: put the question in the plan. The same goes for an
+   organization the event is about (`GET /organizations?q=`). Persons and organizations must be named in the
+   text; do not add one only because you know who was involved.
 5. For an attach, read `GET /geo_events/<id>` and list the participants it lacks. Do not remove or change existing
    ones.
 
@@ -133,7 +151,8 @@ Per approved entry, in order, stopping at the first error and reporting it:
 POST /geo_events
 { "title": "...", "kind": "<code>", "event_date": "YYYY-MM-DD" | "YYYY-MM" | "YYYY" | omitted,
   "description": "<one sentence, Polish; the original date wording for an undated event>",
-  "participants": [ { "type": "country", "ref": "<slug>", "role": "<role>" } ],
+  "participants": [ { "type": "country", "ref": "<slug>", "role": "<role>" },
+                    { "type": "person", "ref": <person id>, "role": "<role>" } ],
   "source": { "document_id": <id>, "quote": "<verbatim quote from the chapter>" } }
 ```
 
@@ -148,19 +167,26 @@ the missing participants with `POST /geo_events/<id>/participants`
 If the NAS backend answers 404/405 for `/sources`, it has not been deployed with that endpoint yet: report it and
 stop instead of re-posting the event (that would risk a duplicate).
 
+**Editions of a series** (a yearly summit, recurring elections): each year is its own event. Look the series up with
+`GET /geo_events?series=1&q=<name>` and add `"parent_id": <series id>` to the new event (or
+`PATCH /geo_events/<id>` with `parent_id` and `expected_version` for an attach that has no parent yet). Propose a new
+series (`"is_series": true`, no date) only with the user's approval.
+
 Never set the status: confirming or rejecting an event is the reader's decision in `/world-events`
 ("Zatwierdź" / "Odrzuć"). Never delete or rewrite existing events or sources.
 
 ## Step 5 - verify and report
 
 Re-read each touched event (`GET /geo_events/<id>`) and check title, kind, date, participants and that the
-document appears among the sources. Report in Polish:
+document appears among the sources. An event that came back with no participants while the plan promised some
+(or without the "brak kraju i osoby" note) is an error: add them with `POST /geo_events/<id>/participants` and
+say so. Report in Polish:
 
-- a table: n -> event `#id` (nowe / dopięte jako źródło), title, kind, countries;
+- a table: n -> event `#id` (nowe / dopięte jako źródło), title, kind, countries, persons;
 - what was dropped and why, what was already in the registry;
 - open questions (unsure duplicates, inferred countries the user may want to drop);
-- the link `http://192.168.200.7:3000/world-events?q=<title>` for review, and a reminder that the events are
-  `proposed` until confirmed.
+- one link per event, `http://192.168.200.7:3000/world-events?id=<id>` (a single-event view; never `?q=<title>`,
+  a title is a fragile address), and a reminder that the events are `proposed` until confirmed.
 
 If the user later wants a title, kind or date changed, use `PATCH /geo_events/<id>` with `expected_version` from
 the last read (a 409 means somebody changed it - re-read and retry).

@@ -25,6 +25,10 @@ Open `facebook.com/groups/<id>/members/` and the popup shows a **Pobierz listę 
 
 See [CLAUDE.md](CLAUDE.md) for detailed technical documentation (features, API communication, data flow, permissions, directory structure).
 
+### Spotify episode transcript (1.0.62)
+
+On `open.spotify.com/episode/…` the popup selects `Movie`, opens the episode's Transcript tab and shows the whole transcript with its chapters for review. It is saved on the NAS as a `movie` document (author = podcast name, release date, chapter list) waiting for manual review. One episode per click; episodes without a transcript cannot be imported.
+
 ## Installation
 
 1. Clone this repository:

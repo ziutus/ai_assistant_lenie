@@ -35,6 +35,7 @@ from library.db.models import (
     Organization,
     Person,
 )
+from library.geo_event_source_anchor import locate_quote
 from library.partial_dates import format_partial_date
 
 # axis -> (label, what -2 and +2 mean). Scores are -2..+2 on every axis.
@@ -367,6 +368,8 @@ def create_event(
     kind: str = "other",
     aliases=(),
     source: dict | None = None,
+    parent_id: int | None = None,
+    is_series: bool = False,
     status: str = "proposed",
     detection_method: str = "manual",
     model: str | None = None,
@@ -424,7 +427,9 @@ def create_event(
         prompt_version=prompt_version,
         dedup_key=key,
         created_by_user_id=user_id,
+        is_series=bool(is_series),
     )
+    _set_parent(session, event, parent_id)
     if status != "proposed":
         event.decided_at = datetime.datetime.now()
         event.decided_by_user_id = user_id
@@ -446,18 +451,61 @@ def create_event(
     return event, True
 
 
+MAX_FAMILY_LEVELS = 3  # series -> edition -> stage
+
+
+def _set_parent(session, event: GeoEvent, parent_id) -> None:
+    """Put an event under a series or a bigger event, or take it out (``None``)."""
+    if parent_id in (None, ""):
+        event.parent = None
+        event.parent_id = None
+        return
+    if isinstance(parent_id, bool) or not isinstance(parent_id, int):
+        raise GeopoliticsError("parent_id must be an integer")
+    if event.is_series:
+        raise GeopoliticsError("A series cannot be part of another event")
+    parent = session.get(GeoEvent, parent_id)
+    if parent is None:
+        raise GeopoliticsError("Parent event not found", 404)
+    if parent.status == "rejected":
+        raise GeopoliticsError("The parent event is rejected")
+    depth, node = 1, parent
+    while node is not None:
+        if node is event:
+            raise GeopoliticsError("An event cannot be part of itself")
+        depth, node = depth + 1, node.parent
+
+    def height(node: GeoEvent) -> int:
+        return max((height(child) for child in node.children), default=-1) + 1
+
+    if depth + (height(event) if event.id is not None else 0) > MAX_FAMILY_LEVELS:
+        raise GeopoliticsError(f"At most {MAX_FAMILY_LEVELS} levels: series, edition, stage")
+    if event.id is None:
+        # Assigning the relationship would pull the new row into the session before create_event's savepoint.
+        event.parent_id = parent.id
+    else:
+        event.parent = parent
+
+
 def update_event(session, event: GeoEvent, *, expected_version: int | None = None, **changes) -> GeoEvent:
-    """Edit descriptive fields: title, description, kind, event_date, event_date_end, is_ongoing.
+    """Edit descriptive fields: title, description, kind, event_date, event_date_end, is_ongoing, and the family
+    (parent_id, is_series).
 
     A stale ``expected_version`` is a conflict (409). The identity key is not recomputed: an edited event is
     still the event the first report created. A new title keeps the old one as an alias.
     """
-    allowed = {"title", "description", "kind", "event_date", "event_date_end", "is_ongoing"}
+    allowed = {"title", "description", "kind", "event_date", "event_date_end", "is_ongoing", "parent_id", "is_series"}
     unknown = set(changes) - allowed
     if unknown:
         raise GeopoliticsError(f"cannot change: {', '.join(sorted(unknown))}")
     if expected_version is not None and event.version != expected_version:
         raise GeopoliticsError("The event changed since you loaded it; reload", 409)
+    if "is_series" in changes:
+        if changes["is_series"] and changes.get("parent_id", event.parent_id) not in (None, ""):
+            raise GeopoliticsError("A series cannot be part of another event")
+        event.is_series = bool(changes["is_series"])
+    if "parent_id" in changes:
+        _set_parent(session, event, changes["parent_id"])
     if "title" in changes:
         title = normalize_text(changes["title"])
         if not title:
@@ -571,6 +619,8 @@ def _add_source(session, event: GeoEvent, source: dict) -> GeoEventSource | None
     for existing in event.sources:
         if existing.document_id == document_id and existing.content_hash == digest:
             return existing
+    document = session.get(Document, document_id)
+    chapter_position, char_offset = locate_quote(document.text, quote)
     row = GeoEventSource(
         event_id=event.id,
         document_id=document_id,
@@ -578,6 +628,8 @@ def _add_source(session, event: GeoEvent, source: dict) -> GeoEventSource | None
         content_hash=digest,
         stance=stance,
         document_event_id=document_event_id,
+        chapter_position=chapter_position,
+        char_offset=char_offset,
     )
     session.add(row)
     session.flush()
@@ -643,6 +695,15 @@ def event_to_dict(event: GeoEvent, *, with_documents: bool = True) -> dict:
         "prompt_version": event.prompt_version,
         "aliases": [{"id": a.id, "alias": a.alias} for a in sorted(event.aliases, key=lambda a: a.id)],
         "participants": _participant_dicts(event),
+        "is_series": event.is_series,
+        "parent_id": event.parent_id,
+        "parent": {"id": event.parent.id, "title": event.parent.title, "is_series": event.parent.is_series}
+        if event.parent else None,
+        "children": [
+            {"id": c.id, "title": c.title, "status": c.status,
+             "event_date": c.event_date.isoformat() if c.event_date else None}
+            for c in sorted(event.children, key=lambda c: (c.event_date or datetime.date.max, c.id))
+        ],
     }
     if with_documents:
         data["sources"] = [
@@ -651,6 +712,8 @@ def event_to_dict(event: GeoEvent, *, with_documents: bool = True) -> dict:
                 "document_id": s.document_id,
                 "quote": s.anchor_quote,
                 "stance": s.stance,
+                "chapter_position": s.chapter_position,
+                "char_offset": s.char_offset,
             }
             for s in event.sources
         ]
@@ -668,14 +731,23 @@ def list_events(
     undated: bool | None = None,
     year_from: str | None = None,
     year_to: str | None = None,
+    parent_id: int | None = None,
+    series: bool | None = None,
+    event_id: int | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[GeoEvent], int]:
     query = select(GeoEvent)
+    if event_id is not None:
+        query = query.where(GeoEvent.id == event_id)
     if status:
         if status not in STATUSES:
             raise GeopoliticsError("invalid status")
         query = query.where(GeoEvent.status == status)
+    if parent_id is not None:
+        query = query.where(GeoEvent.parent_id == parent_id)
+    if series is not None:
+        query = query.where(GeoEvent.is_series.is_(series))
     if kind:
         query = query.where(GeoEvent.kind == validate_kind(kind, session))
     if country_id is not None:

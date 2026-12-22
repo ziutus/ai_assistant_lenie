@@ -5,6 +5,7 @@ from openai import OpenAI
 
 from library.models.ai_response import AiResponse
 from library.api.arklabs.config import get_arklabs_config
+from library.default_models import BIELIK_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,7 @@ def _reset_stateful_session() -> None:
     _stateful_session = None
 
 
-def arklabs_get_completion(prompt: str, model: str = "speakleash/Bielik-11B-v3.0-Instruct",
+def arklabs_get_completion(prompt: str, model: str = f"speakleash/{BIELIK_MODEL}",
                            max_tokens: int = 1000, temperature: float = 0.1,
                            system_prompt: str = None,
                            stateful: bool = False) -> AiResponse:

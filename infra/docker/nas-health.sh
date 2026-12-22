@@ -9,6 +9,8 @@
 #   - slady OOM-killera / panic / hung task w dmesg biezacego bootu
 #   - snapshot hosta (busybox top): CPU idle%, procesy wg zajetosci pamieci
 #   - stan kontenerow lenie: status, health, RestartCount, OOMKilled
+#   - logi awarii firmware (BERT_*.crashlog), segfaulty, bledy I/O i EXT4
+#   - kolejka jobow (wiszace, czekajace, z bledem) i odroczenia workerow
 #   - docker stats (CPU / RAM per kontener)
 #
 # Kod wyjscia: 0 = OK, 1 = ostrzezenia, 2 = stan krytyczny / NAS nieosiagalny
@@ -18,12 +20,19 @@
 #   ./nas-health.sh --no-ssh     # tylko sondy sieciowe (gdy brak klucza SSH)
 #   ./nas-health.sh --logs       # dodatkowo ostatnie linie logu backendu
 #   ./nas-health.sh --json       # zwiezle podsumowanie w JSON na koncu
+#   ./nas-health.sh --watch=900  # powtarzaj co 900 s; jedna linia na przebieg
+#   ./nas-health.sh --watch=900 --log-file=nas-health.log   # + dopisuj do pliku
 #
 # Zmienne srodowiskowe:
 #   NAS_HOST (domyslnie 192.168.200.7), NAS_USER (admin)
+#   NAS_KNOWN_BAD_INODES - znane uszkodzone inode'y, pomijane w bledach EXT4
+#   NAS_SWAP_IGNORE_MEM_MB - wolny RAM, powyzej ktorego swap nie blokuje jobow
 #   LENIE_API_KEY - jesli ustawiony, dochodzi keyed test /whoami (backend + DB)
 # ============================================================================
 set -uo pipefail
+
+# Bash odpalony z PowerShella moze nie miec /usr/bin w PATH i wtedy `sort` to Windowsowy sort.exe
+[ -x /usr/bin/sort ] && PATH="/usr/bin:$PATH"
 
 # --- Konfiguracja (spojna z nas-deploy.sh) ---
 NAS_HOST="${NAS_HOST:-192.168.200.7}"
@@ -45,22 +54,58 @@ MEM_CRIT_PCT=95
 SWAP_WARN_MB=256
 DISK_WARN_PCT=85
 DISK_CRIT_PCT=95
+SWAP_IGNORE_MEM_MB="${NAS_SWAP_IGNORE_MEM_MB:-3072}"   # WORKER_SWAP_IGNORE_MEM_AVAILABLE_BYTES w Vault
+KNOWN_BAD_INODES="${NAS_KNOWN_BAD_INODES:-8717332 8717339 8717340}"
+BERT_RECENT_DAYS=3
+JOB_RUNNING_MAX_MIN=60
+JOB_QUEUED_MAX_MIN=15
+WORKERS="lenie-worker lenie-document-worker"
 
 # --- Flagi ---
 DO_SSH=true
 DO_LOGS=false
 DO_JSON=false
+WATCH_S=0
+LOG_FILE=""
+PASS_ARGS=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --no-ssh)  DO_SSH=false; shift ;;
+        --no-ssh)  DO_SSH=false; PASS_ARGS+=("$1"); shift ;;
         --logs)    DO_LOGS=true; shift ;;
         --json)    DO_JSON=true; shift ;;
+        --watch)   WATCH_S=900; shift ;;
+        --watch=*) WATCH_S="${1#*=}"; shift ;;
+        --log-file=*) LOG_FILE="${1#*=}"; shift ;;
         --help|-h)
             awk '/^#!/{next} /^#/{sub(/^# ?/,"");print;next} {exit}' "$0"
             exit 0 ;;
         *) echo "Nieznany argument: $1 (uzyj --help)" >&2; exit 64 ;;
     esac
 done
+
+# --- Tryb ciagly: kazdy przebieg to zwykle uruchomienie tego skryptu ---
+if [ "$WATCH_S" != 0 ]; then
+    if ! [[ "$WATCH_S" =~ ^[0-9]+$ ]] || [ "$WATCH_S" -lt 60 ]; then
+        echo "--watch wymaga liczby sekund >= 60" >&2; exit 64
+    fi
+    PREV_UP=0
+    echo "Monitoring ${NAS_HOST} co ${WATCH_S} s (Ctrl+C konczy)"
+    while true; do
+        OUT=$(NO_COLOR=1 "$BASH" "$0" --json ${PASS_ARGS[@]+"${PASS_ARGS[@]}"} 2>&1); RC=$?
+        case "$RC" in 0) STATE=OK ;; 1) STATE=WARN ;; *) STATE=CRIT ;; esac
+        UP=$(grep -oE '"uptime_s":[0-9]+' <<<"$OUT" | cut -d: -f2)
+        LINE="$(date '+%Y-%m-%d %H:%M:%S') ${STATE} uptime_s=${UP:-?}"
+        if [ -n "${UP:-}" ] && [ "${UP:-0}" -gt 0 ]; then
+            [ "$UP" -lt "$PREV_UP" ] && LINE="${LINE} RESTART-NAS-OD-POPRZEDNIEGO-PRZEBIEGU"
+            PREV_UP="$UP"
+        fi
+        NOTES_OUT=$(grep -E '^    - (WARN|CRIT):' <<<"$OUT")
+        [ -n "$NOTES_OUT" ] && LINE="${LINE}"$'\n'"${NOTES_OUT}"
+        echo "$LINE"
+        [ -n "$LOG_FILE" ] && echo "$LINE" >>"$LOG_FILE"
+        sleep "$WATCH_S"
+    done
+fi
 
 # --- Kolory (wylaczone gdy stdout nie jest terminalem albo NO_COLOR) ---
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -207,6 +252,9 @@ else
         done
         echo "===TOP===";       top -bn1 2>/dev/null | head -18
         echo "===HOSTHEALTH==="; cat '"${NAS_DATA_ROOT}"'/lenie-host-health/host-health.json 2>/dev/null
+        echo "===BERTNEW==="; find /mnt/HDA_ROOT/.logs -maxdepth 1 -name "BERT_*.crashlog" -mtime -'"${BERT_RECENT_DAYS}"' 2>/dev/null
+        echo "===BERTLAST==="; ls -t /mnt/HDA_ROOT/.logs/BERT_*.crashlog 2>/dev/null | head -1
+        echo "===FAULTS==="; dmesg 2>/dev/null | grep -E "segfault|I/O error|EXT4-fs error"
     ' 2>/dev/null)
 
     sect() { awk -v s="===$1===" 'f && /^===[A-Z_]+===$/{exit} $0==s{f=1;next} f' <<<"$OS"; }
@@ -255,7 +303,8 @@ else
     fi
     if [ -n "${ST:-}" ] && [ "${ST:-0}" -gt 0 ]; then
         SWAP_USED_MB=$(( (ST - ${SF:-$ST}) / 1024 ))
-        if [ "$SWAP_USED_MB" -ge "$SWAP_WARN_MB" ]; then
+        # QNAP trzyma strony w swapie takze przy wolnym RAM - ostrzegamy dopiero przy obu naraz
+        if [ "$SWAP_USED_MB" -ge "$SWAP_WARN_MB" ] && [ "$(( ${MA:-0} / 1024 ))" -lt "$SWAP_IGNORE_MEM_MB" ]; then
             warn "swap w uzyciu: ${SWAP_USED_MB} MB - system pod presja pamieciowa (typowe tuz przed zwisem)"
         else
             ok "swap w uzyciu: ${SWAP_USED_MB} MB"
@@ -321,6 +370,22 @@ else
         info "(bufor jadra czysci sie przy restarcie - zdarzenia sprzed reboota tylko w QTS > System Logs)"
     fi
 
+    # --- Sprzet: logi BERT (nieczyste starty), segfaulty, bledy I/O i EXT4 ---
+    BERT_NEW=$(sect BERTNEW); BERT_LAST=$(sect BERTLAST)
+    if [ -n "$BERT_NEW" ]; then
+        crit "nowe logi awarii BERT z ostatnich ${BERT_RECENT_DAYS} dni: $(tr '\n' ' ' <<<"$BERT_NEW")"
+    else
+        ok "BERT: brak nowych logow awarii${BERT_LAST:+ (ostatni: ${BERT_LAST##*/})}"
+    fi
+    KNOWN_RE="inode #(${KNOWN_BAD_INODES// /|}):"
+    FAULTS=$(sect FAULTS | grep -vE "$KNOWN_RE")
+    if [ -n "$FAULTS" ]; then
+        crit "dmesg: segfaulty / bledy I/O / EXT4 (ostatnie 5 z $(grep -c . <<<"$FAULTS")):"
+        tail -5 <<<"$FAULTS" | sed 's/^/      /'
+    else
+        ok "dmesg: brak segfaultow, bledow I/O i nowych bledow EXT4"
+    fi
+
     # --- Snapshot admission-gate'u (host-health.json, zbierany co minute cronem) ---
     HH=$(sect HOSTHEALTH)
     if [ -z "$HH" ]; then
@@ -350,8 +415,9 @@ else
             [ "$HH_MEM_MB" -lt 2048 ] && warn "mem_available ${HH_MEM_MB} MB (<2048) - admission gate blokuje claim (memory_low)" \
                                       || info "mem_available ${HH_MEM_MB} MB"
         fi
-        [ -n "${HH_SWAP:-}" ] && [ "$(( HH_SWAP / 1048576 ))" -gt 256 ] && \
-            warn "swap ${HH_SWAP} B wg snapshotu (>256 MB) - admission gate blokuje claim (swap_high)"
+        [ -n "${HH_SWAP:-}" ] && [ "$(( HH_SWAP / 1048576 ))" -gt 256 ] && [ -n "${HH_MEM:-}" ] && \
+            [ "$(( HH_MEM / 1048576 ))" -lt "$SWAP_IGNORE_MEM_MB" ] && \
+            warn "swap ${HH_SWAP} B (>256 MB) przy mem_available <${SWAP_IGNORE_MEM_MB} MB - admission gate blokuje claim (swap_high)"
         [ -n "${HH_TEMPS:-}" ] && { [ "$HH_TEMPS" -gt 55 ] && warn "temp. dysku ${HH_TEMPS}C (>55)" || ok "temp. dysku max ${HH_TEMPS}C"; }
     fi
 
@@ -421,6 +487,67 @@ else
     fi
 fi
 
+# ---------------------------------------------------------------------------
+hdr "Joby i workery"
+# ---------------------------------------------------------------------------
+JOB_SQL="select case when status='running' and started_at < now() - interval '${JOB_RUNNING_MAX_MIN} minutes' then 'stuck'
+ when status='queued' and available_at < now() - interval '${JOB_QUEUED_MAX_MIN} minutes' then 'waiting'
+ when status in ('failed','needs_intervention') and created_at > now() - interval '24 hours' then 'failed' end as kind,
+ type, count(*) from jobs group by 1,2 order by 1,2"
+# SQL idzie przez stdin, zeby nie cytowac go drugi raz w powloce na NAS
+if JOB_ROWS=$(nas_ssh "D='${NAS_DOCKER}'; [ -x \"\$D\" ] || D=docker; \$D exec -i lenie-ai-db psql -U postgres -d lenie-ai -v ON_ERROR_STOP=1 -tA" <<<"$JOB_SQL" 2>/dev/null); then
+    BAD_JOBS=0
+    while IFS='|' read -r kind jtype jcount; do
+        case "$kind" in
+            stuck)   BAD_JOBS=1; crit "job ${jtype}: ${jcount} w stanie running dluzej niz ${JOB_RUNNING_MAX_MIN} min - worker zawieszony?" ;;
+            waiting) BAD_JOBS=1; warn "job ${jtype}: ${jcount} czeka w kolejce dluzej niz ${JOB_QUEUED_MAX_MIN} min" ;;
+            failed)  BAD_JOBS=1; warn "job ${jtype}: ${jcount} z bledem w ostatnich 24 h" ;;
+        esac
+    done <<<"$JOB_ROWS"
+    [ "$BAD_JOBS" = 0 ] && ok "kolejka jobow: nic nie wisi, nie czeka za dlugo i nie ma bledow"
+else
+    warn "Nie udalo sie odczytac tabeli jobs"
+fi
+
+# Plik logu zamiast `docker logs`: po twardym restarcie NAS log ma bloki NUL i `docker logs` pada.
+SINCE=$(date -u -d '1 hour ago' '+%Y-%m-%dT%H:%M:%S')
+for w in $WORKERS; do
+    if ! LOG_TAIL=$(nas_ssh "D='${NAS_DOCKER}'; [ -x \"\$D\" ] || D=docker; f=\$(\$D inspect --format '{{.LogPath}}' ${w}) && [ -r \"\$f\" ] && tail -c 400000 \"\$f\" | tr -d '\\000'" 2>/dev/null); then
+        warn "${w}: nie udalo sie odczytac logu"
+        continue
+    fi
+    DEFERRED=$(awk -v since="$SINCE" 'index($0,"claim deferred") && match($0,/"time":"[^"]+/) && substr($0,RSTART+8,19) >= since' <<<"$LOG_TAIL" \
+        | grep -oE 'reason=[a-z_0-9]+' | sort | uniq -c | awk '{printf "%s x%s ", $2, $1}')
+    DEFER_COUNT=$(grep -oE 'x[0-9]+' <<<"$DEFERRED" | tr -d x | awk '{s+=$1} END{print s+0}')
+    if [ "$DEFER_COUNT" -ge 30 ]; then
+        warn "${w}: odracza joby przez wiekszosc ostatniej godziny (${DEFERRED% })"
+    elif [ "$DEFER_COUNT" -gt 0 ]; then
+        info "${w}: chwilowe odroczenia w ostatniej godzinie (${DEFERRED% })"
+    else
+        ok "${w}: brak odroczen w ostatniej godzinie"
+    fi
+done
+
+# Query the configured PostgreSQL database through the backend container; never fetch provider catalogs here.
+hdr "Modele LLM"
+MODEL_WARNINGS=$(nas_ssh "D='${NAS_DOCKER}'; [ -x \"\$D\" ] || D=docker; \$D exec lenie-ai-server /app/.venv/bin/python -c '
+from library.db.engine import get_session
+from library.llm_catalog_monitor import alerts
+with get_session() as session:
+    for alert in alerts(session):
+        if alert[\"kind\"] in (\"retiring\", \"missing\"):
+            print(alert[\"kind\"], alert[\"provider\"], alert[\"model_id\"], alert.get(\"deprecation_date\", \"\"))
+'" 2>/dev/null)
+if [ "$?" -ne 0 ]; then
+    warn "Nie udało się sprawdzić modeli LLM w bazie"
+elif [ -n "$MODEL_WARNINGS" ]; then
+    while IFS= read -r model_warning; do
+        warn "Model LLM wymaga uwagi: ${model_warning}"
+    done <<<"$MODEL_WARNINGS"
+else
+    ok "Brak wycofywanych lub brakujących modeli LLM"
+fi
+
 # --- Logi backendu (opcjonalnie) ---
 if [ "$DO_LOGS" = true ] && nas_ssh 'echo ok' >/dev/null 2>&1; then
     hdr "Ostatnie logi backendu"
@@ -452,7 +579,7 @@ fi
 
 if [ "$DO_JSON" = true ]; then
     echo
-    echo "{\"reachable\":true,\"backend_version\":\"${BACKEND_VER:-}\",\"warn\":${WARN_COUNT},\"crit\":${CRIT_COUNT},\"rc\":${RC}}"
+    echo "{\"reachable\":true,\"uptime_s\":${UP_S:-0},\"backend_version\":\"${BACKEND_VER:-}\",\"warn\":${WARN_COUNT},\"crit\":${CRIT_COUNT},\"rc\":${RC}}"
 fi
 
 exit "$RC"

@@ -1,5 +1,6 @@
 import React from "react";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
+import { isTranscriptType } from "../../utils/transcriptTypes";
 
 interface FormButtonsProps {
   message: string;
@@ -8,10 +9,13 @@ interface FormButtonsProps {
   formik: any;
   isError: boolean;
   isLoading: boolean;
-  // `destination` is only used for YouTube documents: "ner" or "chunks".
-  handleSaveWebsiteNext: (values: any, destination?: "ner" | "chunks") => void;
+  // `destination` is only used for YouTube documents: "chapters" (next stage of the flow), "ner" or "chunks".
+  handleSaveWebsiteNext: (values: any, destination?: "ner" | "chunks" | "chapters") => void;
   handleSaveWebsiteToCorrect: (values: any) => void;
   handleDeleteDocumentNext?: (values: any) => void;
+  saveOnly?: boolean;
+  afterSaveButton?: React.ReactNode;
+  saveLabel?: string;
 }
 
 const FormButtons = ({
@@ -22,7 +26,10 @@ const FormButtons = ({
   isLoading,
   handleSaveWebsiteNext,
   handleSaveWebsiteToCorrect,
-  handleDeleteDocumentNext
+  handleDeleteDocumentNext,
+  saveOnly = false,
+  afterSaveButton,
+  saveLabel = "Zapisz",
 
 }: FormButtonsProps) => {
   return (
@@ -34,34 +41,23 @@ const FormButtons = ({
         className={"button"}
         onClick={() => handleSaveWebsiteToCorrect(formik.values)}
       >
-        Zapisz
+        {saveLabel}
       </button>
-      <button
+      {afterSaveButton}
+      {!saveOnly && <button
         type="button"
-        disabled={isLoading || (formik.values.document_type === "youtube" && !String(formik.values.text || "").trim())}
+        disabled={isLoading || (isTranscriptType(formik.values.document_type) && !String(formik.values.text || "").trim())}
         style={{ marginRight: "15px" }}
         className={"button"}
-        onClick={() => handleSaveWebsiteNext(formik.values, "ner")}
+        onClick={() => handleSaveWebsiteNext(formik.values, isTranscriptType(formik.values.document_type) ? "chapters" : "ner")}
       >
         {formik.values.document_type === "webpage"
           ? "Zatwierdź Markdown i przejdź do chunków"
-          : formik.values.document_type === "youtube"
-            ? "Zapisz i przejdź do przeglądu NER"
+          : isTranscriptType(formik.values.document_type)
+            ? "Zapisz i przejdź dalej: poprawienie rozdziałów →"
             : "Zapisz jako gotowy i przejdź dalej"}
-      </button>
-      {formik.values.document_type === "youtube" && (
-        <button
-          type="button"
-          disabled={isLoading || !String(formik.values.text || "").trim()}
-          style={{ marginRight: "15px" }}
-          className={"button"}
-          title="Zapisuje tak samo, ale pomija przegląd NER per rozdział"
-          onClick={() => handleSaveWebsiteNext(formik.values, "chunks")}
-        >
-          Przejdź prosto do chunków
-        </button>
-      )}
-      <button
+      </button>}
+      {!saveOnly && handleDeleteDocumentNext && <button
         type="button"
         disabled={isLoading}
         style={{ marginRight: "15px" }}
@@ -69,7 +65,7 @@ const FormButtons = ({
         onClick={() => handleDeleteDocumentNext?.(formik.values)}
       >
         Usuń
-      </button>
+      </button>}
 
       {isLoading && (
         <div className="loader" style={{ marginTop: "10px" }}></div>

@@ -60,10 +60,8 @@ def auto_detect_document_countries(session, doc, text: str, trigger: str = "enti
 
 
 
-def detect_channel_countries(session, doc) -> None:
-    """Detect for an opted-in channel; caller owns commit/rollback after saving captions."""
-    if countries_from_tags(doc.tags):
-        return
+def channel_feeds(session, doc) -> list[FeedSource]:
+    """Feeds the document came from: by its feed item, else a YouTube channel matching the byline."""
     feeds = session.scalars(
         select(FeedSource).join(FeedItem, FeedItem.feed_source_id == FeedSource.id)
         .where(FeedItem.document_id == doc.id)
@@ -74,6 +72,14 @@ def detect_channel_countries(session, doc) -> None:
             or_(func.lower(FeedSource.author_name) == doc.byline.lower(),
                 func.lower(FeedSource.name) == doc.byline.lower()),
         )).all()
+    return feeds
+
+
+def detect_channel_countries(session, doc) -> None:
+    """Detect for an opted-in channel; caller owns commit/rollback after saving captions."""
+    if countries_from_tags(doc.tags):
+        return
+    feeds = channel_feeds(session, doc)
     if not any(feed.auto_detect_countries for feed in feeds):
         return
     from library.entity_text import document_ner_text
@@ -93,12 +99,23 @@ def countries_from_tags(tags: str | None) -> list[dict[str, str]]:
     return [{"slug": slug, "name_pl": slug_to_name(slug) or slug} for slug in slugs]
 
 
-def detect_document_countries(session, doc_id: int) -> dict:
-    """Detect and merge countries without replacing any existing document tags."""
+DETECTION_TRIGGERS = ("detect_button", "combined_analysis")
+
+
+def detect_document_countries(session, doc_id: int, trigger: str = "detect_button") -> dict:
+    """Detect and merge countries without replacing any existing document tags.
+
+    Reads the text NER reads (`document_ner_text`): advertisement, noise and source chapters of a transcript
+    and a webpage's author block never produce a country tag.
+    """
+    from library.entity_text import document_ner_text
+
+    if trigger not in DETECTION_TRIGGERS:
+        raise ValueError(f"Unknown trigger: {trigger}")
     doc = Document.get_by_id(session, doc_id)
     if doc is None:
         raise LookupError("Document not found")
-    text = doc.text_md or doc.text or ""
+    text = document_ner_text(doc)
     if not text.strip():
         raise ValueError("Document has no text content")
 
@@ -122,7 +139,7 @@ def detect_document_countries(session, doc_id: int) -> dict:
     countries = countries_from_tags(doc.tags)
     from library.country_detection_audit import record_detection
 
-    detection_id = record_detection(session, doc_id, audit, trigger="detect_button", text_source="document",
+    detection_id = record_detection(session, doc_id, audit, trigger=trigger, text_source="document",
                                     tags_before=tags_before, tags_added=added)
     session.commit()
     return {"countries": countries, "added": added, "detection_id": detection_id}

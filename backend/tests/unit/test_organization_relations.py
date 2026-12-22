@@ -22,7 +22,7 @@ def session():
         connection.execute(text("PRAGMA foreign_keys=ON"))
         connection.execute(text("CREATE TABLE persons (id INTEGER PRIMARY KEY)"))
         connection.execute(text("""CREATE TABLE organizations (
-            id INTEGER PRIMARY KEY, uuid TEXT, canonical_name TEXT, organization_type TEXT,
+            founded_on TEXT, dissolved_on TEXT, id INTEGER PRIMARY KEY, uuid TEXT, canonical_name TEXT, organization_type TEXT,
             description TEXT, headquarters_address TEXT, latitude NUMERIC, longitude NUMERIC,
             website TEXT, wikipedia_url TEXT, links JSON, obsidian_note_path TEXT,
             primary_note_document_id INTEGER, created_at DATETIME, updated_at DATETIME)"""))
@@ -178,7 +178,8 @@ def test_migration_upgrade_and_downgrade_in_memory_only():
 
     script = ScriptDirectory("alembic")
     revision = script.get_revision("d91f7a6b203e")
-    assert script.get_heads() == ["e6a3d920bf75"]
+    head = script.get_current_head()
+    assert revision.revision in {item.revision for item in script.iterate_revisions(head, "base")}
     assert script.get_revision("e4b8c2a79061").down_revision == revision.revision
     assert revision.down_revision == "c82e6f904ab1"
     engine = create_engine("sqlite://")

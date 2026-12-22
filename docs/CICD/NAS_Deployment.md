@@ -324,27 +324,32 @@ $DOCKER exec lenie-registry du -sh /var/lib/registry
 
 ### Automated Deploy Script
 
-`infra/docker/nas-deploy.ps1` (PowerShell, native Windows — no WSL) is the primary deploy path. It builds images, pushes to the private registry, and deploys via `docker compose` using the Windows OpenSSH client directly:
+`infra/docker/nas-deploy.sh` holds ALL deploy logic (NAS preflight, parallel-deploy lock, agent registry, build, push to the private registry, migrations, `docker compose up`). `infra/docker/nas-deploy.ps1` is a thin PowerShell wrapper over it: it finds **Git Bash** (never the WSL launcher in `System32`, which fails with `execvpe(/bin/bash) failed` when no WSL distro is installed), turns the parameters into `--flags` and returns the exit code, so both versions always have the same functions (rule in `AGENTS.md`; shared helper `nas-common.ps1`). Requires Git for Windows.
 
 ```powershell
-# Deploy all core services (build → push → compose up)
-.\infra\docker\nas-deploy.ps1
+# Deploy core services (build -> push -> compose up); always say why
+.\infra\docker\nas-deploy.ps1 -Reason "what and why"
 
-# Deploy specific service(s)
-.\infra\docker\nas-deploy.ps1 -Service frontend
-.\infra\docker\nas-deploy.ps1 -Service backend,app2
+# Deploy specific service(s); `backend` also brings worker and cloud-bridge (same image)
+.\infra\docker\nas-deploy.ps1 -Service frontend -Reason "..."
+.\infra\docker\nas-deploy.ps1 -Service backend,app2 -Reason "..."
 
 # Push existing image without rebuilding
-.\infra\docker\nas-deploy.ps1 -Service backend -SkipBuild
+.\infra\docker\nas-deploy.ps1 -Service backend -SkipBuild -Reason "..."
 
-# Only run compose up on NAS (no build/push)
+# Only run compose up on NAS (no build/push) / copy compose.nas.yaml first
 .\infra\docker\nas-deploy.ps1 -ComposeOnly
-
-# Copy compose.nas.yaml to NAS and deploy
 .\infra\docker\nas-deploy.ps1 -SyncCompose
+
+# Agent registry: who deployed what, mark your own change as tested
+.\infra\docker\nas-deploy.ps1 -ListDeploys
+.\infra\docker\nas-deploy.ps1 -MarkDone            # or -MarkDone -MarkDoneName NAME
+
+# Other flags: -PreflightOnly -SkipPreflight -ForceUnlock -AckOverwrite -NoImplied
+# Any other nas-deploy.sh flag is passed through unchanged, e.g. --help
 ```
 
-`infra/docker/nas-deploy.sh` is the older bash equivalent (same steps, same flags in `--flag` form) — kept for Mac/Linux use, not required on Windows anymore.
+The same with bash (Mac/Linux, Git Bash): `bash ./infra/docker/nas-deploy.sh backend --reason "..."`.
 
 > **Note:** `minio` is not included in the default `all` target — it must be deployed explicitly. MinIO uses the pinned NAS registry mirror described above; publish that mirror before deployment. The deploy script does not build or publish MinIO itself.
 

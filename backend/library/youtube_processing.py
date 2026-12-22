@@ -155,7 +155,8 @@ def process_youtube_url(
     # Fetch metadata if URL_ADDED and yt-dlp could extract it
     if web_document.processing_status == StalkerDocumentStatus.URL_ADDED.name and youtube_file.metadata_available:
         logger.info("Updating document metadata from YouTube")
-        web_document.title = youtube_file.title
+        if not (web_document.title or "").strip():
+            web_document.title = youtube_file.title
         # A feed may provide an explicit, user-reviewed channel → creator
         # mapping.  Keep it instead of replacing it with provider metadata.
         if not (web_document.byline or "").strip():
@@ -184,6 +185,9 @@ def process_youtube_url(
             web_document.byline = channel
             session.commit()
 
+    from library.source_channels import apply_channel_paywall
+
+    apply_channel_paywall(session, web_document)
     logger.info(f"Video ID: {youtube_file.video_id}")
 
     # Set status to NEED_TRANSCRIPTION
@@ -323,6 +327,13 @@ def process_youtube_url(
             except Exception:
                 session.rollback()
                 logger.exception("Channel country detection failed; saved captions are preserved")
+            try:
+                from library.channel_auto_analysis import enqueue_channel_auto_analysis
+
+                enqueue_channel_auto_analysis(session, web_document)
+            except Exception:
+                session.rollback()
+                logger.exception("Queueing the channel's automatic analysis failed; saved captions are preserved")
 
         logger.info(f"YouTube captions step: {time.time() - t0:.2f}s")
 

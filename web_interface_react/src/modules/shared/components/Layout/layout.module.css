@@ -141,3 +141,12 @@
         pointer-events: auto;
     }
 }
+
+.footer {
+    margin-top: 32px;
+    padding: 12px 0 16px;
+    border-top: 1px solid rgb(226, 232, 240);
+    color: #64748b;
+    font-size: 0.8rem;
+    text-align: center;
+}

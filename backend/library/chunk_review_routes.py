@@ -37,6 +37,7 @@ from datetime import date, datetime
 
 from flask import Blueprint, jsonify, request, abort
 from sqlalchemy import func, or_, select, text as sa_text, update as sa_update
+from sqlalchemy.exc import InvalidRequestError
 
 from library.db.engine import get_scoped_session
 from library.db.models import (
@@ -44,6 +45,7 @@ from library.db.models import (
     DocumentRemovedLine, DocumentTopicSection,
     Document, DocumentEmbedding,
 )
+from library.default_models import DEFAULT_LLM_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -431,6 +433,7 @@ def _chunk_to_dict(
         "topic": c.topic,
         "original_text": None if lite else c.original_text,
         "corrected_text": None if lite else c.corrected_text,
+        "prompt_versions": c.prompt_versions,
         "text_length": len(text),
         "text_preview": text[:TEXT_PREVIEW_CHARS] if lite else None,
         "summary": c.summary,
@@ -528,7 +531,7 @@ def analyze_document_chunks(doc_id: int):
     """Start an async chunk analysis run for an existing document.
 
     Body (JSON, all optional):
-        model        — LLM model name (default: Bielik-11B-v3.0-Instruct)
+        model        — LLM model name (default: library.default_models.DEFAULT_LLM_MODEL)
         chunk_size   — max chars per chunk (default: 5000)
         no_synthesis — skip final synthesis step (default: false)
         mode         — "transcript" (default) or "article"
@@ -543,7 +546,7 @@ def analyze_document_chunks(doc_id: int):
     from library.document_analysis_service import ANALYSIS_MODES
 
     data = request.get_json(silent=True) or {}
-    model = data.get("model", "Bielik-11B-v3.0-Instruct")
+    model = data.get("model", DEFAULT_LLM_MODEL)
     chunk_size = int(data.get("chunk_size", 5000))
     no_synthesis = bool(data.get("no_synthesis", False))
     mode = data.get("mode", "transcript")
@@ -670,7 +673,9 @@ def document_ai_chapters(doc_id: int):
             return jsonify(status="error", message=str(exc)), 400
         count = sum(bool(section.heading) for section in parse_sections(updated))
         stale_runs = _chapter_boundary_run_count(session, doc_id)
+        applied = suggester.applied_prompt_versions(doc.text, body["chapters"], body.get("prompt_version"))
         doc.text = updated
+        doc.set_segmentation_prompt_versions({"chapters": applied} if applied else None)
         doc.chapter_types = ["TEMAT"] * count
         doc.chapter_notes = [""] * count
         session.commit()
@@ -704,7 +709,7 @@ def paragraphize_document_transcript(doc_id: int):
     ``Document.text`` and retains the original H1/H2 chapter headings.
     """
     from library.document_editing import document_has_embeddings
-    from library.transcript_paragraphs import paragraphize_chapter, paragraphize_transcript
+    from library.transcript_paragraphs import apply_paragraphization, paragraphize_chapter, paragraphize_transcript
 
     # Optional {"position": N} limits the work to one "##" chapter (the /ner/:id page).
     body = request.get_json(silent=True) or {}
@@ -744,7 +749,7 @@ def paragraphize_document_transcript(doc_id: int):
                 )
             else:
                 result = paragraphize_chapter(doc.text, position, document_id=doc_id)
-            doc.text = result.text
+            apply_paragraphization(doc, result)
             session.commit()
     except DocumentBusy as busy:
         body, status = busy_response(busy)
@@ -814,7 +819,9 @@ def apply_outline_chapters(doc_id: int):
         return jsonify({"status": "error", "message": str(exc)}), 400
     stale_runs = _chapter_boundary_run_count(session, doc_id)
     if not dry_run:
+        anchor_version = doc.outline_anchors.get("prompt_version")
         doc.text = marked
+        doc.set_segmentation_prompt_versions({"outline": anchor_version} if anchor_version else None)
         session.commit()
     return jsonify({
         "status": "success", "doc_id": doc_id, "dry_run": dry_run,
@@ -1019,14 +1026,23 @@ def _edit_transcript_chapters(doc_id: int, operation, fields: dict[str, type]):
     except ValueError as exc:
         return jsonify({"status": "error", "message": str(exc)}), 400
     stale_runs = 0 if note_edit else _chapter_boundary_run_count(session, doc_id)
+    rename_result = {}
+    if operation_name == "rename_chapter":
+        from library.transcript_chapter_boundaries import chapter_sentences, rename_chapter_list
+
+        old_title = chapter_sentences(doc.text, payload["position"])["title"]
+        doc.chapter_list, list_updated = rename_chapter_list(doc.chapter_list, old_title, payload["title"].strip())
+        rename_result["chapter_list_updated"] = list_updated
     if operation:
         doc.text = updated
-    doc.chapter_types = types
-    doc.chapter_notes = notes
+    if operation_name != "rename_chapter":
+        doc.chapter_types = types
+        doc.chapter_notes = notes
     session.commit()
     return jsonify({
         "status": "success", "doc_id": doc_id, "sections": describe_sections(updated, stored_types=types, stored_notes=notes),
         **({"type_conflict": conflict} if conflict else {}),
+        **rename_result,
         "has_embeddings": False, "has_analysis_runs": bool(stale_runs), "stale_analysis_runs": stale_runs,
     })
 
@@ -1053,6 +1069,13 @@ def split_document_chapter(doc_id: int):
     from library.transcript_chapter_boundaries import split_chapter
 
     return _edit_transcript_chapters(doc_id, split_chapter, {"position": int, "sentence_index": int, "title": str})
+
+
+@bp.route("/document/<int:doc_id>/rename_chapter", methods=["POST"])
+def rename_document_chapter(doc_id: int):
+    from library.transcript_chapter_boundaries import rename_chapter
+
+    return _edit_transcript_chapters(doc_id, rename_chapter, {"position": int, "title": str})
 
 
 @bp.route("/document/<int:doc_id>/merge_chapter", methods=["POST"])
@@ -2300,12 +2323,21 @@ def document_events(doc_id: int):
         "status": "success",
         "doc_id": doc_id,
         "enrichment_run_at": doc.enrichment_run_at.isoformat() if doc.enrichment_run_at else None,
+        "title": doc.title,
+        "published_on": doc.published_on.isoformat() if doc.published_on else None,
         "events": [
-            {**_event_to_dict(row), "sort_year": row.sort_year, "world_events": promoted.get(row.id, [])}
+            {**_event_to_dict(row), "sort_year": row.sort_year, "world_events": promoted.get(row.id, []),
+             "context": _event_context(doc, row)}
             for row in rows
         ],
         "registry_sources": _registry_sources(session, doc, chapter_filter),
     })
+
+
+def _event_context(doc, row) -> str:
+    from library.document_event_review import chapter_of, quote_context
+
+    return quote_context(chapter_of(doc.text or doc.text_md or "", row.chapter_position)[1], row.anchor_quote)
 
 
 def _registry_sources(session, doc, chapter_position: int | None) -> list[dict]:
@@ -2396,6 +2428,9 @@ def _event_to_dict(row) -> dict:
         "anchor_quote": row.anchor_quote,
         "chapter_position": row.chapter_position,
         "ignored": getattr(row, "ignored_at", None) is not None,
+        "review_requested": getattr(row, "review_requested_at", None) is not None,
+        "review_comment": getattr(row, "review_comment", None),
+        "prompt_version": getattr(row, "prompt_version", None),
     }
 
 
@@ -2497,6 +2532,8 @@ def _detect_chapter_stage(doc_id: int, position: int, stage: str):
     Body: optional ``{"model": id}`` from the ``chapter_analysis`` allowlist; without it the household default.
     Replaces the stored result of THAT chapter only, and keeps the previous one when the model's answer was unusable.
     """
+    from openai import APIConnectionError, APITimeoutError
+
     from library import chapter_analysis_model as cam
     from library.chapter_fragments import resolve_chapter_scope
     from library.llm_model_registry import is_selectable
@@ -2536,6 +2573,13 @@ def _detect_chapter_stage(doc_id: int, position: int, stage: str):
         session.rollback()
         logger.info("chapter %s refused for document %s chapter %s", stage, doc_id, position, exc_info=True)
         return jsonify({"status": "error", "message": "Chapter not found or document has no usable text"}), 400
+    except (APIConnectionError, APITimeoutError):
+        session.rollback()
+        logger.exception("chapter %s: LLM provider unreachable for document %s chapter %s", stage, doc_id, position)
+        return jsonify({
+            "status": "error",
+            "message": "LLM provider unreachable (connection error); try again in a moment",
+        }), 502
     except Exception:
         session.rollback()
         logger.exception("chapter %s failed for document %s chapter %s", stage, doc_id, position)
@@ -2564,6 +2608,41 @@ def document_chapter_detect_tone(doc_id: int, position: int):
 def document_chapter_detect_time_period(doc_id: int, position: int):
     """Classify the historical period(s) ONE chapter is about (the whole chapter, in fragments)."""
     return _detect_chapter_stage(doc_id, position, "time_periods")
+
+
+@bp.route("/document/<int:doc_id>/chapter/<int:position>/analyse_all", methods=["POST"])
+def document_chapter_analyse_all(doc_id: int, position: int):
+    """Run all five document analyses for one NER editor chapter."""
+    from flask import g
+
+    from library.chapter_analysis_model import default_model
+    from library.combined_chapter_analysis import analyse_chapter
+    from library.document_busy import DocumentBusy, busy_response, claim_document
+
+    session = get_scoped_session()
+    doc = session.get(Document, doc_id)
+    if doc is None:
+        abort(404, f"Document {doc_id} not found")
+    try:
+        with claim_document(doc_id, "analiza dokumentu"):
+            model = default_model(session)
+            if model is None:
+                return jsonify(status="error", message="Brak dostępnego modelu do analizy rozdziałów."), 503
+            user_id = getattr(getattr(g, "auth", None), "user_id", None)
+            result = analyse_chapter(session, doc, position, model, user_id=user_id)
+            session.commit()
+    except DocumentBusy as busy:
+        body, status = busy_response(busy)
+        return jsonify(body), status
+    except ValueError:
+        session.rollback()
+        logger.info("combined analysis refused for document %s chapter %s", doc_id, position, exc_info=True)
+        return jsonify(status="error", message="Nie można przeanalizować tego rozdziału."), 400
+    except Exception:
+        session.rollback()
+        logger.exception("combined analysis failed for document %s chapter %s", doc_id, position)
+        return jsonify(status="error", message="Analiza rozdziału nie powiodła się."), 500
+    return jsonify(status="success", **result)
 
 
 @bp.route("/document/<int:doc_id>/time_periods", methods=["GET"])
@@ -2599,6 +2678,7 @@ def document_time_periods(doc_id: int):
                 "subject_period_end_year": row.subject_period_end_year,
                 "confidence": row.confidence,
                 "evidence": row.evidence,
+                "prompt_version": getattr(row, "prompt_version", None),
             }
             for row in rows
         ],
@@ -2639,6 +2719,7 @@ def document_tones(doc_id: int):
                 "evidence": row.evidence,
                 # tone without the outlier passages (POST .../core_tone); null until asked
                 "core_tone": row.core_tone,
+                "prompt_version": row.prompt_version,
             }
             for row in rows
         ],
@@ -2674,6 +2755,7 @@ def document_control_questions(doc_id: int):
                 "tags": row.tags,
                 "answer_summary": row.answer_summary,
                 "evidence": row.evidence,
+                "prompt_version": row.prompt_version,
             }
             for row in rows
         ],
@@ -2971,7 +3053,7 @@ def enrich_document_stage(doc_id: int):
         return jsonify({"status": "error", "message": "model must be a string"}), 400
     if not model:
         run = _latest_run_for_document(session, doc_id)
-        model = run.model if run else "Bielik-11B-v3.0-Instruct"
+        model = run.model if run else DEFAULT_LLM_MODEL
 
     try:
         if stage == "events":
@@ -3322,6 +3404,7 @@ def get_run_chunks(run_id: int):
             "status": run.status,
             "scope": run.scope,
             "synthesis": run.synthesis,
+            "prompt_versions": run.prompt_versions,
             "speakers": run.speakers or [],
             "created_at": run.created_at.isoformat(),
             "workflow_stage": (
@@ -3367,6 +3450,7 @@ def get_run_chunks(run_id: int):
                 "type": ts.type,
                 "title": ts.title,
                 "summary": ts.summary,
+                "prompt_versions": ts.prompt_versions,
                 "chunk_positions": ts.chunk_positions,
                 **_section_stats(ts),
             }
@@ -3395,7 +3479,12 @@ def update_topic_section(section_id: int):
         title = data["title"]
         if not isinstance(title, str) or not title.strip():
             return jsonify({"status": "error", "message": "title must be a non-empty string"}), 400
-        section.title = title.strip()[:500]
+        title = title.strip()[:500]
+        if section.title != title:
+            versions = dict(section.prompt_versions or {})
+            versions.pop("title", None)
+            section.prompt_versions = versions or None
+        section.title = title
         section.updated_at = datetime.utcnow()
         try:
             session.commit()
@@ -3412,6 +3501,7 @@ def update_topic_section(section_id: int):
             "type": section.type,
             "title": section.title,
             "summary": section.summary,
+            "prompt_versions": section.prompt_versions,
             "chunk_positions": section.chunk_positions,
         },
     })
@@ -4293,6 +4383,14 @@ def update_chunk(chunk_id: int):
 
     data = request.get_json() or {}
     changed = False
+    if "type" in data or "topic" in data:
+        # Clear labels against the latest state if a reanalysis just finished.
+        try:
+            session.refresh(chunk, with_for_update=True)
+        except InvalidRequestError:
+            session.rollback()
+            abort(404, f"Chunk {chunk_id} not found")
+    versions = dict(chunk.prompt_versions or {})
 
     if "status" in data:
         if data["status"] not in ALLOWED_STATUSES:
@@ -4303,11 +4401,16 @@ def update_chunk(chunk_id: int):
     if "type" in data:
         if data["type"] not in ALLOWED_TYPES:
             return jsonify({"status": "error", "message": f"Invalid type: {data['type']}"}), 400
+        if chunk.type != data["type"]:
+            versions.pop("type", None)
         chunk.type = data["type"]
         changed = True
 
     if "topic" in data:
-        chunk.topic = data["topic"] or None
+        topic = data["topic"] or None
+        if chunk.topic != topic:
+            versions.pop("topic", None)
+        chunk.topic = topic
         changed = True
 
     if "obsidian_note_not_needed" in data:
@@ -4374,6 +4477,7 @@ def update_chunk(chunk_id: int):
         changed = True
 
     if changed:
+        chunk.prompt_versions = versions or None
         chunk.updated_at = datetime.utcnow()
         try:
             session.commit()
@@ -4744,6 +4848,7 @@ def merge_with_next(chunk_id: int):
         chunk.topic = None
         chunk.summary = None
         chunk.rewrite_ratio = None
+        chunk.prompt_versions = None
         chunk.status = "needs_reanalysis"
         merged_paths = list(chunk.obsidian_note_paths or [])
         for p in next_chunk.obsidian_note_paths or []:
@@ -4998,7 +5103,9 @@ def reanalyze_chunk(chunk_id: int):
     model = run.model
 
     speakers = run.speakers or []
+    analyzed_state = (chunk.updated_at, chunk.original_text, chunk.corrected_text)
 
+    semantic_only = run.mode != "article" and mode == "semantic" and bool((chunk.corrected_text or "").strip())
     try:
         if run.mode == "article":
             # Article runs have no rewrite step — always re-run classify+summarize
@@ -5014,7 +5121,7 @@ def reanalyze_chunk(chunk_id: int):
             with llm_usage_context(document_id=run.document_id, analysis_run_id=run.id):
                 result = analyze_article_chunk(text_to_analyze, model,
                                                position=chunk.position, total=total)
-        elif mode == "semantic" and chunk.corrected_text and chunk.corrected_text.strip():
+        elif semantic_only:
             from library.chunk_llm_analysis import analyze_chunk_semantic
             from library.llm_usage.context import llm_usage_context
             with llm_usage_context(document_id=run.document_id, analysis_run_id=run.id):
@@ -5037,11 +5144,32 @@ def reanalyze_chunk(chunk_id: int):
         logger.exception("LLM call failed for chunk %d (mode=%s)", chunk_id, mode)
         return jsonify({"status": "error", "message": "LLM call failed"}), 500
 
+    # Do not publish a result for a chunk that changed while the model ran.
+    try:
+        session.refresh(chunk, with_for_update=True)
+    except InvalidRequestError:
+        session.rollback()
+        abort(404, f"Chunk {chunk_id} not found")
+    if analyzed_state != (chunk.updated_at, chunk.original_text, chunk.corrected_text):
+        session.rollback()
+        return jsonify({"status": "error", "message": "Fragment zmienił się w czasie analizy."}), 409
+
+    versions = dict(result.get("prompt_versions") or {})
+    if semantic_only:
+        corrected_version = (chunk.prompt_versions or {}).get("corrected_text")
+        if corrected_version:
+            versions["corrected_text"] = corrected_version
+    else:
+        chunk.corrected_text = result["corrected_text"] or None
+    if semantic_only:
+        paragraph_version = (chunk.prompt_versions or {}).get("paragraphization")
+        if paragraph_version:
+            versions["paragraphization"] = paragraph_version
     chunk.type = result["type"]
     chunk.topic = result["topic"] or None
-    chunk.corrected_text = result["corrected_text"] or None
     chunk.summary = result["summary"] or None
     chunk.rewrite_ratio = result["rewrite_ratio"]
+    chunk.prompt_versions = versions or None
     chunk.status = "pending"
     chunk.updated_at = datetime.utcnow()
 

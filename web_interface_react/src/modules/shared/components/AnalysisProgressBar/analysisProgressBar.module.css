@@ -86,3 +86,11 @@
   background: #f8fafc;
   font-size: 0.85rem;
 }
+
+/* A stage whose input an earlier stage has not produced yet: shown, but not reachable. */
+.blocked,
+.blocked:hover {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(1);
+}

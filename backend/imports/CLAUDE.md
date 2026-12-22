@@ -4,6 +4,13 @@ Standalone CLI scripts that add or manage documents in the Lenie database, bypas
 
 ## Scripts
 
+### `backfill_concept_mentions.py`
+
+Detect existing registry concept names/aliases in `document_ner_text(doc)` (the same input as NER refresh).
+Print document id/title, concept, count, surfaces and skip reasons. Dry-run performs no writes; `--apply` adds
+only concept rows/confirmed links and commits per document. No NER, LLM or registry creation.
+From `backend/`: `PYTHONPATH=. python imports/backfill_concept_mentions.py [--document-id 11334] [--apply]`.
+
 | Script | Purpose | DB Access |
 |--------|---------|-----------|
 | `wikidata_relations.py` | Existing persons ordered by document count; Wikidata relation proposals, `--limit`, `--person-id`, `--delay` | ORM; dry-run by default, `--apply` writes proposals only |
@@ -234,7 +241,7 @@ The former CLI feed monitor was removed. Feed sources and candidates now live in
 - `--list` — show configured feeds with type, language, project, tags, flags
 - `--check` — list new items from all (or one) feeds; `--db` marks NEW / IN DB; `--ignored` shows only entries filtered out by skip patterns
 - `--import` — import new items. Feeds with `auto_import: true` are imported without interaction; other feeds show a numbered list for interactive selection (`1,3,5`, `1-5`, `all`, `none`)
-- The old interactive review actions were replaced by the REST API and Web UI. Use `.claude/commands/lenie-feed-review.md` for the current workflow.
+- The old interactive review actions were replaced by the REST API and Web UI. Use `.agents/skills/lenie-feed-review/SKILL.md` for the current workflow.
 
 **Date cutoff priority** (per feed): explicit `--since` → last import date from DB (`auto_import` feeds only) → `last_checked` from `feeds_state.yaml` → default 14 days back. `--since` accepts `YYYY-MM-DD` or natural language (`"last 2 weeks"`, `"3 days ago"`) parsed via dateparser.
 
@@ -260,7 +267,7 @@ The Web UI exposes the same operations under **Feedy**, **Kuracja feedów** and 
 ### `article_browser.py` (removed 2026-07-24)
 
 Formerly an interactive ORM-based browser/review tool for articles, and the data source the `/lenie-obsidian-note` skill shelled out to. Progressively hollowed out on 2026-07-24 as its responsibilities moved elsewhere, then deleted once nothing unique was left:
-- `--meta`/`--dump`/`--dump-md`/`--runs`/`--chunks`/`--chunk-text` (JSON dump modes for `/lenie-obsidian-note`) → replaced by the backend REST API (`GET /website_get`, `/analysis_runs`, `/analysis_run/<id>/chunks`, `/document/<id>/control_questions`), used by both the Claude Code (`.claude/commands/lenie-obsidian-note.md`) and Codex (`.agents/skills/lenie-obsidian-note/references/workflow.md`) skill variants.
+- `--meta`/`--dump`/`--dump-md`/`--runs`/`--chunks`/`--chunk-text` (JSON dump modes for `/lenie-obsidian-note`) → replaced by the backend REST API (`GET /website_get`, `/analysis_runs`, `/analysis_run/<id>/chunks`, `/document/<id>/control_questions`), used by the shared skill `.agents/skills/lenie-obsidian-note/references/workflow.md` (Claude Code and Codex).
 - `[v]iew`/`[b]oundaries`/`[e]ncje`/`[m]ark review`/`[s]ave note`/`[w]rite to db` (`--review` actions) → duplicated the React web UI's `/webpage/:id` (edit form) and `/chunks/:id` (chunk review) pages (`EntitiesPanel`, `ArticleSourceComparison`, the chunk-based `document_analysis_service` pipeline).
 - `[c]ompare` → duplicated `/lenie-obsidian-note`'s Step 3 ("Find related notes via index").
 - The rest (`--list`, `--show`, `--notes`, and `--review`'s `[n]ext`/`[p]rev`/`[r]efresh`/`[d]one`/`[o]bsidian`/`[k]raje`/`[q]uit`) had no replacement when removed — full history and the deleted implementation are in git (`git log -- backend/imports/article_browser.py`).
@@ -504,6 +511,16 @@ python imports/backfill_person_wikipedia_url.py                    # dry-run (de
 python imports/backfill_person_wikipedia_url.py --apply --limit 200
 ```
 
+### `backfill_person_life_dates.py`
+
+Fills empty `persons.birth_date` / `death_date` from Wikidata for persons with a `wikidata_qid` (hand-entered dates are never overwritten; a later run also picks up newly recorded deaths). Dry-run by default, 50 ids per request with a pause; `--limit` / `--after-id` for portions.
+
+```bash
+cd backend
+python imports/backfill_person_life_dates.py
+python imports/backfill_person_life_dates.py --apply --limit 200
+```
+
 ### `organization_descriptions_backfill.py`
 
 One-off backfill for `Organization.description` (global organization registry, `library/db/models.py`) — shown as a tooltip and ℹ️ marker on organization chips in the reader (`EntitiesPanel.tsx`/`read.tsx`, `GET /website_entities`'s `organization_description` field). For each organization missing a description, asks the tagging LLM (`TAGGING_MODEL` config, default Bielik) for one short Polish sentence; skips (never guesses) an organization the model answers "NIEZNANA" for, so an ambiguous/obscure name doesn't get a wrong tooltip shown to every future reader. New organizations resolved after this backfill (or edited by a human) can also get their `description` set directly via `PATCH /organizations/<id>` from the reader's "Edytuj" mode.
@@ -600,6 +617,15 @@ cd backend
 PYTHONPATH=. python -X utf8 imports/evaluate_person_context.py --shuffle --repeat 4 --verbose
 ```
 
+### `evaluate_place_context.py`
+
+Replays the captured candidate batches in `tests/fixtures/place_context_cases.json` through the production place context classifier. Omitting `--model` scores the stored baseline offline. Repeat `--model` to compare models on the same candidate contexts, order and batch composition. The JSON report gives per-case verdicts, confidence and missing responses. The fixture records the original provider, model ID, usage log ID and system prompt hash. Cases without `expected` preserve the original batch composition and are excluded from scoring. Live calls may incur charges and record usage without a document ID.
+
+```bash
+cd backend
+PYTHONPATH=. python -X utf8 imports/evaluate_place_context.py --model Bielik-11B-v3.2-Instruct --model openrouter/google/gemma-4-31b-it
+```
+
 ### `narrative_trial.py`
 
 Read-only trial of narrative detection (`library/narrative_service.py`): picks public `webpage` documents (explicit `--ids`, newest Russia/Ukraine-related pages, random unrelated controls), scores each against a narrative set seed (`--seed`, default `data/narratives/ru_viedm_2026_10.json`) through Fabryka Basal and writes a JSON report (`--out`). Never writes to the database and never selects private document types (the free Fabryka tier may retain content). ~4 Fabryka calls per 1800-char piece, `--max-pieces` (default 4) pieces per document.
@@ -690,12 +716,10 @@ The default questions file path is currently hardcoded (Obsidian vault) — see 
 
 ### `import_control_questions.py`
 
-One-way sync of the Obsidian control-question bank (`_pytania_kontrolne/*.md`) into the `control_questions` DB
-table. Necessary because `_pytania_kontrolne/*.md` falls outside the sync folders (`OBSIDIAN_SYNC_SUBFOLDERS`) that `library/obsidian_reimport_service.py` (Epic 42) gives the backend (NAS)
-runtime read access to — `library/control_question_selection.py`'s router reads this table, not the filesystem.
-Reuses `parse_sections()`/`TAG_TO_HEADERS` from `control_questions.py` (one heading = one question; body text is
-context/examples for a human author, not sub-questions). Replace semantics per `source_file` — safe to re-run
-after editing questions in Obsidian. **Does not touch the Lenie database** in dry-run (default) mode.
+Seeds the `control_questions` table from Obsidian markdown using `parse_sections()` and the shared
+`library/control_question_tags.py` mapping. The question bank is managed in the database via
+`/control-questions`. Dry-run mode avoids database access. `--apply` skips existing categories and
+`--apply --replace` explicitly replaces the categories present in the input.
 
 **Data access: ORM (SQLAlchemy)** via `get_session()`, only when `--apply` is passed.
 
@@ -712,7 +736,7 @@ python imports/import_control_questions.py --dir "C:\...\_pytania_kontrolne" --a
 Cheap-LLM (Bielik) router: for one document, selects which control questions (from `control_questions`, filtered
 to the document's tags) are actually answered by its content, and stores the answers in
 `document_control_answers` (`library/control_question_selection.py`, replace semantics, per reader chapter for
-books). Zero LLM calls when the document has no tag matching any active question. Also runs automatically as
+books) with the `control_question_selection` prompt version. Zero LLM calls when the document has no tag matching any active question. Also runs automatically as
 part of `library/document_enrichment.py`'s per-document enrichment stage — this CLI is for manual/local runs
 (dry-run preview, single-chapter reruns). The `/lenie-obsidian-note` skill's on-demand trigger goes through
 `POST /document/<id>/select_control_questions` instead (same `refresh_document_control_answers()` under the
@@ -734,7 +758,7 @@ One-time migration script: copies UUID-named `.html`/`.txt` files from `imports/
 
 ### `detect_faces.py`
 
-Standalone tool: detects faces in an image and prints pixel bounding boxes as JSON. **Does not touch the Lenie database.** Uses OpenCV's Haar cascade (`library/face_detection.py`, optional dependency — `uv sync --extra imaging`, pinned `opencv-python-headless>=4.9,<5` since 5.0 dropped the bundled Haar cascade data and the `CascadeClassifier` API entirely, verified 2026-09-13). Used by the `/lenie-contact-photo-split` skill (`.claude/commands/lenie-contact-photo-split.md`) to get precise crop boundaries when splitting a multi-person contact photo, instead of eyeballing coordinates — a two-adult photo detects both faces reliably; a busier family photo with small/turned/blurred children's faces may miss one, which is fine since the skill already asks the user before creating contacts for children rather than assuming.
+Standalone tool: detects faces in an image and prints pixel bounding boxes as JSON. **Does not touch the Lenie database.** Uses OpenCV's Haar cascade (`library/face_detection.py`, optional dependency — `uv sync --extra imaging`, pinned `opencv-python-headless>=4.9,<5` since 5.0 dropped the bundled Haar cascade data and the `CascadeClassifier` API entirely, verified 2026-09-13). Used by the `/lenie-contact-photo-split` skill (`.agents/skills/lenie-contact-photo-split/SKILL.md`) to get precise crop boundaries when splitting a multi-person contact photo, instead of eyeballing coordinates — a two-adult photo detects both faces reliably; a busier family photo with small/turned/blurred children's faces may miss one, which is fine since the skill already asks the user before creating contacts for children rather than assuming.
 
 **Running:**
 ```bash
@@ -813,3 +837,18 @@ reaching for `--apply`.
 - `evaluate_org_person.py` — real-model, two-pass org-to-person evaluation on `tests/fixtures/org_person_cases.json`; default `NER_ORG_PERSON_MODEL` / `openrouter/google/gemma-4-31b-it`; `--model`, `--repeat`, `--verbose`; any non-person conversion is harmful, unconverted persons are missed. Uses labelled public contexts; production additionally gates document type and OpenRouter availability.
 
 - `compare_org_person_models.py` — from `backend/`: `PYTHONPATH=. .venv/Scripts/python.exe imports/compare_org_person_models.py --export --documents 11316 11299 --out C:/lenie-eval/org-person.json --base-url http://192.168.200.7:5055` (GET only, `LENIE_API_KEY`); compare: `PYTHONPATH=. .venv/Scripts/python.exe imports/compare_org_person_models.py --dataset C:/lenie-eval/org-person.json --models openrouter/google/gemma-4-31b-it decision:typesafe/jev-1.13 --out-dir C:/lenie-eval/org-person-results --labels tests/fixtures/org_person_real_labels.json --thresholds 0 0.6 0.9 0.95` (optional `--prompt-file F`). All output paths must be outside any Git repository; reports omit contexts and count (document, name) occurrences.
+
+## `detect_version_conflicts.py` (prototype)
+
+Read-only: finds two versions of who is responsible for one act, communication techniques (closed list, verbatim
+quotes) and, by code from Wikidata P570, a blamed person who was already dead on the publication date. Sends the
+text of public documents to the chosen model (`--model`, repeatable) using the built-in PR instructions;
+no database writes, no usage records.
+Input: document ids (`GET /website_get`, `LENIE_API_KEY`) or `--file` with a saved document JSON.
+Tried on 2026-12-22 on six articles: `openrouter/anthropic/claude-sonnet-5.5` gave usable results;
+`Bielik-11B-v3.2-Instruct` repeated conflicts and tagged explicit denials as `no_denial`. No labelled set yet.
+
+```bash
+cd backend
+PYTHONPATH=. python -X utf8 imports/detect_version_conflicts.py 11355 --model openrouter/anthropic/claude-sonnet-5.5
+```

@@ -5,10 +5,41 @@ import re
 import pytest
 
 from library.transcript_chapter_boundaries import (
+    rename_chapter, edit_chapter_notes, edit_chapter_types,
     chapter_sentences, describe_sections, merge_chapter, move_boundary, parse_sections, render_sections, split_chapter,
 )
 
 TEXT = "Wstęp.\n\n## Pierwszy\n\nAla czyta. Żółw śpi!\n\nKot je?\n\n## Drugi\n\nPies biega. Pada…\n\nŚwieci słońce.\n"
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("preamble", ["", "Wstęp.\n\n"])
+def test_rename_is_lossless(newline, preamble):
+    old = "AfD idzie po władzę w Saksonii-A"
+    text = (preamble + "## " + old + "\n  Treść.\t\n\n## Inny\nKoniec.  ").replace("\n", newline)
+    assert rename_chapter(text, 1, "  " + old + "nhalt  ") == text.replace("## " + old, "## " + old + "nhalt")
+    assert rename_chapter("## " + old, 1, old + "nhalt") == "## " + old + "nhalt"
+    assert edit_chapter_types(text, ["REKLAMA", "SZUM"], "rename_chapter", 1) == (["REKLAMA", "SZUM"], {})
+    assert edit_chapter_notes(text, ["Notatka", "Druga"], "rename_chapter", 1) == ["Notatka", "Druga"]
+
+
+@pytest.mark.parametrize("title", [None, 42, "", "  ", "# Nagłówek", "a" * 201,
+                                       "a\nb", "a\rb", "a\vb", "a\fb", "a\x85b", "a\u2028b", "a\u2029b"])
+def test_rename_uses_split_title_validation(title):
+    with pytest.raises(ValueError) as split_error:
+        split_chapter(TEXT, 1, 2, title)
+    with pytest.raises(ValueError, match=re.escape(str(split_error.value))):
+        rename_chapter(TEXT, 1, title)
+
+
+@pytest.mark.parametrize("position", [0, -1, 3, True, "1", 1.0, None])
+def test_rename_rejects_invalid_position(position):
+    with pytest.raises(ValueError):
+        rename_chapter(TEXT, position, "Nowy")
+
+
+def test_rename_accepts_maximum_title():
+    assert rename_chapter("## Stary\nTreść", 1, "ą" * 200) == "## " + "ą" * 200 + "\nTreść"
 
 
 def invariant(before, after):

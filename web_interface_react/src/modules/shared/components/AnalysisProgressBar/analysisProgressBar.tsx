@@ -1,7 +1,7 @@
 import React from "react";
 import axios from "axios";
-import { NavLink } from "react-router-dom";
-import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
+import { Link, useNavigate } from "react-router-dom";
+import { ANALYSIS_CHANGED_EVENT, STAGE_PAGE, analysisPagePath, nextStage, type AnalysisPage } from "../../utils/analysisProgress";
 import styles from "./analysisProgressBar.module.css";
 
 export interface ProgressStage {
@@ -10,34 +10,43 @@ export interface ProgressStage {
   state: "done" | "partial" | "todo";
   detail: string;
   marked_at: string | null;
+  /** Why the stage cannot be worked on yet (an earlier stage must produce its input); the bar then shows it disabled. */
+  blocked_reason?: string | null;
 }
 
 interface Props {
   apiUrl: string;
   apiKey: string | undefined;
   docId: string;
+  /** The page the bar sits on: its stages open the detail, every other stage navigates to its own page. */
+  page: AnalysisPage;
   /** Changes when the page saved something that may move a stage. */
   refreshKey?: string;
-  /** The editor page of the document, where the first three stages are done; unset on the editor itself. */
+  /** The editor of the document (`/youtube/:id` or `/movie/:id`); unset on the editor itself. */
   editorPath?: string;
-  /** Set on the NER review, which then needs no link to itself. */
-  onNerPage?: boolean;
-  /** Set on the chunk review, likewise. */
-  onChunksPage?: boolean;
+  /** Page-owned actions replace manual marking for a stage (e.g. saving reviewed Markdown). */
+  stageActions?: Record<string, React.ReactNode>;
+  beforeNavigate?: () => Promise<boolean>;
+  beforeMarkDone?: () => Promise<boolean>;
+  disabled?: boolean;
+  nextWhenDone?: { stages: string[]; label: string };
 }
 
 const STATE_ICON = { done: "✓", partial: "◐", todo: "○" };
 const STATE_NAME = { done: "zrobione", partial: "częściowo", todo: "do zrobienia" };
-/** Stages worked on in the NER review; the first three are done on the editor page itself. */
-const ON_NER_PAGE = new Set(["spellcheck", "countries", "ner", "time_periods", "events", "tones"]);
-const ON_CHUNKS_PAGE = new Set(["chunks", "chunk_review", "embeddings"]);
 
-/** Stages of the text analysis as a row of arrows; a click shows the detail and lets the reader mark the stage. */
-const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, onNerPage, onChunksPage }: Props) => {
+/** Stages of the text analysis as a row of arrows. A stage worked on elsewhere opens its page at once; one of this page shows the detail and lets the reader mark it. */
+const AnalysisProgressBar = ({
+  apiUrl, apiKey, docId, page, refreshKey, editorPath, stageActions, beforeNavigate, beforeMarkDone, disabled = false,
+  nextWhenDone,
+}: Props) => {
+  const navigate = useNavigate();
   const [stages, setStages] = React.useState<ProgressStage[]>([]);
   const [selected, setSelected] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
   const [saving, setSaving] = React.useState(false);
+  const [navigating, setNavigating] = React.useState(false);
+  const savedRevision = React.useRef(0);
   const url = `${apiUrl}/document/${docId}/analysis_progress`;
   const headers = React.useMemo(() => ({ "x-api-key": apiKey ?? "" }), [apiKey]);
 
@@ -50,13 +59,16 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, on
   React.useEffect(() => {
     let cancelled = false;
     const load = () => {
+      const revision = savedRevision.current;
       axios.get(url, { headers })
         .then((response) => {
-          if (cancelled) return;
+          if (cancelled || revision !== savedRevision.current) return;
           setStages(response.data?.stages ?? []);
           setError("");
         })
-        .catch(() => { if (!cancelled) setError("Nie udało się pobrać postępu analizy."); });
+        .catch(() => {
+          if (!cancelled && revision === savedRevision.current) setError("Nie udało się pobrać postępu analizy.");
+        });
     };
     load();
     window.addEventListener("focus", load);
@@ -71,7 +83,9 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, on
   const mark = async (stage: ProgressStage, done: boolean) => {
     setSaving(true);
     try {
+      if (done && beforeMarkDone && !await beforeMarkDone()) return;
       const response = await axios.put(`${url}/${stage.key}`, { done }, { headers });
+      savedRevision.current += 1;
       setStages(response.data.stages);
       setError("");
     } catch {
@@ -81,8 +95,13 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, on
     }
   };
 
-  const current = stages.find((stage) => stage.state !== "done");
+  // "You are here": a stage of this page, not the first unfinished one of the whole flow (chapter review is only ever
+  // marked by hand and would keep the highlight). A page with several stages points at its first unfinished one.
+  const own = stages.filter((stage) => STAGE_PAGE[stage.key] === page);
+  const current = own.find((stage) => stage.state !== "done") ?? own[0];
   const shown = stages.find((stage) => stage.key === selected);
+  const next = nextWhenDone?.stages.every((key) => stages.some((stage) => stage.key === key && stage.state === "done"))
+    ? nextStage(stages, page) : null;
 
   return (
     <nav aria-label="Postęp analizy tekstu" style={{ marginBottom: 14 }}>
@@ -95,29 +114,43 @@ const AnalysisProgressBar = ({ apiUrl, apiKey, docId, refreshKey, editorPath, on
                 styles.step,
                 stage === current ? styles.current : styles[stage.state],
                 stage.key === selected ? styles.selected : "",
+                stage.blocked_reason ? styles.blocked : "",
               ].join(" ")}
-              title={`${STATE_NAME[stage.state]}: ${stage.detail}`}
+              disabled={disabled || navigating || saving || Boolean(stage.blocked_reason)}
+              title={stage.blocked_reason ?? `${STATE_NAME[stage.state]}: ${stage.detail}${
+                STAGE_PAGE[stage.key] === "content" && page !== "content" ? " · Otwiera ekran treści" : ""
+              }`}
               aria-label={`${stage.label}: ${STATE_NAME[stage.state]}`}
               aria-expanded={stage.key === selected}
               aria-current={stage === current ? "step" : undefined}
-              onClick={() => setSelected(stage.key === selected ? null : stage.key)}
+              onClick={async () => {
+                const target = STAGE_PAGE[stage.key];
+                if (target && target !== page) {
+                  setNavigating(true);
+                  try {
+                    if (!beforeNavigate || await beforeNavigate()) navigate(analysisPagePath(target, docId, editorPath));
+                  } finally {
+                    setNavigating(false);
+                  }
+                }
+                else setSelected(stage.key === selected ? null : stage.key);
+              }}
             >
               <span aria-hidden="true">{STATE_ICON[stage.state]} </span>{stage.label}
             </button>
           </li>
         ))}
       </ol>
+      {next && !disabled && <Link className="button" to={analysisPagePath(STAGE_PAGE[next.key], docId, editorPath)}>
+        Dalej: {nextWhenDone?.label} →
+      </Link>}
       {shown && (
         <div className={styles.details}>
           <strong>{shown.label}</strong>
           <span>{STATE_NAME[shown.state]} — {shown.detail}</span>
           {shown.marked_at && <span>oznaczone ręcznie {shown.marked_at.slice(0, 10)}</span>}
-          {!onNerPage && ON_NER_PAGE.has(shown.key) && <NavLink to={`/ner/${docId}`}>Przejdź do przeglądu NER →</NavLink>}
-          {!onChunksPage && ON_CHUNKS_PAGE.has(shown.key) && <NavLink to={`/chunks/${docId}`}>Przejdź do chunków →</NavLink>}
-          {editorPath && !ON_NER_PAGE.has(shown.key) && !ON_CHUNKS_PAGE.has(shown.key) &&
-            <NavLink to={editorPath}>Przejdź do edytora →</NavLink>}
-          {(shown.marked_at || shown.state !== "done") && (
-            <button type="button" disabled={saving} onClick={() => void mark(shown, !shown.marked_at)}>
+          {stageActions && shown.key in stageActions ? stageActions[shown.key] : (shown.marked_at || shown.state !== "done") && (
+            <button type="button" disabled={disabled || saving || navigating} onClick={() => void mark(shown, !shown.marked_at)}>
               {shown.marked_at ? "Cofnij oznaczenie" : "Oznacz jako zrobione"}
             </button>
           )}
