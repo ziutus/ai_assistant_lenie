@@ -2613,6 +2613,9 @@ class Person(Base):
     wikidata_qid: Mapped[str | None] = mapped_column(String(20), unique=True)
     # Wikipedia article about the person (https://<lang>.wikipedia.org/wiki/...); filled from the Wikidata sitelinks.
     wikipedia_url: Mapped[str | None] = mapped_column(Text)
+    # "1946", "1946-06" or "1946-06-14" ("-0100" = BCE), see library/person_life_dates.py; NULL = unknown / alive
+    birth_date: Mapped[str | None] = mapped_column(String(12))
+    death_date: Mapped[str | None] = mapped_column(String(12))
     # short description: tooltip on every mention in the reader
     description: Mapped[str | None] = mapped_column(Text)
     # long description: shown only on the person page (/persons/:id)

@@ -1,7 +1,7 @@
 """Record prompt provenance for transcript chunks and downstream results.
 
 Revision ID: 7b9d1c4f6a82
-Revises: 4c6a9f2d8b71
+Revises: c7e2a9f41b83
 """
 
 from alembic import op
@@ -9,7 +9,7 @@ from sqlalchemy import Column
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "7b9d1c4f6a82"
-down_revision = "4c6a9f2d8b71"
+down_revision = "c7e2a9f41b83"
 branch_labels = None
 depends_on = None
 
