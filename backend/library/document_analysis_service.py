@@ -15,6 +15,7 @@ import logging
 import re
 from typing import Callable
 
+from library import prompt_templates
 from library.db.models import (
     DocumentAnalysisRun, DocumentChunk, DocumentTopicSection, Document,
 )
@@ -372,8 +373,8 @@ def _chunk_input_versions(chunks, *fields: str) -> list[str]:
     for chunk in chunks:
         versions = chunk.get("prompt_versions") or {}
         labels.update(label for field, label in versions.items() if field in fields)
-        if "summary" in fields and "summary" in versions and chunk["text"] and "corrected_text" in versions:
-            labels.add(versions["corrected_text"])
+        if "summary" in fields and "summary" in versions and chunk["text"]:
+            labels.update(versions[key] for key in ("corrected_text", "paragraphization") if key in versions)
     return sorted(labels)
 
 
@@ -381,11 +382,11 @@ def _tag_set(tags: str | None) -> set[str]:
     return {tag.strip() for tag in (tags or "").split(",") if tag.strip()}
 
 
-def _merge_topics(sections: list[dict], model: str, mode: str = "transcript") -> list[dict]:
+def _merge_topics(sections: list[dict], model: str, mode: str = "transcript") -> tuple[list[dict], str | None]:
     """Ask LLM to group adjacent chunks into logical topic sections.
 
-    Returns list of {title, type, chunks: [1-based indices]}.
-    Returns [] if LLM call fails — caller falls back to one section per chunk.
+    Return groups (title, type and 1-based chunk indices) and their prompt label.
+    On failure the caller falls back to one section per chunk.
     """
     from library.chunk_llm_analysis import call_model
 
@@ -394,18 +395,13 @@ def _merge_topics(sections: list[dict], model: str, mode: str = "transcript") ->
         for i, s in enumerate(sections)
     )
     source_desc = "transkrypcji podcastu" if mode == "transcript" else "dokumentu"
-    prompt = (
-        f"Poniżej lista {len(sections)} fragmentów {source_desc} z ich tematami.\n"
-        "Pogrupuj SĄSIADUJĄCE fragmenty w logiczne sekcje tematyczne (zwykle 5-10 sekcji).\n"
-        "Fragmenty źródłowe (ZRODLA), reklamowe (REKLAMA) i szum techniczny (SZUM) możesz pominąć lub zgrupować\n"
-        "razem pod jedną sekcją odpowiednio ZRODLA, REKLAMA lub SZUM.\n\n"
-        "Zwróć TYLKO tablicę JSON bez żadnego dodatkowego tekstu, w formacie:\n"
-        '[{"title": "Tytuł sekcji tematycznej", "type": "TEMAT", "chunks": [1, 2]}]\n'
-        'Gdzie "chunks" to numery fragmentów (numeracja od 1), "type" to "TEMAT", "ZRODLA", "REKLAMA" lub "SZUM".\n\n'
-        f"Fragmenty:\n{chunk_list}"
-    )
+    task = prompt_templates.TASK_TOPIC_GROUPING
     try:
-        response_text, _ = call_model(prompt, model, max_tokens=600, operation="topic_grouping")
+        prompt, = prompt_templates.render_document_analysis_prompts(
+            task, prompt_templates.load_active_prompt(task, task),
+            [{"count": len(sections), "source_desc": source_desc, "chunk_list": chunk_list}],
+        )
+        response_text, _ = call_model(prompt.user, model, max_tokens=600, operation=task, prompt_version=prompt.label)
         match = re.search(r'\[.*\]', response_text, re.DOTALL)
         if match:
             groups = json.loads(match.group())
@@ -416,45 +412,45 @@ def _merge_topics(sections: list[dict], model: str, mode: str = "transcript") ->
             # Discard any non-dict elements to avoid AttributeError on .get()
             groups = [g for g in groups if isinstance(g, dict)]
             logger.info("merge_topics: %d sections", len(groups))
-            return groups
+            return groups, prompt.label if groups else None
     except Exception:
         logger.exception("merge_topics LLM call failed")
-    return []
+    return [], None
 
 
-def _synthesize(sections: list[dict], title: str, model: str, mode: str = "transcript") -> str:
+def _synthesize(sections: list[dict], title: str, model: str, mode: str = "transcript") -> tuple[str, str | None]:
     """Generate overall synthesis from all TEMAT chunk summaries.
 
-    Returns "" if no summaries available or LLM call fails.
+    Return the synthesis and its label, or an empty result if skipped or unsuccessful.
     """
     from library.chunk_llm_analysis import call_model
 
     content = [s for s in sections if s["type"] == "TEMAT" and s["summary"]]
     if not content:
-        return ""
+        return "", None
 
     summaries = "\n\n".join(
         f"**{s.get('topic', '')}**: {s['summary']}" for s in content
     )
     if len(summaries) > SYNTHESIS_MAX_INPUT_CHARS:
         logger.warning("synthesis input too long (%d chars), skipping", len(summaries))
-        return ""
+        return "", None
 
     source_desc = "podcastu YouTube" if mode == "transcript" else "dokumentu"
-    prompt = (
-        f'Poniżej są streszczenia kolejnych sekcji merytorycznych {source_desc} pt.: „{title}".\n\n'
-        "Na ich podstawie przygotuj:\n"
-        "1. GŁÓWNE WNIOSKI: 5-7 najważniejszych wniosków (lista punktowana).\n"
-        "2. SYNTEZA: Spójne streszczenie całości (6-8 zdań).\n\n"
-        "Odpowiedz wyłącznie po polsku.\n\n"
-        f"--- STRESZCZENIA SEKCJI ---\n{summaries}\n--- KONIEC ---"
-    )
+    task = prompt_templates.TASK_DOCUMENT_SYNTHESIS
     try:
-        response_text, _ = call_model(prompt, model, SYNTHESIS_MAX_TOKENS, operation="document_synthesis")
-        return response_text.strip()
+        prompt, = prompt_templates.render_document_analysis_prompts(
+            task, prompt_templates.load_active_prompt(task, task),
+            [{"source_desc": source_desc, "title": title, "summaries": summaries}],
+        )
+        response_text, _ = call_model(
+            prompt.user, model, SYNTHESIS_MAX_TOKENS, operation=task, prompt_version=prompt.label,
+        )
+        synthesis = response_text.strip()
+        return synthesis, prompt.label if synthesis else None
     except Exception:
         logger.exception("synthesis LLM call failed")
-        return ""
+        return "", None
 
 
 def _apply_tags(doc: Document, text: str) -> None:
@@ -816,6 +812,14 @@ class DocumentAnalysisService:
             not typed_chunks or any(kind == "TEMAT" for _, kind, _ in typed_chunks)
         ) else None
 
+        article_task = prompt_templates.TASK_ARTICLE_CHUNK
+        article_template = prompt_templates.load_active_prompt(article_task, article_task) if (
+            not is_transcript and any(
+                i != author_bio_position and (not typed_chunks or typed_chunks[i][1] == "TEMAT")
+                for i in range(len(chunk_texts_iter))
+            )
+        ) else None
+
         def _analyze_one(i: int, chunk_text: str) -> dict:
             if typed_chunks and typed_chunks[i][1] != "TEMAT":
                 return {
@@ -843,7 +847,7 @@ class DocumentAnalysisService:
                         not typed_chunks or typed_chunks[i + 1][1] == "TEMAT"
                     ) else ""),
                 )
-            return analyze_article_chunk(chunk_text, model, position=i + 1, total=total)
+            return analyze_article_chunk(chunk_text, model, position=i + 1, total=total, template=article_template)
 
         # Chunks are independent LLM calls (boundary context comes from the raw
         # split, not from a neighbor's result), so they can run concurrently.
@@ -905,11 +909,13 @@ class DocumentAnalysisService:
         #     split_only, and for a single chunk — nothing to group, and asking
         #     the LLM to merge one fragment into "usually 5-10 sections" tends to
         #     come back with no valid group, silently starving 11b's tagging input)
-        topic_groups = ([] if proposal_only or len(sections) <= 1 or (typed_chunks and not any(
+        topic_groups, grouping_version = (([], None) if proposal_only or len(sections) <= 1 or (typed_chunks and not any(
             s["type"] == "TEMAT" for s in sections
         )) else _merge_topics(sections, model, mode=mode))
         if topic_groups:
             grouping_inputs = _chunk_input_versions(sections, "type", "topic")
+            if grouping_version:
+                grouping_inputs = sorted({*grouping_inputs, grouping_version})
             topic_sections_data = []
             for group in topic_groups:
                 indices = [i - 1 for i in group.get("chunks", [])]
@@ -925,7 +931,8 @@ class DocumentAnalysisService:
                     "chunk_indices": [i + 1 for i in valid],
                     "summary": merged_summary.strip(),
                     "prompt_versions": {
-                        "type": grouping_inputs,
+                        "type": grouping_inputs if "type" in group else [],
+                        "grouping": [grouping_version] if grouping_version else [],
                         "title": grouping_inputs if group.get("title") else [],
                         "chunk_positions": grouping_inputs,
                         "summary": _chunk_input_versions(
@@ -959,11 +966,13 @@ class DocumentAnalysisService:
         synthesis_inputs = []
         if not no_synthesis and not proposal_only:
             log("generating synthesis...")
-            synthesis = _synthesize(sections, doc.title or f"Dokument {doc_id}", model, mode=mode)
+            synthesis, synthesis_version = _synthesize(sections, doc.title or f"Dokument {doc_id}", model, mode=mode)
             if synthesis:
                 synthesis_inputs = _chunk_input_versions(
                     (s for s in sections if s["type"] == "TEMAT" and s["summary"]), "type", "topic", "summary",
                 )
+                if synthesis_version:
+                    synthesis_inputs = sorted({*synthesis_inputs, synthesis_version})
 
         # 11b. Thematic + country tagging — uses the synthesis as input when
         #      available (concise, already LLM-summarized), else falls back to
@@ -1261,6 +1270,8 @@ def paragraphize_run_transcript_chunks(
         summary["model_calls"] += result.model_calls
         if result.text != text:
             chunk.corrected_text = result.text
+            if result.prompt_versions:
+                chunk.prompt_versions = {**(chunk.prompt_versions or {}), "paragraphization": result.prompt_versions["0"]}
             summary["chunks_changed"] += 1
             summary["paragraphs_added"] += result.paragraph_count
             session.commit()
