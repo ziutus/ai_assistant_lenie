@@ -31,11 +31,13 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     func,
+    inspect,
     select,
     text as sa_text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship, validates
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.types import UserDefinedType
 
 from library.contact_channels import sync_contact_channels
@@ -783,6 +785,7 @@ class Document(Base):
     # Short LLM-generated retrieval aliases, e.g. "audyt NDA, sprawdzenie umowy".
     # Separate from the controlled thematic taxonomy in ``tags``.
     search_terms: Mapped[str | None] = mapped_column(Text)
+    search_terms_prompt_version: Mapped[str | None] = mapped_column(String(64))
     document_length: Mapped[int | None] = mapped_column(Integer)
     chapter_list: Mapped[str | None] = mapped_column(Text)
     chapter_notes: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
@@ -947,6 +950,14 @@ class Document(Base):
         return value
 
     # --- Domain methods (migrated from stalker_web_document.py) ---
+
+    def set_search_terms(self, terms: str, prompt_version: str | None = None) -> None:
+        self.search_terms = terms
+        self.search_terms_prompt_version = prompt_version
+        # Include both columns in the UPDATE even when only one changed in this session.
+        # A concurrent write may have changed the other one since this row was read.
+        flag_modified(self, "search_terms")
+        flag_modified(self, "search_terms_prompt_version")
 
     def set_document_type(self, document_type: str) -> None:
         mapped_type = DOCUMENT_TYPE_LOOKUP.get(document_type)
@@ -1836,6 +1847,7 @@ class DocumentEvent(Base):
     sort_year: Mapped[int | None] = mapped_column(Integer)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     anchor_quote: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     # Set when the reader dismissed the proposal ("not an event"): hidden from the list and kept so that a new
     # detection does not bring the same passage back.
     ignored_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
@@ -1880,6 +1892,7 @@ class DocumentTimePeriod(Base):
     subject_period_end_year: Mapped[int | None] = mapped_column(Integer)
     confidence: Mapped[str] = mapped_column(String(10), nullable=False, default="low", server_default="low")
     evidence: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -1922,6 +1935,7 @@ class DocumentTone(Base):
     evidence: Mapped[str | None] = mapped_column(Text)
     # Tone of the chapter recomputed without its outlier passages (tone_spans.recompute_core_tone); NULL until asked.
     core_tone: Mapped[dict | None] = mapped_column(JSONB)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -1958,6 +1972,7 @@ class DocumentToneSpan(Base):
     importance: Mapped[int | None] = mapped_column(SmallInteger)
     status: Mapped[str] = mapped_column(String(10), nullable=False, server_default="proposed")
     model: Mapped[str | None] = mapped_column(String(120))
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -1969,6 +1984,21 @@ class DocumentToneSpan(Base):
             f"DocumentTone(id={self.id!r}, document_id={self.document_id!r}, "
             f"chapter={self.chapter_position!r}, emotion={self.emotion!r})"
         )
+
+
+@event.listens_for(DocumentTone, "before_update")
+def _clear_edited_tone_prompt_version(_mapper, _connection, row: DocumentTone) -> None:
+    attrs = inspect(row).attrs
+    fields = ("emotion", "secondary_emotions", "sentiment", "intensity", "registers", "evidence")
+    if any(attrs[field].history.has_changes() for field in fields):
+        row.prompt_version = None
+
+
+@event.listens_for(DocumentToneSpan, "before_update")
+def _clear_edited_tone_span_prompt_version(_mapper, _connection, row: DocumentToneSpan) -> None:
+    attrs = inspect(row).attrs
+    if any(attrs[field].history.has_changes() for field in ("role", "label", "quote", "note", "importance")):
+        row.prompt_version = None
 
 
 class DocumentPrAnalysis(Base):
@@ -2069,6 +2099,7 @@ class DocumentControlAnswer(Base):
     tags: Mapped[str | None] = mapped_column(String(255))
     answer_summary: Mapped[str] = mapped_column(Text, nullable=False)
     evidence: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -2709,6 +2740,7 @@ class DocumentInformationSource(Base):
     evidence_excerpt: Mapped[str | None] = mapped_column(Text)
     confidence: Mapped[int | None] = mapped_column(Integer)
     extraction_method: Mapped[str] = mapped_column(String(30), nullable=False)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     review_status: Mapped[str] = mapped_column(
         String(30), nullable=False, server_default="auto_accepted",
     )

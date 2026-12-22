@@ -22,6 +22,7 @@ type Report = { totals: CostRow[]; providers?: ProviderRow[]; documents: Documen
   operations: OperationRow[]; prompt_versions?: PromptVersionRow[]; analyses: AnalysisRow[]; calls: CallRow[] };
 
 const OPERATION_LABELS: Record<string, string> = {
+  combined_chapter_analysis: "Łączna analiza rozdziału",
   pr_analysis: "Analiza działań PR",
   transcript_paragraphization: "Podział transkrypcji na akapity",
   chunk_rewrite: "Korekta transkrypcji STT",
@@ -34,6 +35,7 @@ const OPERATION_LABELS: Record<string, string> = {
   timeline_event_extraction: "Ekstrakcja wydarzeń na osi czasu",
   time_period_classification: "Rozpoznawanie okresów historycznych",
   tone_classification: "Analiza tonu",
+  tone_span_detection: "Wyróżnione fragmenty",
   control_question_selection: "Odpowiedzi na pytania kontrolne",
   place_candidate_selection: "Wybór kandydatów na miejsca",
   place_relevance: "Ocena istotności miejsc",

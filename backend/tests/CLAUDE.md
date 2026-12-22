@@ -69,7 +69,8 @@ Configuration in `backend/pyproject.toml` under `[tool.pytest.ini_options]`. The
 | `test_search_types.py` | `library/search/types.py` — frozen search domain models: per-field validation, boundaries, reversed ranges, request variants |
 | `test_llm_usage_pricing.py` | `library/llm_usage/pricing.py` — exact Decimal Bielik/embedding cost math, UNKNOWN for non-token pricing, float money rejected |
 | `test_search_audit_models.py` | ORM metadata for `search_interpretation_logs`/`llm_pricing`/`llm_usage_logs` pinned to the stage-2 migrations |
-| Search prompt templates | `test_search_query_parser.py` compares the built-in system message with a pre-migration byte fixture and checks template fallback and matching audit/usage labels across model outcomes. `test_prompt_templates.py` covers the closed variables, fixed user message, and synthetic preview. |
+| Search prompt templates | `test_search_query_parser.py` compares the built-in system message with a pre-migration byte fixture and checks template fallback and matching audit/usage labels across model outcomes. `test_search_answer.py` and `test_search_terms.py` check pre-migration message bytes, active templates and fallback. `test_prompt_templates.py` covers closed variables, message roles and synthetic previews. |
+| Chapter prompt templates | `test_chapter_prompt_versions.py` and `test_tone_prompt_versions.py` check request bytes against pre-migration goldens for timeline, subject periods, tone, highlighted passages and combined analysis. They also verify standalone template selection, fallback and provenance, the separate core tone label and the Alembic head. `test_chapter_analysis_routes.py` checks combined template selection, chapter-wide fallback and the labels on stored results. `test_prompt_templates.py` covers the synthetic preview. |
 | `test_search_audit_repository.py` | `library/search/audit_repository.py` — all interpretation statuses, field truncation, JSONB serialization, feedback write/update, retention sweep, DB failures swallowed (fake sessions) |
 | `test_llm_usage_recorder.py` | `library/llm_usage/recorder.py` — exactly one row per call, pricing snapshot + Decimal estimate, reported cost priority, unknown/credits/subscription modes, float money rejected, DB failures swallowed |
 | `test_flask_endpoints_orm.py` | ORM-backed endpoints; error responses use generic messages (details logged, not leaked) |
@@ -93,6 +94,7 @@ Configuration in `backend/pyproject.toml` under `[tool.pytest.ini_options]`. The
 | `test_feed_parser.py` | Pure feed parser helpers and filtering |
 | `test_youtube_processing_orm.py` | `youtube_processing.py` ORM migration |
 | `test_control_questions.py` | `parse_sections`, `sections_for_tags`, tag-needle invariants |
+| `test_control_question_selection.py` | Candidate filtering, zero-call path, response parsing, byte-for-byte built-in prompt goldens, template fallback, and provenance in usage, stored answers and the read API |
 | `test_md_decode_onet.py` | `clean_onet_artifacts()` from `document_md_decode.py` |
 
 ### Article Processing (`library/`)

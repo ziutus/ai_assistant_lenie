@@ -13,7 +13,10 @@ from library import app_settings  # noqa: E402
 from library import chapter_analysis_model as cam  # noqa: E402
 from library import chunk_review_routes as crr  # noqa: E402
 from library import llm_model_registry, time_periods, tones  # noqa: E402
-from library.db.models import Document  # noqa: E402
+from library.db.models import (  # noqa: E402
+    CountryRelationAssessment, Document, DocumentEvent, DocumentInformationSource, DocumentTimePeriod, DocumentTone,
+    GeoEvent, InformationSource,
+)
 
 
 @pytest.fixture
@@ -50,32 +53,46 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
     client, session, monkeypatch, valid_events,
 ):
     from library import combined_chapter_analysis as combined
-    from library import timeline_events
 
-    doc = Document(id=5, text="W 2020 roku Polska wysłała pomoc do Czech.")
+    event_quote = "W 2020 roku Polska wysłała pomoc do Czech."
+    source_quote = "Ukazała się książka."
+    doc = Document(id=5, text=f"{event_quote} {source_quote}")
     session.get.side_effect = None
     session.get.return_value = doc
     monkeypatch.setattr(cam, "default_model", lambda _: "bielik")
     monkeypatch.setattr(llm_model_registry, "model_details", lambda *_: {"supports_structured_outputs": True})
     monkeypatch.setattr(combined.geo, "analysis_input", lambda *_: (doc.text, ["polska", "czechy"]))
-    template = combined.prompt_templates.builtin(combined.prompt_templates.TASK_GEOPOLITICS, combined.geo.VARIANT)
-    monkeypatch.setattr(combined.prompt_templates, "get_active", lambda *_: template)
-    raw_event = {"date_text": "2020", "description": "Polska wysłała pomoc", "quote": doc.text}
+    pt = combined.prompt_templates
+    task = pt.TASK_COMBINED_CHAPTER_ANALYSIS
+    label = f"{task}-v4"
+    templates = {
+        (task, task): pt.ResolvedTemplate(4, label, None, "Wersja 4: {{ geopolitics }}\n{{ fragment }}"),
+        (pt.TASK_GEOPOLITICS, combined.geo.VARIANT): pt.ResolvedTemplate(
+            3, "event_extraction-v3", "Kraje: {{ countries }}", "Geopolityka: {{ fragment }}",
+        ),
+    }
+    load = MagicMock(side_effect=lambda *key: templates[key])
+    monkeypatch.setattr(pt, "load_active_prompt", load)
+    session.scalar.side_effect = [InformationSource(id=2, canonical_name="Książka"), None]
+    raw_event = {"date_text": "2020", "description": "Polska wysłała pomoc", "quote": event_quote}
+    publication = {"type": "source", "description": "Książka", "quote": source_quote}
     payload = {
         "tone": {"emocja": "neutralny", "nacechowanie": "neutralne", "intensywnosc": "niska"},
         "periods": [{"subject_period_label": "współczesność", "subject_period_start_year": 2020}],
-        "events": [raw_event] if valid_events else [{"quote": "cytat spoza dokumentu"}],
-        "geopolitics": [{"quote": doc.text}],
+        "events": [raw_event, publication] if valid_events else [{"quote": "cytat spoza dokumentu"}],
+        "geopolitics": [{
+            "title": "Pomoc", "date": "2020-03-10", "quote": event_quote,
+            "participants": [{"country": "polska", "role": "actor"}, {"country": "czechy", "role": "target"}],
+            "relation": {"from": "polska", "to": "czechy", "axis": "political", "score": 1},
+        }],
     }
     ask = MagicMock(return_value=SimpleNamespace(response_text=json.dumps(payload)))
     monkeypatch.setattr(combined, "ai_ask", ask)
-    actions = []
-    monkeypatch.setattr(time_periods, "store_document_periods", lambda *a, **k: actions.append("periods"))
-    monkeypatch.setattr(tones, "store_document_tones", lambda *a, **k: actions.append("tone"))
-    monkeypatch.setattr(timeline_events, "store_document_events", lambda *a, **k: actions.append("events"))
-    monkeypatch.setattr(combined.geo, "store_fragment_candidates", lambda *a, **k: actions.append("geopolitics"))
-    monkeypatch.setattr(combined.office_mentions_service, "detect", lambda *a, **k: actions.append("offices") or [])
-    monkeypatch.setattr(combined, "record_offices_check", lambda *_: actions.append("office check"))
+    create_event = MagicMock(return_value=(SimpleNamespace(id=1, event_date=None), True))
+    propose = MagicMock(return_value=(SimpleNamespace(id=1), True))
+    monkeypatch.setattr(combined.geo, "create_event", create_event)
+    monkeypatch.setattr(combined.geo, "propose_assessment", propose)
+    monkeypatch.setattr(combined.office_mentions_service, "detect", lambda *a, **k: [])
 
     response = client.post("/document/5/chapter/0/analyse_all")
 
@@ -89,14 +106,27 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
         assert response.json["issues"][0]["section"] == "events"
         assert response.json["issues"][0]["rejected"][0]["why"] == "cytatu nie ma w tekście lub brak opisu"
     ask.assert_called_once()
-    assert ask.call_args.args[0].count(doc.text) == 1
+    assert ask.call_args.args[0] == (
+        "Wersja 4: Kraje: polska, czechy\n\n"
+        f"Geopolityka: (wspólny fragment zamieszczony na końcu)\n{doc.text}"
+    )
+    assert [call.args for call in load.call_args_list] == list(templates)
+    assert ask.call_args.kwargs["prompt_version"] == label
     assert ask.call_args.kwargs["model"] == "bielik"
     schema = ask.call_args.kwargs["response_format"]["json_schema"]["schema"]
     assert set(schema["required"]) == {"tone", "periods", "events", "geopolitics"}
     assert doc.analysis_progress_marks["combined_checks"]["events"] == {"0": valid_events}
-    assert actions == [
-        "tone", "periods", *(["events"] if valid_events else []), "geopolitics", "offices", "office check",
-    ]
+    stored = [row for call in session.add_all.call_args_list for row in call.args[0]]
+    stored.extend(call.args[0] for call in session.add.call_args_list)
+    assert {type(row): row.prompt_version for row in stored} == {
+        DocumentTone: label, DocumentTimePeriod: label,
+        **({DocumentEvent: label, DocumentInformationSource: label} if valid_events else {}),
+    }
+    assert response.json["geopolitics_proposed"] == 1
+    for call, model in ((create_event, GeoEvent), (propose, CountryRelationAssessment)):
+        assert call.call_args.kwargs["prompt_version"] == "combined-v2/v4/v3"
+        longest = combined._geopolitics_version(f"{task}-v2147483647", "event_extraction-v2147483647")
+        assert len(longest) <= model.__table__.c.prompt_version.type.length
     session.commit.assert_called_once()
 
 
@@ -110,15 +140,21 @@ def test_rejected_events_of_one_fragment_keep_those_of_the_others(monkeypatch, s
     doc = Document(id=5, text=first)
     monkeypatch.setattr(combined, "chapter_fragments", lambda *_: ([first, second], 0))
     monkeypatch.setattr(combined.geo, "analysis_input", lambda *_: (doc.text, []))
-    monkeypatch.setattr(combined.prompt_templates, "get_active", lambda *_: SimpleNamespace(label="t", system=None))
+    pt = combined.prompt_templates
+    task = pt.TASK_COMBINED_CHAPTER_ANALYSIS
+    # Only the second fragment invalidates the edited template. Every request must then use the built-in.
+    template = pt.ResolvedTemplate(3, f"{task}-v3", None, "{{ 1 // (fragment != " + repr(second) + ") }}")
+    load = MagicMock(return_value=template)
+    monkeypatch.setattr(pt, "load_active_prompt", load)
     monkeypatch.setattr(timeline_events, "load_temporal_candidates", lambda *_: [])
     answers = [
         {"events": [{"date_text": "ostatnio", "description": "pomoc", "quote": first}]},
         {"events": [{"date_text": "2020", "description": "odpowiedź", "quote": second}] if second_has_events else []},
     ]
-    monkeypatch.setattr(combined, "ai_ask", MagicMock(side_effect=[
+    ask = MagicMock(side_effect=[
         SimpleNamespace(response_text=json.dumps(answer)) for answer in answers
-    ]))
+    ])
+    monkeypatch.setattr(combined, "ai_ask", ask)
     stored = []
     monkeypatch.setattr(
         timeline_events, "store_document_events", lambda s, d, timeline, **k: stored.extend(timeline["events"]),
@@ -130,6 +166,9 @@ def test_rejected_events_of_one_fragment_keep_those_of_the_others(monkeypatch, s
 
     assert ("events" in result["incomplete"]) is not second_has_events
     assert len(stored) == int(second_has_events)
+    load.assert_called_once_with(task, task)
+    assert [call.kwargs["prompt_version"] for call in ask.call_args_list] == [f"{task}-builtin"] * 2
+    assert all(row["prompt_version"] == f"{task}-builtin" for row in stored)
     rejected = [item for item in result["issues"] if item["section"] == "events"]
     assert [item["rejected"][0]["date_text"] for item in rejected] == ([] if second_has_events else ["ostatnio"])
 

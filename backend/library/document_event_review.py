@@ -88,6 +88,8 @@ def review_queue(session, limit: int, offset: int) -> tuple[list[dict], int]:
 def apply_fix(session, document_event_id: int, data: dict) -> DocumentEvent:
     """Write the reviewer-approved values; ``resolved: true`` takes the entry out of the queue."""
     row = _row(session, document_event_id)
+    produced = ("date_text", "description", "event_date", "event_date_end", "date_precision", "sort_year")
+    previous = tuple(getattr(row, field) for field in produced)
     for field in ("date_text", "description"):
         if field in data:
             value = str(data[field] or "").strip()
@@ -109,6 +111,8 @@ def apply_fix(session, document_event_id: int, data: dict) -> DocumentEvent:
         raise GeopoliticsError("Koniec zakresu nie może być przed początkiem", 400)
     if "event_date" in data:
         row.sort_year = row.event_date.year if row.event_date else None
+    if previous != tuple(getattr(row, field) for field in produced):
+        row.prompt_version = None
     if data.get("resolved"):
         row.review_requested_at = row.review_comment = None
     session.flush()

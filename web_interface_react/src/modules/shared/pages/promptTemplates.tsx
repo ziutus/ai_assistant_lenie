@@ -2,7 +2,9 @@ import React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 
-type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "search_query_parse";
+type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "search_query_parse" | "search_answer" | "search_terms_generation"
+  | "timeline_event_extraction" | "time_period_classification" | "tone_classification" | "tone_span_detection"
+  | "combined_chapter_analysis" | "control_question_selection";
 type Template = {
   id: number; variant: Variant; version: number; label: string; system_template: string | null; user_template: string;
   note: string | null; is_active: boolean; created_at: string | null;
@@ -19,13 +21,27 @@ type ComparisonRow = {
 const VARIANT_LABELS: Record<Variant, string> = {
   feed_item: "Kuracja feedów", document: "Dokumenty (Tematy)", event_extraction: "Geopolityka (wydarzenia)",
   pr_analysis: "Analiza działań PR", search_query_parse: "Interpretacja zapytań",
+  search_answer: "Odpowiedź ze źródeł", search_terms_generation: "Frazy wyszukiwania",
+  timeline_event_extraction: "Wydarzenia na osi czasu", time_period_classification: "Okresy historyczne",
+  tone_classification: "Analiza tonu", tone_span_detection: "Wyróżnione fragmenty",
+  combined_chapter_analysis: "Łączna analiza rozdziału",
+  control_question_selection: "Odpowiedzi na pytania kontrolne",
 };
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
 const TASK_OF: Record<Variant, string> = {
   feed_item: "content_group_suggestion", document: "content_group_suggestion", event_extraction: "geopolitics_events",
   pr_analysis: "pr_analysis", search_query_parse: "search_query_parse",
+  search_answer: "search_answer", search_terms_generation: "search_terms_generation",
+  timeline_event_extraction: "timeline_event_extraction", time_period_classification: "time_period_classification",
+  tone_classification: "tone_classification", tone_span_detection: "tone_span_detection",
+  combined_chapter_analysis: "combined_chapter_analysis",
+  control_question_selection: "control_question_selection",
 };
 const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
+const CHAPTER_VARIANTS: readonly Variant[] = [
+  "timeline_event_extraction", "time_period_classification", "tone_classification", "tone_span_detection",
+  "combined_chapter_analysis", "control_question_selection",
+];
 const DAY_OPTIONS = [{ value: 30, label: "30 dni" }, { value: 90, label: "90 dni" }, { value: 365, label: "rok" }, { value: 0, label: "całość" }];
 const TIMEOUT_MS = 20_000;
 const mono: React.CSSProperties = { fontFamily: "ui-monospace, Menlo, Consolas, monospace", fontSize: ".85rem", width: "100%", boxSizing: "border-box" };
@@ -59,6 +75,13 @@ export default function PromptTemplates() {
   const isGeopolitics = variant === "event_extraction";
   const isPrAnalysis = variant === "pr_analysis";
   const isSearchQuery = variant === "search_query_parse";
+  const isSearchAnswer = variant === "search_answer";
+  const isSearchTerms = variant === "search_terms_generation";
+  const isCombinedAnalysis = variant === "combined_chapter_analysis";
+  const isChapterAnalysis = CHAPTER_VARIANTS.includes(variant);
+  const syntheticPreview = isSearchQuery || isSearchAnswer || isSearchTerms || isChapterAnalysis;
+  const hasSystemPrompt = !isPrAnalysis && !isSearchTerms && !isChapterAnalysis;
+  const requiresSystemPrompt = isSearchQuery || isSearchAnswer;
   const documentPreview = isGeopolitics || isPrAnalysis;
   const showComparison = task === "content_group_suggestion";
   const headers = React.useMemo(() => ({ "x-api-key": apiKey || "", "Content-Type": "application/json" }), [apiKey]);
@@ -132,7 +155,7 @@ export default function PromptTemplates() {
 
   const save = (activate: boolean) => run(async () => {
     const data = await request(`${apiUrl}/prompt_templates`, {
-      method: "POST", headers, body: JSON.stringify({ task, variant, system_template: isPrAnalysis ? null : system || null, user_template: user, note, activate }),
+      method: "POST", headers, body: JSON.stringify({ task, variant, system_template: hasSystemPrompt ? system || null : null, user_template: user, note, activate }),
     });
     const created = data.template as Template;
     await loadTemplates(created.id);
@@ -146,11 +169,11 @@ export default function PromptTemplates() {
   });
 
   const showPreview = () => run(async () => {
-    const id = !isSearchQuery && feedItemId.trim() ? Number(feedItemId) : undefined;
+    const id = !syntheticPreview && feedItemId.trim() ? Number(feedItemId) : undefined;
     if (id !== undefined && !Number.isInteger(id)) throw new Error(documentPreview ? "Numer dokumentu musi być liczbą całkowitą" : "Numer wpisu musi być liczbą całkowitą");
     const data = await request(`${apiUrl}/prompt_templates/preview`, {
       method: "POST", headers, body: JSON.stringify({
-        task, variant, system_template: isPrAnalysis ? null : system || null, user_template: user,
+        task, variant, system_template: hasSystemPrompt ? system || null : null, user_template: user,
         ...(documentPreview ? { document_id: id } : { feed_item_id: id }),
       }),
     });
@@ -169,12 +192,12 @@ export default function PromptTemplates() {
   return <div style={{ padding: "0 16px 32px", maxWidth: 1100 }}>
     <h1>Prompty LLM</h1>
     <p style={{ color: "#475569" }}>
-      Możesz edytować prompty podpowiadania tematów, analizy geopolitycznej, analizy działań PR i interpretacji zapytań. Zapis tworzy <strong>nową wersję</strong> (stare zostają, każdy przebieg pamięta wersję i model),
+      Zapis promptu tworzy <strong>nową wersję</strong> (stare zostają, każdy przebieg pamięta wersję i model),
       więc zmiana działa bez wdrażania aplikacji. Dla tematów poniżej porównasz modele i brzmienia; wersję można też wybrać ręcznie w <Link to="/feed-review">Kuracji feedów</Link>.
       Wersja promptu geopolitycznego zapisuje się przy każdym wydarzeniu i propozycji na <Link to="/geopolitics?tab=events">stronie Geopolityka</Link>.
     </p>
 
-    <div role="tablist" style={{ display: "flex", gap: 8, margin: "12px 0" }}>
+    <div role="tablist" style={{ display: "flex", flexWrap: "wrap", gap: 8, margin: "12px 0" }}>
       {(Object.keys(VARIANT_LABELS) as Variant[]).map(key => (
         <button key={key} type="button" role="tab" aria-selected={key === variant} disabled={key === variant}
           onClick={() => setSearchParams({ variant: key })}>{VARIANT_LABELS[key]}</button>
@@ -185,6 +208,11 @@ export default function PromptTemplates() {
     {message && <p role="status" style={{ color: "#166534" }}>{message}</p>}
 
     <section aria-label="Edytor">
+      {isCombinedAnalysis && <p>
+        Tego szablonu używa „Uruchom wszystkie analizy”. Edycja osobnych promptów tonu, okresów historycznych
+        i wydarzeń na osi czasu nie zmienia analizy łącznej. Gdy wykryto kandydatów na państwa, analiza łączna
+        dołącza aktywny prompt geopolityczny. Podgląd pokazuje przykładowy fragment z wbudowanym promptem geopolitycznym.
+      </p>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
         <label htmlFor="pt-version">Wersja do edycji:</label>
         <select id="pt-version" value={selectedId} onChange={event => pick(event.target.value)} disabled={busy}>
@@ -195,13 +223,13 @@ export default function PromptTemplates() {
         {dirty && <strong style={{ color: "#92400e" }}>● niezapisane zmiany</strong>}
       </div>
 
-      {!isPrAnalysis && <>
-        <label htmlFor="pt-system"><strong>Prompt systemowy</strong> <small style={{ color: "#64748b" }}>{isSearchQuery ? "(wymagany)" : "(opcjonalny; wysyłany jako osobna wiadomość)"}</small></label>
-        <textarea id="pt-system" style={mono} rows={isSearchQuery ? 20 : 3} value={system} onChange={event => setSystem(event.target.value)} />
+      {hasSystemPrompt && <>
+        <label htmlFor="pt-system"><strong>Prompt systemowy</strong> <small style={{ color: "#64748b" }}>{requiresSystemPrompt ? "(wymagany)" : "(opcjonalny; wysyłany jako osobna wiadomość)"}</small></label>
+        <textarea id="pt-system" style={mono} rows={requiresSystemPrompt ? 20 : 3} value={system} onChange={event => setSystem(event.target.value)} />
       </>}
 
       <label htmlFor="pt-user" style={{ display: "block", marginTop: 8 }}><strong>{isPrAnalysis ? "Instrukcje analizy" : "Prompt użytkownika"}</strong></label>
-      <textarea id="pt-user" style={mono} rows={isSearchQuery ? 2 : 20} value={user} readOnly={isSearchQuery}
+      <textarea id="pt-user" style={mono} rows={isSearchQuery || isSearchAnswer ? 2 : 20} value={user} readOnly={isSearchQuery}
         onChange={event => setUser(event.target.value)} />
 
       <details style={{ margin: "8px 0", color: "#475569" }}>
@@ -210,6 +238,14 @@ export default function PromptTemplates() {
         <ul>{Object.entries(variables).map(([name, description]) => <li key={name}><code>{`{{ ${name} }}`}</code> — {description}</li>)}</ul>
         {isSearchQuery
           ? <p>Zapytanie trafia w oryginalnej postaci jako osobna wiadomość użytkownika. Schemat JSON odpowiedzi dołącza aplikacja.</p>
+          : isSearchAnswer
+          ? <p>W odpowiedzi kod sprawdza listę <code>paragraphs</code> i odsyłacze <code>source_ids</code> do wybranych źródeł.</p>
+          : isSearchTerms
+          ? <p>Podaj modelowi format listy fraz oddzielonych przecinkami. Aplikacja zapisuje do sześciu fraz.</p>
+          : isCombinedAnalysis
+          ? <p>Kod sprawdza cztery pola odpowiedzi: <code>tone</code>, <code>periods</code>, <code>events</code> i <code>geopolitics</code>.</p>
+          : isChapterAnalysis
+          ? <p>Ten prompt działa przy osobnym uruchomieniu analizy. „Uruchom wszystkie analizy” ma własny szablon.</p>
           : isPrAnalysis
           ? <p>Tytuł, tekst, kody technik i format odpowiedzi są dołączane automatycznie. Cytaty są sprawdzane względem tekstu dokumentu.</p>
           : <p>{showComparison && <>Dla modeli bez trybu strukturalnego schemat JSON trafia do <code>schema</code>; dla pozostałych <code>schema</code> jest pusty, a schemat idzie osobno jako <code>response_format</code>. </>}
@@ -230,7 +266,7 @@ export default function PromptTemplates() {
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
         <button type="button" disabled={busy || !user.trim()} onClick={() => void showPreview()}>Podgląd (bez wywołania modelu)</button>
-        {variant !== "document" && !isSearchQuery && <>
+        {variant !== "document" && !syntheticPreview && <>
           <label htmlFor="pt-feed-item">{documentPreview ? "na dokumencie nr" : "na wpisie nr"}</label>
           <input id="pt-feed-item" inputMode="numeric" size={8} placeholder={documentPreview ? "np. 11205" : "np. 12382"} value={feedItemId} onChange={event => setFeedItemId(event.target.value)} />
         </>}

@@ -198,3 +198,54 @@ it("edits the search system prompt and previews a sample query with the user tem
   expect(screen.queryByRole("region", { name: "Porównanie" })).toBeNull();
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/comparison"))).toBe(false);
 });
+
+
+it.each([
+  { variant: "search_answer", label: "Odpowiedź ze źródeł", system: "Instrukcje", user: "{{ material }}" },
+  { variant: "search_terms_generation", label: "Frazy wyszukiwania", system: null, user: "{{ title }}: {{ text }}" },
+  { variant: "timeline_event_extraction", label: "Wydarzenia na osi czasu", system: null, user: "{{ fragment }}" },
+  { variant: "time_period_classification", label: "Okresy historyczne", system: null, user: "{{ fragment }}" },
+  { variant: "tone_classification", label: "Analiza tonu", system: null, user: "{{ emotions }} {{ fragment }}" },
+  { variant: "tone_span_detection", label: "Wyróżnione fragmenty", system: null, user: "{{ outlier_labels }} {{ fragment }}" },
+  { variant: "combined_chapter_analysis", label: "Łączna analiza rozdziału", system: null, user: "{{ geopolitics }} {{ fragment }}" },
+  { variant: "control_question_selection", label: "Odpowiedzi na pytania kontrolne", system: null, user: "{{ numbered }} {{ fragment }}" },
+])("edits and previews $variant with the correct message roles", async ({ variant, label, system, user }) => {
+  const listing = {
+    templates: [],
+    variables: {},
+    builtin: { [variant]: { system_template: system, user_template: user } },
+  };
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    if (url.endsWith("/prompt_templates/preview")) {
+      return Promise.resolve(json({ system, user: "Przykładowa treść po podstawieniu" }));
+    }
+    if (url.endsWith("/prompt_templates") && init?.method === "POST") {
+      return Promise.resolve(json({ template: { id: 21, label: variant + "-v1" } }, 201));
+    }
+    if (url.includes(`task=${variant}&variant=${variant}`)) return Promise.resolve(json(listing));
+    return Promise.reject(new TypeError("Unexpected request"));
+  }));
+  render(<MemoryRouter initialEntries={[`/prompt-templates?variant=${variant}`]}><PromptTemplates /></MemoryRouter>);
+
+  expect(screen.getByRole("tab", { name: label }).getAttribute("aria-selected")).toBe("true");
+  const editor = await screen.findByDisplayValue(user);
+  expect(Boolean(screen.queryByLabelText(/Prompt systemowy/))).toBe(system !== null);
+  expect(screen.queryByLabelText(/na (wpisie|dokumencie) nr/)).toBeNull();
+  if (variant === "combined_chapter_analysis") {
+    expect(screen.getByText(/Edycja osobnych promptów tonu, okresów historycznych/).textContent)
+      .toMatch(/nie zmienia analizy łącznej.*dołącza aktywny prompt geopolityczny/);
+  }
+  const updatedUser = "Próba " + user;
+  fireEvent.change(editor, { target: { value: updatedUser } });
+  fireEvent.click(screen.getByRole("button", { name: /Podgląd/ }));
+  expect(await screen.findByText("Przykładowa treść po podstawieniu")).toBeTruthy();
+  const draft = { task: variant, variant, system_template: system, user_template: updatedUser };
+  const preview = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/preview"));
+  expect(JSON.parse(String(preview?.[1]?.body))).toEqual(draft);
+
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz jako nową wersję i aktywuj" }));
+  expect((await screen.findByRole("status")).textContent).toContain(variant + "-v1");
+  const save = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith("/prompt_templates") && init?.method === "POST");
+  expect(JSON.parse(String(save?.[1]?.body))).toEqual({ ...draft, note: "", activate: true });
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/comparison"))).toBe(false);
+});

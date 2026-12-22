@@ -37,6 +37,7 @@ def link_to_entry(link: DocumentInformationSource) -> dict:
         "evidence_excerpt": link.evidence_excerpt,
         "confidence": link.confidence,
         "extraction_method": link.extraction_method,
+        "prompt_version": link.prompt_version,
         "review_status": link.review_status,
         "attribution": link.attribution,
         "attribution_counts": link.attribution_counts or {},
@@ -99,6 +100,7 @@ def update_document_source_link(session, document_id: int, link_id: int, data: d
         raise GeopoliticsError(f"Nazwa źródła ma mieć od 1 do {MAX_NAME_LENGTH} znaków", 400)
 
     source = link.source
+    previous = source.canonical_name, source.source_type, link.role
     target = source
     if name is not None and name != source.canonical_name:
         if source.organization_id is not None:
@@ -124,6 +126,8 @@ def update_document_source_link(session, document_id: int, link_id: int, data: d
         link.source_id = target.id
         link.source = target
     link.role = new_role
+    if previous != (target.canonical_name, target.source_type, link.role):
+        link.prompt_version = None
     if attribution is not None:
         # The reviewer's word: a later refresh must not recompute it.
         link.attribution = attribution

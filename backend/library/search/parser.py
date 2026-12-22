@@ -26,7 +26,6 @@ from datetime import date, datetime
 from library import prompt_templates
 from library.ai import ai_ask
 from library.config_loader import load_config
-from library.db.engine import get_session
 from library.models.stalker_document_type import StalkerDocumentType
 from library.search.audit_repository import record_interpretation
 from library.search.temporal import TemporalRelation, enrich_subject_period
@@ -293,20 +292,6 @@ def _default_model() -> str:
     return load_config().get("SEARCH_QUERY_PARSER_MODEL") or DEFAULT_PARSER_MODEL
 
 
-def _resolve_system_prompt() -> tuple[str, str]:
-    task, variant = prompt_templates.TASK_SEARCH_QUERY_PARSE, prompt_templates.SEARCH_QUERY_VARIANT
-    try:
-        with get_session() as session:
-            template = prompt_templates.get_active(session, task, variant)
-        if template.id is not None:
-            return prompt_templates.render_search_query_system(template.system, template.user), template.label
-    except (Exception, SystemExit) as exc:
-        logger.warning("Search query parse: using built-in prompt after template failure (%s)", type(exc).__name__)
-
-    template = prompt_templates.builtin(task, variant)
-    return prompt_templates.render(template.system, **system_prompt_variables()), template.label
-
-
 def parse_search_query(raw_query: str, *, model: str | None = None) -> SearchQueryParseResult:
     """Interpret one natural-language query; never raises, never blocks search.
 
@@ -317,15 +302,18 @@ def parse_search_query(raw_query: str, *, model: str | None = None) -> SearchQue
     fallback rather than surfacing an error to the search path.
     """
     selected_model = model or _default_model()
-    system_prompt, prompt_version = _resolve_system_prompt()
+    prompt = prompt_templates.resolve_search_prompt(
+        PARSE_OPERATION, prompt_templates.SEARCH_QUERY_VARIANT, query=raw_query, **system_prompt_variables(),
+    )
+    prompt_version = prompt.label
     started = time.monotonic()
     try:
         response = ai_ask(
-            raw_query,
+            prompt.user,
             model=selected_model,
             temperature=0.0,
             max_token_count=800,
-            system_prompt=system_prompt,
+            system_prompt=prompt.system,
             response_format=_RESPONSE_SCHEMA,
             operation=PARSE_OPERATION,
             prompt_version=prompt_version,

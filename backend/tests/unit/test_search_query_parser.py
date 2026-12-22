@@ -26,7 +26,7 @@ def template_session(monkeypatch):
     session = MagicMock()
     session.__enter__.return_value = session
     session.scalar.return_value = None
-    monkeypatch.setattr(parser, "get_session", MagicMock(return_value=session))
+    monkeypatch.setattr(parser.prompt_templates, "get_session", MagicMock(return_value=session))
     return session
 
 

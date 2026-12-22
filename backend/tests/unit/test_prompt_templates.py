@@ -333,3 +333,104 @@ def test_requests_without_a_key_are_refused(monkeypatch):
     app.register_blueprint(routes.bp)
     monkeypatch.setattr(routes, "get_scoped_session", MagicMock())
     assert app.test_client().get("/prompt_templates").status_code == 403
+
+
+@pytest.mark.parametrize(("task", "variables"), [
+    (pt.TASK_SEARCH_ANSWER, {"material"}),
+    (pt.TASK_SEARCH_TERMS, {"title", "text"}),
+])
+def test_search_answer_and_terms_list_and_preview_without_using_documents(client, task, variables):
+    session = routes.get_scoped_session()
+    session.scalars.return_value.all.return_value = []
+    listing = client.get("/prompt_templates", query_string={"task": task})
+    assert listing.status_code == 200 and listing.json["variants"] == [task]
+    assert set(listing.json["variables"]) == variables
+    routes.get_scoped_session.reset_mock()
+
+    draft = {"task": task, "variant": task, **listing.json["builtin"][task], "document_id": 42}
+    preview = client.post("/prompt_templates/preview", json=draft)
+    assert preview.status_code == 200
+    if task == pt.TASK_SEARCH_ANSWER:
+        assert json.loads(preview.json["user"]) == {
+            "question": "Kiedy otwarto bibliotekę?",
+            "sources": [{"id": 1, "title": "Kronika miasta", "text": "Bibliotekę otwarto w 1998 roku."}],
+        }
+        assert preview.json["system"] == draft["system_template"]
+    else:
+        assert preview.json["system"] is None
+        assert preview.json["user"].endswith("TYTUŁ: Audyt umów\n\nTREŚĆ:\nProgram pomaga sprawdzać umowy.")
+    routes.get_scoped_session.assert_not_called()
+
+
+@pytest.mark.parametrize(("task", "changes"), [
+    (pt.TASK_SEARCH_ANSWER, {"system_template": "{{ material }}"}),
+    (pt.TASK_SEARCH_ANSWER, {"system_template": None}),
+    (pt.TASK_SEARCH_ANSWER, {"user_template": "{% if false %}{{ unknown }}{% endif %}ok"}),
+    (pt.TASK_SEARCH_TERMS, {"system_template": "Instrukcja"}),
+    (pt.TASK_SEARCH_TERMS, {"user_template": "{{ unclosed"}),
+    (pt.TASK_SEARCH_TERMS, {"user_template": "{% if title %}{{ text }}{% endif %}"}),
+])
+def test_search_answer_and_terms_reject_invalid_templates(client, task, changes):
+    default = pt.builtin(task, task)
+    draft = {"task": task, "variant": task, "system_template": default.system, "user_template": default.user, **changes}
+    for path in ("/prompt_templates", "/prompt_templates/preview"):
+        assert client.post(path, json=draft).status_code == 400
+
+
+@pytest.mark.parametrize("task", pt.CHAPTER_TASKS)
+def test_chapter_prompt_editor_lists_and_previews_user_templates(client, task):
+    session = routes.get_scoped_session()
+    session.scalars.return_value.all.return_value = []
+    listing = client.get("/prompt_templates", query_string={"task": task})
+    assert listing.json["variants"] == [task]
+    assert set(listing.json["variables"]) == pt.VARIABLES[task].keys()
+    assert listing.json["builtin"][task]["system_template"] is None
+    routes.get_scoped_session.reset_mock()
+
+    draft = {"task": task, "variant": task, "user_template": "Fragment: {{ fragment }}"}
+    preview = client.post("/prompt_templates/preview", json=draft)
+    sample = pt._samples(task)[0]
+    assert preview.json == {"system": None, "user": f"Fragment: {sample['fragment']}"}
+    routes.get_scoped_session.assert_not_called()
+
+
+def test_control_question_builtin_preview_uses_numbered_sample_questions(client):
+    task = pt.TASK_CONTROL_QUESTION_SELECTION
+    response = client.post("/prompt_templates/preview", json={
+        "task": task, "variant": task, "user_template": pt.builtin(task, task).user,
+    })
+
+    assert response.status_code == 200
+    assert response.json["system"] is None
+    assert "0. Kto podpisał umowę?\n1. Kiedy podpisano umowę?" in response.json["user"]
+    routes.get_scoped_session.assert_not_called()
+
+
+def test_combined_builtin_preview_includes_sample_geopolitics_and_schema(client):
+    task = pt.TASK_COMBINED_CHAPTER_ANALYSIS
+    builtin = pt.builtin(task, task)
+    response = client.post("/prompt_templates/preview", json={
+        "task": task, "variant": task, "user_template": builtin.user,
+    })
+
+    assert response.status_code == 200
+    assert response.json["system"] is None
+    user = response.json["user"]
+    assert "polska, niemcy" in user
+    assert "Data publikacji tekstu: 2026-03-10." in user
+    schema, fragment = user.split("Schemat całej odpowiedzi:\n", 1)[1].split("\n\nWSPÓLNY FRAGMENT:\n")
+    assert json.loads(schema)["required"] == ["tone", "periods", "events", "geopolitics"]
+    assert fragment == "W marcu Polska i Niemcy podpisały umowę."
+    routes.get_scoped_session.assert_not_called()
+
+
+@pytest.mark.parametrize("task", pt.CHAPTER_TASKS)
+@pytest.mark.parametrize("changes", [
+    {"system_template": "Instrukcja"},
+    {"user_template": "{% if false %}{{ unknown }}{% endif %}ok"},
+    {"user_template": "{% if reference_date %}{{ fragment }}{% endif %}"},
+])
+def test_chapter_prompt_templates_validate_all_reference_date_branches(client, task, changes):
+    draft = {"task": task, "variant": task, "user_template": "{{ fragment }}", **changes}
+    for path in ("/prompt_templates", "/prompt_templates/preview"):
+        assert client.post(path, json=draft).status_code == 400

@@ -44,6 +44,8 @@ Main document storage. Each row represents a collected web resource (article, vi
 | `tags` | `text` | Comma-separated tags |
 | `discovery_source_id` | `integer` | Discovery source (how the user found the document) — FK → `discovery_sources.id` (stage 11d; wire format keeps the NAME under `source`); unknown names are auto-created by `Document.set_discovery_source()` |
 | `byline` | `text` | Document author(s) display cache (comma-separated); structured links in `document_persons` (role=`author`) |
+| `search_terms` | `text` | Retrieval phrases generated on request or during document analysis and editable by the reader. |
+| `search_terms_prompt_version` | `varchar(64)` | Label of the prompt that produced the current terms (revision `e7a52f0b3d19`). Nullable for legacy and manually edited values. |
 | `byline_method` | `varchar(10)` | How `byline` was set: `manual`, `llm` or `html`; `NULL` for legacy/import-set values. CHECK constraint `ck_documents_byline_method` |
 | `note` | `text` | User notes |
 | `paywall` | `boolean` | Whether content is behind a paywall (default: false) |
@@ -216,6 +218,7 @@ source fragment; Polish exact and coarse dates are normalized for chronological 
 | `sort_year` | `integer` | Sort key, including approximate years for coarse expressions |
 | `description` | `text NOT NULL` | One-sentence factual event description |
 | `anchor_quote` | `text` | Short exact quote grounding the event in the source fragment |
+| `prompt_version` | `varchar(64)` | Label of the standalone extractor prompt. Nullable for legacy, combined and manually corrected values. |
 | `created_at` | `timestamp` | Row creation timestamp |
 
 **Index:** `(document_id, sort_year)`.
@@ -233,12 +236,17 @@ search filtering by period ("texts about the 1980s" = range overlap); BCE years 
 | `document_id` | `integer NOT NULL` | FK to `documents.id` (CASCADE delete) |
 | `chapter_position` | `integer` | 1-based position from `detect_chapters()`; `NULL` for chapterless documents |
 | `position` | `integer NOT NULL` | Order within the chapter, `0` = main period |
-| `period_label` | `varchar(100) NOT NULL` | Short Polish period name returned by the LLM |
-| `period_start_year` | `integer` | Approximate first year; negative = BCE |
-| `period_end_year` | `integer` | Approximate last year; negative = BCE |
+| `subject_period_label` | `varchar(100) NOT NULL` | Short Polish period name returned by the LLM |
+| `subject_period_start_year` | `integer` | Approximate first year; negative = BCE |
+| `subject_period_end_year` | `integer` | Approximate last year; negative = BCE |
 | `confidence` | `varchar(10) NOT NULL` | `high`, `medium`, or `low` |
 | `evidence` | `text` | One LLM sentence: what in the text grounds the classification |
+| `prompt_version` | `varchar(64)` | Label of the standalone classifier prompt. Nullable for legacy and combined results. |
 | `created_at` | `timestamp` | Row creation timestamp |
+
+Revision `a6e31b7d4c92` adds these columns and the nullable `document_information_sources.prompt_version`
+for publication links produced by standalone timeline extraction. The init SQL also declares the columns
+on the tables it creates. Alembic creates and updates `document_time_periods`.
 
 **Indexes:** `(document_id, chapter_position)`, `(period_start_year, period_end_year)`.
 
@@ -261,7 +269,8 @@ in Python (LLM output with stripped diacritics is canonicalized, e.g. "srednia" 
 | `intensity` | `varchar(10) NOT NULL` | `niska`, `średnia`, or `wysoka` |
 | `registers` | `varchar(100)` | Up to 2 language registers (`formalny`, `potoczny`, `dziecinny`, `wulgarny`, `obraźliwy`, `ironiczny`), comma-separated |
 | `evidence` | `text` | One LLM sentence grounding the classification |
-| `core_tone` | `jsonb` | The chapter's tone recomputed WITHOUT its outlier passages (`tone_spans.recompute_core_tone`): the six tone fields plus `excluded` (how many passages were cut out) and `model`; `NULL` until asked, and lost when the tone is replaced |
+| `core_tone` | `jsonb` | The chapter's tone recomputed without its outlier passages: the six tone fields plus `excluded` (passages cut out), `model` and `prompt_version`. NULL until requested. Replacing the tone also replaces this value. |
+| `prompt_version` | `varchar(64)` | Label of the standalone tone classifier prompt. Nullable for older, combined or manually corrected results. |
 | `created_at` | `timestamp` | Row creation timestamp |
 
 **Index:** `(document_id, chapter_position)`.
@@ -287,7 +296,10 @@ model invented is dropped before storing). A reviewer settles each row (`status`
 | `importance` | `smallint` | 1–3, key passages only |
 | `status` | `varchar(10) NOT NULL` | `proposed` (default), `confirmed`, `rejected` |
 | `model` | `varchar(120)` | Model that proposed it |
+| `prompt_version` | `varchar(64)` | Label of the passage detection prompt. Nullable for older or manually corrected results. Review status changes preserve it. |
 | `created_at` | `timestamp` | Row creation timestamp |
+
+Alembic creates both tone tables and adds their nullable prompt version columns in revision `e14c8b7d2a65`.
 
 **Index:** `(document_id, chapter_position)`.
 
@@ -330,7 +342,13 @@ silently invalidates historical answers.
 | `tags` | `varchar(255)` | Snapshot of the question's tags at selection time |
 | `answer_summary` | `text NOT NULL` | 1-2 sentence answer the router extracted from the fragment |
 | `evidence` | `text` | Optional short quote/pointer grounding the answer |
+| `prompt_version` | `varchar(64)` | Router prompt label. NULL for historical or manually authored answers |
 | `created_at` | `timestamp` | Row creation timestamp |
+
+The control-question tables are created by Alembic, with the prompt version added by
+`4c6a9f2d8b71`. The control-question bank import manages question rows. The selector
+replaces answer rows. If manual editing is added, changes to generated answer fields
+must clear the label.
 
 **Index:** `(document_id, chapter_position)`.
 

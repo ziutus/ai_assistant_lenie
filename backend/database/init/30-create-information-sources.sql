@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS public.document_information_sources (
     evidence_excerpt TEXT,
     confidence INTEGER,
     extraction_method VARCHAR(30) NOT NULL,
+    prompt_version VARCHAR(64),
     review_status VARCHAR(30) NOT NULL DEFAULT 'auto_accepted',
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     UNIQUE (document_id, source_id, role)

@@ -82,6 +82,49 @@ prompt if the active row is absent, unreadable, or invalid. Each attempt sends t
 label to usage accounting and the interpretation audit. Historical audit rows retain
 their original numeric prompt version.
 
+`search_answer` and `search_terms_generation` use the same short-lived lookup and built-in
+fallback as the parser. All three have synthetic previews in `/prompt-templates`. Search answers
+keep the schema and citation validation in code and record the prompt label in LLM usage with
+payload capture disabled. Search terms pass capped text and the document title to an editable
+user message. Document analysis and on-demand generation both save the terms with their prompt
+label. A changed value submitted through the document editor clears the label.
+
+`timeline_event_extraction` and `time_period_classification` have editable user messages
+and synthetic previews. Standalone runs load one template in a separate read session and
+record the rendered prompt label in LLM usage and on events, cited publication links and
+periods. All fragments merged into one chapter's periods use the same rendered version.
+An event correction or a changed source value clears the corresponding label. Approval,
+dismissal and review flags preserve it. Timeline extraction reads the document's publication
+date as a reference and stores cited publications as information-source links.
+`tone_classification` and `tone_span_detection` use editable user messages with synthetic
+previews. Both resolve the active template in a separate read session. All fragments of a
+chapter use the same rendered version, including when a draft fails to render and the
+chapter uses the built-in prompt. Usage and stored tones and passages carry the label.
+Recomputing the tone without outliers stores a separate label in `core_tone.prompt_version`.
+Changing generated fields on stored tones or passages clears the corresponding row label.
+Confirming or rejecting a passage preserves it.
+
+`combined_chapter_analysis` has its own editable user message and a synthetic preview
+with the built-in geopolitics component. Standalone tone, period and timeline template
+edits apply only to their own runs. The combined and standalone built-ins share the
+period publication-date rules and the timeline rules for publications, comparisons
+and relative dates. When country candidates exist, the combined prompt embeds the
+active `event_extraction` template (its system text and user text in the combined user
+message). The complete chapter is rendered before any model calls so a render fallback
+uses the built-in combined version for every fragment.
+
+LLM usage, tones, periods, timeline events and newly detected publication links
+carry the combined label. Geopolitical events and relation proposals record
+`combined-v2/<combined revision>/<geopolitics revision>` in their existing
+`prompt_version` columns, where each revision is `builtin` or `vN`. Historical combined
+geopolitics labels use `combined-v2/event_extraction-…`.
+
+`control_question_selection` has an editable user message and a synthetic preview
+with numbered questions and an example fragment. The CLI, enrichment and on-demand
+API use the same selector. It resolves one active template per document selection
+with matching questions and uses one version across the selected chapters. LLM usage
+and `document_control_answers.prompt_version` record the version sent to the model.
+
 **Managing topics.** `PATCH /content_groups/<id>` renames (409 on a duplicate active name
 or an archived topic), `DELETE` archives only an unused topic (409 + counts otherwise), and
 `POST /content_groups/<id>/merge` (`{target_id}`, `content_group_service.merge_groups()`) is the
