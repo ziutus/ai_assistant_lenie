@@ -79,7 +79,7 @@ def activate_prompt_template(template_id):
 
 @bp.post("/prompt_templates/preview")
 def preview_prompt_template():
-    """Render a draft against a real feed item (or sample text) without calling any model or saving anything."""
+    """Render a draft without calling any model or saving anything."""
     _principal()
     body = request.get_json(silent=True) or {}
     task, variant = _task_variant(body)
@@ -88,6 +88,11 @@ def preview_prompt_template():
         prompt_templates.validate(task, variant, system_template, user_template)
     except prompt_templates.TemplateInvalid as exc:
         abort(400, str(exc))
+    if task == prompt_templates.TASK_SEARCH_QUERY_PARSE:
+        variables = prompt_templates._samples(task)[0]
+        query = variables.pop("query")
+        return jsonify(system=prompt_templates.render(system_template, **variables),
+                       user=prompt_templates.render(user_template, query=query))
     session = get_scoped_session()
     if task == prompt_templates.TASK_PR_ANALYSIS:
         from library import pr_analysis
