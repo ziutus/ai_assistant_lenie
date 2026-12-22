@@ -48,8 +48,8 @@ def backfill(session, *, apply: bool, limit: int | None, after_id: int = 0) -> t
             if not fill_life_dates(person, dates.get(person.wikidata_qid, {})):
                 continue
             found += 1
-            print(f"#{person.id} {person.canonical_name} ({person.wikidata_qid}): "
-                  f"{person.birth_date or '?'} / {person.death_date or '-'}")
+            # Ids only: the dates themselves stay out of the console (CodeQL clear-text logging of personal data).
+            print(f"#{person.id} {person.canonical_name} ({person.wikidata_qid})")
         if apply:
             session.commit()
         time.sleep(PAUSE_S)
