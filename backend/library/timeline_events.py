@@ -329,6 +329,76 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
     return _date_result("unknown", value.year, value, value)
 
 
+# "Miesiąc później", "dwa lata wcześniej": counted from another date of the same text, not from the publication date.
+_OFFSET_NUMBERS = {
+    "jeden": 1, "jedna": 1, "dwa": 2, "dwie": 2, "trzy": 3, "cztery": 4, "piec": 5, "szesc": 6, "siedem": 7,
+    "osiem": 8, "dziewiec": 9, "dziesiec": 10, "jedenascie": 11, "dwanascie": 12,
+}
+_OFFSET_UNITS = {
+    "dzien": "day", "dni": "day", "tydzien": "week", "tygodnie": "week", "tygodni": "week",
+    "miesiac": "month", "miesiace": "month", "miesiecy": "month", "rok": "year", "lata": "year", "lat": "year",
+}
+_OFFSET_RE = re.compile(
+    rf"(?:(?:a|okolo|mniej wiecej|niespelna|niecaly|ponad)\s+)?(?:(\d{{1,3}}|{'|'.join(_OFFSET_NUMBERS)})\s+)?"
+    rf"({'|'.join(_OFFSET_UNITS)})\s+(pozniej|wczesniej)"
+)
+
+
+def _parse_offset(date_text: str) -> tuple[int, str] | None:
+    """``(signed count, unit)`` of a whole "X później/wcześniej" expression; vague counts ("kilka") do not match."""
+    match = _OFFSET_RE.fullmatch(" ".join(unidecode(date_text or "").casefold().split()).rstrip("."))
+    if not match:
+        return None
+    number, unit, direction = match.groups()
+    count = 1 if number is None else _OFFSET_NUMBERS.get(number) or int(number)
+    return (count if direction == "pozniej" else -count), _OFFSET_UNITS[unit]
+
+
+def _shift_months(value: datetime.date, months: int) -> datetime.date:
+    year, month = divmod(value.year * 12 + value.month - 1 + months, 12)
+    return datetime.date(year, month + 1, min(value.day, calendar.monthrange(year, month + 1)[1]))
+
+
+def resolve_offset_date(
+    date_text: str, anchor_text: str, quote: str, fragment: str, reference_date: datetime.date | None = None,
+) -> dict | None:
+    """Date of "X później/wcześniej" counted from ``anchor_text``, which must stand in the text before the quote ends.
+
+    The result is never more exact than the anchor or the unit, and an anchor too coarse for the unit ("dwa dni
+    później" after a month) leaves the entry undated.
+    """
+    offset = _parse_offset(date_text)
+    anchor_plain = _comparable_quote_text(anchor_text or "")
+    if offset is None or not anchor_plain:
+        return None
+    haystack = _comparable_quote_text(fragment)
+    needle = _comparable_quote_text(quote)
+    quote_start = haystack.find(needle)
+    if quote_start < 0 or anchor_plain not in haystack[:quote_start + len(needle)]:
+        return None
+    anchor = normalize_date_text(anchor_text, reference_date)
+    if anchor is None or anchor["event_date"] is None:
+        return None
+    count, unit = offset
+    start, end, precision = anchor["event_date"], anchor["event_date_end"], anchor["date_precision"]
+    try:
+        if unit in ("day", "week"):
+            if precision not in ("day", "unknown") or start != end:
+                return None
+            day = start + datetime.timedelta(days=count * (7 if unit == "week" else 1))
+            return _date_result("day", day.year, day, day)
+        if precision in ("day", "month", "unknown") and (start.year, start.month) == (end.year, end.month):
+            month = _shift_months(start.replace(day=1), count * (12 if unit == "year" else 1))
+            last = month.replace(day=calendar.monthrange(month.year, month.month)[1])
+            return _date_result("month", month.year, month, last)
+        if precision == "year" and unit == "year" and start.year == end.year:
+            year = start.year + count
+            return _date_result("year", year, datetime.date(year, 1, 1), datetime.date(year, 12, 31))
+    except (ValueError, OverflowError):
+        return None
+    return None
+
+
 def _complete_array_prefix(raw: str) -> str | None:
     """Return a JSON array containing all complete top-level objects in a truncated array."""
     array_start = raw.find("[")
@@ -466,6 +536,13 @@ obowiązuje do 2030 roku", "plan na 2035 rok") nie jest datą opisanego zdarzeni
 data mówi tylko, czego dotyczy. Nie przypisuj jej do tego zdarzenia. Jeśli tekst nie podaje innej daty zdarzenia,
 pomiń je. Zapowiedź lub prognozę wprost ("w 2030 roku Chiny zaatakują") zapisz jak zwykle, z jej datą."""
 
+# Doc 11355 ("W grudniu 2012 r. ... Miesiąc później ..."): the second event is dated only against the first one. The
+# model names the date it counts from, and the code does the arithmetic (``resolve_offset_date``).
+RELATIVE_DATE_RULE = """Data liczona od innej daty z tekstu ("miesiąc później", "dwa lata wcześniej", "trzy dni później")
+też jest datą wydarzenia: w "date_text" zostaw to wyrażenie ("Miesiąc później"), a w "relative_to" przepisz dosłownie z
+fragmentu datę, od której się je liczy (np. "grudniu 2012 r."). Nie przeliczaj jej sam. Przy datach podanych wprost
+"relative_to" to pusty tekst. Jeśli nie wiadomo, od której daty liczyć, pomiń wydarzenie."""
+
 # The same check in code, narrow on purpose: comparison phrases that lead to the date, and a bare "jak" only when the
 # date closes the clause - "po tym jak w 2014 roku Rosja zajęła Krym" and "jak w 2014 roku, kiedy ..." are events.
 _COMPARISON_BEFORE_DATE_RE = re.compile(
@@ -592,14 +669,16 @@ którym tekst przypisuje datę albo okres. {outside_knowledge}
 
 {COMPARISON_RULE}
 
-{FUTURE_TARGET_RULE}{knowledge_block}
+{FUTURE_TARGET_RULE}
+
+{RELATIVE_DATE_RULE}{knowledge_block}
 {hints}
 {reference}
 
 Zwróć WYŁĄCZNIE poprawny JSON: listę obiektów:
 [
   {{"type": "event lub source", "date_text": "oryginalny zapis daty z tekstu", "description": "jedno rzeczowe zdanie",
-    {year_field}"quote": "dokładny krótki cytat z fragmentu, maksymalnie około 200 znaków"}}
+    "relative_to": "data, od której liczy się date_text, albo pusty tekst", {year_field}"quote": "dokładny krótki cytat z fragmentu, maksymalnie około 200 znaków"}}
 ]
 
 Pole quote musi być dosłownym cytatem obecnym w przekazanym fragmencie. Jeśli nie ma wydarzeń, zwróć [].
@@ -691,7 +770,18 @@ def validate_fragment_events(
             # "2/3" taken from "większości 2/3" is a fraction, not 2 March: a bare d/m must stand in the quote.
             rejected_date += 1
             continue
+        relative_to = str(candidate.get("relative_to") or "").strip()
         normalized_date = normalize_date_text(date_text, reference_date)
+        counted_from_text = False
+        if normalized_date is None:
+            normalized_date = resolve_offset_date(date_text, relative_to, quote, fragment, reference_date)
+            if normalized_date is not None:
+                counted_from_text = True
+                description += f" (data wyliczona z tekstu: „{date_text}” względem „{relative_to}”"
+                if not re.search(r"\d{4}", relative_to):
+                    ingested = reference_source == REFERENCE_INGESTED
+                    description += f", rok z daty {'dodania dokumentu do bazy' if ingested else 'publikacji'}"
+                description += ")"
         if normalized_date is None and knowledge:
             normalized_date = _knowledge_date(candidate)
             if normalized_date is not None:
@@ -701,7 +791,8 @@ def validate_fragment_events(
         if normalized_date is None:
             rejected_date += 1
             continue
-        if normalized_date["date_precision"] in ("day", "month") and not re.search(r"\d{4}", date_text):
+        if (not counted_from_text and normalized_date["date_precision"] in ("day", "month")
+                and not re.search(r"\d{4}", date_text)):
             stated = re.search(rf"\d|\b(?:{_MONTH_PATTERN})\b", unidecode(date_text).casefold())
             ingested = reference_source == REFERENCE_INGESTED
             if stated:
