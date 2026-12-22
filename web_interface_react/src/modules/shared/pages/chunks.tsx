@@ -11,6 +11,9 @@ import ChannelBadge from "../components/ChannelBadge";
 import SkillHint from "../components/SkillHint";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
 import { hasAnalysisBar } from "../utils/analysisProgress";
+import RequestErrorDetails from "../components/RequestErrorDetails/requestErrorDetails";
+import { useRequestError } from "../hooks/useRequestError";
+import { apiFetch, requestFailure } from "../utils/apiFetch";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -630,7 +633,7 @@ const Chunks = () => {
   const isMonologue = speakers.length === 1;
 
   const [loading, setLoading]       = React.useState(false);
-  const [error, setError]           = React.useState("");
+  const [error, setError]           = useRequestError(apiUrl, { Dokument: id });
   const [info, setInfo]             = React.useState("");
   const [applyingCleanup, setApplyingCleanup] = React.useState(false);
   const [jobStatus, setJobStatus]   = React.useState<string | null>(null);
@@ -716,13 +719,13 @@ const Chunks = () => {
   const fetchRuns = React.useCallback(async () => {
     if (!id) return;
     try {
-      const r = await fetch(`${apiUrl}/analysis_runs?doc_id=${id}`, { headers });
+      const r = await apiFetch(`${apiUrl}/analysis_runs?doc_id=${id}`, { headers });
       const data = await r.json();
       const list: AnalysisRun[] = data.runs ?? [];
       setRuns(list);
       if (list.length > 0 && selectedRun === null) setSelectedRun(list[0].id);
-    } catch {
-      setError("Błąd ładowania listy analiz");
+    } catch (e) {
+      setError("Błąd ładowania listy analiz", e);
     }
   }, [id, apiUrl, apiKey]);
 
@@ -733,7 +736,7 @@ const Chunks = () => {
     // Big runs (books): fetch lite (no chunk texts) and browse via sections
     const big = (runs.find(r => r.id === runId)?.chunk_count ?? 0) > SECTION_VIEW_THRESHOLD;
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${runId}/chunks${big ? "?lite=1" : ""}`, { headers });
+      const r = await apiFetch(`${apiUrl}/analysis_run/${runId}/chunks${big ? "?lite=1" : ""}`, { headers });
       const data = await r.json();
       let loaded: Chunk[] = data.chunks ?? [];
       const sections: TopicSection[] = data.topic_sections ?? [];
@@ -741,7 +744,7 @@ const Chunks = () => {
       let paged = false;
       if (big && sections.length === 0) {
         // No sections to group by (e.g. split_only) — page the flat list
-        const r2 = await fetch(
+        const r2 = await apiFetch(
           `${apiUrl}/analysis_run/${runId}/chunks?offset=0&limit=${CHUNK_PAGE_SIZE}`, { headers });
         const d2 = await r2.json();
         loaded = d2.chunks ?? [];
@@ -790,8 +793,8 @@ const Chunks = () => {
       setLineSplitStates({});
       setHiddenChunks(new Set());
       setShowCompletedResult(false);
-    } catch {
-      setError("Błąd ładowania chunków");
+    } catch (e) {
+      setError("Błąd ładowania chunków", e);
     } finally {
       setLoading(false);
     }
@@ -806,7 +809,7 @@ const Chunks = () => {
     if (!id || (docType && docTitle)) return;
     (async () => {
       try {
-        const r = await fetch(`${apiUrl}/website_get?id=${id}`, { headers: { "x-api-key": apiKey ?? "" } });
+        const r = await apiFetch(`${apiUrl}/website_get?id=${id}`, { headers: { "x-api-key": apiKey ?? "" } });
         const data = await r.json();
         if (data.document_type) setDocType(data.document_type);
         if (data.title) setDocTitle(data.title);
@@ -827,7 +830,7 @@ const Chunks = () => {
     setEnrichmentResults({});
     (async () => {
       try {
-        const r = await fetch(`${apiUrl}/document/${id}/enrichment_status`, {
+        const r = await apiFetch(`${apiUrl}/document/${id}/enrichment_status`, {
           headers: { "x-api-key": apiKey ?? "" },
         });
         const data = await r.json();
@@ -856,7 +859,7 @@ const Chunks = () => {
     if (!id || newMode !== "article") { setChapters([]); setScopeChapter(""); return; }
     (async () => {
       try {
-        const r = await fetch(`${apiUrl}/document/${id}/chapters`, { headers: { "x-api-key": apiKey ?? "" } });
+        const r = await apiFetch(`${apiUrl}/document/${id}/chapters`, { headers: { "x-api-key": apiKey ?? "" } });
         const data = await r.json();
         setChapters(data.status === "success" ? (data.chapters ?? []) : []);
       } catch { setChapters([]); }
@@ -870,7 +873,7 @@ const Chunks = () => {
       try {
         const scopeParam = newMode === "article" && scopeChapter !== "" ? `&scope_chapter=${scopeChapter}` : "";
         const recleanParam = newMode === "article" && useRecleaned ? "&reclean=1" : "";
-        const r = await fetch(
+        const r = await apiFetch(
           `${apiUrl}/document/${id}/split_preview?mode=${newMode}&chunk_size=${chunkSize}${scopeParam}${recleanParam}`,
           { headers: { "x-api-key": apiKey ?? "" } },
         );
@@ -899,7 +902,7 @@ const Chunks = () => {
     const controller = new AbortController();
     (async () => {
       try {
-        const r = await fetch(`${apiUrl}/document/${id}/reclean_preview`, {
+        const r = await apiFetch(`${apiUrl}/document/${id}/reclean_preview`, {
           method: "POST",
           headers: { "x-api-key": apiKey ?? "", "Content-Type": "application/json" },
           body: JSON.stringify({ save: false }),
@@ -918,7 +921,7 @@ const Chunks = () => {
     if (jobPollRef.current) clearInterval(jobPollRef.current);
     const check = async () => {
       try {
-        const r = await fetch(`${apiUrl}/analysis_job/${jid}`, {
+        const r = await apiFetch(`${apiUrl}/analysis_job/${jid}`, {
           headers: { "x-api-key": apiKey ?? "" },
         });
         const data = await r.json();
@@ -933,7 +936,7 @@ const Chunks = () => {
           if (jobPollRef.current) clearInterval(jobPollRef.current);
           jobPollRef.current = null;
           setJobId(null);
-          setError("Analiza nie powiodła się: " + (data.job.error ?? ""));
+          setError("Analiza nie powiodła się", new Error(data.job.error ?? ""));
         }
       } catch {
         // A transient connection problem must not detach a persistent job.
@@ -949,7 +952,7 @@ const Chunks = () => {
     let cancelled = false;
     (async () => {
       try {
-        const response = await fetch(`${apiUrl}/document/${id}/analysis_job`, {
+        const response = await apiFetch(`${apiUrl}/document/${id}/analysis_job`, {
           headers: { "x-api-key": apiKey ?? "" },
         });
         const data = await response.json();
@@ -972,7 +975,7 @@ const Chunks = () => {
     let cancelled = false;
     const check = async () => {
       try {
-        const response = await fetch(`${apiUrl}/service_status`, { headers: { "x-api-key": apiKey ?? "" } });
+        const response = await apiFetch(`${apiUrl}/service_status`, { headers: { "x-api-key": apiKey ?? "" } });
         const data = await response.json();
         const cloudferro = data.services?.find((service: any) => service.id === "cloudferro" || service.id === "cloudferro_llm");
         if (!cancelled) setCloudFerroIssue(cloudferro && ["warning", "down"].includes(cloudferro.status)
@@ -998,7 +1001,7 @@ const Chunks = () => {
       ? scopeChapterOverride
       : (mode === "article" && scopeChapter !== "" ? scopeChapter : null);
     try {
-      const r = await fetch(`${apiUrl}/document/${id}/analyze_chunks`, {
+      const r = await apiFetch(`${apiUrl}/document/${id}/analyze_chunks`, {
         method: "POST", headers,
         body: JSON.stringify({
           model: newModel, chunk_size: chunkSize,
@@ -1010,8 +1013,8 @@ const Chunks = () => {
       });
       const data = await r.json();
       if (data.job_id) { setJobId(data.job_id); setJobStatus("running"); pollJob(data.job_id); }
-      else { setError("Nie udało się uruchomić analizy"); setJobStatus(null); }
-    } catch { setError("Błąd połączenia"); setJobStatus(null); }
+      else { setError("Nie udało się uruchomić analizy", requestFailure(data)); setJobStatus(null); }
+    } catch (e) { setError("Nie udało się uruchomić analizy", e); setJobStatus(null); }
   };
 
   const previewReclean = async (save = false) => {
@@ -1019,11 +1022,11 @@ const Chunks = () => {
     if (save && !window.confirm("Zapisać oczyszczony tekst w dokumencie? Ta operacja nadpisze bieżące pole tekstowe.")) return;
     setRecleaning(true); setError(""); setInfo("");
     try {
-      const r = await fetch(`${apiUrl}/document/${id}/reclean_preview`, {
+      const r = await apiFetch(`${apiUrl}/document/${id}/reclean_preview`, {
         method: "POST", headers, body: JSON.stringify({ save }),
       });
       const data = await r.json();
-      if (!r.ok || data.status !== "success") throw new Error(data.message || "Nie udało się przeczyścić tekstu");
+      if (!r.ok || data.status !== "success") throw requestFailure(data);
       setRecleanPreview(data as RecleanPreview);
       setPreviewNonce(n => n + 1);
       if (save) {
@@ -1044,7 +1047,7 @@ const Chunks = () => {
         }
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Błąd ponownego czyszczenia tekstu");
+      setError("Błąd ponownego czyszczenia tekstu", e);
     } finally {
       setRecleaning(false);
     }
@@ -1064,7 +1067,7 @@ const Chunks = () => {
 
   const patchChunk = async (chunkId: number, updates: Record<string, unknown>) => {
     try {
-      const r = await fetch(`${apiUrl}/chunk/${chunkId}`, {
+      const r = await apiFetch(`${apiUrl}/chunk/${chunkId}`, {
         method: "PATCH", headers, body: JSON.stringify(updates),
       });
       const data = await r.json();
@@ -1077,8 +1080,8 @@ const Chunks = () => {
           : c));
       }
       return data;
-    } catch {
-      setError("Błąd zapisu"); return null;
+    } catch (e) {
+      setError("Błąd zapisu", e); return null;
     }
   };
 
@@ -1116,7 +1119,7 @@ const Chunks = () => {
     if (!window.confirm(`Oznaczyć ${pending} chunków bez notatki jako niewymagające notatki Obsidian?`)) return;
     setMarkingNotes(true);
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}/mark_notes_not_needed`, {
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}/mark_notes_not_needed`, {
         method: "POST", headers, body: JSON.stringify({ value: true }),
       });
       const data = await r.json();
@@ -1127,10 +1130,10 @@ const Chunks = () => {
         )));
         setInfo(`Oznaczono ${data.chunks_changed} chunków jako niewymagające notatki.`);
       } else {
-        setError(data.message || "Nie udało się oznaczyć chunków");
+        setError("Nie udało się oznaczyć chunków", requestFailure(data));
       }
-    } catch {
-      setError("Błąd zapisu");
+    } catch (e) {
+      setError("Błąd zapisu", e);
     } finally {
       setMarkingNotes(false);
     }
@@ -1141,7 +1144,7 @@ const Chunks = () => {
   const reanalyzeChunk = async (chunkId: number, mode: "full" | "semantic") => {
     setReanalyzing(prev => ({ ...prev, [chunkId]: true }));
     try {
-      const r = await fetch(`${apiUrl}/chunk/${chunkId}/reanalyze`, {
+      const r = await apiFetch(`${apiUrl}/chunk/${chunkId}/reanalyze`, {
         method: "POST", headers, body: JSON.stringify({ mode }),
       });
       const data = await r.json();
@@ -1149,8 +1152,8 @@ const Chunks = () => {
         setChunks(prev => prev.map(c => c.id === chunkId ? { ...c, ...data.chunk } : c));
         setTopicEdits(prev => ({ ...prev, [chunkId]: data.chunk.topic ?? "" }));
         setShowCorrected(prev => ({ ...prev, [chunkId]: !!data.chunk.corrected_text }));
-      } else { setError("Błąd re-analizy"); }
-    } catch { setError("Błąd połączenia przy re-analizie"); }
+      } else { setError("Błąd re-analizy", requestFailure(data)); }
+    } catch (e) { setError("Błąd przy re-analizie", e); }
     finally { setReanalyzing(prev => ({ ...prev, [chunkId]: false })); }
   };
 
@@ -1275,7 +1278,7 @@ const Chunks = () => {
     if (!st) return;
     setConfirmingLineSplit(prev => ({ ...prev, [chunkId]: true }));
     try {
-      const r = await fetch(`${apiUrl}/chunk/${chunkId}/execute_split`, {
+      const r = await apiFetch(`${apiUrl}/chunk/${chunkId}/execute_split`, {
         method: "POST", headers,
         body: JSON.stringify({
           split_at_lines: [...st.lineIndices].sort((a, b) => a - b),
@@ -1285,19 +1288,19 @@ const Chunks = () => {
       if (data.status === "success") {
         cancelLineSplit(chunkId);
         if (selectedRun !== null) await fetchChunks(selectedRun);
-      } else { setError("Błąd podziału: " + (data.message ?? "")); }
-    } catch { setError("Błąd połączenia przy podziale"); }
+      } else { setError("Błąd podziału", requestFailure(data)); }
+    } catch (e) { setError("Błąd przy podziale", e); }
     finally { setConfirmingLineSplit(prev => ({ ...prev, [chunkId]: false })); }
   };
 
   const mergeWithNext = async (chunk: Chunk) => {
     try {
-      const r = await fetch(`${apiUrl}/chunk/${chunk.id}/merge_with_next`, { method: "POST", headers });
+      const r = await apiFetch(`${apiUrl}/chunk/${chunk.id}/merge_with_next`, { method: "POST", headers });
       const data = await r.json();
       if (data.status === "success") {
         if (selectedRun !== null) await fetchChunks(selectedRun);
-      } else { setError("Błąd scalania: " + (data.message ?? "")); }
-    } catch { setError("Błąd połączenia przy scalaniu"); }
+      } else { setError("Błąd scalania", requestFailure(data)); }
+    } catch (e) { setError("Błąd przy scalaniu", e); }
   };
 
   const deleteNoiseChunk = async (chunk: Chunk) => {
@@ -1305,16 +1308,16 @@ const Chunks = () => {
     setDeletingChunks(prev => ({ ...prev, [chunk.id]: true }));
     setError("");
     try {
-      const r = await fetch(`${apiUrl}/chunk/${chunk.id}`, { method: "DELETE", headers });
+      const r = await apiFetch(`${apiUrl}/chunk/${chunk.id}`, { method: "DELETE", headers });
       const data = await r.json();
       if (data.status === "success") {
         setInfo(`Usunięto chunk #${chunk.position} (${chunk.type}) z bieżącego runu.`);
         if (selectedRun !== null) await fetchChunks(selectedRun);
       } else {
-        setError("Nie udało się usunąć chunka: " + (data.message ?? ""));
+        setError("Nie udało się usunąć chunka", requestFailure(data));
       }
-    } catch {
-      setError("Błąd połączenia przy usuwaniu chunka");
+    } catch (e) {
+      setError("Błąd przy usuwaniu chunka", e);
     } finally {
       setDeletingChunks(prev => ({ ...prev, [chunk.id]: false }));
     }
@@ -1328,7 +1331,7 @@ const Chunks = () => {
       + "(ścieżki na dokumencie pozostają)."
     )) return;
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}`, { method: "DELETE", headers });
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}`, { method: "DELETE", headers });
       const data = await r.json();
       if (data.status === "success") {
         setInfo(`Run #${data.deleted_run_id} usunięty (${data.chunk_count} chunków)`);
@@ -1336,8 +1339,8 @@ const Chunks = () => {
         setSelectedRun(null);
         setRuns([]);
         await fetchRuns();
-      } else { setError("Błąd usuwania runa: " + (data.message ?? "")); }
-    } catch { setError("Błąd połączenia przy usuwaniu runa"); }
+      } else { setError("Błąd usuwania runa", requestFailure(data)); }
+    } catch (e) { setError("Błąd przy usuwaniu runa", e); }
   };
 
   // ── Sections (book view) ──
@@ -1372,13 +1375,13 @@ const Chunks = () => {
     if (!expanding || loadedSections.has(ts.id) || selectedRun === null) return;
     setLoadingSections(prev => ({ ...prev, [ts.id]: true }));
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}/chunks?section_id=${ts.id}`, { headers });
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}/chunks?section_id=${ts.id}`, { headers });
       const data = await r.json();
       if (data.status === "success") {
         mergeFullChunks(data.chunks ?? []);
         setLoadedSections(prev => new Set([...prev, ts.id]));
-      } else { setError("Błąd ładowania chunków sekcji"); }
-    } catch { setError("Błąd połączenia przy ładowaniu sekcji"); }
+      } else { setError("Błąd ładowania chunków sekcji", requestFailure(data)); }
+    } catch (e) { setError("Błąd przy ładowaniu sekcji", e); }
     finally { setLoadingSections(prev => ({ ...prev, [ts.id]: false })); }
   };
 
@@ -1386,12 +1389,12 @@ const Chunks = () => {
     if (selectedRun === null) return;
     setLoading(true);
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}/chunks`, { headers });
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}/chunks`, { headers });
       const data = await r.json();
       mergeFullChunks(data.chunks ?? []);
       setSectionView(false);
       setFlatPaged(false);
-    } catch { setError("Błąd ładowania pełnej listy chunków"); }
+    } catch (e) { setError("Błąd ładowania pełnej listy chunków", e); }
     finally { setLoading(false); }
   };
 
@@ -1400,7 +1403,7 @@ const Chunks = () => {
     if (!title) return;
     setSavingSectionTitle(true);
     try {
-      const r = await fetch(`${apiUrl}/topic_section/${sectionId}`, {
+      const r = await apiFetch(`${apiUrl}/topic_section/${sectionId}`, {
         method: "PATCH", headers, body: JSON.stringify({ title }),
       });
       const data = await r.json();
@@ -1408,8 +1411,8 @@ const Chunks = () => {
         setTopicSections(prev => prev.map(ts =>
           ts.id === sectionId ? { ...ts, title: data.topic_section.title } : ts));
         setEditingSectionId(null);
-      } else { setError("Błąd zapisu tytułu sekcji"); }
-    } catch { setError("Błąd połączenia przy zapisie tytułu sekcji"); }
+      } else { setError("Błąd zapisu tytułu sekcji", requestFailure(data)); }
+    } catch (e) { setError("Błąd przy zapisie tytułu sekcji", e); }
     finally { setSavingSectionTitle(false); }
   };
 
@@ -1417,12 +1420,12 @@ const Chunks = () => {
     if (selectedRun === null || loadingMore) return;
     setLoadingMore(true);
     try {
-      const r = await fetch(
+      const r = await apiFetch(
         `${apiUrl}/analysis_run/${selectedRun}/chunks?offset=${chunks.length}&limit=${CHUNK_PAGE_SIZE}`,
         { headers });
       const data = await r.json();
       mergeFullChunks(data.chunks ?? []);
-    } catch { setError("Błąd doładowania chunków"); }
+    } catch (e) { setError("Błąd doładowania chunków", e); }
     finally { setLoadingMore(false); }
   };
 
@@ -1431,7 +1434,7 @@ const Chunks = () => {
   const setRunWorkflowStatus = async (status: string) => {
     if (selectedRun === null) return;
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}`, {
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}`, {
         method: "PATCH", headers, body: JSON.stringify({ status }),
       });
       const data = await r.json();
@@ -1446,8 +1449,8 @@ const Chunks = () => {
         } else if (status === "reviewed" && approvedCount === 0) {
           setInfo("Review zamknięty, ale nie utworzono embeddingów: brak zatwierdzonych chunków TEMAT.");
         }
-      } else { setError("Błąd zmiany statusu analizy"); }
-    } catch { setError("Błąd połączenia przy zmianie statusu analizy"); }
+      } else { setError("Błąd zmiany statusu analizy", requestFailure(data)); }
+    } catch (e) { setError("Błąd przy zmianie statusu analizy", e); }
   };
 
   const runOptionalEnrichment = async (stage: EnrichmentStage) => {
@@ -1457,12 +1460,12 @@ const Chunks = () => {
     setInfo("");
     const label = OPTIONAL_ENRICHMENTS.find(item => item.stage === stage)?.label ?? stage;
     try {
-      const r = await fetch(`${apiUrl}/document/${id}/enrich`, {
+      const r = await apiFetch(`${apiUrl}/document/${id}/enrich`, {
         method: "POST", headers, body: JSON.stringify({ stage, model: newModel }),
       });
       const data = await r.json();
       if (!r.ok || data.status !== "success") {
-        throw new Error(data.message ?? "Nie udało się uruchomić analizy");
+        throw requestFailure(data);
       }
       // result shape varies per stage — pick whichever array key is present.
       const resultArray = ["events", "periods", "tones", "sources", "answers", "rows"]
@@ -1474,9 +1477,8 @@ const Chunks = () => {
         [stage]: { ok: true, message: `✓ Gotowe${countText}` },
       }));
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Błąd opcjonalnej analizy";
-      setError(`${label}: ${message}`);
-      setEnrichmentResults(prev => ({ ...prev, [stage]: { ok: false, message: `✗ ${message}` } }));
+      setError(label, e);
+      setEnrichmentResults(prev => ({ ...prev, [stage]: { ok: false, message: "✗ Błąd — patrz komunikat błędu" } }));
     } finally {
       setEnrichingStage(null);
     }
@@ -1492,17 +1494,17 @@ const Chunks = () => {
     setApplyingCleanup(true);
     setError("");
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}/apply_cleanup`, { method: "POST", headers });
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}/apply_cleanup`, { method: "POST", headers });
       const data = await r.json();
       if (data.status !== "success") {
-        setError("Błąd czyszczenia dokumentu: " + (data.message ?? ""));
+        setError("Błąd czyszczenia dokumentu", requestFailure(data));
         return;
       }
       setInfo(`Dokument wyczyszczony (${data.field}: ${data.length_before} → ${data.length_after} znaków, `
         + `odrzucono ${data.dropped_chunks} chunków). Startuję nowy podział (bez analizy LLM)…`);
       setPreviewNonce(n => n + 1);
       await startAnalysis("article", true, null);
-    } catch { setError("Błąd połączenia przy czyszczeniu dokumentu"); }
+    } catch (e) { setError("Błąd przy czyszczeniu dokumentu", e); }
     finally { setApplyingCleanup(false); }
   };
 
@@ -1531,7 +1533,7 @@ const Chunks = () => {
     if (!st) return;
     setConfirmingSplit(prev => ({ ...prev, [chunkId]: true }));
     try {
-      const r = await fetch(`${apiUrl}/chunk/${chunkId}/execute_split`, {
+      const r = await apiFetch(`${apiUrl}/chunk/${chunkId}/execute_split`, {
         method: "POST", headers,
         body: JSON.stringify({
           ...(st.text !== undefined ? { split_at_text: st.text } : { split_at_seg: st.segIdx }),
@@ -1542,8 +1544,8 @@ const Chunks = () => {
       if (data.status === "success") {
         setSplitStates(prev => { const n = { ...prev }; delete n[chunkId]; return n; });
         if (selectedRun !== null) await fetchChunks(selectedRun);
-      } else { setError("Błąd podziału: " + (data.message ?? "")); }
-    } catch { setError("Błąd połączenia przy podziale"); }
+      } else { setError("Błąd podziału", requestFailure(data)); }
+    } catch (e) { setError("Błąd przy podziale", e); }
     finally { setConfirmingSplit(prev => ({ ...prev, [chunkId]: false })); }
   };
 
@@ -1553,11 +1555,11 @@ const Chunks = () => {
     if (!selectedRun) return;
     setExtractingSpeakers(true);
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}/extract_speakers`, { method: "POST", headers });
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}/extract_speakers`, { method: "POST", headers });
       const data = await r.json();
       if (data.status === "success") setSpeakers(data.speakers ?? []);
-      else setError("Błąd wykrywania rozmówców");
-    } catch { setError("Błąd połączenia przy wykrywaniu rozmówców"); }
+      else setError("Błąd wykrywania rozmówców", requestFailure(data));
+    } catch (e) { setError("Błąd przy wykrywaniu rozmówców", e); }
     finally { setExtractingSpeakers(false); }
   };
 
@@ -1566,11 +1568,11 @@ const Chunks = () => {
     if (!selectedRun) return;
     setSettingMonologue(true);
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}/set_monologue_speaker`, { method: "POST", headers });
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}/set_monologue_speaker`, { method: "POST", headers });
       const data = await r.json();
       if (data.status === "success") setSpeakers(data.speakers ?? []);
-      else setError("Nie udało się ustawić monologu: " + (data.message ?? ""));
-    } catch { setError("Błąd połączenia przy ustawianiu monologu"); }
+      else setError("Nie udało się ustawić monologu", requestFailure(data));
+    } catch (e) { setError("Błąd przy ustawianiu monologu", e); }
     finally { setSettingMonologue(false); }
   };
 
@@ -1581,14 +1583,14 @@ const Chunks = () => {
     if (!selectedRun) return;
     setExtractingSpeakerFor(chunkId);
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}/extract_speakers`, {
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}/extract_speakers`, {
         method: "POST", headers,
         body: JSON.stringify({ chunk_ids: [chunkId] }),
       });
       const data = await r.json();
       if (data.status === "success") setSpeakers(data.speakers ?? []);
-      else setError("Błąd wykrywania rozmówców: " + (data.message ?? ""));
-    } catch { setError("Błąd połączenia przy wykrywaniu rozmówców"); }
+      else setError("Błąd wykrywania rozmówców", requestFailure(data));
+    } catch (e) { setError("Błąd przy wykrywaniu rozmówców", e); }
     finally { setExtractingSpeakerFor(null); }
   };
 
@@ -1606,7 +1608,7 @@ const Chunks = () => {
     if (!selectedRun) return;
     setExtractingAuthorFor(chunkId);
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}/extract_author`, {
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}/extract_author`, {
         method: "POST", headers,
         body: JSON.stringify({ chunk_ids: [chunkId] }),
       });
@@ -1616,8 +1618,8 @@ const Chunks = () => {
         setInfo(`Ustawiono autora: ${data.byline}`);
       }
       else if (data.status === "success") setError("Nie udało się rozpoznać autora w tym chunku");
-      else setError("Błąd wykrywania autora: " + (data.message ?? ""));
-    } catch { setError("Błąd połączenia przy wykrywaniu autora"); }
+      else setError("Błąd wykrywania autora", requestFailure(data));
+    } catch (e) { setError("Błąd przy wykrywaniu autora", e); }
     finally { setExtractingAuthorFor(null); }
   };
 
@@ -1627,7 +1629,7 @@ const Chunks = () => {
     if (!selectedRun) return;
     setExtractingDateFor(chunkId);
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}/extract_publication_date`, {
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}/extract_publication_date`, {
         method: "POST", headers,
         body: JSON.stringify({ chunk_ids: [chunkId] }),
       });
@@ -1639,8 +1641,8 @@ const Chunks = () => {
         setInfo(`Ustawiono datę publikacji: ${data.published_on}`);
       }
       else if (data.status === "success") setError("Nie udało się rozpoznać daty publikacji w tym chunku");
-      else setError("Błąd wykrywania daty publikacji: " + (data.message ?? ""));
-    } catch { setError("Błąd połączenia przy wykrywaniu daty publikacji"); }
+      else setError("Błąd wykrywania daty publikacji", requestFailure(data));
+    } catch (e) { setError("Błąd przy wykrywaniu daty publikacji", e); }
     finally { setExtractingDateFor(null); }
   };
 
@@ -1651,7 +1653,7 @@ const Chunks = () => {
     if (!id || !dateInput) return;
     setSavingDate(true);
     try {
-      const r = await fetch(`${apiUrl}/document/${id}/published_on`, {
+      const r = await apiFetch(`${apiUrl}/document/${id}/published_on`, {
         method: "POST", headers, body: JSON.stringify({ published_on: dateInput }),
       });
       const data = await r.json();
@@ -1659,8 +1661,8 @@ const Chunks = () => {
         setDocPublishedOn(data.published_on);
         setDocPublishedOnMethod(data.published_on_method ?? "manual");
         setInfo(`Ustawiono datę publikacji: ${data.published_on}`);
-      } else setError("Błąd zapisu daty publikacji: " + (data.message ?? ""));
-    } catch { setError("Błąd połączenia przy zapisie daty publikacji"); }
+      } else setError("Błąd zapisu daty publikacji", requestFailure(data));
+    } catch (e) { setError("Błąd przy zapisie daty publikacji", e); }
     finally { setSavingDate(false); }
   };
 
@@ -1671,15 +1673,15 @@ const Chunks = () => {
     if (!id || !authorInput.trim()) return;
     setSavingAuthor(true);
     try {
-      const r = await fetch(`${apiUrl}/document/${id}/byline`, {
+      const r = await apiFetch(`${apiUrl}/document/${id}/byline`, {
         method: "POST", headers, body: JSON.stringify({ byline: authorInput }),
       });
       const data = await r.json();
       if (data.status === "success") {
         applyAuthorResponse({ ...data, byline_method: data.byline_method ?? "manual" });
         setInfo(`Ustawiono autora: ${data.byline}`);
-      } else setError("Błąd zapisu autora: " + (data.message ?? ""));
-    } catch { setError("Błąd połączenia przy zapisie autora"); }
+      } else setError("Błąd zapisu autora", requestFailure(data));
+    } catch (e) { setError("Błąd przy zapisie autora", e); }
     finally { setSavingAuthor(false); }
   };
 
@@ -1690,7 +1692,7 @@ const Chunks = () => {
     setExtractingAuthorLine({ chunkId: chunk.id, lineIdx });
     setError("");
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}/extract_author`, {
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}/extract_author`, {
         method: "POST", headers, body: JSON.stringify({ context_text: contextText }),
       });
       const data = await r.json();
@@ -1698,8 +1700,8 @@ const Chunks = () => {
         applyAuthorResponse(data);
         setInfo(`Ustawiono autora: ${data.byline}. Linię autora możesz teraz oznaczyć × i usunąć.`);
       } else if (data.status === "success") setError("Nie udało się rozpoznać autora w tym kontekście");
-      else setError("Błąd wykrywania autora: " + (data.message ?? ""));
-    } catch { setError("Błąd połączenia przy wykrywaniu autora"); }
+      else setError("Błąd wykrywania autora", requestFailure(data));
+    } catch (e) { setError("Błąd przy wykrywaniu autora", e); }
     finally { setExtractingAuthorLine(null); }
   };
 
@@ -1710,15 +1712,15 @@ const Chunks = () => {
     setComputingQuality(true);
     setError("");
     try {
-      const r = await fetch(`${apiUrl}/document/${id}/quality`, {
+      const r = await apiFetch(`${apiUrl}/document/${id}/quality`, {
         method: "POST", headers, body: JSON.stringify({ run_id: selectedRun }),
       });
       const data = await r.json();
       if (data.status === "success") {
         setDocQuality(data.quality);
         setInfo(`Oceniono staranność: ${data.quality.score}/100`);
-      } else { setError("Błąd oceny staranności: " + (data.message ?? "")); }
-    } catch { setError("Błąd połączenia przy ocenie staranności"); }
+      } else { setError("Błąd oceny staranności", requestFailure(data)); }
+    } catch (e) { setError("Błąd przy ocenie staranności", e); }
     finally { setComputingQuality(false); }
   };
 
@@ -1726,7 +1728,7 @@ const Chunks = () => {
     if (!id || refreshingCitationsFor !== null) return;
     setRefreshingCitationsFor(chunk.id); setError("");
     try {
-      const r = await fetch(`${apiUrl}/document/${id}/cited_publications`, {
+      const r = await apiFetch(`${apiUrl}/document/${id}/cited_publications`, {
         method: "POST", headers, body: JSON.stringify({ chunk_ids: [chunk.id] }),
       });
       const data = await r.json();
@@ -1736,8 +1738,8 @@ const Chunks = () => {
           ? { ...item, cited_publications: citations } : item));
         setInfo(`Z chunka #${chunk.position} zapisano ${data.refreshed_count} cytowanych publikacji; dokument ma łącznie ${data.count}.`);
       }
-      else setError("Błąd zapisu cytowanych publikacji: " + (data.message ?? ""));
-    } catch { setError("Błąd połączenia przy zapisie cytowanych publikacji"); }
+      else setError("Błąd zapisu cytowanych publikacji", requestFailure(data));
+    } catch (e) { setError("Błąd przy zapisie cytowanych publikacji", e); }
     finally { setRefreshingCitationsFor(null); }
   };
 
@@ -1750,12 +1752,12 @@ const Chunks = () => {
     setReportingIssue(true);
     setError("");
     try {
-      const r = await fetch(`${apiUrl}/document/${id}/report_extraction_issue`, { method: "POST", headers });
+      const r = await apiFetch(`${apiUrl}/document/${id}/report_extraction_issue`, { method: "POST", headers });
       const data = await r.json();
       if (data.status === "success") {
         setInfo("Zgłoszono błędne obcięcie artykułu — dokument trafił do kolejki ręcznej analizy (NEED_MANUAL_REVIEW).");
-      } else { setError("Błąd zgłoszenia: " + (data.message ?? "")); }
-    } catch { setError("Błąd połączenia przy zgłaszaniu"); }
+      } else { setError("Błąd zgłoszenia", requestFailure(data)); }
+    } catch (e) { setError("Błąd przy zgłaszaniu", e); }
     finally { setReportingIssue(false); }
   };
 
@@ -1764,7 +1766,7 @@ const Chunks = () => {
   const pollEmbeddingJob = React.useCallback((jid: string) => {
     const interval = setInterval(async () => {
       try {
-        const r = await fetch(`${apiUrl}/embedding_job/${jid}`, { headers });
+        const r = await apiFetch(`${apiUrl}/embedding_job/${jid}`, { headers });
         const data = await r.json();
         setEmbedJobStatus(data.job?.status ?? data.status);
         if (data.job?.status === "done") {
@@ -1776,7 +1778,7 @@ const Chunks = () => {
         } else if (data.job?.status === "failed") {
           clearInterval(interval);
           setEmbedJobId(null);
-          setError("Generowanie embeddingów nie powiodło się: " + (data.job.error ?? ""));
+          setError("Generowanie embeddingów nie powiodło się", new Error(data.job.error ?? ""));
         }
       } catch {
         clearInterval(interval);
@@ -1790,26 +1792,26 @@ const Chunks = () => {
     if (selectedRun === null || embedJobId) return;
     setError(""); setEmbedJobStatus("starting");
     try {
-      const r = await fetch(`${apiUrl}/analysis_run/${selectedRun}/generate_embeddings`, { method: "POST", headers });
+      const r = await apiFetch(`${apiUrl}/analysis_run/${selectedRun}/generate_embeddings`, { method: "POST", headers });
       const data = await r.json();
       if (data.job_id) { setEmbedJobId(data.job_id); setEmbedJobStatus("running"); pollEmbeddingJob(data.job_id); }
-      else { setError("Nie udało się uruchomić generowania embeddingów"); setEmbedJobStatus(null); }
-    } catch { setError("Błąd połączenia przy generowaniu embeddingów"); setEmbedJobStatus(null); }
+      else { setError("Nie udało się uruchomić generowania embeddingów", requestFailure(data)); setEmbedJobStatus(null); }
+    } catch (e) { setError("Błąd przy generowaniu embeddingów", e); setEmbedJobStatus(null); }
   };
 
   const goToNextDocument = async () => {
     if (!id || loadingNextDocument) return;
     setLoadingNextDocument(true); setError("");
     try {
-      const r = await fetch(`${apiUrl}/document/${id}/next_for_analysis`, { headers });
+      const r = await apiFetch(`${apiUrl}/document/${id}/next_for_analysis`, { headers });
       const data = await r.json();
       if (r.ok && data.document?.id) {
         window.location.assign(`/chunks/${data.document.id}`);
       } else {
         setInfo("Brak kolejnych dokumentów z niezakończonym review.");
       }
-    } catch {
-      setError("Nie udało się pobrać następnego dokumentu do analizy.");
+    } catch (e) {
+      setError("Nie udało się pobrać następnego dokumentu do analizy", e);
     } finally {
       setLoadingNextDocument(false);
     }
@@ -1898,29 +1900,29 @@ const Chunks = () => {
       return next;
     });
     try {
-      const response = await fetch(`${apiUrl}/chunk/${chunkId}/analyze_source_relationships`, {
+      const response = await apiFetch(`${apiUrl}/chunk/${chunkId}/analyze_source_relationships`, {
         method: "POST", headers, body: JSON.stringify({ quote: quote.text }),
       });
       const data = await response.json();
       if (data.warnings?.length) setRelationshipWarnings(prev => ({ ...prev, [chunkId]: data.warnings.map((warning: { message: string }) => warning.message) }));
-      if (!response.ok || data.status !== "success") throw new Error(data.message ?? "Analiza nie powiodła się");
+      if (!response.ok || data.status !== "success") throw requestFailure(data);
       setRelationshipSuggestions(prev => ({ ...prev, [chunkId]: data.relations ?? [] }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Analiza relacji nie powiodła się");
+      setError("Analiza relacji nie powiodła się", e);
     } finally { setAnalyzingRelationshipsFor(null); }
   };
 
   const decideSourceRelationship = async (chunkId: number, relation: SourceRelationshipSuggestion, decision: "approved" | "rejected") => {
     try {
-      const response = await fetch(`${apiUrl}/chunk/${chunkId}/source_relationships`, {
+      const response = await apiFetch(`${apiUrl}/chunk/${chunkId}/source_relationships`, {
         method: "POST", headers, body: JSON.stringify({ relation, decision }),
       });
       const data = await response.json();
-      if (!response.ok || data.status !== "success") throw new Error(data.message ?? "Nie udało się zapisać decyzji");
+      if (!response.ok || data.status !== "success") throw requestFailure(data);
       setRelationshipDecisions(previous => ({ ...previous, [relationshipDecisionKey(chunkId, relation)]: decision }));
       setInfo(decision === "approved" ? "Relacja zatwierdzona — pojawi się na grafie dokumentu." : "Relacja odrzucona.");
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Nie udało się zapisać decyzji");
+      setError("Nie udało się zapisać decyzji", error);
     }
   };
 
@@ -1929,7 +1931,7 @@ const Chunks = () => {
 
   const removeChunkSpan = async (chunkId: number, text: string): Promise<boolean> => {
     try {
-      const r = await fetch(`${apiUrl}/chunk/${chunkId}/remove_span`, {
+      const r = await apiFetch(`${apiUrl}/chunk/${chunkId}/remove_span`, {
         method: "POST", headers, body: JSON.stringify({ text }),
       });
       const data = await r.json();
@@ -1938,10 +1940,10 @@ const Chunks = () => {
         setInfo(`Usunięto zaznaczony fragment z chunka.`);
         return true;
       }
-      setError("Nie udało się usunąć fragmentu: " + (data.message ?? ""));
+      setError("Nie udało się usunąć fragmentu", requestFailure(data));
       return false;
-    } catch {
-      setError("Błąd połączenia przy usuwaniu fragmentu");
+    } catch (e) {
+      setError("Błąd przy usuwaniu fragmentu", e);
       return false;
     }
   };
@@ -3242,7 +3244,12 @@ const Chunks = () => {
         </div>
       )}
 
-      {error && <p style={{ color: "#dc2626", marginBottom: 12 }}>{error}</p>}
+      {error.summary && (
+        <div role="alert" style={{ color: "#dc2626", marginBottom: 12 }}>
+          {error.summary}
+          <RequestErrorDetails key={error.details} details={error.details} />
+        </div>
+      )}
       {info && <p style={{ color: "#15803d", marginBottom: 12 }}>{info}</p>}
       {loading && <div className="loader" style={{ marginBottom: 12 }} />}
 
