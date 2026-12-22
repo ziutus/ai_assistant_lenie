@@ -22,6 +22,21 @@ type Report = { totals: CostRow[]; providers?: ProviderRow[]; documents: Documen
   operations: OperationRow[]; prompt_versions?: PromptVersionRow[]; analyses: AnalysisRow[]; calls: CallRow[] };
 
 const OPERATION_LABELS: Record<string, string> = {
+  address_parse: "Podział tekstu adresu",
+  contact_photo_description: "Opis zdjęcia kontaktu",
+  contact_photo_classification: "Klasyfikacja zdjęcia kontaktu",
+  organization_description_backfill: "Uzupełnianie opisów organizacji",
+  organization_type_backfill: "Uzupełnianie typów organizacji",
+  recipe_photo_match: "Dopasowanie zdjęcia do przepisu",
+  footnote_marker_locate: "Lokalizacja znacznika przypisu",
+  intent_parsing: "Rozpoznawanie polecenia użytkownika",
+  narrative_trial: "Ocena zgodności tekstu z narracją",
+  bedrock_titan_wrapper: "Instrukcja Bedrock Titan",
+  bedrock_image_description: "Opis obrazu w Bedrock",
+  bedrock_image_demo: "Próba opisu zdjęcia w Bedrock",
+  openrouter_smoke_probe: "Próba połączenia z OpenRouterem",
+  model_identity_comparison: "Porównanie tożsamości modeli",
+  whatsapp_neighbor_profile: "Analiza profilu WhatsApp",
   combined_chapter_analysis: "Łączna analiza rozdziału",
   pr_analysis: "Analiza działań PR",
   version_conflict_prototype: "Analiza działań PR (CLI)",

@@ -11,6 +11,10 @@ The scripts in `init/` are copied into `/docker-entrypoint-initdb.d` inside the 
 
 To re-initialize the database, delete the named volume (`lenie-ai-db-data-3`) and restart the container.
 
+Revision \`d3914f78ab25\` adds nullable address review provenance, accepted contact photo classifications,
+recipe image labels, footnote marker decisions, and composed prompt dependencies in usage logs.
+The bootstrap counterpart is \`init/44-add-import-and-probe-prompt-versions.sql\`.
+
 ## Database: `lenie-ai`
 
 PostgreSQL 18 with the **pgvector** extension for vector similarity search.

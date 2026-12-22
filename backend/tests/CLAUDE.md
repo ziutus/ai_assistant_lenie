@@ -4,6 +4,9 @@
 
 Pytest test suite for the backend. Split into **unit tests** (41 files, ~690 tests — pure functions, ORM models with no DB connection, Flask endpoints with mocked sessions) and **integration tests** (6 files — REST API endpoints via Flask test client, require a running PostgreSQL database).
 
+\`test_prompt_batches_26_32.py\` checks captured legacy request bytes for private workflows, imports
+and provider probes, and verifies the migration head.
+
 ## Two Test Environments
 
 Unit tests are designed to run in two environments:

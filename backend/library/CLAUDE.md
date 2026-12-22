@@ -739,3 +739,11 @@ a newly added tag retains the version of the decision that actually added it.
 ### Organization verification prompts
 
 The organization chat verifiers and contextual registry alias selector load one active template per document. NER context audit rows store the first verdict and any confirmation. Accepted bare heads and ambiguous-word occurrences carry the producing label in each `scoped_mentions` entry. The optional typed word decision leaves its own label unknown. Media occurrences, accepted descriptors and short forms, person retypes, and registry alias choices use `DocumentEntity.prompt_evidence`. An alias choice identifies the selected organization through the entity backing the document link. Manual edits and approvals clear the affected evidence.
+
+### Private workflows and import prompts
+
+Contact address parsing and photo classification return signed provenance for the exact accepted fields.
+Photo descriptions store a prompt label per model. The address, photo and WhatsApp calls disable payload
+capture. WhatsApp profiles keep successful merge stages and the separate suggestions version.
+The Bedrock gateway records the Titan wrapper alongside a caller's prompt version and leaves Nova's
+user message untouched. Direct SDK probes emit measurement metadata without payloads.

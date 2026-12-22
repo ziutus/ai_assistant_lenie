@@ -829,6 +829,7 @@ class Document(Base):
         ForeignKey("collections.id", ondelete="SET NULL"), index=True,
     )
     text_md: Mapped[str | None] = mapped_column(Text)
+    footnote_marker_decisions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     # Raw LLM article extraction output (pre clean_article_text) — diagnostic only,
     # intentionally NOT exposed via dict()/API (used for article_cleaner regression checks).
     text_extracted: Mapped[str | None] = mapped_column(Text)
@@ -1822,6 +1823,7 @@ class DocumentImage(Base):
     chapter_position: Mapped[int | None] = mapped_column(SmallInteger)
     alt_text: Mapped[str | None] = mapped_column(Text)
     caption_text: Mapped[str | None] = mapped_column(Text)
+    recipe_match_prompt_version: Mapped[str | None] = mapped_column(String(64))
     # own_or_private_archive | agency | creative_commons | public_domain | stock |
     # illustrative | image_credit | other | image_description — see
     # article_quality.photo_caption_candidates() / PHOTO_SOURCE_PENALTY_WEIGHTS
@@ -3609,6 +3611,7 @@ class LlmUsageLog(Base):
     )
     operation: Mapped[str] = mapped_column(String(50), nullable=False)
     prompt_version: Mapped[str | None] = mapped_column(String(64))
+    prompt_dependencies: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     endpoint: Mapped[str | None] = mapped_column(String(200))
@@ -4109,6 +4112,7 @@ class ContactPhoto(Base):
                                   server_default=sa_text("gen_random_uuid()"))
     subject_kind: Mapped[str] = mapped_column(Text, nullable=False, server_default=sa_text("'unknown'"))
     people_count: Mapped[int | None] = mapped_column(Integer)
+    classification_prompt_version: Mapped[str | None] = mapped_column(String(64))
     classification_revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default=sa_text("0"))
 
     storage_key: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -4333,6 +4337,8 @@ class Address(Base):
     """
 
     __tablename__ = "addresses"
+
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     label: Mapped[str | None] = mapped_column(String(100))
@@ -5724,10 +5730,24 @@ def _clear_review_prompt_version(row, value, previous, initiator):
 for _model, _fields in (
     (DocumentEntity, ("description",)),
     (Person, ("canonical_name", "description", "long_description")),
-    (Organization, ("description",)),
+    (Organization, ("description", "organization_type")),
+    (Address, ("street", "building_number", "block_number", "apartment_number", "postal_code",
+               "city", "country", "notes")),
     (PlaceProfile, ("note",)),
     (GeoEvent, ("title", "kind", "description", "event_date", "event_date_end", "is_ongoing")),
     (ToolRecommendation, ("description", "category", "tags")),
 ):
     for _field in _fields:
         event.listen(getattr(_model, _field), "set", _clear_review_prompt_version, active_history=True)
+
+
+@event.listens_for(Document.text_md, "set", active_history=True)
+def _clear_footnote_marker_decisions(row, value, previous, _initiator):
+    if value != previous and row.footnote_marker_decisions:
+        row.footnote_marker_decisions = None
+
+
+@event.listens_for(DocumentImage.caption_text, "set", active_history=True)
+def _clear_recipe_match_prompt_version(row, value, previous, _initiator):
+    if value != previous and row.recipe_match_prompt_version:
+        row.recipe_match_prompt_version = None

@@ -1,14 +1,19 @@
 import os
 from pprint import pprint
 import argparse
+import hashlib
+import json
 import logging
+import shelve
+from pathlib import Path
 
 import library.embedding as embedding
+from library import prompt_templates
 from library.ai import ai_ask
 from library.config_loader import load_config
+from library.db.engine import get_session
 from library.document_repository import DocumentRepository
 from library.text_detect_language import text_language_detect
-from library.stalker_cache import cache_get, cache_write
 
 cfg = load_config()
 logging.basicConfig(level=logging.INFO)
@@ -38,6 +43,7 @@ if __name__ == '__main__':
     knowledge_database_txt = ""
     similar_results = None
 
+    dependencies = {}
     if args.question:
         question = args.question
     else:
@@ -45,7 +51,9 @@ if __name__ == '__main__':
         # question = "Kubernetes i security"
         # question = "Jak zrobić animację 3D w przeglądarce?"
         # question = "Jakie narzędzia wspomagają pracę w konsoli linuksowej?"
-        question = "Czy są sprawy sądowe związane z filmami porno stworzonymi przez AI?"
+        default_question = prompt_templates.resolve_document_analysis_prompt("legacy_rag_question")
+        question = default_question.user
+        dependencies["legacy_rag_question"] = default_question.label
         # question = "Czy są egzaminy z języka Python?"
         # question = "mapa trendów"
         # question = "Wymień osoby zajmujące się geopolityką"
@@ -75,13 +83,6 @@ if __name__ == '__main__':
     logging.info(f"Language: {language}")
     query = question
 
-    if answer and use_cache:
-        answer_cached = cache_get('query', query, llm_model)
-        if answer_cached:
-            logging.info("Entry found in cache")
-            print(answer_cached)
-            exit(0)
-
     if use_own_knowledge:
         question_embedding = embedding.get_embedding(model=model_embedding, text=query)
 
@@ -90,10 +91,11 @@ if __name__ == '__main__':
             exit(1)
 
         # pprint(question_embedding)
-        websites = DocumentRepository()
-
-        similar_results = websites.get_similar(model=model_embedding, embedding=question_embedding.embedding, limit=30,
-                                               minimal_similarity=args.minimal_similarity)
+        with get_session() as session:
+            similar_results = DocumentRepository(session).get_similar(
+                model=model_embedding, embedding=question_embedding.embedding, limit=30,
+                minimal_similarity=args.minimal_similarity,
+            )
 
         logging.info(f"Minimal similarity: {args.minimal_similarity}")
 
@@ -105,9 +107,9 @@ if __name__ == '__main__':
         websites_in_result = []
         for result in similar_results:
             embedding_text_length += result['embeddings_text_length']
-            if result['website_id'] not in websites_in_result:
-                websites_in_result.append(result['website_id'])
-            print(f"{result['website_id']} {result['id']} {result['similarity']} {result['url']}")
+            if result['document_id'] not in websites_in_result:
+                websites_in_result.append(result['document_id'])
+            print(f"{result['document_id']} {result['id']} {result['similarity']} {result['url']}")
             print(result["title"])
             source_text = result["text_original"] or result["text"]
             print(source_text)
@@ -124,29 +126,47 @@ if __name__ == '__main__':
 
     if answer:
         if use_own_knowledge:
-            query = f"""
-            answer question: {query}
-            using below knowledge base:
-            {knowledge_database_txt}
-            """
+            prompt = prompt_templates.resolve_document_analysis_prompt(
+                "legacy_rag_context", query=query, knowledge_database_txt=knowledge_database_txt,
+            )
+        else:
+            prompt = prompt_templates.resolve_document_analysis_prompt("legacy_rag_direct", query=query)
 
-        logging.debug(f"Will ask {llm_model} query: {query}")
-        print(f"Query: {query}")
-        answer_en = ai_ask(query=query, model=llm_model).response_text
+        titan = None
+        if use_cache:
+            if llm_model in ("amazon.titan-tg1-large", "aws"):
+                titan = prompt_templates.resolve_document_analysis_prompt("bedrock_titan_wrapper", query=prompt.user)
+                dependencies["bedrock_titan_wrapper"] = titan.label
+            key_input = [llm_model, prompt.label, dependencies, titan.user if titan else prompt.user]
+            key = hashlib.sha256(json.dumps(key_input, sort_keys=True).encode("utf-8")).hexdigest()
+            cache_path = Path("tmp/embeddings_search_cache")
+            cache_path.parent.mkdir(exist_ok=True)
+            with shelve.open(str(cache_path)) as cache:
+                cached = cache.get(key)
+            if cached:
+                logging.info("Entry found in cache (%s)", cached["prompt_version"])
+                print(cached["answer"])
+                exit(0)
 
-        pprint(answer_en)
-
-        # print(f"Answer: {answer_en}")
+        logging.debug(f"Will ask {llm_model} query: {prompt.user}")
+        print(f"Query: {prompt.user}")
+        response = ai_ask(
+            query=prompt.user, model=llm_model, prompt_version=prompt.label,
+            prompt_dependencies=dependencies, bedrock_titan_prompt=titan,
+        )
+        pprint(response.response_text)
 
         if use_cache:
-            cache_write('query', query, answer_en, llm_model)
+            with shelve.open(str(cache_path)) as cache:
+                cache[key] = {"answer": response.response_text, "prompt_version": prompt.label,
+                              "prompt_dependencies": dependencies}
 
         if use_own_knowledge:
             print("\nSources:")
             sources_printed = []
             i = 1
             for source in similar_results:
-                if source["website_id"] not in sources_printed:
-                    sources_printed.append(source["website_id"])
-                    print(i, source['document_type'], source["website_id"], source['title'] + " " + source["url"])
+                if source["document_id"] not in sources_printed:
+                    sources_printed.append(source["document_id"])
+                    print(i, source['document_type'], source["document_id"], source['title'] + " " + source["url"])
                     i += 1

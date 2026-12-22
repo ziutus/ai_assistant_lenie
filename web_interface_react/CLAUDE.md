@@ -553,3 +553,9 @@ Note: The Dockerfile expects the build context to be the repository root (set in
 ## i18n
 
 `react-i18next` and `i18next` are installed as dependencies but not yet configured. UI strings are currently hardcoded in Polish.
+
+### Contact and import prompt templates
+
+The prompt editor groups contact/WhatsApp templates, import and decision templates, and provider/CLI
+templates. Contact previews use synthetic samples with attachment metadata where applicable. The address
+and photo forms forward signed proposals so unchanged values can keep their generating version.

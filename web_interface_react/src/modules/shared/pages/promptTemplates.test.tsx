@@ -301,3 +301,33 @@ it("previews the state and typed question for entity sense", async () => {
   expect(preview.textContent).toContain('"candidate": "Salwador"');
   expect(preview.textContent).toContain('"kraj": "Państwo"');
 });
+
+it("groups contact, decision, and provider templates and previews only synthetic attachment metadata", async () => {
+  const visionListing = {
+    templates: [], variables: {},
+    builtin: { contact_photo_description: { system_template: "Demo system", user_template: "Demo prompt" } },
+  };
+  vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (url.endsWith("/prompt_templates/preview")) {
+      return Promise.resolve(json({
+        system: "Demo system", user: "Demo prompt", attachment: { role: "user", media_types: ["image/jpeg"] },
+      }));
+    }
+    return Promise.resolve(json(visionListing));
+  }));
+  render(<MemoryRouter initialEntries={["/prompt-templates?variant=contact_photo_description"]}>
+    <PromptTemplates />
+  </MemoryRouter>);
+
+  expect(await screen.findByDisplayValue("Demo prompt")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Kontakty i WhatsApp" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "Ocena zgodności tekstu z narracją" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "Instrukcja Bedrock Titan" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Podgląd/ }));
+  expect(await screen.findByText(/Załącznik.*image\/jpeg/)).toBeTruthy();
+  const previewCall = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/preview"));
+  expect(JSON.parse(String(previewCall?.[1]?.body))).toEqual({
+    task: "contact_photo_description", variant: "contact_photo_description",
+    system_template: "Demo system", user_template: "Demo prompt",
+  });
+});

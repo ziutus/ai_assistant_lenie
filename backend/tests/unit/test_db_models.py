@@ -177,7 +177,7 @@ class TestLanguage:
 
 class TestWebDocumentColumns:
     EXPECTED_COLUMNS = {
-        "id", "summary", "url", "language", "tags", "text",
+        "id", "summary", "url", "language", "tags", "text", "footnote_marker_decisions",
         "paywall", "requires_login", "social_platform", "title", "ingested_at", "document_type",
         "discovery_source_id", "publisher_id", "published_on", "published_on_method", "original_id", "document_length",
         "chapter_list", "chapter_types", "chapter_notes", "analysis_progress_marks", "outline_md", "outline_anchors", "processing_status",
@@ -191,7 +191,7 @@ class TestWebDocumentColumns:
     }
 
     def test_column_count(self):
-        assert len(_column_names(Document)) == 53
+        assert len(_column_names(Document)) == 54
 
     def test_all_column_names(self):
         assert _column_names(Document) == self.EXPECTED_COLUMNS

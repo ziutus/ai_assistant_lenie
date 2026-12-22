@@ -47,12 +47,32 @@ type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "
   | "world_event_web_enrich"
   | "tool_candidate_detect"
   | "tool_tag_suggestion"
-  | "tool_profile_suggestion";
+  | "tool_profile_suggestion"
+  | "address_parse"
+  | "contact_photo_description"
+  | "contact_photo_classification"
+  | "whatsapp_profile_extract"
+  | "whatsapp_profile_suggestions"
+  | "organization_description_backfill"
+  | "organization_type_backfill"
+  | "recipe_photo_match"
+  | "footnote_marker_locate"
+  | "intent_parsing"
+  | "narrative_trial"
+  | "bedrock_titan_wrapper"
+  | "bedrock_image_description"
+  | "bedrock_image_demo"
+  | "openrouter_smoke_probe"
+  | "model_identity_comparison"
+  | "legacy_rag_question"
+  | "legacy_rag_context"
+  | "legacy_rag_direct";
 type Template = {
   id: number; variant: Variant; version: number; label: string; system_template: string | null; user_template: string;
   note: string | null; is_active: boolean; created_at: string | null;
 };
 type Preview = {
+  attachment?: { role: string; media_types: string[] };
   system: string | null; user: string; feed_item_id?: number | null; document_id?: number | null;
   state?: Record<string, unknown>; questions?: Record<string, unknown>;
 };
@@ -66,6 +86,25 @@ type ComparisonRow = {
 };
 
 const VARIANT_LABELS: Record<Variant, string> = {
+  address_parse: "Podział tekstu adresu",
+  contact_photo_description: "Opis zdjęcia kontaktu",
+  contact_photo_classification: "Klasyfikacja zdjęcia kontaktu",
+  whatsapp_profile_extract: "Aktualizacja profilu z WhatsAppa",
+  whatsapp_profile_suggestions: "Pomysły na rozmowę z profilu WhatsApp",
+  organization_description_backfill: "Uzupełnianie opisów organizacji",
+  organization_type_backfill: "Uzupełnianie typów organizacji",
+  recipe_photo_match: "Dopasowanie zdjęcia do przepisu",
+  footnote_marker_locate: "Lokalizacja znacznika przypisu",
+  intent_parsing: "Rozpoznawanie polecenia użytkownika",
+  narrative_trial: "Ocena zgodności tekstu z narracją",
+  bedrock_titan_wrapper: "Instrukcja Bedrock Titan",
+  bedrock_image_description: "Opis obrazu w Bedrock",
+  bedrock_image_demo: "Próba opisu zdjęcia w Bedrock",
+  openrouter_smoke_probe: "Próba połączenia z OpenRouterem",
+  model_identity_comparison: "Porównanie tożsamości modeli",
+  legacy_rag_question: "Przykładowe pytanie CLI RAG",
+  legacy_rag_context: "Odpowiedź CLI RAG z kontekstem",
+  legacy_rag_direct: "Odpowiedź CLI RAG bez kontekstu",
   document_quality: "Ocena jakości artykułu",
   author_biography_extract: "Biogram autora",
   author_biography_merge: "Porównanie biogramów autora",
@@ -134,6 +173,25 @@ const VARIANT_LABELS: Record<Variant, string> = {
 };
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
 const TASK_OF: Record<Variant, string> = {
+  address_parse: "address_parse",
+  contact_photo_description: "contact_photo_description",
+  contact_photo_classification: "contact_photo_classification",
+  whatsapp_profile_extract: "whatsapp_profile_extract",
+  whatsapp_profile_suggestions: "whatsapp_profile_suggestions",
+  organization_description_backfill: "organization_description_backfill",
+  organization_type_backfill: "organization_type_backfill",
+  recipe_photo_match: "recipe_photo_match",
+  footnote_marker_locate: "footnote_marker_locate",
+  intent_parsing: "intent_parsing",
+  narrative_trial: "narrative_trial",
+  bedrock_titan_wrapper: "bedrock_titan_wrapper",
+  bedrock_image_description: "bedrock_image_description",
+  bedrock_image_demo: "bedrock_image_demo",
+  openrouter_smoke_probe: "openrouter_smoke_probe",
+  model_identity_comparison: "model_identity_comparison",
+  legacy_rag_question: "legacy_rag_question",
+  legacy_rag_context: "legacy_rag_context",
+  legacy_rag_direct: "legacy_rag_direct",
   document_quality: "document_quality",
   author_biography_extract: "author_biography_extract",
   author_biography_merge: "author_biography_merge",
@@ -203,6 +261,12 @@ const TASK_OF: Record<Variant, string> = {
 const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
 // Order of the prompt picker. A variant missing here still shows up, under "Inne".
 const NAMED_GROUPS: readonly (readonly [string, readonly Variant[]])[] = [
+  ["Kontakty i WhatsApp", ["address_parse", "contact_photo_description", "contact_photo_classification",
+    "whatsapp_profile_extract", "whatsapp_profile_suggestions"]],
+  ["Importy i analizy", ["organization_description_backfill", "organization_type_backfill",
+    "recipe_photo_match", "footnote_marker_locate", "intent_parsing", "narrative_trial"]],
+  ["Dostawcy i narzędzia CLI", ["bedrock_titan_wrapper", "bedrock_image_description", "bedrock_image_demo",
+    "openrouter_smoke_probe", "model_identity_comparison", "legacy_rag_question", "legacy_rag_context", "legacy_rag_direct"]],
   ["Ocena artykułu i biogram", ["document_quality", "author_biography_extract", "author_biography_merge"]],
   ["Opisy i badanie encji", ["entity_description_batch", "entity_research_name", "entity_research_description", "event_description", "organization_description"]],
   ["Rejestr wydarzeń", ["world_event_participants", "world_event_web_enrich"]],
@@ -253,6 +317,25 @@ const TRANSCRIPT_VARIANTS: readonly Variant[] = [
 ];
 const DECISION_VARIANTS: readonly Variant[] = ["ner_entity_sense_decision", "ner_org_ambiguous_word_decision"];
 const DOCUMENT_VARIANTS: readonly Variant[] = [
+  "address_parse",
+  "contact_photo_description",
+  "contact_photo_classification",
+  "whatsapp_profile_extract",
+  "whatsapp_profile_suggestions",
+  "organization_description_backfill",
+  "organization_type_backfill",
+  "recipe_photo_match",
+  "footnote_marker_locate",
+  "intent_parsing",
+  "narrative_trial",
+  "bedrock_titan_wrapper",
+  "bedrock_image_description",
+  "bedrock_image_demo",
+  "openrouter_smoke_probe",
+  "model_identity_comparison",
+  "legacy_rag_question",
+  "legacy_rag_context",
+  "legacy_rag_direct",
   "document_quality",
   "author_biography_extract",
   "author_biography_merge",
@@ -275,6 +358,8 @@ const SEGMENTATION_VARIANTS: readonly Variant[] = [
   "transcript_paragraphization", "transcript_chapter_suggestion", "outline_boundaries",
 ];
 const DOCUMENT_SYSTEM_VARIANTS: readonly Variant[] = [
+  "address_parse", "contact_photo_description", "contact_photo_classification",
+  "whatsapp_profile_extract", "whatsapp_profile_suggestions", "organization_type_backfill",
   "tool_candidate_detect",
   ...DECISION_VARIANTS, "ner_entity_sense", "relation_extraction", "relation_verification",
   ...SEGMENTATION_VARIANTS, "transcript_spellcheck", "transcript_spellcheck_reanalysis", "article_extraction",
@@ -490,7 +575,7 @@ export default function PromptTemplates() {
         <textarea id="pt-system" style={mono} rows={requiresSystemPrompt ? 20 : 3} value={system} onChange={event => setSystem(event.target.value)} />
       </>}
 
-      <label htmlFor="pt-user" style={{ display: "block", marginTop: 8 }}><strong>{isDecision ? "Opisy opcji (JSON)" : isPrAnalysis ? "Instrukcje analizy" : "Prompt użytkownika"}</strong></label>
+      <label htmlFor="pt-user" style={{ display: "block", marginTop: 8 }}><strong>{isDecision ? "Opisy opcji (JSON)" : variant === "narrative_trial" ? "Instrukcja decyzji" : isPrAnalysis ? "Instrukcje analizy" : "Prompt użytkownika"}</strong></label>
       <textarea id="pt-user" style={mono} rows={isSearchQuery || isSearchAnswer ? 2 : 20} value={user} readOnly={isSearchQuery}
         onChange={event => setUser(event.target.value)} />
 
@@ -539,13 +624,14 @@ export default function PromptTemplates() {
           <input id="pt-feed-item" inputMode="numeric" size={8} placeholder={documentPreview ? "np. 11205" : "np. 12382"} value={feedItemId} onChange={event => setFeedItemId(event.target.value)} />
         </>}
       </div>
-      {preview && isDecision && <div aria-label="Podgląd">
+      {preview && (isDecision || variant === "narrative_trial") && <div aria-label="Podgląd">
         <h3>Przykładowe żądanie decyzji</h3>
         <pre style={{ ...mono, whiteSpace: "pre-wrap", background: "#f1f5f9", padding: 8 }}>
           {JSON.stringify({ state: preview.state, questions: preview.questions }, null, 2)}
         </pre>
       </div>}
-      {preview && !isDecision && <div aria-label="Podgląd">
+      {preview && !isDecision && variant !== "narrative_trial" && <div aria-label="Podgląd">
+        {preview.attachment && <p>Załącznik ({preview.attachment.role}): {preview.attachment.media_types.join(", ")}</p>}
         {preview.system && <><h3>System</h3><pre style={{ ...mono, whiteSpace: "pre-wrap", background: "#f1f5f9", padding: 8 }}>{preview.system}</pre></>}
         <h3>Użytkownik{preview.feed_item_id ? ` (wpis ${preview.feed_item_id})` : preview.document_id ? ` (dokument ${preview.document_id})` : isSearchQuery ? " (przykładowe zapytanie)" : " (przykładowy materiał)"}</h3>
         <pre style={{ ...mono, whiteSpace: "pre-wrap", background: "#f1f5f9", padding: 8 }}>{preview.user}</pre>

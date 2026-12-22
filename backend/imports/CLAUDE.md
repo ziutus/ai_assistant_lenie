@@ -857,3 +857,11 @@ Tried on 2026-12-22 on six articles: `openrouter/anthropic/claude-sonnet-5.5` ga
 cd backend
 PYTHONPATH=. python -X utf8 imports/detect_version_conflicts.py 11355 --model openrouter/anthropic/claude-sonnet-5.5
 ```
+
+### Import prompt provenance
+
+Organization backfills retain independent provenance for descriptions and types. Recipe photo reports
+sign each model mapping against the selected book and page. Applying a reviewed mapping preserves
+the label only when the mapped values match the proposal. The footnote importer records successfully
+applied marker decisions on the cleaned document. The narrative trial records the seed slug and digest,
+decision template labels and the producing label for each score.
