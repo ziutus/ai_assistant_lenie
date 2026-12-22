@@ -379,6 +379,14 @@ Supported models:
 - **`transcript_chapter_boundaries.py`** — Pure lossless H2 parsing/rendering, sentence lists, optionally bundled by `describe_sections(with_sentences=True)` (preamble at position 0), boundary moves, sentence-based splits and merges with transcript/order invariants. Routes in `chunk_review_routes.py` atomically maintain `Document.text` and positional `chapter_types`, report merge type conflicts and stale analysis runs, and let transcript analysis approve non-TEMAT chapters without LLM rewriting.
 - **`text_transcript.py`** — Chapter/timestamp parsing, transcript splitting by chapters (for YouTube).
 
+- **`pr_analysis.py` / `pr_analysis_routes.py`** — on-demand public-document analysis with special-task models,
+  grounded quotes, Wikidata death-date checks, and review decisions preserved across reruns. The `pr_analysis`
+  prompt template edits the instructions. Code appends the technique codes, JSON example and source material,
+  supplies the structured schema, and validates quotes. Runs and their usage logs record the same prompt label
+  (migration `c6f3a8e1d902`). `GET /pr_analyses` uses current signals across runs, applies both filters to the
+  same signal, and reports filtered counts before pagination. Latest-run costs use the linked usage row.
+  `GET /llm_costs` reports `prompt_versions` grouped by operation, prompt version and currency with failed call counts.
+
 ### Website Processing (`website/`)
 
 - **`website_download_context.py`** — `download_raw_html()`, `webpage_raw_parse()` (BeautifulSoup), `webpage_text_clean()` (applies site-specific rules from `data/site_rules.json`).

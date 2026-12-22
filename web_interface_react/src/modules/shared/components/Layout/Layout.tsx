@@ -246,6 +246,7 @@ const SideNavigation = ({ isMenuOpen, closeMenuOnMobile }: SideNavigationProps) 
         <NavLink to="/tool-recommendations" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Radar narzędzi</NavLink>
         <NavLink to="/tools" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Spis narzędzi</NavLink>
         <NavLink to="/llm-analysis" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Analizy LLM</NavLink>
+        <NavLink to="/pr-analyses" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Analizy działań PR</NavLink>
         <NavLink to="/jobs" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Joby</NavLink>
         <NavLink to="/scheduler" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Scheduler</NavLink>
         <NavLink

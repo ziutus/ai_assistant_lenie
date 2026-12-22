@@ -52,6 +52,7 @@ class ModelEntry:
     context_length: int | None = None
     max_output_tokens: int | None = None
     suspended_reason: str | None = None
+    special_tasks: bool = False
 
 
 # Same content as the seed of migration f2c8a4d6b190 plus the limits of a4c8e2f6b913 (a unit test keeps them in step).
@@ -75,8 +76,10 @@ SEED_MODELS: tuple[ModelEntry, ...] = (
     ModelEntry("openrouter/google/gemma-3-27b-it", "Gemma 3 27B (OpenRouter)", "openrouter", external=True),
     ModelEntry("openrouter/meta-llama/llama-3.1-8b-instruct", "Llama 3.1 8B (OpenRouter)", "openrouter", external=True),
     # Frontier models for analyses that need the model's own knowledge (migration d8a2f5c1e963).
-    ModelEntry("openrouter/anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5 (OpenRouter)", "openrouter", external=True),
-    ModelEntry("openrouter/anthropic/claude-fable-5.2", "Claude Fable 5.2 (OpenRouter)", "openrouter", external=True),
+    ModelEntry("openrouter/anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5 (OpenRouter)", "openrouter",
+               external=True, special_tasks=True),
+    ModelEntry("openrouter/anthropic/claude-fable-5.2", "Claude Fable 5.2 (OpenRouter)", "openrouter",
+               external=True, special_tasks=True),
     ModelEntry("openrouter/google/gemma-4-31b-it", "Gemma 4 31B (OpenRouter)", "openrouter", external=True),
     # Successor of Bielik v3.0 (migration e7a3c9d15b24); last, because the database orders rows by id.
     ModelEntry("Bielik-11B-v3.2-Instruct", "Bielik 11B v3.2 (CloudFerro)", "cloudferro", verified=True,
@@ -111,7 +114,7 @@ def _fetch_rows() -> list[ModelEntry]:
     try:
         return [
             ModelEntry(r.model_id, r.label, r.provider, r.external, r.verified, r.status, r.retires_on, r.note,
-                       r.context_length, r.max_output_tokens, r.suspended_reason)
+                       r.context_length, r.max_output_tokens, r.suspended_reason, r.special_tasks)
             for r in session.scalars(select(LlmModel).order_by(LlmModel.id))
         ]
     finally:
@@ -189,7 +192,7 @@ def _clean_limit(value, name: str) -> tuple[int | None, str | None]:
 
 def check_model(*, model_id, label, provider, external=None, verified=False, status="active", retires_on=None,
                 note=None, context_length=None, max_output_tokens=None,
-                suspended_reason=None) -> tuple[dict | None, str | None]:
+                suspended_reason=None, special_tasks=False) -> tuple[dict | None, str | None]:
     """Validate a row without raising: ``(normalized fields, None)`` or ``(None, Polish message)``.
 
     The REST layer uses this form, so no exception object ever reaches an HTTP response.
@@ -224,6 +227,8 @@ def check_model(*, model_id, label, provider, external=None, verified=False, sta
         external = provider == "openrouter"  # an intermediary that receives the text
     if not isinstance(external, bool) or not isinstance(verified, bool):
         return None, "external i verified muszą być wartościami logicznymi"
+    if not isinstance(special_tasks, bool):
+        return None, "special_tasks musi być wartością logiczną"
     note, error = _clean_text(note or None, "note", MAX_NOTE_LENGTH, required=False)
     if error:
         return None, error
@@ -238,7 +243,7 @@ def check_model(*, model_id, label, provider, external=None, verified=False, sta
         return None, error
     return {"model_id": model_id, "label": label, "provider": provider, "external": external, "verified": verified,
             "status": status, "retires_on": retires, "note": note, "context_length": context,
-            "max_output_tokens": max_output, "suspended_reason": suspended_reason}, None
+            "max_output_tokens": max_output, "suspended_reason": suspended_reason, "special_tasks": special_tasks}, None
 
 
 def validate_model(**fields) -> dict:
