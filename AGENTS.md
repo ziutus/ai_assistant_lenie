@@ -59,6 +59,22 @@ Powód: NAS bywa wdrożony z nowszego `main` niż lokalny worktree, a wtedy
 migracja Alembica kończy się błędem `Can't locate revision` (stan z
 2026-10-24, rewizja `a9c4e7d1b362`).
 
+## Testy: lokalnie tylko dotknięte, całość w GitHub Actions
+
+Pełne zestawy testów (backend `pytest tests/unit/` i frontend `vitest`) uruchamia
+workflow `.github/workflows/tests.yml` na każdym PR do `main`. Lokalnie pełny
+przebieg trwa kilkanaście minut i obciąża komputer, więc go nie uruchamiaj.
+
+- Backend: uruchom tylko pliki testów zmienionych modułów (i testy kodu, który je
+  importuje): `cd backend && PYTHONPATH=. .venv/Scripts/python -m pytest tests/unit/test_<moduł>.py -q`.
+- Frontend: `cd web_interface_react && npx vitest run --changed origin/main`.
+- Zmiana samego frontendu nie wymaga testów backendu i odwrotnie.
+- Pełny wynik sprawdź w PR (`gh pr checks <nr> --watch`) przed wdrożeniem.
+  Czerwony test to taka sama blokada jak alert CodeQL.
+- Pełny przebieg lokalny tylko na prośbę użytkownika albo gdy GitHub Actions jest niedostępny.
+- `ner_service/`, `lenie_mcp/` i `whatsapp_bridge/` nie są objęte workflow: po
+  zmianie w nich uruchom ich testy lokalnie.
+
 ## Koniec pracy: PR i uwagi z GitHuba przed wdrożeniem
 
 Ostatni etap przed zgłoszeniem zmiany jako gotowej i przed wdrożeniem na NAS:
