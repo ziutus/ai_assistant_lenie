@@ -1652,3 +1652,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_country_institutions.py::test_royal_family_mentions_in_document_11355` sprawdza cytaty przypisane rodzinie i odrębny wpis dworu. Pozostałe testy sprawdzają brak rozstrzygnięcia, kwalifikatory miejsca oraz zastąpienie grupy `orgName` z NER.
 - **Status:** implemented, not deployed
 
+### E128 — „norweska telewizja publiczna” bez powiązania z NRK (dok. #11355, PR n/d, 2026-12-22)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** opisowe określenie organizacji niewykrywane przez NER.
+- **Zdanie źródłowe:** „Jak podaje norweska telewizja publiczna NRK…” oraz „W marcowej rozmowie z norweską telewizją publiczną przyznała…”.
+- **Objaw:** podświetlona była tylko nazwa „NRK”.
+- **Przyczyna źródłowa:** fraza składa się z rzeczownika pospolitego i przymiotników, więc spaCy nie tworzy z niej encji, a rejestr nie ma takiego aliasu.
+- **Poprawka:** kod. `public_broadcasters.py` przypisuje „przymiotnik kraju + telewizja publiczna” do organizacji nazwanej tuż za frazą w tym samym rozdziale. Fraza z nazwą jest jedną wzmianką, sama fraza trafia do `scoped_mentions`. Bez globalnego aliasu; samo „telewizja” nie jest przypisywane.
+- **Test regresyjny:** `backend/tests/unit/test_public_broadcasters.py`.
+- **Status:** implemented, not deployed
+
