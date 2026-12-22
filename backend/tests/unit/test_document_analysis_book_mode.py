@@ -98,7 +98,7 @@ def book_env(monkeypatch, session):
     )
     analyzed: list[str] = []
 
-    def fake_article(text, model, position=1, total=1):
+    def fake_article(text, model, position=1, total=1, **_kwargs):
         analyzed.append(text)
         return {
             "type": "TEMAT", "topic": f"temat {position}",
@@ -107,9 +107,9 @@ def book_env(monkeypatch, session):
         }
 
     monkeypatch.setattr(llm, "analyze_article_chunk", fake_article)
-    monkeypatch.setattr(das, "_merge_topics", lambda sections, model, mode="transcript": [])
+    monkeypatch.setattr(das, "_merge_topics", lambda sections, model, mode="transcript": ([], None))
     monkeypatch.setattr(
-        das, "_synthesize", lambda sections, title, model, mode="transcript": "",
+        das, "_synthesize", lambda sections, title, model, mode="transcript": ("", None),
     )
     monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda text, title: [])
     monkeypatch.setattr("library.article_tagging.extract_countries_hybrid", lambda text, title, audit=None: [])

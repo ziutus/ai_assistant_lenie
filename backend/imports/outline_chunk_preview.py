@@ -16,7 +16,7 @@ from library.outline_boundaries import (
     anchors_to_starts,
     build_anchor_payload,
     insert_topic_headings,
-    locate_topic_starts,
+    locate_topic_boundaries,
     merge_small_chunks,
     parse_outline_topics,
 )
@@ -79,35 +79,20 @@ def main(argv=None) -> int:
         # Match production step 7, which receives filler-cleaned text.
         text = remove_speech_fillers(doc["text"])
         payload = None
+        prompt_version = None
         if args.quotes:
             quotes = json.loads(args.quotes.read_text(encoding="utf-8-sig"))
             payload = build_anchor_payload(doc["text"], doc["outline_md"], quotes)
         else:
-            collected = [set() for _ in topics]
-
-            def capture_llm(**kwargs):
-                response = _read_only_llm(**kwargs)
-                data = json.loads(response if isinstance(response, str) else response.response_text)
-                if not isinstance(data, dict) or not isinstance(data.get("starts"), list):
-                    raise ValueError("Expected an object with a starts array from the boundary locator")
-                for item in data.get("starts", []):
-                    if not isinstance(item, dict):
-                        continue
-                    index, sentence = item.get("id"), item.get("sentence")
-                    if (type(index) is int and 0 <= index < len(topics)
-                            and isinstance(sentence, str) and sentence.strip()):
-                        collected[index].add(sentence)
-                return response
-
-            starts = locate_topic_starts(
-                doc["text"] if args.emit_anchors else text, topics,
-                llm=capture_llm if args.emit_anchors else _read_only_llm,
+            preview = locate_topic_boundaries(
+                doc["text"] if args.emit_anchors else text, topics, llm=_read_only_llm,
             )
+            starts, quotes, prompt_version = preview.starts, preview.quotes, preview.prompt_version
             if args.emit_anchors:
-                quotes = {"starts": [{"id": i, "sentence": next(iter(values)) if len(values) == 1 else None}
-                                     for i, values in enumerate(collected)]}
-                payload = build_anchor_payload(doc["text"], doc["outline_md"], quotes)
+                payload = build_anchor_payload(doc["text"], doc["outline_md"], quotes, prompt_version=prompt_version)
         with redirect_stdout(sys.stderr if args.emit_anchors else sys.stdout):
+            if prompt_version:
+                print(f"Prompt: {prompt_version}")
             _show("Old (size-based)", split_text_into_sentence_chunks(text, args.chunk_size))
             if payload is not None:
                 kept = {(a["title"], a["sentence"]) for a in payload["anchors"]}
