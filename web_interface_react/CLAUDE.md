@@ -35,6 +35,10 @@ CORS-blocked, or unreachable, so "Network Error" no longer needs a follow-up
 question. The full rule for agents lives in [AGENTS.md](AGENTS.md#error-messages-failed-requests);
 keep the two in sync.
 
+`/chunks/:id` and `AnalysisProgressBar` use the `useRequestError` hook
+(`setError(operation, cause)`); code built on `fetch` calls `apiFetch`
+(`utils/apiFetch.ts`), so a failure keeps the method, URL and HTTP status.
+
 ### Pagination for collection views
 
 Any view that can list more than 50 records must use pagination. The backend
