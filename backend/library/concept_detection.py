@@ -24,6 +24,15 @@ def _word_pattern(word: str) -> str:
                                                           "ymi", "imi", "a", "ą", "ej"))
         elif lower.endswith("a"):
             forms.update(word[:-1] + ending for ending in ("y", "i", "ę", "ą", "o", "om", "ami", "ach"))
+            if lower.endswith(("ska", "cka", "dzka")):
+                # After k, -iej gives forms such as królewskiej. The narrow suffix rule
+                # also accepts the noun Polska, for which the extra Polskej is harmless.
+                forms.update(word[:-1] + ending for ending in ("ej", "iej"))
+            elif lower.endswith(("alna", "arna", "yjna", "iczna", "yczna")):
+                forms.add(word[:-1] + "ej")
+            if lower.endswith("ina"):
+                # Limit -ie to -ina nouns such as rodzina → rodzinie.
+                forms.add(word[:-1] + "ie")
         else:
             forms.update(word + ending for ending in ("a", "u", "em", "iem", "i", "y", "ów", "ami", "ach",
                                                      "om", "owi", "ie"))

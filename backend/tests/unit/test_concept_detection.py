@@ -64,6 +64,27 @@ def test_locative_of_a_masculine_noun():
     assert detection.find_concept_mentions("o komunizmie", [concept("Komunizm")])[0].surfaces == ["komunizmie"]
 
 
+@pytest.mark.parametrize("text,surface", [
+    ("ochrony rodziny królewskiej", "rodziny królewskiej"),
+    ("w rodzinie królewskiej", "rodzinie królewskiej"),
+    ("rodzinę królewską", "rodzinę królewską"),
+    ("Rodzina królewska", "Rodzina królewska"),
+])
+def test_royal_family_inflection_without_aliases(text, surface):
+    match, = detection.find_concept_mentions(text, [concept("Rodzina królewska")])
+    assert match.surfaces == [surface]
+
+
+@pytest.mark.parametrize("text", ["rodziny ministerialnej", "rodzinej królewskiej"])
+def test_royal_family_rejects_unrelated_or_invalid_forms(text):
+    assert not detection.find_concept_mentions(text, [concept("Rodzina królewska")])
+
+
+def test_feminine_adjective_with_regular_ej_ending():
+    match, = detection.find_concept_mentions("w rodzinie patriarchalnej", [concept("Rodzina patriarchalna")])
+    assert match.surfaces == ["rodzinie patriarchalnej"]
+
+
 def test_multiword_alias_short_words_acronyms_and_overlap():
     concepts = [concept("Ciemne oświecenie", ["Dark Enlightenment"]), concept("oświecenie", cid=2),
                 concept("ABC", cid=3), concept("Test", cid=4)]
