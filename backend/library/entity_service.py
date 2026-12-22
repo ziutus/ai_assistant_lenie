@@ -1396,6 +1396,19 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         except (Exception, SystemExit):  # Scoped evidence must never prevent an entity refresh.
             logger.warning("Bare-head refresh failed for document %s", document_id, exc_info=True)
         try:
+            from library.person_title_mentions import refresh_title_mentions
+
+            session.flush()
+            final_rows = session.execute(select(DocumentEntity).where(
+                DocumentEntity.document_id == document_id,
+            )).scalars().all()
+            refresh_title_mentions(
+                final_rows, scoped_text, title=doc.title if doc else "", document_id=document_id,
+                document_type=getattr(doc, "document_type", None), is_private=getattr(doc, "is_private", True),
+            )
+        except (Exception, SystemExit):  # Scoped evidence must never prevent an entity refresh.
+            logger.warning("Person title refresh failed for document %s", document_id, exc_info=True)
+        try:
             from library.org_ambiguous_words import refresh_mentions
 
             session.flush()
@@ -1574,7 +1587,7 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
     for row in rows:
         item: dict = {"id": row.id, "text": row.entity_text, "count": row.mention_count,
                       "variants": row.variants or [], "relevance": row.relevance or "central"}
-        if row.entity_type in (*PLACE_TYPES, "orgName") and row.scoped_mentions:
+        if row.entity_type in (*PLACE_TYPES, "orgName", "persName") and row.scoped_mentions:
             item["scoped_mentions"] = row.scoped_mentions
             item["count"] += len(row.scoped_mentions)
         if row.entity_type in {*place_types, "orgName"}:
@@ -1803,7 +1816,7 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
                 local_count += 1
 
             scoped_forms = []
-            if entity_type in (*PLACE_TYPES, "orgName") and item.get("scoped_mentions"):
+            if entity_type in (*PLACE_TYPES, "orgName", "persName") and item.get("scoped_mentions"):
                 from library.org_bare_heads import matched_scoped_forms
 
                 scoped_forms = matched_scoped_forms(item["scoped_mentions"], text, matched_spans)
@@ -1940,12 +1953,12 @@ def merge_document_entities(
         if value.casefold() != target.entity_text.casefold():
             combined_variants.setdefault(value)
     target.variants = list(combined_variants)
-    if target.entity_type in PLACE_TYPES:
+    if target.entity_type in (*PLACE_TYPES, "persName"):
         # Preserve occurrences, including repeated identical quotes, but do not
         # duplicate evidence when replaying a merge onto a surviving manual row.
         mentions = list(target.scoped_mentions or [])
         seen = Counter((m["form"], m["quote"]) for m in mentions)
-        source_mentions = source.scoped_mentions if source.entity_type in PLACE_TYPES else []
+        source_mentions = source.scoped_mentions if source.entity_type in (*PLACE_TYPES, "persName") else []
         for mention in source_mentions or []:
             key = (mention["form"], mention["quote"])
             if seen[key]:

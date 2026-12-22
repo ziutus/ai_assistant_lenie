@@ -399,6 +399,51 @@ def resolve_offset_date(
     return None
 
 
+# "W marcowej rozmowie": a month given as an adjective (doc #11355). The same adjectives live in proper names
+# ("powstanie listopadowe", "rewolucja październikowa", "wydarzenia marcowe"), so one dates an entry only when it
+# qualifies a noun from a closed list of ordinary occurrences.
+_MONTH_ADJECTIVES = {
+    "stycznio": 1, "lutow": 2, "marcow": 3, "kwietniow": 4, "majow": 5, "czerwcow": 6,
+    "lipcow": 7, "sierpniow": 8, "wrzesniow": 9, "pazdziernikow": 10, "listopadow": 11, "grudniow": 12,
+}
+_MONTH_ADJECTIVE = rf"({'|'.join(_MONTH_ADJECTIVES)})(?:y|a|e|ej|ym|ego|ych|ymi|emu)"
+_DATED_NOUN = (
+    r"(?:rozmow|wywiad|wystapieni|przemowieni|oswiadczeni|konferencj|spotkani|posiedzeni|szczyt|szczyci|wizyt|"
+    r"glosowani|debat|debaci|wyrok|orzeczeni|decyzj|atak|nalot|uderzeni|raport|sondaz|publikacj|wpis|protes|"
+    r"demonstracj|wybor|referendum)[a-z]*"
+)
+_MONTH_ADJECTIVE_PREPOSITION = r"(?:w|we|na|po|podczas|w trakcie|w czasie)"
+_MONTH_ADJECTIVE_YEAR = r"(?:(tegoroczn|ubiegloroczn|zeszloroczn)[a-z]+ )?"
+_MONTH_ADJECTIVE_DATE_RE = re.compile(
+    rf"(?:{_MONTH_ADJECTIVE_PREPOSITION} )?{_MONTH_ADJECTIVE_YEAR}{_MONTH_ADJECTIVE}(?: {_DATED_NOUN})?"
+)
+
+
+def resolve_month_adjective_date(date_text: str, quote: str, reference_date: datetime.date | None) -> dict | None:
+    """Month of "marcowej" in "w marcowej rozmowie"; the year follows the reference date as for "w marcu"."""
+    if reference_date is None:
+        return None
+    match = _MONTH_ADJECTIVE_DATE_RE.fullmatch(" ".join(unidecode(date_text or "").casefold().split()).rstrip("."))
+    if not match:
+        return None
+    stem = match.group(2)
+    used = re.search(
+        rf"\b{_MONTH_ADJECTIVE_PREPOSITION} {_MONTH_ADJECTIVE_YEAR}{stem}[a-z]+ (?:[a-z-]+ ){{0,2}}?{_DATED_NOUN}\b",
+        " ".join(unidecode(_comparable_quote_text(quote)).casefold().split()),
+    )
+    if not used:
+        return None
+    month, qualifier = _MONTH_ADJECTIVES[stem], match.group(1) or used.group(1)
+    if qualifier:
+        year = reference_date.year - (qualifier != "tegoroczn")
+    else:
+        year = reference_date.year - (month > reference_date.month)
+    return _date_result(
+        "month", year, datetime.date(year, month, 1),
+        datetime.date(year, month, calendar.monthrange(year, month)[1]),
+    )
+
+
 def _complete_array_prefix(raw: str) -> str | None:
     """Return a JSON array containing all complete top-level objects in a truncated array."""
     array_start = raw.find("[")
@@ -782,6 +827,10 @@ def validate_fragment_events(
                     ingested = reference_source == REFERENCE_INGESTED
                     description += f", rok z daty {'dodania dokumentu do bazy' if ingested else 'publikacji'}"
                 description += ")"
+        month_adjective = False
+        if normalized_date is None:
+            normalized_date = resolve_month_adjective_date(date_text, quote, reference_date)
+            month_adjective = normalized_date is not None
         if normalized_date is None and knowledge:
             normalized_date = _knowledge_date(candidate)
             if normalized_date is not None:
@@ -793,7 +842,7 @@ def validate_fragment_events(
             continue
         if (not counted_from_text and normalized_date["date_precision"] in ("day", "month")
                 and not re.search(r"\d{4}", date_text)):
-            stated = re.search(rf"\d|\b(?:{_MONTH_PATTERN})\b", unidecode(date_text).casefold())
+            stated = month_adjective or re.search(rf"\d|\b(?:{_MONTH_PATTERN})\b", unidecode(date_text).casefold())
             ingested = reference_source == REFERENCE_INGESTED
             if stated:
                 description += YEAR_FROM_INGESTION_NOTE if ingested else YEAR_FROM_REFERENCE_NOTE
