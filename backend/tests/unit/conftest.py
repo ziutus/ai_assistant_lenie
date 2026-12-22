@@ -90,3 +90,9 @@ def no_org_person_model_in_service_tests(request, monkeypatch):
     from library import org_person_classifier
 
     monkeypatch.setattr(org_person_classifier, "classify_org_person_candidates", lambda *args, **kwargs: [])
+
+
+@pytest.fixture(autouse=True)
+def no_wikidata_life_date_requests(monkeypatch):
+    """Person resolution also asks Wikidata for birth/death dates - never over the network in unit tests."""
+    monkeypatch.setattr("library.wikidata_life_dates._get", lambda params: None)
