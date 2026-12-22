@@ -82,9 +82,6 @@ prompt if the active row is absent, unreadable, or invalid. Each attempt sends t
 label to usage accounting and the interpretation audit. Historical audit rows retain
 their original numeric prompt version.
 
-`control_question_selection` uses the numbered questions and document fragment, offers a synthetic
-preview, and records the rendered prompt label in LLM usage and `document_control_answers`.
-
 `search_answer` and `search_terms_generation` use the same short-lived lookup and built-in
 fallback as the parser. All three have synthetic previews in `/prompt-templates`. Search answers
 keep the schema and citation validation in code and record the prompt label in LLM usage with
@@ -121,6 +118,12 @@ carry the combined label. Geopolitical events and relation proposals record
 `combined-v2/<combined revision>/<geopolitics revision>` in their existing
 `prompt_version` columns, where each revision is `builtin` or `vN`. Historical combined
 geopolitics labels use `combined-v2/event_extraction-…`.
+
+`control_question_selection` has an editable user message and a synthetic preview
+with numbered questions and an example fragment. The CLI, enrichment and on-demand
+API use the same selector. It resolves one active template per document selection
+with matching questions and uses one version across the selected chapters. LLM usage
+and `document_control_answers.prompt_version` record the version sent to the model.
 
 **Managing topics.** `PATCH /content_groups/<id>` renames (409 on a duplicate active name
 or an archived topic), `DELETE` archives only an unused topic (409 + counts otherwise), and

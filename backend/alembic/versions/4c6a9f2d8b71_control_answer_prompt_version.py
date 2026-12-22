@@ -1,13 +1,13 @@
-"""Record the prompt version of stored control-question answers.
+"""Record the prompt version of selected control-question answers.
 
-Revision ID: f7a2c9d4b1e6
+Revision ID: 4c6a9f2d8b71
 Revises: e14c8b7d2a65
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "f7a2c9d4b1e6"
+revision = "4c6a9f2d8b71"
 down_revision = "e14c8b7d2a65"
 branch_labels = None
 depends_on = None

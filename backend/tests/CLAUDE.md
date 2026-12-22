@@ -94,6 +94,7 @@ Configuration in `backend/pyproject.toml` under `[tool.pytest.ini_options]`. The
 | `test_feed_parser.py` | Pure feed parser helpers and filtering |
 | `test_youtube_processing_orm.py` | `youtube_processing.py` ORM migration |
 | `test_control_questions.py` | `parse_sections`, `sections_for_tags`, tag-needle invariants |
+| `test_control_question_selection.py` | Candidate filtering, zero-call path, response parsing, byte-for-byte built-in prompt goldens, template fallback, and provenance in usage, stored answers and the read API |
 | `test_md_decode_onet.py` | `clean_onet_artifacts()` from `document_md_decode.py` |
 
 ### Article Processing (`library/`)

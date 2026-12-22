@@ -116,10 +116,6 @@ VARIABLES = {
         "min_quote_chars": "minimalna długość cytatu",
         "max_quote_chars": "maksymalna długość cytatu",
     },
-    TASK_CONTROL_QUESTION_SELECTION: {
-        "questions": "lista pytań ponumerowana od zera",
-        "fragment": "fragment dokumentu do analizy",
-    },
     TASK_COMBINED_CHAPTER_ANALYSIS: {
         "fragment": "wspólny fragment rozdziału",
         "temporal_hints": "lista oryginalnych zapisów dat wykrytych przez NER we fragmencie",
@@ -128,6 +124,10 @@ VARIABLES = {
         "reference_date": "data odniesienia osi czasu w formacie ISO albo pusty tekst",
         "geopolitics": "wyrenderowany aktywny prompt geopolityczny albo None bez kandydatów na państwa",
         "schema": "JSON Schema całej odpowiedzi",
+    },
+    TASK_CONTROL_QUESTION_SELECTION: {
+        "fragment": "fragment dokumentu do analizy (do 8 000 znaków)",
+        "numbered": "pytania kontrolne ponumerowane od zera",
     },
 }
 MAX_TEMPLATE_CHARS = 20000
@@ -495,13 +495,13 @@ _COMBINED_CHAPTER_USER = (
 )
 
 
-_CONTROL_QUESTION_SELECTION_USER = """Poniżej jest lista ponumerowanych pytań analitycznych oraz fragment artykułu.
+_CONTROL_QUESTION_USER = """Poniżej jest lista ponumerowanych pytań analitycznych oraz fragment artykułu.
 Wskaż WYŁĄCZNIE te pytania, na które ten konkretny fragment daje faktyczną, konkretną
 odpowiedź (nie ogólnikową) popartą treścią fragmentu — pomiń pytania, których fragment
 nie porusza.
 
 PYTANIA:
-{{ questions }}
+{{ numbered }}
 
 Zwróć WYŁĄCZNIE poprawny JSON (tablica obiektów; pusta tablica [] jeśli żadne pytanie
 nie pasuje). Bądź maksymalnie zwięzły — to ma zmieścić się w limicie odpowiedzi:
@@ -514,7 +514,6 @@ nie pasuje). Bądź maksymalnie zwięzły — to ma zmieścić się w limicie od
 FRAGMENT:
 {{ fragment }}
 """
-
 
 DEFAULTS = {
     (TASK_CONTENT_GROUPS, "feed_item"): {
@@ -535,10 +534,10 @@ DEFAULTS = {
     (TASK_TIME_PERIODS, TASK_TIME_PERIODS): {"system": None, "user": _TIME_PERIOD_USER},
     (TASK_TONE_CLASSIFICATION, TASK_TONE_CLASSIFICATION): {"system": None, "user": _TONE_USER},
     (TASK_TONE_SPANS, TASK_TONE_SPANS): {"system": None, "user": _TONE_SPAN_USER},
-    (TASK_CONTROL_QUESTION_SELECTION, TASK_CONTROL_QUESTION_SELECTION): {
-        "system": None, "user": _CONTROL_QUESTION_SELECTION_USER,
-    },
     (TASK_COMBINED_CHAPTER_ANALYSIS, TASK_COMBINED_CHAPTER_ANALYSIS): {"system": None, "user": _COMBINED_CHAPTER_USER},
+    (TASK_CONTROL_QUESTION_SELECTION, TASK_CONTROL_QUESTION_SELECTION): {
+        "system": None, "user": _CONTROL_QUESTION_USER,
+    },
 }
 
 
@@ -605,11 +604,6 @@ def _samples(task: str) -> list[dict]:
         from library import tone_spans
 
         return [tone_spans.prompt_variables("Umowa obejmuje dwa nowe połączenia. Tylko głupiec by tego nie zauważył.")]
-    if task == TASK_CONTROL_QUESTION_SELECTION:
-        return [{
-            "questions": "0. Jakie ma sojusze?\n1. Jaką ma armię?",
-            "fragment": "Polska podpisała układ o współpracy z Czechami.",
-        }]
     if task == TASK_COMBINED_CHAPTER_ANALYSIS:
         from library import combined_chapter_analysis
 
@@ -624,6 +618,13 @@ def _samples(task: str) -> list[dict]:
                 ([{"raw_text": "W marcu"}], []), (reference, None), (reference, None), (geopolitics, None),
             )
         ]
+    if task == TASK_CONTROL_QUESTION_SELECTION:
+        from library.control_question_selection import prompt_variables
+
+        return [prompt_variables(
+            "W marcu Polska i Niemcy podpisały umowę.",
+            ["Kto podpisał umowę?", "Kiedy podpisano umowę?"],
+        )]
     if task == TASK_PR_ANALYSIS:
         return [
             {"title": title, "text": "Rzecznik przedstawił drugą wersję wydarzeń."}

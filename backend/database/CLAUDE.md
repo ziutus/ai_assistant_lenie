@@ -342,7 +342,13 @@ silently invalidates historical answers.
 | `tags` | `varchar(255)` | Snapshot of the question's tags at selection time |
 | `answer_summary` | `text NOT NULL` | 1-2 sentence answer the router extracted from the fragment |
 | `evidence` | `text` | Optional short quote/pointer grounding the answer |
+| `prompt_version` | `varchar(64)` | Router prompt label. NULL for historical or manually authored answers |
 | `created_at` | `timestamp` | Row creation timestamp |
+
+The control-question tables are created by Alembic, with the prompt version added by
+`4c6a9f2d8b71`. The control-question bank import manages question rows. The selector
+replaces answer rows. If manual editing is added, changes to generated answer fields
+must clear the label.
 
 **Index:** `(document_id, chapter_position)`.
 

@@ -25,7 +25,7 @@ const VARIANT_LABELS: Record<Variant, string> = {
   timeline_event_extraction: "Wydarzenia na osi czasu", time_period_classification: "Okresy historyczne",
   tone_classification: "Analiza tonu", tone_span_detection: "Wyróżnione fragmenty",
   combined_chapter_analysis: "Łączna analiza rozdziału",
-  control_question_selection: "Dobór pytań kontrolnych",
+  control_question_selection: "Odpowiedzi na pytania kontrolne",
 };
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
 const TASK_OF: Record<Variant, string> = {
