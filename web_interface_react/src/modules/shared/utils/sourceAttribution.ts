@@ -1,7 +1,8 @@
 /**
  * How a document attributes a cited source: an anonymous official, an official statement, a leaked document.
  * Mirrors `backend/library/source_attribution.py`; "unspecified" (or nothing evaluated yet) draws no badge, because
- * "no marker found" is not a finding worth a mark.
+ * "no marker found" is not a finding worth a mark. The exception is original reporting with no marker: the outlet
+ * takes the finding on itself and the text does not say what it rests on.
  */
 export type SourceAttribution = "anonymous" | "official" | "leaked_document" | "unspecified";
 
@@ -30,6 +31,11 @@ const STYLES: Record<Exclude<SourceAttribution, "unspecified">, AttributionStyle
   },
 };
 
+const OWN_FINDINGS: AttributionStyle = {
+  icon: "🔎", label: "ustalenia własne, podstawa nieujawniona", background: "#eef0f4", color: "#414a5c",
+  hint: "Redakcja podaje to jako własne ustalenie i nie mówi, na czym je opiera",
+};
+
 const ORDER: Exclude<SourceAttribution, "unspecified">[] = ["anonymous", "leaked_document", "official"];
 
 export const attributionLabel = (code: string | null | undefined): string =>
@@ -47,7 +53,12 @@ export const attributionBadge = (
   attribution: string | null | undefined,
   counts?: AttributionCounts | null,
   method?: string | null,
+  role?: string | null,
 ): AttributionBadge | null => {
+  if (role === "original_reporting" && (!attribution || attribution === "unspecified")) {
+    const { icon, label, hint, background, color } = OWN_FINDINGS;
+    return { text: `${icon} ${label}`, title: hint, background, color };
+  }
   if (!attribution || !(attribution in STYLES)) return null;
   const style = STYLES[attribution as keyof typeof STYLES];
   const own = counts?.[attribution as SourceAttribution] ?? 0;

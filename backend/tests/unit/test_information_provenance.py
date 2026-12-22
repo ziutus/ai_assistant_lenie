@@ -501,3 +501,24 @@ def test_known_reporting_rules_detect_afp_and_france24_from_podaja_attribution()
     assert {(item["canonical_name"], item["role"]) for item in found} == {
         ("AFP", "original_reporting"), ("France24", "original_reporting"),
     }
+
+
+@pytest.mark.parametrize("text", [
+    "Jak ustaliła NRK, policja zamierzała zachować raporty.",
+    "Jak nieoficjalnie ustalili dziennikarze NRK, raporty zniknęły.",
+    "Według ustaleń norweskiej telewizji publicznej NRK raporty zniknęły.",
+    "Jak podaje NRK, policja usunęła zapisy. Jak ustaliła NRK, raporty zniknęły.",
+])
+def test_own_findings_are_original_reporting(text):
+    [source] = extract_ner_cited_sources(text, ["NRK"])
+    assert source["role"] == "original_reporting"
+    assert "ustal" in source["evidence_excerpt"]
+
+
+@pytest.mark.parametrize("text", [
+    "Jak podaje NRK, policja usunęła zapisy.",
+    "Według ustaleń Reutersa sprawę opisała NRK. Jak podaje NRK, trwa kontrola.",
+])
+def test_plain_attribution_stays_cited(text):
+    [source] = extract_ner_cited_sources(text, ["NRK"])
+    assert source["role"] == "cited"

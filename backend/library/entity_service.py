@@ -1523,11 +1523,12 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
     persons_by_mention = {p["raw_mention"]: p for p in document_person_links}
     source_links = session.scalars(select(DocumentInformationSource).where(
         DocumentInformationSource.document_id == document_id,
-        DocumentInformationSource.role == "cited",
+        DocumentInformationSource.role.in_(("cited", "original_reporting")),
         DocumentInformationSource.review_status != "rejected",
     )).all()
     sources_by_name = {}
-    for link in source_links:
+    # Original reporting goes last, so it wins when the same source also has a plain "cited" row.
+    for link in sorted(source_links, key=lambda row: row.role == "original_reporting"):
         for name in [link.source.canonical_name, link.raw_mention]:
             sources_by_name[normalize_ner_text(name).casefold()] = link
     organization_links_by_entity = {
@@ -1672,6 +1673,7 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
                 item["information_source_type"] = source_link.source.source_type
                 item["information_source_domain"] = source_link.source.domain
                 item["information_source_description"] = source_link.source.description
+                item["source_role"] = source_link.role
                 item["source_attribution"] = source_link.attribution
                 item["source_attribution_counts"] = source_link.attribution_counts or {}
                 item["source_attribution_method"] = source_link.attribution_method
