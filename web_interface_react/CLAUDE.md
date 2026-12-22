@@ -434,6 +434,9 @@ Interactive graphs use **vis-network** (`vis-network/standalone`, `^10.1.2`): th
 The transcript chunk variants on `/prompt-templates` preview a synthetic transcript. The combined pass
 edits both message roles. Rewrite, summary and semantic reanalysis edit the user message.
 `/llm-costs` shows their operation labels and prompt versions.
+The same editor previews spellcheck, metadata, article extraction and tagging prompts. The spellcheck
+panel forwards the server's signed proposal token when the displayed model replacement is applied
+unchanged, both to the transcript correction endpoint and to channel memory.
 
 ### Provider Hierarchy
 

@@ -686,3 +686,16 @@ boundaries render from `prompt_templates` (`prompt_templates.DOCUMENT_ANALYSIS_T
 text as fallback. `documents.segmentation_prompt_versions` (`paragraphs` / `chapters` / `outline`) records
 which prompts shaped `Document.text`; a `before_update` listener clears it when the text changes without
 `set_segmentation_prompt_versions()` in the same change, so any new writer of model-shaped text must call it.
+
+The same registry covers transcript spellcheck and reanalysis, speaker, author and publication-date
+extraction, article boundary extraction, thematic and geographic tagging, and the hybrid country
+check (operation `infrastructure_relevance`). Synthetic previews and the gateway use the same role
+renderers. Article boundary retries and provider fallbacks pin the template across the extraction.
+The successful version follows the markers and raw article extraction. Speaker versions live in
+`document_analysis_runs.prompt_versions.speakers`. Document metadata and individual added tags use
+`documents.chunk_prompt_versions`. A changed metadata value clears its label, and removing a tag prunes
+its entry. The country audit also keeps labels on the call and on decisions made by that call.
+
+Spellcheck returns a signed proposal token binding the document, source word, replacement and prompt
+label. Applying the same pair records the label in the correction audit, and accepting it in the
+channel memory carries the label forward. The apply and memory routes verify the token independently.

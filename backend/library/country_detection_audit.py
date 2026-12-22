@@ -20,6 +20,7 @@ def record_detection(session, document_id, audit, *, trigger, text_source, analy
                 text_chars=audit["text_chars"], threshold=audit["threshold"], llm_called=llm["called"],
                 llm_model=llm["model"], llm_prompt=llm["prompt"], llm_response=llm["response"],
                 llm_usage_log_id=llm["usage_log_id"], llm_error=llm["error"],
+                prompt_version=llm.get("prompt_version"),
                 tags_before=tags_before, tags_added=list(tags_added),
             )
             session.add(run)
@@ -28,6 +29,7 @@ def record_detection(session, document_id, audit, *, trigger, text_source, analy
                 session.add(CountryTagDecision(
                     detection_run_id=run.id, country_slug=decision["slug"], country_name=decision["name_pl"],
                     mention_count=decision["mention_count"], decision=decision["decision"],
+                    prompt_version=decision.get("prompt_version"),
                     snippets=decision["snippets"],
                 ))
             session.flush()

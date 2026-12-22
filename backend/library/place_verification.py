@@ -719,25 +719,33 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
             # The LLM searches the text for mention snippets, so it gets the surface
             # form (present in the text), and confirmations map back to canonical.
             llm_surfaces = {g["surface"]: name for name, g in groups.items() if g["mentions"] < AUTO_CONFIRM_MENTIONS}
+            llm_confirmed = []
+            provenance = {}
             if llm_surfaces:
                 from library.article_tagging import confirm_places_with_llm
 
-                confirmed += [
+                llm_confirmed = [
                     llm_surfaces[s]
-                    for s in confirm_places_with_llm(text, doc.title or "", list(llm_surfaces))
+                    for s in confirm_places_with_llm(text, doc.title or "", list(llm_surfaces), provenance=provenance)
                     if s in llm_surfaces
                 ]
             existing = [t.strip() for t in (doc.tags or "").split(",") if t.strip()]
             existing_set = set(existing)
-            for name in confirmed:
+            versions = {}
+            for name in confirmed + llm_confirmed:
                 if place_needs_review(entity_by_canonical[name]):
                     continue
                 tag = f"miejsce-{_slugify(name)}"
                 if tag and tag not in existing_set:
                     tagged.append(tag)
                     existing_set.add(tag)
+                    if name in llm_confirmed and "place_relevance" in provenance:
+                        versions[tag] = provenance["place_relevance"]
             if tagged:
+                from library.document_prompt_provenance import add_tag_versions
+
                 doc.tags = ",".join(existing + tagged)
+                add_tag_versions(doc, versions)
 
         if unresolved_by_text:
             from library.place_context_classifier import classify_place_context_candidates

@@ -466,8 +466,10 @@ def _apply_tags(doc: Document, text: str) -> None:
         from sqlalchemy.orm import object_session
 
         from library.article_tagging import extract_countries_hybrid, tag_article_with_llm
+        from library.document_prompt_provenance import add_country_tag_versions, add_tag_versions
 
-        article_tags = tag_article_with_llm(text, doc.title or "")
+        provenance = {}
+        article_tags = tag_article_with_llm(text, doc.title or "", provenance=provenance)
         # Country detection has its own cheap gazetteer prescreen.  It must not be
         # gated by thematic tags: a failed/empty thematic classification used to
         # hide plainly mentioned countries such as Sudan and Qatar from the reader.
@@ -489,12 +491,17 @@ def _apply_tags(doc: Document, text: str) -> None:
         existing_set = set(existing)
         if new_tags:
             doc.tags = ",".join(existing + [t for t in new_tags if t not in existing_set])
+        thematic_version = provenance.get("thematic_tagging")
+        if thematic_version:
+            add_tag_versions(doc, {tag: thematic_version for tag in article_tags if tag not in existing_set})
+        added_countries = list(dict.fromkeys(t[5:] for t in country_tags if t not in existing_set))
+        add_country_tag_versions(doc, audit, added_countries)
         if session is not None:
             from library.country_detection_audit import record_detection
 
             record_detection(session, doc.id, audit, trigger="analysis_run", text_source="synthesis",
                              tags_before=tags_before,
-                             tags_added=list(dict.fromkeys(t[5:] for t in country_tags if t not in existing_set)))
+                             tags_added=added_countries)
 
 
 def stale_duplicate_runs(runs: list) -> list:
@@ -610,6 +617,7 @@ class DocumentAnalysisService:
         if reclean and is_transcript:
             raise ValueError("reclean requires article mode")
         proposal_only = split_only
+        speaker_provenance = {}
 
         def log(msg: str) -> None:
             logger.info(msg)
@@ -685,7 +693,7 @@ class DocumentAnalysisService:
                 if is_multi_speaker and not split_only and not has_h2:
                     intro_text = text[800:2400].strip()
                     try:
-                        speakers = extract_speaker_info(intro_text, model)
+                        speakers = extract_speaker_info(intro_text, model, provenance=speaker_provenance)
                         log(f"speakers={[sp['name'] for sp in speakers]}")
                     except Exception:
                         logger.exception("speaker extraction failed, continuing without speakers")
@@ -1029,9 +1037,11 @@ class DocumentAnalysisService:
                     from library.author_service import set_document_authors
                     from library.chunk_llm_analysis import extract_author_info, head_tail_excerpt
 
-                    author_names = extract_author_info(head_tail_excerpt(text), model)
+                    provenance = {}
+                    author_names = extract_author_info(head_tail_excerpt(text), model, provenance=provenance)
                     if author_names:
-                        set_document_authors(self.session, doc, author_names, method="llm")
+                        set_document_authors(self.session, doc, author_names, method="llm",
+                                             prompt_version=provenance.get("author_extraction"))
                         log(f"author detected: {', '.join(author_names)}")
 
                         # The byline wasn't known yet when this run's text was split
@@ -1135,12 +1145,15 @@ class DocumentAnalysisService:
         for stale_run in supersede_unfinished_runs(session, doc_id, scope):
             log(f"superseded unfinished run_id={stale_run.id} (same scope, never reviewed)")
 
+        versions = {"synthesis": synthesis_inputs} if synthesis_inputs else {}
+        if speaker_version := speaker_provenance.get("speaker_extraction"):
+            versions["speakers"] = [speaker_version]
         run = DocumentAnalysisRun(
             document_id=doc_id,
             model=model,
             chunk_size=chunk_size,
             synthesis=synthesis or None,
-            prompt_versions={"synthesis": synthesis_inputs} if synthesis_inputs else None,
+            prompt_versions=versions or None,
             speakers=speakers,
             mode=mode,
             status="created",

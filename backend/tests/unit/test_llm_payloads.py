@@ -395,7 +395,7 @@ def test_country_detection_attaches_document_to_usage_and_payload(db, monkeypatc
     monkeypatch.setattr("library.entity_service.apply_channel_glossary_text", lambda session, doc_id, value: value)
     monkeypatch.setattr("library.country_detection_audit.record_detection", Mock(return_value=1))
     monkeypatch.setattr("library.article_tagging._tagging_model", lambda: MODEL)
-    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda *args: [])
+    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda *args, **kwargs: [])
 
     def fake_ai_ask(query, *, model, operation, **kwargs):
         usage = recorder.record_llm_usage(

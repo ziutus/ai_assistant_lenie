@@ -13,6 +13,7 @@ from library import transcript_spellcheck as spellcheck
 from library import transcript_spellcheck_memory as memory
 from library.db.engine import get_scoped_session
 from library.db.models import Document
+from library.spellcheck_provenance import sign_proposals
 from library.transcript_corrections_routes import _require_writer
 
 logger = logging.getLogger(__name__)
@@ -101,6 +102,7 @@ def document_transcript_spellcheck(doc_id: int):
                        message="Wywołanie modelu nie powiodło się."), 502
     if dry_run:
         return jsonify(status="ok", dry_run=True, default_model=model, **result)
+    sign_proposals(session, doc_id, result["proposals"])
     return jsonify(status="ok", **result)
 
 
@@ -162,6 +164,7 @@ def document_transcript_spellcheck_reanalyze(doc_id: int):
         logger.exception("Transcript spellcheck reanalysis failed for %s", doc_id)
         return jsonify(status="error", error_code="model_call_failed",
                        message="Wywołanie modelu nie powiodło się."), 502
+    sign_proposals(session, doc_id, result["results"])
     return jsonify(status="ok", **result)
 
 

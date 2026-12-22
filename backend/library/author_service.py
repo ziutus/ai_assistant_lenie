@@ -71,7 +71,7 @@ def split_author_names(raw: str) -> list[str]:
     return names
 
 
-def set_document_authors(session, doc, names: list[str], method: str) -> list[dict]:
+def set_document_authors(session, doc, names: list[str], method: str, *, prompt_version: str | None = None) -> list[dict]:
     """Set the document's authors: display cache (byline) + document_persons links.
 
     method: "manual" (reviewer typed the byline), "llm" (byline extraction)
@@ -87,6 +87,9 @@ def set_document_authors(session, doc, names: list[str], method: str) -> list[di
     names = [n.strip() for n in names if n and n.strip()]
     doc.byline = ", ".join(names) or None
     doc.byline_method = method if names else None
+    from library.document_prompt_provenance import set_output_version
+
+    set_output_version(doc, "author_extraction", prompt_version if names and method == "llm" else None)
 
     existing = session.execute(
         select(DocumentPerson).where(

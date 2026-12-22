@@ -5,6 +5,7 @@ from sqlalchemy import func, or_, select
 from library import article_tagging
 from library.country_gazetteer import slug_to_name
 from library.db.models import Document, FeedItem, FeedSource
+from library.document_prompt_provenance import add_country_tag_versions
 from library.llm_usage.context import document_usage_context
 
 
@@ -54,6 +55,7 @@ def auto_detect_document_countries(session, doc, text: str, trigger: str = "enti
             existing.append(tag)
             added.append(tag[5:])
     doc.tags = ",".join(existing)
+    add_country_tag_versions(doc, audit, added)
     record_detection(session, doc.id, audit, trigger=trigger, text_source="document",
                      tags_before=tags_before, tags_added=added)
     return {"added": added, "reason": reason}
@@ -136,6 +138,7 @@ def detect_document_countries(session, doc_id: int, trigger: str = "detect_butto
             seen.add(tag)
             added.append(tag[5:])
     doc.tags = ",".join(existing)
+    add_country_tag_versions(doc, audit, added)
     countries = countries_from_tags(doc.tags)
     from library.country_detection_audit import record_detection
 

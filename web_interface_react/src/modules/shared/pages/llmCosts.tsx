@@ -46,7 +46,14 @@ const OPERATION_LABELS: Record<string, string> = {
   ner_person_context_verification: "Weryfikacja osób w kontekście",
   ner_place_context_verification: "Weryfikacja miejsc w kontekście",
   information_provenance: "Analiza źródeł informacji",
-  infrastructure_relevance: "Ocena znaczenia infrastruktury",
+  infrastructure_relevance: "Weryfikacja krajów z gazetteera",
+  transcript_spellcheck: "Błędy transkrypcji (pierwsza analiza)",
+  transcript_spellcheck_reanalysis: "Błędy transkrypcji (ponowna analiza)",
+  speaker_extraction: "Rozpoznawanie rozmówców",
+  author_extraction: "Rozpoznawanie autorów",
+  publication_date_extraction: "Rozpoznawanie daty publikacji",
+  article_extraction: "Ekstrakcja artykułu ze strony",
+  document_prepare: "Przygotowanie treści strony",
 };
 const operationLabel = (operation: string) => OPERATION_LABELS[operation] ?? operation;
 

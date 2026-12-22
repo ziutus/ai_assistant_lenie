@@ -18,6 +18,7 @@ type Proposal = {
   original: string; replacement: string; confidence: "high" | "medium" | "low"; count: number; context: string;
   chapter?: number; chapter_title?: string; source?: "model" | "memory"; trusted?: boolean;
   memory_documents?: number; memory_id?: number;
+  proposal_token?: string;
 };
 type Result = {
   proposals: Proposal[]; suspects: number; skipped: Counters; rejected: Counters; skipped_chapters?: Counters;
@@ -26,13 +27,14 @@ type Result = {
 type Reanalysis = {
   results: ({
     original: string; replacement: string | null; confidence?: Proposal["confidence"]; reason?: string | null;
-    context?: string; changed?: boolean; rejected?: string;
+    context?: string; changed?: boolean; rejected?: string; proposal_token?: string;
   } | null)[];
   rejected: Counters; model?: string; model_calls?: number; usage: Usage; context_chars: number;
 };
 // `edited`: the reviewer typed the replacement, a re-analysis must not overwrite it (it is offered as `suggestion`).
 type Row = Proposal & {
   checked: boolean; applied: boolean; edited?: boolean; reason?: string | null; suggestion?: string; note?: string;
+  suggestionToken?: string;
   // `fragment`: a longer stretch of the transcript to replace instead of the single word; `wordReplacement` is the
   // replacement to restore when the reviewer goes back to the word alone.
   fragment?: string; wordReplacement?: string;
@@ -52,6 +54,8 @@ const rejectedLabels: Record<string, string> = {
 const CONTEXT_STEPS = [400, 900, 1800];
 const patternOf = (row: Row) => row.fragment === undefined ? row.original : row.fragment.trim();
 const isExtended = (row: Row) => patternOf(row) !== row.original;
+const proposalProof = (row: Row) =>
+  !row.edited && !isExtended(row) && row.proposal_token ? { proposal_token: row.proposal_token } : {};
 // The text to add on one side of the fragment, taken from the context. The first and the last word of the context
 // may be cut in half by the server's character window, so they are never offered.
 function neighbour(context: string, fragment: string, side: "before" | "after") {
@@ -125,7 +129,9 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied, defaultOpe
   };
   // The reviewer's decisions feed the per-channel memory (no model call for the same word next time). Never throws:
   // a failed save must not hide that the text was already changed.
-  const remember = async (decisions: { original: string; decision: "accepted" | "rejected"; replacement?: string }[]) => {
+  const remember = async (decisions: {
+    original: string; decision: "accepted" | "rejected"; replacement?: string; proposal_token?: string;
+  }[]) => {
     if (!decisions.length) return true;
     try {
       await axios.post(`${endpoint}/decisions`, { decisions }, config);
@@ -175,13 +181,13 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied, defaultOpe
       }
       const confidence = answer.confidence ?? row.confidence;
       if (row.edited) {
-        return { ...base, confidence, reason: answer.reason, note: undefined,
+        return { ...base, confidence, reason: answer.reason, note: undefined, suggestionToken: answer.proposal_token,
           suggestion: answer.replacement.toLowerCase() === row.replacement.toLowerCase() ? undefined : answer.replacement };
       }
       if (answer.changed) changed++;
       // A changed proposal has to be read again: it loses its tick.
       return { ...base, replacement: answer.replacement, confidence, reason: answer.reason, suggestion: undefined, note: undefined,
-        checked: answer.changed ? false : row.checked };
+        proposal_token: answer.proposal_token, checked: answer.changed ? false : row.checked };
     });
     setRows(next);
     setLevel(value => value + 1);
@@ -195,7 +201,8 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied, defaultOpe
       for (const row of checked) {
         const { data } = await axios.post<{ fields?: Record<string, { changed?: boolean }> }>(
           `${apiUrl}/transcript_corrections/apply`,
-          { document_id: Number(docId), dry_run: false, pattern: patternOf(row), replacement: row.replacement }, config);
+          { document_id: Number(docId), dry_run: false, pattern: patternOf(row), replacement: row.replacement,
+            ...proposalProof(row) }, config);
         // A hand-edited fragment may not be in the text word for word: say so instead of reporting it as applied.
         if (isExtended(row) && data?.fields && !Object.values(data.fields).some(field => field.changed)) {
           missing++;
@@ -211,7 +218,7 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied, defaultOpe
       if (done.length) {
         // A longer fragment is a one-off repair of this sentence, not a spelling to remember for the channel.
         saved = await remember(done.filter(row => !isExtended(row))
-          .map(row => ({ original: row.original, decision: "accepted", replacement: row.replacement })));
+          .map(row => ({ original: row.original, decision: "accepted", replacement: row.replacement, ...proposalProof(row) })));
         setMessage(`Zastosowano ${done.length} poprawek w tekście. Encje i chunki nie zostały przebudowane — uruchom „Wykryj osoby i miejsca”, jeśli to potrzebne.${missing ? ` Nie znaleziono w tekście: ${missing}.` : ""}${saved ? "" : " Nie zapisano decyzji w pamięci kanału."}`);
         onApplied();
       }
@@ -342,7 +349,8 @@ export default function TranscriptSpellcheckPanel({ docId, onApplied, defaultOpe
           {row.reason && <p>Co mówca miał na myśli: {row.reason}</p>}
           {row.suggestion && <p>Model proponuje po ponownej analizie: „{row.suggestion}”{" "}
             <button type="button" aria-label={`Użyj propozycji modelu dla ${row.original}`}
-              onClick={() => update(index, { replacement: row.suggestion!, suggestion: undefined, edited: false })}>Użyj</button></p>}
+              onClick={() => update(index, { replacement: row.suggestion!, proposal_token: row.suggestionToken,
+                suggestion: undefined, suggestionToken: undefined, edited: false })}>Użyj</button></p>}
           {row.note && <p>{row.note}</p>}
           <p style={row.context.length > 700 ? { maxHeight: "14em", overflow: "auto" } : undefined}><Context text={row.context} original={patternOf(row)} /></p>
         </div>)}

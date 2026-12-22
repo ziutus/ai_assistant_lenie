@@ -61,23 +61,19 @@ _STANDALONE_Y_RE = re.compile(r"(?<!\w)y(?!\w)", re.IGNORECASE)
 _WORD_REPEAT_RE = re.compile(r"\b(\w+)\s+\1\b", re.IGNORECASE)
 
 
-def extract_speaker_info(intro_text: str, model: str) -> list[dict]:
+def extract_speaker_info(intro_text: str, model: str, *, provenance: dict | None = None) -> list[dict]:
     """Ask LLM to identify speakers from the transcript introduction.
 
     Returns list of dicts: [{"name": "...", "role": "...", "description": "..."}]
     Returns [] if extraction fails or no speakers found.
     """
-    prompt = f"""Z poniższego fragmentu transkrypcji podcastu wyekstrahuj informacje o rozmówcach.
-Zwróć TYLKO tablicę JSON bez żadnego dodatkowego tekstu, w formacie:
-[{{"name": "Imię Nazwisko", "role": "prowadzący", "description": "krótki opis stanowiska/roli"}}]
-
-Jeśli nie możesz zidentyfikować rozmówców, zwróć pustą tablicę: []
-
-Fragment transkrypcji:
-{intro_text}"""
+    prompt = prompt_templates.resolve_document_analysis_prompt("speaker_extraction", text=intro_text)
 
     logger.info("extract_speaker_info: len=%d", len(intro_text))
-    response_text, _ = call_model(prompt, model, max_tokens=300, operation="speaker_extraction")
+    response_text, _ = call_model(prompt.user, model, max_tokens=300, operation="speaker_extraction",
+                                  prompt_version=prompt.label)
+    if provenance is not None:
+        provenance["speaker_extraction"] = prompt.label
     try:
         match = re.search(r'\[.*\]', response_text, re.DOTALL)
         if match:
@@ -146,24 +142,19 @@ def head_tail_excerpt(text: str, chars: int = 1500) -> str:
     return text[:chars] + "\n...\n" + text[-chars:]
 
 
-def extract_author_info(text: str, model: str) -> list[str] | None:
+def extract_author_info(text: str, model: str, *, provenance: dict | None = None) -> list[str] | None:
     """Ask LLM to identify the article's author(s) (byline) from a text excerpt.
 
     Returns the list of author names (an article can have co-authors), or
     None if extraction fails or no author found.
     """
-    prompt = f"""Z poniższego fragmentu artykułu spróbuj ustalić imiona i nazwiska autorów (dziennikarzy, publicystów).
-Artykuł może mieć jednego autora lub kilku współautorów — wypisz wszystkich podpisanych pod artykułem.
-Zwróć TYLKO obiekt JSON bez żadnego dodatkowego tekstu, w formacie:
-{{"authors": ["Imię Nazwisko", "Imię Nazwisko"]}}
-
-Jeśli nie możesz jednoznacznie zidentyfikować żadnego autora, zwróć: {{"authors": null}}
-
-Fragment artykułu:
-{text}"""
+    prompt = prompt_templates.resolve_document_analysis_prompt("author_extraction", text=text)
 
     logger.info("extract_author_info: len=%d", len(text))
-    response_text, _ = call_model(prompt, model, max_tokens=200, operation="author_extraction")
+    response_text, _ = call_model(prompt.user, model, max_tokens=200, operation="author_extraction",
+                                  prompt_version=prompt.label)
+    if provenance is not None:
+        provenance["author_extraction"] = prompt.label
     try:
         match = re.search(r'\{.*\}', response_text, re.DOTALL)
         if match:
@@ -183,25 +174,20 @@ Fragment artykułu:
     return None
 
 
-def extract_publication_date_info(text: str, model: str) -> str | None:
+def extract_publication_date_info(text: str, model: str, *, provenance: dict | None = None) -> str | None:
     """Ask LLM to identify the article's publication date from a text excerpt.
 
     Returns an ISO date string (YYYY-MM-DD), or None if extraction fails,
     the date is ambiguous, or no date is found. The caller is responsible
     for validating the returned string is a real calendar date.
     """
-    prompt = f"""Z poniższego fragmentu artykułu spróbuj ustalić datę jego publikacji.
-Zwróć TYLKO obiekt JSON bez żadnego dodatkowego tekstu, w formacie:
-{{"date": "RRRR-MM-DD"}}
-
-Jeśli nie możesz jednoznacznie ustalić daty publikacji (np. widzisz tylko datę wydarzenia
-opisywanego w artykule, a nie datę jego napisania/publikacji), zwróć: {{"date": null}}
-
-Fragment artykułu:
-{text}"""
+    prompt = prompt_templates.resolve_document_analysis_prompt("publication_date_extraction", text=text)
 
     logger.info("extract_publication_date_info: len=%d", len(text))
-    response_text, _ = call_model(prompt, model, max_tokens=100, operation="publication_date_extraction")
+    response_text, _ = call_model(prompt.user, model, max_tokens=100, operation="publication_date_extraction",
+                                  prompt_version=prompt.label)
+    if provenance is not None:
+        provenance["publication_date_extraction"] = prompt.label
     try:
         match = re.search(r'\{.*\}', response_text, re.DOTALL)
         if match:
