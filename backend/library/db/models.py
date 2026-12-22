@@ -2042,12 +2042,9 @@ class DocumentPrSignal(Base):
 
 
 class ControlQuestion(Base):
-    """Geopolitical control question, imported from the Obsidian question bank.
+    """Control question managed in the database, optionally seeded from Obsidian.
 
-    Lookup/reference table (replace-semantics per source_file re-import) — see
-    imports/import_control_questions.py. Backend has no runtime access to the
-    Obsidian vault (local to the user's machine), so this table is the only
-    copy available to a document running on the NAS.
+    The category is stored as source_file. Imports skip existing categories by default.
     """
 
     __tablename__ = "control_questions"
