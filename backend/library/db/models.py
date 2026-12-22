@@ -1971,6 +1971,46 @@ class DocumentToneSpan(Base):
         )
 
 
+class DocumentPrAnalysis(Base):
+    """One completed on-request analysis of a public document."""
+
+    __tablename__ = "document_pr_analyses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    model: Mapped[str] = mapped_column(String(120))
+    prompt_version: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reference_date: Mapped[datetime.date] = mapped_column(Date)
+    reference_date_source: Mapped[str] = mapped_column(String(20))
+    text_sha256: Mapped[str] = mapped_column(String(64))
+    truncated: Mapped[bool] = mapped_column(Boolean)
+    rejected_count: Mapped[int] = mapped_column(Integer)
+    usage_log_id: Mapped[int | None] = mapped_column(Integer)
+
+
+class DocumentPrSignal(Base):
+    """A grounded signal and a reviewer's decision, linked to the analysis that produced it."""
+
+    __tablename__ = "document_pr_signals"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('version_conflict', 'technique', 'absent_actor')", name="ck_document_pr_signals_kind",
+        ),
+        CheckConstraint("status IN ('proposed', 'confirmed', 'rejected')", name="ck_document_pr_signals_status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("document_pr_analyses.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    code: Mapped[str | None] = mapped_column(String(40))
+    quote: Mapped[str] = mapped_column(Text)
+    details: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(10), server_default="proposed")
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class ControlQuestion(Base):
     """Geopolitical control question, imported from the Obsidian question bank.
 
@@ -3459,6 +3499,7 @@ class LlmUsageLog(Base):
         ForeignKey("document_analysis_runs.id", ondelete="SET NULL"),
     )
     operation: Mapped[str] = mapped_column(String(50), nullable=False)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     endpoint: Mapped[str | None] = mapped_column(String(200))
@@ -3636,6 +3677,7 @@ class LlmModel(Base):
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     external: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     verified: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+    special_tasks: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     status: Mapped[str] = mapped_column(String(12), nullable=False, server_default=sa_text("'active'"))
     retires_on: Mapped[datetime.date | None] = mapped_column(Date)
     # History shown on /llm-models: when Lenie got the model and when it stopped offering it.

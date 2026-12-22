@@ -694,7 +694,10 @@ const EntitiesPanel = ({
   headerExtra?: React.ReactNode;
   // Page-owned actions (/ner/:id), placed among the panel's own buttons in the one header row: `detection` after
   // "Wykryj państwa", `analysis` before the geopolitics button, `text` before "Edytuj"; `status` goes under the row.
-  actionGroups?: { first?: React.ReactNode; detection?: React.ReactNode; analysis?: React.ReactNode; text?: React.ReactNode; status?: React.ReactNode };
+  actionGroups?: {
+    first?: React.ReactNode; detection?: React.ReactNode; analysis?: React.ReactNode; text?: React.ReactNode;
+    last?: React.ReactNode; status?: React.ReactNode;
+  };
 }) => {
   const { apiKey, apiUrl } = React.useContext(AuthorizationContext);
   const [entities, setEntities] = React.useState<EntitiesByType | null>(null);
@@ -2410,6 +2413,7 @@ const EntitiesPanel = ({
               {geopoliticsButton}
               {editButton}
               {headerExtra}
+              {actionGroups?.last}
             </div>
             {actionGroups?.status}
           </>

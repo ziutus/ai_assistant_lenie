@@ -839,3 +839,18 @@ reaching for `--apply`.
 - `evaluate_org_person.py` — real-model, two-pass org-to-person evaluation on `tests/fixtures/org_person_cases.json`; default `NER_ORG_PERSON_MODEL` / `openrouter/google/gemma-4-31b-it`; `--model`, `--repeat`, `--verbose`; any non-person conversion is harmful, unconverted persons are missed. Uses labelled public contexts; production additionally gates document type and OpenRouter availability.
 
 - `compare_org_person_models.py` — from `backend/`: `PYTHONPATH=. .venv/Scripts/python.exe imports/compare_org_person_models.py --export --documents 11316 11299 --out C:/lenie-eval/org-person.json --base-url http://192.168.200.7:5055` (GET only, `LENIE_API_KEY`); compare: `PYTHONPATH=. .venv/Scripts/python.exe imports/compare_org_person_models.py --dataset C:/lenie-eval/org-person.json --models openrouter/google/gemma-4-31b-it decision:typesafe/jev-1.13 --out-dir C:/lenie-eval/org-person-results --labels tests/fixtures/org_person_real_labels.json --thresholds 0 0.6 0.9 0.95` (optional `--prompt-file F`). All output paths must be outside any Git repository; reports omit contexts and count (document, name) occurrences.
+
+## `detect_version_conflicts.py` (prototype)
+
+Read-only: finds two versions of who is responsible for one act, communication techniques (closed list, verbatim
+quotes) and, by code from Wikidata P570, a blamed person who was already dead on the publication date. Sends the
+text of public documents to the chosen model (`--model`, repeatable) using the built-in PR instructions;
+no database writes, no usage records.
+Input: document ids (`GET /website_get`, `LENIE_API_KEY`) or `--file` with a saved document JSON.
+Tried on 2026-12-22 on six articles: `openrouter/anthropic/claude-sonnet-5.5` gave usable results;
+`Bielik-11B-v3.2-Instruct` repeated conflicts and tagged explicit denials as `no_denial`. No labelled set yet.
+
+```bash
+cd backend
+PYTHONPATH=. python -X utf8 imports/detect_version_conflicts.py 11355 --model openrouter/anthropic/claude-sonnet-5.5
+```
