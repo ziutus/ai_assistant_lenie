@@ -73,6 +73,15 @@ appears —, OpenRouter models are dropped when the live catalog says no
 structured outputs; unknown stays). Tests: `tests/unit/test_prompt_templates.py`,
 `test_feed_prompt_preview.py`.
 
+The search parser uses the `search_query_parse` task and variant. The editor changes the
+system instructions, with supported filter values supplied by the parser. The fixed
+`{{ query }}` user template represents the original query verbatim in its own message.
+Preview uses a synthetic query. The parser keeps the response schema and validates the
+result in code. It reads the active version in a short-lived session and uses the built-in
+prompt if the active row is absent, unreadable, or invalid. Each attempt sends the same
+label to usage accounting and the interpretation audit. Historical audit rows retain
+their original numeric prompt version.
+
 **Managing topics.** `PATCH /content_groups/<id>` renames (409 on a duplicate active name
 or an archived topic), `DELETE` archives only an unused topic (409 + counts otherwise), and
 `POST /content_groups/<id>/merge` (`{target_id}`, `content_group_service.merge_groups()`) is the
