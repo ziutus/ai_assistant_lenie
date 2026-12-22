@@ -41,3 +41,14 @@ def test_other_country_and_other_station_are_not_attached():
     apply_public_broadcasters([row], TEXT + " Duńska telewizja publiczna milczy, a norweska telewizja publiczna TVX też.")
 
     assert [m["form"] for m in row.scoped_mentions] == ["norweską telewizją publiczną"]
+
+
+def test_a_later_section_uses_the_only_broadcaster_the_document_names():
+    lead = "Norweska telewizja publiczna NRK podała.\n\n## Kontakty\n\nW rozmowie z norweską telewizją publiczną."
+    row = _row()
+    apply_public_broadcasters([row], lead)
+    assert [m["form"] for m in row.scoped_mentions] == ["norweską telewizją publiczną"]
+
+    rows = [_row(), _row("TVX")]  # two stations of one country: nothing to choose from
+    apply_public_broadcasters(rows, "Norweska telewizja publiczna TVX. " + lead)
+    assert [r.scoped_mentions for r in rows] == [None, None]

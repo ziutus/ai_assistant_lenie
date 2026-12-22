@@ -1,8 +1,9 @@
 """“norweska telewizja publiczna” as a mention of the broadcaster the chapter names (doc #11355).
 
 Document-local, never a registry alias: in a Polish text a bare "telewizja publiczna" is usually TVP.
-A country adjective is required, and the chapter must bind it to one organization by naming that
-organization right after the phrase ("norweska telewizja publiczna NRK"). The combined wording becomes
+A country adjective is required, and an organization named right after the phrase ("norweska telewizja
+publiczna NRK") binds it: in the same section first, else anywhere in the document when exactly one
+organization is bound to that country (a lead introduces the station, later headings drop the name). The combined wording becomes
 a row variant (one mention with the name); the phrase standing alone becomes a quoted scoped mention.
 """
 
@@ -36,9 +37,11 @@ def find_mentions(rows, text):
     """(row index → combined forms, row index → standalone mentions) for the whole text."""
     organizations = [row for row in rows if row.entity_type == "orgName"]
     combined, scoped = {}, {}
+    in_document, sections = {}, []
     for section in parse_sections(text):
         body = section.body
         bound, alone = {}, []
+        sections.append((body, bound, alone))
         for match in _PHRASE.finditer(body):
             country = _from_adjective(match[1])
             if not country:
@@ -48,14 +51,16 @@ def find_mentions(rows, text):
                 row, end = named
                 index = rows.index(row)
                 bound.setdefault(country, set()).add(index)
+                in_document.setdefault(country, set()).add(index)
                 form = " ".join(body[match.start():end].split())
                 if form not in combined.setdefault(index, []):
                     combined[index].append(form)
             # A capitalized word right after names another, unrecognised station.
             elif not re.match(r"[ \t\r\n]+[A-ZĄĆĘŁŃÓŚŹŻ]", body[match.end():]):
                 alone.append((country, match))
+    for body, bound, alone in sections:
         for country, match in alone:
-            indexes = bound.get(country, set())
+            indexes = bound.get(country) or in_document.get(country, set())
             if len(indexes) == 1:
                 scoped.setdefault(next(iter(indexes)), []).append({
                     "form": " ".join(match[0].split()), "quote": _snippet(body, *match.span(), 30), "source": SOURCE,
