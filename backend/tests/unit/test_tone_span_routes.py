@@ -32,7 +32,7 @@ def session(monkeypatch):
 def _row(**kw) -> DocumentToneSpan:
     defaults = dict(id=1, document_id=5, chapter_position=2, role="outlier", label="złośliwy",
                     quote="Cytat złośliwego komentarza w tekście.", note="powód", importance=None,
-                    status="proposed", model="m")
+                    status="proposed", model="m", prompt_version="tone_span_detection-v2")
     defaults.update(kw)
     return DocumentToneSpan(**defaults)
 
@@ -43,12 +43,15 @@ def _allow(monkeypatch, *allowed):
 
 def test_list_returns_every_stored_passage_with_its_status(client, session):
     query = MagicMock()
-    query.filter.return_value.order_by.return_value.all.return_value = [_row(), _row(id=2, status="rejected")]
+    query.filter.return_value.order_by.return_value.all.return_value = [
+        _row(), _row(id=2, status="rejected", prompt_version=None),
+    ]
     session.query.return_value = query
 
     body = client.get("/document/5/tone_spans").get_json()
 
     assert [s["status"] for s in body["spans"]] == ["proposed", "rejected"]
+    assert [s["prompt_version"] for s in body["spans"]] == ["tone_span_detection-v2", None]
     assert body["spans"][0]["quote"].startswith("Cytat")
 
 
@@ -77,6 +80,7 @@ def test_detect_runs_one_chapter_on_request_with_the_chosen_model(client, sessio
     assert r.status_code == 200
     assert seen == {"model": "picked", "chapter_position": 2}
     assert body["spans"][0]["label"] == "złośliwy"
+    assert body["spans"][0]["prompt_version"] == "tone_span_detection-v2"
     assert body["report"] == {"chapter_position": 2, "fragments": 2, "rejected_no_quote": 1}
     session.commit.assert_called_once()
 
@@ -158,6 +162,7 @@ def test_review_stores_the_decision(client, session, status):
 
     assert r.status_code == 200
     assert row.status == status
+    assert r.get_json()["span"]["prompt_version"] == "tone_span_detection-v2"
     session.commit.assert_called_once()
 
 
@@ -186,13 +191,15 @@ def test_core_tone_is_stored_and_returned(client, session, monkeypatch):
     monkeypatch.setattr(cam, "default_model", lambda s: "m")
     monkeypatch.setattr(
         tone_spans, "recompute_core_tone",
-        lambda sess, doc, model, **kw: {"core_tone": {"emotion": "neutralny"}, "report": {"fragments": 1}},
+        lambda sess, doc, model, **kw: {
+            "core_tone": {"emotion": "neutralny", "prompt_version": "tone_classification-v3"}, "report": {"fragments": 1},
+        },
     )
 
     r = client.post("/document/5/chapter/2/core_tone", json={})
 
     assert r.status_code == 200
-    assert r.get_json()["core_tone"] == {"emotion": "neutralny"}
+    assert r.get_json()["core_tone"] == {"emotion": "neutralny", "prompt_version": "tone_classification-v3"}
     session.commit.assert_called_once()
 
 

@@ -37,6 +37,7 @@ import Organizations from "./modules/shared/pages/organizations";
 import ToolRecommendations from "./modules/shared/pages/toolRecommendations";
 import Tools from "./modules/shared/pages/tools";
 import Sources from "./modules/shared/pages/sources";
+import YoutubeAdd from "./modules/shared/pages/youtubeAdd";
 import Contacts from "./modules/shared/pages/contacts";
 import Topics, { TopicDetail } from "./modules/shared/pages/topics";
 import ContactDuplicates from "./modules/shared/pages/contactDuplicates";
@@ -46,6 +47,7 @@ import ContactCategories from "./modules/shared/pages/contactCategories";
 import ProjectCards from "./modules/shared/pages/projectCards";
 import ProjectCard from "./modules/shared/pages/projectCard";
 import Recipes from "./modules/shared/pages/recipes";
+import ControlQuestions from "./modules/shared/pages/controlQuestions";
 import Recipe from "./modules/shared/pages/recipe";
 import ContactGroups from "./modules/shared/pages/contactGroups";
 import ContactGroupDetail from "./modules/shared/pages/contactGroupDetail";
@@ -53,7 +55,9 @@ import ContactEventDetail from "./modules/shared/pages/contactEventDetail";
 import ContactEvents from "./modules/shared/pages/contactEvents";
 import ContactBirthdays from "./modules/shared/pages/contactBirthdays";
 import InformationSources from "./modules/shared/pages/informationSources";
+import LlmModels from "./modules/shared/pages/llmModels";
 import LlmCosts from "./modules/shared/pages/llmCosts";
+import PrAnalyses from "./modules/shared/pages/prAnalyses";
 import ServiceStatus from "./modules/shared/pages/serviceStatus";
 import Stats from "./modules/shared/pages/stats";
 import Feeds from "./modules/shared/pages/feeds";
@@ -102,12 +106,19 @@ function App() {
                 <Routes>
                   <Route path="/" element={<Navigate to="/list" />} />
                   <Route path="/webpage/:id?" element={<DocumentEditorWithGroups><Webpage /></DocumentEditorWithGroups>} />
-                  <Route path="/text/:id?" element={<DocumentEditorWithGroups><Webpage /></DocumentEditorWithGroups>} />
+                  <Route path="/webpage/:id/content" element={<Webpage key="webpage-content" content />} />
+                  <Route path="/text/:id?" element={<DocumentEditorWithGroups><Webpage key="text" documentType="text" /></DocumentEditorWithGroups>} />
+                  <Route path="/text/:id/content" element={<Webpage key="text-content" content documentType="text" />} />
                   <Route path="/link/:id?" element={<DocumentEditorWithGroups><Link /></DocumentEditorWithGroups>} />
                   <Route path="/movie/:id?" element={<DocumentEditorWithGroups><Movie /></DocumentEditorWithGroups>} />
-                  <Route path="/youtube/:id?" element={<DocumentEditorWithGroups><Youtube /></DocumentEditorWithGroups>} />
+                  <Route path="/movie/:id/content" element={<Movie key="movie-content" content />} />
+                  <Route path="/youtube" element={<YoutubeAdd />} />
+                  <Route path="/youtube/:id" element={<DocumentEditorWithGroups><Youtube /></DocumentEditorWithGroups>} />
+                  <Route path="/youtube/:id/content" element={<Youtube key="youtube-content" content />} />
                   <Route path="/email/:id?" element={<DocumentEditorWithGroups><Email /></DocumentEditorWithGroups>} />
+                  <Route path="/email/:id/content" element={<Email key="email-content" content />} />
                   <Route path="/social_media_post/:id?" element={<DocumentEditorWithGroups><SocialMediaPost /></DocumentEditorWithGroups>} />
+                  <Route path="/social_media_post/:id/content" element={<SocialMediaPost key="social_media_post-content" content />} />
                   <Route path="/ner/:id" element={<NerChapters />} />
                   <Route path="/ner/:id/:chapter" element={<NerChapters />} />
                   <Route path="/spellcheck/:id" element={<Spellcheck />} />
@@ -146,11 +157,14 @@ function App() {
                   <Route path="/project-cards" element={<ProjectCards />} />
                   <Route path="/project-cards/:id" element={<ProjectCard />} />
                   <Route path="/recipes" element={<Recipes />} />
+                  <Route path="/control-questions" element={<ControlQuestions />} />
                   <Route path="/recipes/:id" element={<Recipe />} />
                   <Route path="/contact-groups" element={<ContactGroups />} />
                   <Route path="/contact_groups/:id" element={<ContactGroupDetail />} />
                   <Route path="/information-sources" element={<InformationSources />} />
+                  <Route path="/llm-models" element={<LlmModels />} />
                   <Route path="/llm-costs" element={<LlmCosts />} />
+                  <Route path="/pr-analyses" element={<PrAnalyses />} />
                   <Route path="/service-status" element={<ServiceStatus />} />
                   <Route path="/stats" element={<Stats />} />
                   <Route path="/feeds" element={<Feeds />} />

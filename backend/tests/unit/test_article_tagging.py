@@ -81,6 +81,48 @@ class TestConfirmPlaces:
         assert article_tagging.confirm_places_with_llm("treść", "tytuł", ["Kijów"]) == []
 
 
+@pytest.mark.usefixtures("fixed_model")
+class TestPersonDateContext:
+    @pytest.mark.parametrize("dated", [True, False])
+    def test_life_years_and_temporal_instructions_only_with_reference_date(self, monkeypatch, dated):
+        from datetime import date
+
+        calls = []
+        monkeypatch.setattr("library.ai.ai_ask", _fake_ai("Q6218580", calls))
+        candidates = [
+            {"qid": "Q6218580", "label": "John Alexander Hammerton", "description": "dziennikarz",
+             "birth_year": 1871, "death_year": 1949},
+            {"qid": "Q1", "label": "Jan Kowalski", "description": "polityk", "birth_year": 1960},
+            {"qid": "Q2", "label": "Jan Nowak", "description": "", "death_year": 1940},
+            {"qid": "Q3", "label": "Jan Nieznany", "description": ""},
+        ]
+        result = article_tagging.confirm_person_with_llm(
+            "John Tun", "Historia", "John Tun", candidates,
+            reference_date=date(2026, 12, 9) if dated else None,
+        )
+        assert result == "Q6218580"  # A historical candidate is never hard-filtered.
+        prompt = calls[0]["prompt"]
+        if dated:
+            assert "DATA DOKUMENTU: 2026" in prompt
+            assert "John Alexander Hammerton (1871-1949)" in prompt
+            assert "Jan Kowalski (ur. 1960)" in prompt
+            assert "Jan Nowak (zm. 1940)" in prompt
+            assert "Jan Nieznany — brak opisu" in prompt
+            assert "historycznej roli" in prompt
+            assert "BIEŻĄCĄ funkcję" in prompt
+            assert "automatyczną transkrypcję" in prompt
+        else:
+            listing = "\n".join(f"{c['qid']}: {c['label']} — {c['description'] or 'brak opisu'}" for c in candidates)
+            assert prompt == (
+                'Poniżej są fragmenty artykułu wokół wzmianek osoby "John Tun".\n'
+                "Z listy kandydatów wybierz tego, o którym faktycznie mowa w artykule.\n\n"
+                f"Kandydaci:\n{listing}\n\n"
+                "Zwróć TYLKO identyfikator wybranego kandydata (np. Q946), bez wyjaśnień.\n"
+                "Jeśli żaden kandydat nie pasuje do kontekstu artykułu, zwróć NONE.\n\n"
+                "TYTUŁ: Historia\n\nFRAGMENTY:\nJohn Tun"
+            )
+
+
 class TestMentionSnippets:
     def test_extracts_context_around_mention(self):
         text = "A" * 5000 + " Prezydent Macron ogłosił nowy plan. " + "B" * 5000

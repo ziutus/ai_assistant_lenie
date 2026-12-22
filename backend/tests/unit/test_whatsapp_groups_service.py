@@ -112,7 +112,7 @@ def test_baseline_join_leave_rejoin_and_idempotence(session):
     session.add(WhatsappSyncChat(jid="group@g.us", conversation_id=1))
     result = sync(session, snapshot(participant(1), participant(2)))
     group = session.scalar(select(WhatsappGroup))
-    assert result == {"groups": 1, "new": 1, "joins": 0, "leaves": 0, "skipped": []}
+    assert result == {"groups": 1, "new": 1, "joins": 0, "leaves": 0, "skipped": [], "tagged": 0}
     assert group.conversation_id == 1 and group.baseline_at == NOW
     assert events(session) == []
     later = NOW + dt.timedelta(minutes=30)
@@ -333,3 +333,24 @@ def test_scheduler_thirty_minutes_and_idempotency(monkeypatch):
     worker.scheduler(db, now + dt.timedelta(minutes=30))
     assert len(calls) == 3 and calls[-1] != calls[0]
 
+
+def test_members_already_in_contacts_get_the_channel_group_once(session):
+    known = contact(session, 20, phone_number="+48579060001", notes="Stara notatka")
+    assert sync(session, snapshot(participant(1), participant(2)))["tagged"] == 0  # nobody added from here yet
+    assert known.groups == []
+    svc.create_contact_from_member(session, members(session)[1])
+    assert sync(session, snapshot(participant(1), participant(2)))["tagged"] == 1
+    assert [g.name for g in known.groups] == ["WhatsApp: Sąsiedzi"]
+    assert known.notes == "Stara notatka\nJest na kanale WhatsApp „Sąsiedzi”."
+    known.groups.clear()
+    session.flush()
+    assert sync(session, snapshot(participant(1), participant(2)))["tagged"] == 0  # removal by hand stays
+    assert known.groups == []
+
+
+def test_explicit_link_creates_the_channel_group(session):
+    known = contact(session, 20, phone_number="+48579060001")
+    sync(session, snapshot(participant(1)))
+    group = session.scalar(select(WhatsappGroup))
+    assert svc.tag_known_members(session, [group], create=True) == 1
+    assert [g.name for g in known.groups] == ["WhatsApp: Sąsiedzi"]

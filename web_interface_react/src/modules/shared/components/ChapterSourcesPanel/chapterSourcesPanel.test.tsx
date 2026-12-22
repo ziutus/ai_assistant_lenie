@@ -16,31 +16,47 @@ const towers: DocumentSourceEntry = {
   extraction_method: "timeline_publication",
 };
 
-const render_ = (entries: DocumentSourceEntry[], chapterText = CHAPTER) => {
+const render_ = (entries: DocumentSourceEntry[], chapterText = CHAPTER, editMode = false) => {
   mocked.get.mockResolvedValue({ data: { entries } });
-  return render(<ChapterSourcesPanel apiUrl="http://api" apiKey="k" docId={11251} chapterText={chapterText} />);
+  return render(<ChapterSourcesPanel apiUrl="http://api" apiKey="k" docId={11251}
+    chapterText={chapterText} editMode={editMode} />);
 };
 
 it("shows a publication source of the chapter with its quote and the review badge", async () => {
   render_([towers]);
 
   expect(await screen.findByText("Towers i in. (2015)")).toBeTruthy();
-  expect(screen.getByText(/Źródła informacji \(1\):/)).toBeTruthy();
+  expect(screen.getByText(/Źródła cytowane \(1\):/)).toBeTruthy();
   expect(screen.getByText("do potwierdzenia")).toBeTruthy();
   expect(screen.getByText(/„badanie Sherry Towers i współautorów”/)).toBeTruthy();
   expect(mocked.get).toHaveBeenCalledWith("http://api/document/11251/information_sources", expect.anything());
 });
 
-it("leaves out organizations (they are chips), the publisher and sources quoted in another chapter", () => {
+it("lists a named speaker as a cited source in the chapter containing the statement", async () => {
+  const quote = "Rob Magowan powiedział stacji Sky News: - Rosja, Chiny, Iran i Korea Północna stanowią zagrożenie.";
+  render_([{
+    ...towers, canonical_name: "Rob Magowan", source_type: "person", evidence_excerpt: quote,
+    review_status: "auto_accepted", extraction_method: "ner_context_rule",
+  }], `Gen. ${quote}`, true);
+
+  expect(await screen.findByText("Rob Magowan")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Źródła cytowane \(1\)/ })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: /Edytuj/ }));
+  expect((screen.getByLabelText(/Rodzaj źródła/) as HTMLSelectElement).value).toBe("person");
+});
+
+it("includes organizations with chapter evidence and excludes publishers and sources quoted elsewhere", () => {
   const entries = [
     towers,
-    { ...towers, id: 8, canonical_name: "WHO", organization_id: 4 },
+    { ...towers, id: 8, source_id: 8, canonical_name: "WHO", organization_id: 4, evidence_excerpt: null },
     { ...towers, id: 9, canonical_name: "bankier.pl", role: "publisher" },
     { ...towers, id: 10, canonical_name: "Gdzie indziej", evidence_excerpt: "zupełnie inny cytat z innego rozdziału" },
     { ...towers, id: 11, canonical_name: "Bez cytatu", evidence_excerpt: null },
   ];
 
   expect(sourcesOfChapter(entries, CHAPTER).map((entry) => entry.id)).toEqual([7]);
+  expect(sourcesOfChapter(entries, CHAPTER, [8]).map((entry) => entry.id)).toEqual([7, 8]);
 });
 
 it("matches a quote whatever the quotation marks, dashes and spacing", () => {
@@ -114,10 +130,17 @@ it("collapses and expands the list from the header", async () => {
   render_([towers]);
   expect(await screen.findByText("Towers i in. (2015)")).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: /Źródła informacji \(1\)/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Źródła cytowane \(1\)/ }));
   expect(screen.queryByText("Towers i in. (2015)")).toBeNull();
-  expect(screen.getByText(/Źródła informacji \(1\):/)).toBeTruthy();
+  expect(screen.getByText(/Źródła cytowane \(1\):/)).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: /Źródła informacji \(1\)/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Źródła cytowane \(1\)/ }));
   expect(screen.getByText("Towers i in. (2015)")).toBeTruthy();
+});
+
+it("lists unnamed informants even when the chapter has no named source", async () => {
+  render_([], "Dwoje z tych anonimowych urzędników stwierdziło to samo. Dalej coś innego.");
+
+  expect(await screen.findByText(/Anonimowe źródła \(1\):/)).toBeTruthy();
+  expect(screen.queryByText(/Źródła informacji/)).toBeNull();
 });

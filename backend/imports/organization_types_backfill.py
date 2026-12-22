@@ -29,10 +29,11 @@ from sqlalchemy import text  # noqa: E402
 from library.db.engine import get_session  # noqa: E402
 from library.db.models import Organization  # noqa: E402
 from library.organization_type_store import COUNTRY_TYPE, list_types  # noqa: E402
+from library.default_models import DEFAULT_LLM_MODEL  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_MODEL = DEFAULT_LLM_MODEL
 BATCH = 12
 NONE = "none"
 

@@ -258,6 +258,7 @@ class SearchFilters:
     languages: tuple[str, ...] = ()
     without_embedding: bool = False
     source_layer: Literal["lenie_managed", "obsidian_visibility"] | None = None
+    ethnic_group: str | None = None
 
     def __post_init__(self):
         set_ = object.__setattr__
@@ -276,6 +277,7 @@ class SearchFilters:
         set_(self, "languages", _languages("languages", self.languages))
         set_(self, "without_embedding", _bool("without_embedding", self.without_embedding))
         set_(self, "source_layer", _opt_source_layer("source_layer", self.source_layer))
+        set_(self, "ethnic_group", _opt_text("ethnic_group", self.ethnic_group))
         _ordered("published_on_from", self.published_on_from, self.published_on_to)
         _ordered("ingested_at_from", self.ingested_at_from, self.ingested_at_to)
         _ordered("subject_period_start_year", self.subject_period_start_year, self.subject_period_end_year)
@@ -311,6 +313,7 @@ class ParsedSearchQuery:
     languages: tuple[str, ...] = ()
     without_embedding: bool = False
     source_layer: Literal["lenie_managed", "obsidian_visibility"] | None = None
+    ethnic_group: str | None = None
     sort: SearchSort = SearchSort.RELEVANCE
     interpretation_summary: str = ""
     warnings: tuple[str, ...] = ()

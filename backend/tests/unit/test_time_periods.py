@@ -11,8 +11,13 @@ pytest.importorskip("flask")
 import flask  # noqa: E402
 from sqlalchemy import Integer, String, Text, inspect  # noqa: E402
 
-from library import chunk_review_routes, time_periods  # noqa: E402
+from library import chunk_review_routes, prompt_templates, time_periods  # noqa: E402
 from library.db.models import DocumentTimePeriod  # noqa: E402
+
+
+def _time_period_prompt(*args, **kwargs):
+    task = prompt_templates.TASK_TIME_PERIODS
+    return prompt_templates.render(prompt_templates.builtin(task, task).user, **time_periods.prompt_variables(*args, **kwargs))
 
 
 def fake_usage(usage_log_id=1, total_tokens=1):
@@ -158,7 +163,7 @@ def test_extract_assigns_chapter_and_ordering_positions(monkeypatch):
 
 
 def test_prompt_uses_publication_date_only_as_reference():
-    prompt = time_periods._time_period_prompt("tekst", datetime.date(2026, 11, 27))
+    prompt = _time_period_prompt("tekst", datetime.date(2026, 11, 27))
 
     assert "Data publikacji tekstu: 2026-11-27." in prompt
     assert "Okres wynika z TREŚCI" in prompt
@@ -167,7 +172,7 @@ def test_prompt_uses_publication_date_only_as_reference():
 
 
 def test_prompt_without_publication_date_has_no_reference_rules():
-    prompt = time_periods._time_period_prompt("tekst")
+    prompt = _time_period_prompt("tekst")
 
     assert "Data publikacji" not in prompt
     assert "dla współczesności użyj bieżącego roku" in prompt
@@ -244,6 +249,7 @@ def test_document_time_period_orm_model():
         "subject_period_end_year",
         "confidence",
         "evidence",
+        "prompt_version",
         "created_at",
     }
     assert isinstance(columns["subject_period_start_year"].type, Integer)
@@ -265,6 +271,7 @@ def test_document_time_periods_endpoint(monkeypatch):
         subject_period_end_year=1991,
         confidence="high",
         evidence="Kryzys kubański.",
+        prompt_version="time_period_classification-v3",
     )
     query = MagicMock()
     query.filter.return_value.order_by.return_value.all.return_value = [row]
@@ -287,5 +294,6 @@ def test_document_time_periods_endpoint(monkeypatch):
             "subject_period_end_year": 1991,
             "confidence": "high",
             "evidence": "Kryzys kubański.",
+            "prompt_version": "time_period_classification-v3",
         }
     ]

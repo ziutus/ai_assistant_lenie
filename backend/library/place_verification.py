@@ -59,6 +59,7 @@ import re
 
 from unidecode import unidecode
 
+from library.capital_metonymy import CAPITALS
 from library.db.models import DocumentEntity, DocumentOrganization, GeocodeCache
 from library.geocode_aliases import geocode_alias, geocode_country_hint
 from library.generic_place_names import match_generic_place_name
@@ -131,6 +132,18 @@ def resolve_geocode(query: str) -> dict:
             hint_hit = geocode(query, countrycodes=country_code, raise_on_failure=True)
             if hint_hit is not None and is_plausible_match(query, hint_hit):
                 hit, resolved = hint_hit, True
+    if resolved:
+        canonical = canonical_place_name(query, hit.get("display_name") or "")
+        if canonical.casefold() != query.casefold():
+            # An inflected query can resolve to a minor namesake. Try its
+            # canonical spelling once, without recursively resolving it.
+            canonical_hit = geocode(canonical, raise_on_failure=True)
+            if (canonical_hit is not None and is_plausible_match(canonical, canonical_hit)
+                    and hit.get("importance") is not None and canonical_hit.get("importance") is not None
+                    and float(canonical_hit["importance"]) >= float(hit["importance"]) + 0.2):
+                if canonical_place_name(query, canonical_hit.get("display_name") or "") != canonical:
+                    canonical_hit = _relabel_alias_hit(canonical, canonical_hit)
+                hit = canonical_hit
     return dict(
         resolved=resolved,
         display_name=hit.get("display_name") if hit else None,
@@ -659,7 +672,10 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
         if groups:
             from library.place_context_classifier import classify_place_context_candidates
 
-            context_results = classify_place_context_candidates(text, doc.title or "", groups, doc.id)
+            # Capitals are decided mention by mention (capital_metonymy), not once per name.
+            context_results = classify_place_context_candidates(
+                text, doc.title or "", {name: g for name, g in groups.items() if name not in CAPITALS}, doc.id,
+            )
             if context_results:
                 from library.db.models import NerContextClassification
 

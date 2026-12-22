@@ -60,7 +60,11 @@ def _text_digest(document: Document) -> str:
 
 
 def ensure_entity_enrichment_job(session: Session, document: Document, user_id: int | None = None) -> Job:
-    """Return the active enrichment job, or queue one for this NER refresh."""
+    """Return the active enrichment job for the current text, or queue one for this NER refresh.
+
+    An active job queued for an older text is not reused: the worker skips it
+    ("document text changed"), so nothing would ever verify the new entities.
+    """
     existing = session.scalars(
         select(Job)
         .where(
@@ -71,15 +75,16 @@ def ensure_entity_enrichment_job(session: Session, document: Document, user_id: 
         .order_by(Job.created_at.desc())
         .limit(1)
     ).first()
-    if existing is not None:
+    digest = _text_digest(document)
+    if existing is not None and existing.parameters.get("text_digest") == digest:
         return existing
     # A completed job must not suppress verification after a later NER refresh:
     # refreshing replaces the entity rows and their links to cached results.
-    key = f"{ENTITY_ENRICHMENT}:{document.id}:{_text_digest(document)}:{uuid.uuid4().hex}"
+    key = f"{ENTITY_ENRICHMENT}:{document.id}:{digest}:{uuid.uuid4().hex}"
     return enqueue(
         session,
         ENTITY_ENRICHMENT,
-        {"document_id": document.id, "text_digest": _text_digest(document)},
+        {"document_id": document.id, "text_digest": digest},
         idempotency_key=key,
         user_id=user_id,
     )

@@ -80,6 +80,51 @@ Never add a separate Zwiń/Rozwiń button. After an action completes a section
 (description fetched, chapter marked as noise/advertisement), start it collapsed.
 Keep actions that must remain readily accessible outside the collapsible content.
 
+## Links that open in a new tab
+
+A link that leaves the current list or workflow (a cited document, a registry page, another module, an outside
+site) opens in a new tab: `target="_blank" rel="noopener noreferrer"` AND `<NewTabMark to={same address} />`
+(`components/NewTabMark`) after its text, so nobody is surprised by a new window. The mark tells two kinds apart,
+chosen from the address, never by hand:
+
+- "↗" = an external site (absolute `http(s)://` on another host), tooltip "Otwiera zewnętrzną stronę w nowej karcie";
+- "⧉" = another Lenie page in a new tab (a path such as `/ner/1`), tooltip "Otwiera stronę Lenie w nowej karcie".
+
+A link that only changes the filter or the view of the same page (`?parent=`, pagination, tabs) stays in the same
+tab and has no mark. A menu entry with `to` and `newTab` gets the same mark. Never open in a new tab without the
+mark, and never put the mark on a link that opens in the same tab. A test asserts `target` and the mark.
+
+## Document workflow screens and the progress bar
+
+When adding a screen that is a distinct step in the document workflow, add or assign
+its own visible step on the progress bar in the same change. This also applies
+when splitting one workflow screen into two. Define the step and its completion
+state in `backend/library/analysis_progress.py` and map it to its screen in
+`src/modules/shared/utils/analysisProgress.ts`. Check that selecting the step
+opens its screen from elsewhere and that the step is highlighted on that screen.
+Use manual completion when the app cannot tell whether the user finished the review.
+
+### Next-step button at the bottom of a flow screen
+
+Every screen that is a step of a document workflow offers the way to the next
+step at the bottom as well as at the top. A form can be long (metadata plus
+preparation panels, a transcript), and nobody should scroll back up to continue
+after saving.
+
+- The bottom control is the SAME component and wording as the top one, rendered
+  next to the save button (`FormButtons` `afterSaveButton`): `NextStageButton`
+  ("Dalej: <stage> →", "Zapisz i dalej: <stage> →" with unsaved edits) where the
+  screen has the stage bar, `DocumentEditorSwitch` ("Dalej: Treść →") for document
+  types without one (text, email, social post). Do not invent a second label.
+- It keeps the top button's behaviour: it saves pending edits first and only then
+  navigates, and it is disabled while the page is busy.
+- A screen that already ends with its own forward action (for example "Zatwierdź
+  Markdown" plus `NextStageButton` on `/webpage/:id/content`, or "Zapisz i przejdź
+  dalej: poprawienie rozdziałów →" on `/youtube/:id/content`) does not get a
+  second one. The last screen of the flow has no next step and shows none.
+- A new flow screen therefore ships with both the top and the bottom control and a
+  test that finds two of them (`webpage.test.tsx` is the model).
+
 ## Error messages (failed requests)
 
 A user who sees "Network Error" can do nothing, and an engineer who is told

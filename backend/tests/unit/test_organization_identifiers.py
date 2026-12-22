@@ -20,7 +20,7 @@ def session():
     # Only the organization columns used here; production migrations are never run.
     with engine.begin() as connection:
         connection.execute(text("""CREATE TABLE organizations (
-            id INTEGER PRIMARY KEY, uuid TEXT, canonical_name TEXT, organization_type TEXT,
+            founded_on TEXT, dissolved_on TEXT, id INTEGER PRIMARY KEY, uuid TEXT, canonical_name TEXT, organization_type TEXT,
             description TEXT, headquarters_address TEXT, latitude NUMERIC, longitude NUMERIC,
             website TEXT, wikipedia_url TEXT, links JSON, obsidian_note_path TEXT,
             primary_note_document_id INTEGER, created_at DATETIME, updated_at DATETIME)"""))
@@ -101,12 +101,13 @@ def test_merge_moves_relationship_and_orphan_guard(session):
     assert _delete_organization_if_orphaned(mock, 1) is True
 
 
-def test_migration_head_and_model():
+def test_migration_chain_and_model():
     from pathlib import Path
     from alembic.script import ScriptDirectory
     from sqlalchemy import UniqueConstraint
     script = ScriptDirectory(str(Path(__file__).parents[2] / "alembic"))
-    assert script.get_heads() == ["d3b7f1a9c456"]
+    head = script.get_current_head()
+    assert "e4b8c2a79061" in {revision.revision for revision in script.iterate_revisions(head, "base")}
     assert script.get_revision("e4b8c2a79061").down_revision == "d91f7a6b203e"
     assert script.get_revision("c82e6f904ab1").down_revision == "a7d3c5e9b214"
     table = OrganizationIdentifier.__table__

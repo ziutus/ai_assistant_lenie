@@ -7,7 +7,7 @@ import ChapterBoundariesPanel from "../components/ChapterBoundariesPanel/chapter
 /** Chapter boundaries of a transcript (AI proposal when there are none, then the boundary editor): a page of its own. */
 const Chapters = () => {
   const { id } = useParams();
-  const { doc, reload } = useTranscriptDoc(id);
+  const { doc, error, reload } = useTranscriptDoc(id);
   const [busy, setBusy] = React.useState(false);
   const [saved, setSaved] = React.useState(0);
   const [message, setMessage] = React.useState("");
@@ -17,7 +17,7 @@ const Chapters = () => {
   const hasChapters = /^## .+/m.test(text);
 
   return (
-    <TranscriptPageShell id={id} doc={doc} heading="Granice rozdziałów" page="chapters" refreshKey={`${saved}|${busy}`}>
+    <TranscriptPageShell id={id} doc={doc} error={error} reload={reload} heading="Granice rozdziałów" page="chapters" refreshKey={`${saved}|${busy}`}>
       {doc && !text.trim() && (
         <p style={{ color: "#92400e" }}>Transkrypcja nie jest jeszcze dostępna — pobierz ją w <Link to={`/${doc.document_type}/${id}`}>edytorze</Link>.</p>
       )}

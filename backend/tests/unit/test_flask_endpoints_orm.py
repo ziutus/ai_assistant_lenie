@@ -778,13 +778,13 @@ class TestWebsiteSave:
 
                 resp = client.post("/website_save", data={
                     "url": "https://new.example.com",
-                    "id": "999",
                     "processing_status": "URL_ADDED",
                     "document_type": "link",
                     "title": "New Link",
                 }, headers=API_HEADERS)
 
         assert resp.status_code == 200
+        assert resp.get_json()["id"] == 100
         mock_service.save_document.assert_called_once()
 
     def test_error_handling(self, client):

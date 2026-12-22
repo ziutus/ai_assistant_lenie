@@ -23,7 +23,7 @@ for _mod_name in ["boto3", "boto3.dynamodb", "boto3.dynamodb.conditions", "botoc
             _mock_mod.ClientError = type("ClientError", (Exception,), {})
         sys.modules[_mod_name] = _mock_mod
 
-from library.youtube_oembed import fetch_channel_name  # noqa: E402
+from library.youtube_oembed import fetch_channel_name, fetch_video_metadata, get_video_id  # noqa: E402
 
 VIDEO_URL = "https://www.youtube.com/watch?v=oPYJlnigePg"
 
@@ -36,6 +36,33 @@ def _response(status=200, payload=None, json_error=False):
     else:
         response.json.return_value = payload
     return response
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.youtube.com/live/WAje3UdlMZg?si=share",
+    "https://www.youtube.com/watch?v=WAje3UdlMZg&t=30",
+    "https://youtu.be/WAje3UdlMZg",
+    "https://m.youtube.com/shorts/WAje3UdlMZg",
+])
+def test_video_id_is_shared_by_supported_link_formats(url):
+    assert get_video_id(url) == "WAje3UdlMZg"
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.youtube.com.evil.example/live/WAje3UdlMZg",
+    "https://www.youtube.com/@channel/live",
+    "https://www.youtube.com/watch?v=too-short",
+    "https://youtu.be/WAje3UdlMZg/extra",
+    "https://[invalid",
+])
+def test_rejects_addresses_other_than_single_youtube_videos(url):
+    assert get_video_id(url) is None
+
+
+def test_oembed_returns_title_and_channel_even_without_other_fields():
+    payload = {"author_name": " Kanał ", "title": " Tytuł transmisji "}
+    with patch("library.youtube_oembed.requests.get", return_value=_response(payload=payload)):
+        assert fetch_video_metadata(VIDEO_URL) == {"title": "Tytuł transmisji", "byline": "Kanał"}
 
 
 class TestFetchChannelName:

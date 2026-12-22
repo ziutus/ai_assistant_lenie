@@ -23,6 +23,7 @@ import re
 from sqlalchemy import delete, select
 from unidecode import unidecode
 
+from library import prompt_templates
 from library.ai import ai_ask
 from library.chapter_fragments import chapter_fragments, merge_fragment_reports
 from library.db.models import DocumentTone, DocumentToneSpan
@@ -54,31 +55,15 @@ _ROLE_LOOKUP = {
 }
 
 
-def _span_prompt(fragment: str) -> str:
-    return f"""Przeanalizuj poniższy fragment tekstu (artykułu albo wypowiedzi z nagrania) i wskaż w nim KRÓTKIE
-fragmenty dwojakiego rodzaju. Ocena całego tekstu jednym tonem zaciera te fragmenty, a one są najważniejsze.
-
-1. "odstaje" - fragment, którego ton wyraźnie odbiega od reszty: {" | ".join(OUTLIER_LABELS)}.
-   To NIE jest zwykła krytyczna opinia o temacie ani emocjonalny, ale rzeczowy opis. Szukaj docinków, kpiny,
-   obelg, pogardy wobec osób, prób manipulowania czytelnikiem. Maksymalnie {MAX_OUTLIERS_PER_FRAGMENT} fragmentów.
-2. "kluczowy" - najwyżej {MAX_KEY_PER_FRAGMENT} zdanie (lub dwa sąsiednie), które najlepiej oddaje sedno: opisuje
-   problem, główną tezę albo najważniejszy fakt, bez względu na ton. Może leżeć wewnątrz fragmentu "odstaje" -
-   wtedy zwróć je osobno, jako własny wpis. Pole "waga": 1-3 (3 = bez tego zdania tekst traci sens).
-
-Zwróć WYŁĄCZNIE poprawny JSON: listę obiektów (pustą [], jeśli nic się nie kwalifikuje):
-[
-  {{"rola": "odstaje" albo "kluczowy",
-    "etykieta": "dla odstaje: dokładnie jedna z listy powyżej; dla kluczowy: kluczowy",
-    "cytat": "DOSŁOWNY cytat z tekstu, od {MIN_QUOTE_CHARS} do {MAX_QUOTE_CHARS} znaków, nic nie zmieniaj ani nie skracaj w środku",
-    "uzasadnienie": "jedno zdanie po polsku",
-    "waga": 1-3 tylko dla kluczowy}}
-]
-
-Cytat musi występować w tekście słowo w słowo. Nie wymyślaj fragmentów.
-
-TEKST:
-{fragment}
-"""
+def prompt_variables(fragment: str) -> dict:
+    return {
+        "fragment": fragment,
+        "outlier_labels": " | ".join(OUTLIER_LABELS),
+        "max_outliers": MAX_OUTLIERS_PER_FRAGMENT,
+        "max_keys": MAX_KEY_PER_FRAGMENT,
+        "min_quote_chars": MIN_QUOTE_CHARS,
+        "max_quote_chars": MAX_QUOTE_CHARS,
+    }
 
 
 def parse_spans_response(raw_response: str) -> tuple[list[dict], bool]:
@@ -154,11 +139,19 @@ def normalize_span(candidate: dict, text: str) -> tuple[dict | None, str | None]
     return {"role": role, "label": label, "quote": located, "note": note, "importance": importance}, None
 
 
-def detect_in_fragment(fragment: str, model: str, *, document_id: int | None = None) -> tuple[list[dict], dict]:
+def detect_in_fragment(
+    fragment: str, model: str, *, document_id: int | None = None,
+    prompt: prompt_templates.ResolvedTemplate | None = None,
+) -> tuple[list[dict], dict]:
     """One model call for one fragment: the validated passages and a report (rejections, usage)."""
+    task = prompt_templates.TASK_TONE_SPANS
+    if prompt is None:
+        prompt, = prompt_templates.render_chapter_prompts(
+            task, prompt_templates.load_active_prompt(task, task), [prompt_variables(fragment)],
+        )
     response = ai_ask(
-        _span_prompt(fragment), model=model, temperature=0.1, max_token_count=1500,
-        operation="tone_span_detection", document_id=document_id,
+        prompt.user, model=model, temperature=0.1, max_token_count=1500,
+        operation="tone_span_detection", document_id=document_id, prompt_version=prompt.label,
     )
     candidates, invalid_json = parse_spans_response(response.response_text)
     spans: list[dict] = []
@@ -177,7 +170,7 @@ def detect_in_fragment(fragment: str, model: str, *, document_id: int | None = N
             if outliers >= MAX_OUTLIERS_PER_FRAGMENT:
                 continue
             outliers += 1
-        spans.append(span)
+        spans.append({**span, "prompt_version": prompt.label})
     return spans, {"invalid_json": int(invalid_json), **rejected, **usage_report(response.usage).as_dict()}
 
 
@@ -208,14 +201,19 @@ def detect_spans(doc, model: str, *, chapter_position: int | None = None) -> dic
     Returns ``{"model", "spans": [...with chapter_position...], "chapters": [report per chapter]}``; nothing is stored.
     """
     document_id = getattr(doc, "id", None)
+    task = prompt_templates.TASK_TONE_SPANS
+    template = prompt_templates.load_active_prompt(task, task)
     spans: list[dict] = []
     chapter_reports: list[dict] = []
     for chapter in _chapters_for_document(doc, chapter_position):
         fragments, skipped = chapter_fragments(chapter["text"], MAX_FRAGMENT_CHARS)
         found: list[dict] = []
         reports: list[dict] = []
-        for fragment in fragments:
-            fragment_spans, report = detect_in_fragment(fragment, model, document_id=document_id)
+        prompts = prompt_templates.render_chapter_prompts(
+            task, template, [prompt_variables(fragment) for fragment in fragments],
+        )
+        for fragment, prompt in zip(fragments, prompts, strict=True):
+            fragment_spans, report = detect_in_fragment(fragment, model, document_id=document_id, prompt=prompt)
             found.extend(fragment_spans)
             reports.append(report)
         chosen = select_spans(found)
@@ -243,6 +241,7 @@ def span_to_dict(row: DocumentToneSpan) -> dict:
         "importance": row.importance,
         "status": row.status,
         "model": row.model,
+        "prompt_version": row.prompt_version,
     }
 
 

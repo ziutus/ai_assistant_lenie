@@ -22,6 +22,16 @@ BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture(autouse=True)
+def _keep_server_module():
+    """Some tests here re-import ``server``. Put the original module back afterwards: other test files
+    hold its ``app``, and ``patch("server.…")`` must patch that same module, not the re-imported copy."""
+    original = sys.modules.get("server")
+    yield
+    if original is not None:
+        sys.modules["server"] = original
+
+
 class TestAlembicFiles:
     """Verify that Alembic configuration files exist in expected locations."""
 

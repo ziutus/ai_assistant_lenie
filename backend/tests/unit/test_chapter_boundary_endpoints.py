@@ -13,6 +13,55 @@ from library.transcript_chapter_boundaries import describe_sections, merge_chapt
 TEXT = "## Pierwszy\n\nPierwsze. Drugie.\n\n## Drugi\n\nTrzecie. Czwarte."
 
 
+@pytest.mark.parametrize("listing,updated", [
+    ("00:00 Wstęp\r\n41:33 {old}\n1:02:03 Koniec\r\n", True),
+    ("1:41:33 {old}", True),
+    ("41:33 {old}\r\n42:00 {old}", False),
+    ("41:33 {old} inaczej\n", False),
+    ("{old}\n", False), ("", False), (None, False),
+])
+def test_rename_updates_unique_chapter_list_in_same_commit(setup, listing, updated):
+    client, session, doc, _ = setup
+    old = "AfD idzie po władzę w Saksonii-A"
+    doc.text = TEXT.replace("Pierwszy", old)
+    original = doc.text
+    listing = listing.format(old=old) if listing else listing
+    doc.chapter_list = listing
+    doc.chapter_types, doc.chapter_notes = ["REKLAMA", "TEMAT"], ["Notatka", ""]
+
+    def at_commit():
+        assert doc.text == original.replace(old, old + "nhalt")
+        assert doc.chapter_list == (listing.replace(old, old + "nhalt") if updated else listing)
+        assert doc.chapter_types == ["REKLAMA", "TEMAT"]
+        assert doc.chapter_notes == ["Notatka", ""]
+
+    session.commit.side_effect = at_commit
+    response = client.post("/document/42/rename_chapter", json={"position": 1, "title": "  " + old + "nhalt  "})
+    assert response.status_code == 200
+    assert response.json["chapter_list_updated"] is updated
+    assert response.json["sections"][0]["title"] == old + "nhalt"
+    assert (doc.text_raw, doc.text_md) == ("raw", "markdown")
+    session.commit.assert_called_once()
+
+
+@pytest.mark.parametrize("payload", [{}, [], None, {"position": True, "title": "T"},
+    {"position": 0, "title": "T"}, {"position": 3, "title": "T"},
+    {"position": 1, "title": 123}, {"position": 1, "title": "a\nb"}])
+def test_rename_invalid_is_atomic(setup, payload):
+    client, session, doc, _ = setup
+    response = client.post("/document/42/rename_chapter", json=payload)
+    assert response.status_code == 400
+    assert doc.text == TEXT and doc.chapter_list == "timestamps"
+    session.commit.assert_not_called()
+
+
+def test_rename_keeps_unset_metadata(setup):
+    client, _, doc, _ = setup
+    response = client.post("/document/42/rename_chapter", json={"position": 1, "title": "Nowy"})
+    assert response.status_code == 200
+    assert doc.chapter_types is None and doc.chapter_notes is None
+
+
 @pytest.fixture
 def setup(monkeypatch):
     doc = MagicMock(spec=Document)
@@ -57,7 +106,7 @@ def test_post_changes_only_text(setup, steps):
 
 
 @pytest.mark.parametrize("method,path", [("get", "chapter_sections"), ("post", "move_chapter_boundary"),
-                                        ("post", "split_chapter"), ("post", "merge_chapter"), ("post", "chapter_type"), ("post", "chapter_note"),
+                                        ("post", "split_chapter"), ("post", "rename_chapter"), ("post", "merge_chapter"), ("post", "chapter_type"), ("post", "chapter_note"),
                                         ("get", "chapter_sections/1/sentences"), ("get", "chapter_entities")])
 def test_not_found(setup, method, path):
     client, session, _, _ = setup
@@ -67,7 +116,7 @@ def test_not_found(setup, method, path):
 
 
 @pytest.mark.parametrize("method,path", [("get", "chapter_sections"), ("post", "move_chapter_boundary"),
-                                        ("post", "split_chapter"), ("post", "merge_chapter"), ("post", "chapter_type"), ("post", "chapter_note"),
+                                        ("post", "split_chapter"), ("post", "rename_chapter"), ("post", "merge_chapter"), ("post", "chapter_type"), ("post", "chapter_note"),
                                         ("get", "chapter_sections/1/sentences"), ("get", "chapter_entities")])
 @pytest.mark.parametrize("text", [None, "", "  \n"])
 def test_no_text(setup, method, path, text):
@@ -77,7 +126,7 @@ def test_no_text(setup, method, path, text):
     session.commit.assert_not_called()
 
 
-@pytest.mark.parametrize("operation", ["move_chapter_boundary", "split_chapter", "merge_chapter", "chapter_type", "chapter_note"])
+@pytest.mark.parametrize("operation", ["move_chapter_boundary", "split_chapter", "rename_chapter", "merge_chapter", "chapter_type", "chapter_note"])
 def test_embeddings_conflict(setup, operation):
     client, session, doc, embeddings = setup
     embeddings.return_value = True
@@ -88,7 +137,7 @@ def test_embeddings_conflict(setup, operation):
     session.commit.assert_not_called()
 
 
-@pytest.mark.parametrize("operation", ["move_chapter_boundary", "split_chapter", "merge_chapter", "chapter_type", "chapter_note"])
+@pytest.mark.parametrize("operation", ["move_chapter_boundary", "split_chapter", "rename_chapter", "merge_chapter", "chapter_type", "chapter_note"])
 def test_active_job_conflict(setup, operation):
     client, session, doc, _ = setup
     session.scalar.side_effect = ["active-job"]

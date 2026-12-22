@@ -144,7 +144,7 @@ def test_bulk_savepoint_failure_does_not_leak_or_undo_other_items(api, monkeypat
 
 
 @pytest.mark.parametrize("body", [{}, [], {"member_ids": []}, {"member_ids": [True]},
-                                  {"member_ids": [1] * 51}, {"member_ids": ["1"]},
+                                  {"member_ids": [1] * 101}, {"member_ids": ["1"]},
                                   {"member_ids": [1], "fetch_photo": "false"},
                                   {"member_ids": [1], "category_id": True},
                                   {"member_ids": [1], "category_id": 999}])
@@ -155,7 +155,7 @@ def test_bulk_validation(api, body):
 
 def test_bulk_50_allowed_and_group_404(api):
     client, _ = api
-    assert client.post("/whatsapp_groups/1/members/add_contacts", json={"member_ids": [999] * 50}).status_code == 200
+    assert client.post("/whatsapp_groups/1/members/add_contacts", json={"member_ids": [999] * 100}).status_code == 200
     assert client.post("/whatsapp_groups/999/members/add_contacts", json={"member_ids": [1]}).status_code == 404
 
 

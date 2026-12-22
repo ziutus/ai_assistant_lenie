@@ -51,5 +51,6 @@ if ($ListDeploys)   { $flags += "--list-deploys" }
 if ($Reason)        { $flags += "--reason=$Reason" }
 if ($MarkDone)      { $flags += $(if ($MarkDoneName) { "--mark-done=$MarkDoneName" } else { "--mark-done" }) }
 
-$exitCode = Invoke-NasBashScript -Script "nas-deploy.sh" -Arguments ($flags + @($Service) + @($PassThrough))
+Invoke-NasBashScript -Script "nas-deploy.sh" -Arguments ($flags + @($Service) + @($PassThrough))
+$exitCode = $LASTEXITCODE
 exit $exitCode

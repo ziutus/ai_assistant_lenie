@@ -8,8 +8,14 @@ import pytest
 from sqlalchemy import Date, Integer, String, Text, inspect
 
 from imports import extract_events
-from library import chunk_review_routes, timeline_events
+from library import chunk_review_routes, prompt_templates, timeline_events
 from library.db.models import DocumentEvent
+from library.timeline_events import resolve_month_adjective_date, validate_fragment_events
+
+
+def _timeline_prompt(*args, **kwargs):
+    task = prompt_templates.TASK_TIMELINE_EVENTS
+    return prompt_templates.render(prompt_templates.builtin(task, task).user, **timeline_events.prompt_variables(*args, **kwargs))
 
 
 def fake_usage(usage_log_id=1, total_tokens=1):
@@ -40,7 +46,7 @@ def test_valid_json_response_is_parsed_without_changes():
 
 
 def test_timeline_prompt_includes_ner_hints_without_treating_them_as_events():
-    prompt = timeline_events._timeline_prompt(
+    prompt = _timeline_prompt(
         "Spotkanie odbyło się 17 września 1939.",
         [{"entity_type": "date", "raw_text": "17 września 1939"}],
     )
@@ -220,6 +226,54 @@ def test_day_and_month_without_year_uses_reference_date(date_text, reference, ex
     assert result["sort_year"] == expected.year
 
 
+@pytest.mark.parametrize(
+    ("date_text", "precision", "start", "end"),
+    [
+        # Reference: Wednesday 2026-12-16.
+        ("we wtorek", "day", "2026-12-15", "2026-12-15"),
+        ("we wtorek wieczorem czasu miejscowego", "day", "2026-12-15", "2026-12-15"),
+        ("w środę", "day", "2026-12-16", "2026-12-16"),
+        ("w ubiegłą środę", "day", "2026-12-09", "2026-12-09"),
+        ("w czwartek", "day", "2026-12-10", "2026-12-10"),
+        ("wczoraj", "day", "2026-12-15", "2026-12-15"),
+        ("w zeszłym tygodniu", "day", "2026-12-07", "2026-12-13"),
+        ("w listopadzie", "month", "2026-11-01", "2026-11-30"),
+        ("listopadzie", "month", "2026-11-01", "2026-11-30"),
+        ("w styczniu", "month", "2026-01-01", "2026-01-31"),
+        ("od stycznia", "month", "2026-01-01", "2026-01-31"),
+        ("w listopadzie ubiegłego roku", "month", "2025-11-01", "2025-11-30"),
+        ("15 grudnia wieczorem", "day", "2026-12-15", "2026-12-15"),
+        ("od 6 do 12 grudnia", "day", "2026-12-06", "2026-12-12"),
+        ("2-10 grudnia 2026", "day", "2026-12-02", "2026-12-10"),
+        ("między 2 a 10 grudnia", "day", "2026-12-02", "2026-12-10"),
+    ],
+)
+def test_dates_counted_back_from_the_publication_date(date_text, precision, start, end):
+    result = timeline_events.normalize_date_text(date_text, datetime.date(2026, 12, 16))
+
+    assert result is not None
+    assert result["date_precision"] == precision
+    assert (result["event_date"].isoformat(), result["event_date_end"].isoformat()) == (start, end)
+
+
+@pytest.mark.parametrize("date_text", ["w przyszły wtorek", "czerwca", "do czerwca", "wciąż trwa", "od 12 do 6 maja"])
+def test_vague_or_future_expressions_stay_undated(date_text):
+    assert timeline_events.normalize_date_text(date_text, datetime.date(2026, 12, 16)) is None
+
+
+def test_relative_date_needs_a_reference_date():
+    assert timeline_events.normalize_date_text("we wtorek") is None
+
+
+def test_relative_date_is_marked_in_the_description():
+    events, _ = timeline_events.validate_fragment_events(
+        [{"date_text": "we wtorek", "description": "Narada.", "quote": "We wtorek odbyła się narada."}],
+        "We wtorek odbyła się narada.", 1, reference_date=datetime.date(2026, 12, 16),
+    )
+
+    assert events[0]["description"] == "Narada." + timeline_events.DATE_FROM_REFERENCE_NOTE
+
+
 def test_day_and_month_without_year_needs_reference_date():
     assert timeline_events.normalize_date_text("22 listopada") is None
     assert timeline_events.normalize_date_text("31 listopada", datetime.date(2026, 12, 1)) is None
@@ -287,6 +341,79 @@ def test_grounded_quote_normalizes_typographic_dashes(monkeypatch):
 )
 def test_grounded_quote_normalizes_typographic_quotes_and_apostrophes(quote, fragment):
     assert timeline_events._quote_is_grounded(quote, fragment)
+
+
+@pytest.mark.parametrize(
+    ("quote", "fragment"),
+    [
+        # doc #11355: the text carries reader markers, the model quotes the sentence without them
+        (
+            "W grudniu 2012 r. Epstein przyjechał do Oslo na zaproszenie księżnej.",
+            "W grudniu 2012 r. Epstein [link3] przyjechał do Oslo na zaproszenie księżnej.",
+        ),
+        (
+            "kiedy Mette-Marit utrzymywała kontakty z Jeffreyem Epsteinem.",
+            "2016 r., kiedy Mette-Marit utrzymywała kontakty z Jeffreyem Epsteinem [link1].",
+        ),
+        ("Zdjęcie z wizyty.", "Zdjęcie [img2] z wizyty."),
+    ],
+)
+def test_quote_is_grounded_ignoring_reader_markers(quote, fragment):
+    assert timeline_events._quote_is_grounded(quote, fragment)
+
+
+def test_quote_with_a_marker_is_still_compared_to_the_text():
+    assert not timeline_events._quote_is_grounded(
+        "Epstein wyjechał z Oslo.", "Epstein [link3] przyjechał do Oslo."
+    )
+
+
+@pytest.mark.parametrize(
+    ("date_text", "precision", "event_date", "event_date_end"),
+    [
+        ("2012-12", "month", datetime.date(2012, 12, 1), datetime.date(2012, 12, 31)),
+        ("2026-02", "month", datetime.date(2026, 2, 1), datetime.date(2026, 2, 28)),
+        ("2026-02-14", "day", datetime.date(2026, 2, 14), datetime.date(2026, 2, 14)),
+    ],
+)
+def test_iso_date_text_is_normalized(date_text, precision, event_date, event_date_end):
+    result = timeline_events.normalize_date_text(date_text)
+
+    assert result is not None
+    assert result["date_precision"] == precision
+    assert result["event_date"] == event_date
+    assert result["event_date_end"] == event_date_end
+    assert result["sort_year"] == event_date.year
+
+
+@pytest.mark.parametrize("date_text", ["2026-13", "2026-02-30", "2026-00"])
+def test_impossible_iso_date_stays_undated(date_text):
+    assert timeline_events.normalize_date_text(date_text) is None
+
+
+def test_event_with_markers_in_text_and_iso_date_is_kept(monkeypatch):
+    fragment = "W grudniu 2012 r. Epstein [link3] przyjechał do Oslo na zaproszenie księżnej."
+    payload = json.dumps([
+        {
+            "type": "event",
+            "date_text": "2012-12",
+            "description": "Jeffrey Epstein przyjechał do Oslo na zaproszenie księżnej.",
+            "quote": "W grudniu 2012 r. Epstein przyjechał do Oslo na zaproszenie księżnej.",
+        }
+    ], ensure_ascii=False)
+    monkeypatch.setattr(
+        timeline_events,
+        "ai_ask",
+        lambda *_args, **_kwargs: SimpleNamespace(response_text=payload, usage=fake_usage()),
+    )
+
+    events, report = timeline_events.extract_fragment_events(fragment, 0, "model")
+
+    assert len(events) == 1
+    assert events[0]["date_precision"] == "month"
+    assert events[0]["event_date"] == datetime.date(2012, 12, 1)
+    assert report["rejected_without_quote"] == 0
+    assert report["rejected_without_date"] == 0
 
 
 def test_extract_events_configures_stdout_as_utf8(monkeypatch):
@@ -390,7 +517,10 @@ def test_document_event_orm_model():
         "sort_year",
         "description",
         "anchor_quote",
+        "prompt_version",
         "ignored_at",
+        "review_requested_at",
+        "review_comment",
         "created_at",
     }
     assert isinstance(columns["event_date"].type, Date)
@@ -412,12 +542,15 @@ def test_document_events_endpoint(monkeypatch):
         sort_year=1997,
         description="Wydarzenie.",
         anchor_quote="W 1997 wydarzenie.",
+        prompt_version="timeline_event_extraction-v3",
     )
     query = MagicMock()
     # document filter, then the filter that hides dismissed proposals
     query.filter.return_value.filter.return_value.order_by.return_value.all.return_value = [row]
     session = MagicMock()
-    session.get.return_value = SimpleNamespace(id=7, enrichment_run_at=None)
+    session.get.return_value = SimpleNamespace(
+        id=7, enrichment_run_at=None, title="Tytuł", published_on=None, text="W 1997 wydarzenie.", text_md=None,
+    )
     session.query.return_value = query
     monkeypatch.setattr(chunk_review_routes, "get_scoped_session", lambda: session)
     app = flask.Flask(__name__)
@@ -439,6 +572,10 @@ def test_document_events_endpoint(monkeypatch):
             "anchor_quote": "W 1997 wydarzenie.",
             "chapter_position": 2,
             "ignored": False,
+            "review_requested": False,
+            "review_comment": None,
+            "prompt_version": "timeline_event_extraction-v3",
+            "context": "",
         }
     ]
 
@@ -467,17 +604,17 @@ def _munich(**extra):
 
 
 def test_default_prompt_forbids_outside_knowledge_and_has_no_year_field():
-    prompt = timeline_events._timeline_prompt("Tekst.")
+    prompt = _timeline_prompt("Tekst.")
 
     assert "Nie dodawaj wiedzy zewnętrznej ani nie zgaduj dat." in prompt
     assert '"year"' not in prompt
-    assert timeline_events.KNOWLEDGE_RULE not in prompt
+    assert prompt_templates.KNOWLEDGE_RULE not in prompt
 
 
 def test_knowledge_prompt_allows_the_year_from_the_model_and_asks_for_the_field():
-    prompt = timeline_events._timeline_prompt("Tekst.", knowledge=True)
+    prompt = _timeline_prompt("Tekst.", knowledge=True)
 
-    assert timeline_events.KNOWLEDGE_RULE in prompt
+    assert prompt_templates.KNOWLEDGE_RULE in prompt
     assert '"year": 1938 lub null' in prompt
     assert "Nie dodawaj wiedzy zewnętrznej ani nie zgaduj dat." not in prompt
     assert "Poza ustalaniem roku" in prompt
@@ -497,7 +634,7 @@ def test_knowledge_mode_takes_the_year_from_the_model_and_says_so(monkeypatch):
 
     events, report = timeline_events.extract_fragment_events(MUNICH_FRAGMENT, 1, "model", knowledge=True)
 
-    assert timeline_events.KNOWLEDGE_RULE in prompts[0]
+    assert prompt_templates.KNOWLEDGE_RULE in prompts[0]
     assert len(events) == 1
     event = events[0]
     assert event["sort_year"] == 1938 and event["date_precision"] == "year"
@@ -545,3 +682,171 @@ def test_an_empty_date_text_falls_back_to_the_year_for_display(monkeypatch):
     events, _report = timeline_events.extract_fragment_events(MUNICH_FRAGMENT, 1, "model", knowledge=True)
 
     assert events[0]["date_text"] == "1938"
+
+
+_NVIDIA_QUOTE = (
+    "jego administracja interweniowała, żeby przywrócić Jensena Huanga na stanowisko dyrektora Nvidii, "
+    "była obawa przed załamaniem finansowym na wzór kryzysu 2008 roku."
+)
+
+
+def test_date_of_a_comparison_is_not_the_event_date():
+    candidate = {"date_text": "2008 roku", "description": "Interwencja w sprawie Nvidii.", "quote": _NVIDIA_QUOTE}
+
+    events, report = timeline_events.validate_fragment_events([candidate], _NVIDIA_QUOTE, 2)
+
+    assert events == []
+    assert report["rejected_comparison_date"] == 1 and report["rejected_without_date"] == 0
+
+
+def test_comparison_date_is_kept_in_the_knowledge_mode():
+    candidate = {"date_text": "2008 roku", "description": "Kryzys finansowy.", "quote": _NVIDIA_QUOTE}
+
+    events, _ = timeline_events.validate_fragment_events([candidate], _NVIDIA_QUOTE, 2, knowledge=True)
+
+    assert len(events) == 1
+
+
+@pytest.mark.parametrize("date_text, quote, expected", [
+    ("2008 roku", "Grozi nam załamanie jak w 2008 roku.", True),
+    ("2008", "kryzys porównywalny z tym z 2008 roku", True),
+    ("1938", "ustępstwo niczym w 1938, mówią krytycy", True),
+    ("2014 roku", "po tym jak w 2014 roku Rosja zajęła Krym", False),
+    ("2014 roku", "tak jak w 2014 roku, kiedy Rosja zajęła Krym", False),
+    ("2008 roku", "W 2008 roku upadł bank, a dziś grozi nam kryzys jak w 2008 roku.", False),
+    ("2008 roku", "Lehman Brothers upadł w 2008 roku.", False),
+])
+def test_is_comparison_date(date_text, quote, expected):
+    assert timeline_events.is_comparison_date(date_text, quote) is expected
+
+
+def test_timeline_prompt_states_the_comparison_rule():
+    assert prompt_templates.COMPARISON_RULE in _timeline_prompt("Tekst.")
+
+
+def test_timeline_prompt_states_the_future_target_rule():
+    # Doc 11351: "zamknąć jej drogę do prezydentury w wyborach w 2028 roku" dated the Senate verdict to 2028.
+    rule = prompt_templates.FUTURE_TARGET_RULE
+    assert "do wyborów w 2028 roku" in rule
+    assert rule in _timeline_prompt("Tekst.")
+    assert rule in _timeline_prompt("Tekst.", knowledge=True)
+
+
+def test_fraction_taken_from_another_sentence_is_not_a_date():
+    # Doc 11351: "2/3" came from "wymaganej większości 2/3", not from the quote of the verdict.
+    fragment = "Senat pozbawił Sarę Duterte urzędu. Wymagana była większość 2/3 głosów."
+    events, report = timeline_events.validate_fragment_events(
+        [{"date_text": "2/3", "description": "Senat pozbawił Sarę Duterte urzędu.",
+          "quote": "Senat pozbawił Sarę Duterte urzędu."}],
+        fragment, 12, reference_date=datetime.date(2026, 12, 18),
+    )
+
+    assert events == []
+    assert report["rejected_without_date"] == 1
+
+
+def test_numeric_date_written_in_the_quote_is_kept():
+    fragment = "Spotkanie odbędzie się 2/3 w Brukseli."
+    events, _ = timeline_events.validate_fragment_events(
+        [{"date_text": "2/3", "description": "Spotkanie w Brukseli.", "quote": "Spotkanie odbędzie się 2/3 w Brukseli."}],
+        fragment, 1, reference_date=datetime.date(2026, 1, 10),
+    )
+
+    assert events[0]["event_date"] == datetime.date(2026, 3, 2)
+
+
+def test_year_from_ingestion_date_is_not_called_a_publication_date():
+    """Doc 11354 had no published_on: the year came from the ingestion day, and the note said "publikacji"."""
+    quote = "do pierwszego zdarzenia miało dojść 17 października w Hammersmith"
+    candidate = {"date_text": "17 października", "description": "Zgłoszenie gwałtu.", "quote": quote}
+    events, _ = timeline_events.validate_fragment_events(
+        [candidate], quote, 0, reference_date=datetime.date(2026, 12, 21),
+        reference_source=timeline_events.REFERENCE_INGESTED,
+    )
+    assert events[0]["event_date"] == datetime.date(2026, 10, 17)
+    assert events[0]["description"].endswith(timeline_events.YEAR_FROM_INGESTION_NOTE)
+    assert "publikacji" not in events[0]["description"].split(". ", 1)[-1].replace("brak daty publikacji", "")
+
+    events, _ = timeline_events.validate_fragment_events(
+        [candidate], quote, 0, reference_date=datetime.date(2026, 12, 21),
+    )
+    assert events[0]["description"].endswith(timeline_events.YEAR_FROM_REFERENCE_NOTE)
+
+
+def test_reference_source_follows_published_on():
+    from types import SimpleNamespace
+
+    assert timeline_events.event_reference_source(SimpleNamespace(published_on=datetime.date(2026, 12, 20))) == "published"
+    assert timeline_events.event_reference_source(SimpleNamespace(published_on=None)) == "ingested"
+    prompt = _timeline_prompt(
+        "x", None, datetime.date(2026, 12, 21), False, timeline_events.REFERENCE_INGESTED,
+    )
+    assert "data dodania dokumentu do bazy" in prompt
+
+
+@pytest.mark.parametrize("date_text, anchor, precision, start, end", [
+    ("Miesiąc później", "grudniu 2012 r.", "month", datetime.date(2013, 1, 1), datetime.date(2013, 1, 31)),
+    ("dwa lata wcześniej", "2016 r.", "year", datetime.date(2014, 1, 1), datetime.date(2014, 12, 31)),
+    ("rok później", "14 lutego 2012 r.", "month", datetime.date(2013, 2, 1), datetime.date(2013, 2, 28)),
+    ("Tydzień później", "28 grudnia 2012 r.", "day", datetime.date(2013, 1, 4), datetime.date(2013, 1, 4)),
+])
+def test_offset_date_is_counted_from_the_anchor(date_text, anchor, precision, start, end):
+    quote = f"{date_text} wróciła."
+    result = timeline_events.resolve_offset_date(date_text, anchor, quote, f"Było to: {anchor} {quote}")
+    assert (result["date_precision"], result["event_date"], result["event_date_end"]) == (precision, start, end)
+
+
+@pytest.mark.parametrize("date_text, anchor, fragment", [
+    ("Dwa dni później", "grudniu 2012 r.", "W grudniu 2012 r. przyjechał. Dwa dni później wróciła."),
+    ("Miesiąc później", "2012 r.", "W 2012 r. przyjechał. Miesiąc później wróciła."),
+    ("Kilka miesięcy później", "grudniu 2012 r.", "W grudniu 2012 r. przyjechał. Kilka miesięcy później wróciła."),
+    ("Miesiąc później", "grudniu 2012 r.", "Miesiąc później wróciła. Potem, w grudniu 2012 r., przyjechał."),
+    ("Miesiąc później", "maju 2011 r.", "W grudniu 2012 r. przyjechał. Miesiąc później wróciła."),
+])
+def test_offset_date_that_cannot_be_counted_stays_undated(date_text, anchor, fragment):
+    quote = f"{date_text} wróciła."
+    assert timeline_events.resolve_offset_date(date_text, anchor, quote, fragment) is None
+
+
+def test_offset_event_is_kept_and_says_where_the_date_comes_from():
+    fragment = "W grudniu 2012 r. Epstein [link3] przyjechał. Miesiąc później spędziła cztery dni na Florydzie."
+    events, report = timeline_events.validate_fragment_events([{
+        "type": "event", "date_text": "Miesiąc później", "relative_to": "grudniu 2012 r.",
+        "description": "Spędziła cztery dni na Florydzie.",
+        "quote": "Miesiąc później spędziła cztery dni na Florydzie.",
+    }], fragment, 0, reference_date=datetime.date(2026, 12, 21))
+
+    assert report["rejected_without_date"] == 0
+    assert events[0]["event_date"] == datetime.date(2013, 1, 1)
+    assert events[0]["description"].endswith(
+        "(data wyliczona z tekstu: „Miesiąc później” względem „grudniu 2012 r.”)"
+    )
+
+
+@pytest.mark.parametrize(("date_text", "quote", "expected"), [
+    ("marcowej", "W marcowej rozmowie z norweską telewizją publiczną przyznała.", datetime.date(2026, 3, 1)),
+    ("W marcowej rozmowie", "W marcowej rozmowie z telewizją przyznała.", datetime.date(2026, 3, 1)),
+    ("grudniowym", "Po grudniowym [link1] szczycie w Brukseli.", datetime.date(2026, 12, 1)),
+    ("lipcowych", "Po lipcowych rosyjskich atakach na Kijów.", datetime.date(2026, 7, 1)),
+    ("ubiegłorocznej marcowej", "W ubiegłorocznej marcowej debacie.", datetime.date(2025, 3, 1)),
+    ("marcowej", "W ubiegłorocznej marcowej debacie.", datetime.date(2025, 3, 1)),
+    ("listopadowym", "Walczył w powstaniu listopadowym.", None),
+    ("październikowej", "Po rewolucji październikowej wyjechał.", None),
+    ("majowym", "Po majowym przewrocie objął urząd.", None),
+    ("marcowych", "Po marcowych wydarzeniach wyjechał z Polski.", None),
+    ("marcowej", "Przed marcową rozmową milczała.", None),
+])
+def test_month_adjective_dates(date_text, quote, expected):
+    result = resolve_month_adjective_date(date_text, quote, datetime.date(2026, 12, 22))
+    assert (result and result["event_date"]) == expected
+
+
+def test_month_adjective_event_is_kept_with_year_note():
+    quote = "W marcowej rozmowie z telewizją przyznała, że żałuje."
+    events, report = validate_fragment_events(
+        [{"date_text": "marcowej", "description": "Przyznała, że żałuje.", "quote": quote}],
+        quote, 0, reference_date=datetime.date(2027, 1, 5), reference_source="ingested",
+    )
+    assert report["rejected_without_date"] == 0
+    assert events[0]["event_date"] == datetime.date(2026, 3, 1)
+    assert "rok ustalony z daty dodania" in events[0]["description"]

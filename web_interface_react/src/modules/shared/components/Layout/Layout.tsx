@@ -1,3 +1,4 @@
+import { ModelCatalogWarning } from "../../pages/llmModels";
 import React from "react";
 import classes from "./layout.module.css";
 import { lenie_version } from "../../constants/variables";
@@ -177,6 +178,7 @@ const SideNavigation = ({ isMenuOpen, closeMenuOnMobile }: SideNavigationProps) 
         <NavLink to="/topics" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Tematy</NavLink>
         <NavLink to="/project-cards" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Karty projektów</NavLink>
         <NavLink to="/recipes" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Przepisy</NavLink>
+        <NavLink to="/control-questions" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Pytania kontrolne</NavLink>
         <NavLink
           to="/contact-events"
           className={({ isActive }) => isActive ? classes.activeLink : classes.link}
@@ -204,6 +206,9 @@ const SideNavigation = ({ isMenuOpen, closeMenuOnMobile }: SideNavigationProps) 
           }
         >
           Information Sources
+        </NavLink>
+        <NavLink to="/llm-models" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
+          Modele LLM
         </NavLink>
         <NavLink
           to="/llm-costs"
@@ -242,6 +247,7 @@ const SideNavigation = ({ isMenuOpen, closeMenuOnMobile }: SideNavigationProps) 
         <NavLink to="/tool-recommendations" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Radar narzędzi</NavLink>
         <NavLink to="/tools" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Spis narzędzi</NavLink>
         <NavLink to="/llm-analysis" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Analizy LLM</NavLink>
+        <NavLink to="/pr-analyses" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Analizy działań PR</NavLink>
         <NavLink to="/jobs" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Joby</NavLink>
         <NavLink to="/scheduler" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Scheduler</NavLink>
         <NavLink
@@ -309,6 +315,7 @@ const Layout = ({ children }: LayoutProps) => {
             />
             <div className={classes.content}>
                 <DependencyWarning />
+                <ModelCatalogWarning />
                 {children}
                 <footer className={classes.footer}>Lenie · frontend v{lenie_version}</footer>
             </div>

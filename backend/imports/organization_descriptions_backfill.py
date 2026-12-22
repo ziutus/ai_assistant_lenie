@@ -27,10 +27,11 @@ cfg = load_config()  # noqa: F841 — side effect: populates os.environ for libr
 
 from library.db.engine import get_session  # noqa: E402
 from library.db.models import Organization  # noqa: E402
+from library.default_models import DEFAULT_LLM_MODEL  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_MODEL = DEFAULT_LLM_MODEL
 NO_ANSWER = "NIEZNANA"
 
 

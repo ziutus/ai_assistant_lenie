@@ -23,18 +23,7 @@ Oczekuj identyfikatora artykułu oraz opcjonalnego komentarza użytkownika. Trak
 
 ## Workflow
 
-1. Pobierz tanie metadane artykułu bez pełnego tekstu.
-2. Sprawdź wszystkie runy analizy i preferuj zatwierdzone lub przeanalizowane chunki zamiast pełnego tekstu.
-3. Przy wielu runach pokaż krótkie zestawienie i poproś o wybór, chyba że komentarz jednoznacznie wskazuje zakres.
-4. Jeśli brak chunków, pobierz pełny tekst dopiero po kontroli stanu dokumentu. Dla surowej strony wymagaj zgody na kosztowniejszą analizę zaszumionego tekstu.
-5. Przeczytaj indeks wiedzy, a następnie najwyżej 1–2 najbardziej trafne notatki. Rozszerz zakres odczytu tylko na prośbę użytkownika.
-6. Przygotuj propozycję nowych lub zmienianych notatek. Dla tematów technologicznych, geopolitycznych, projektowych i firmowych uwzględnij finansowanie, koszty, zwrot i skalę rynku albo dodaj `TODO: wątek finansowy`.
-7. Pokaż jeden pakiet zmian: docelowe pliki, krótkie podsumowanie zmian, aktualizacje indeksu oraz rekordy bazy, które zostaną zmienione.
-8. Uzyskaj jedną jawną zgodę na cały opisany pakiet. Nie pytaj osobno o każdą notatkę.
-9. Po zgodzie zapisz notatki i indeks, a następnie zsynchronizuj bazę. Każde rozszerzenie zatwierdzonego zakresu wymaga nowej zgody.
-10. Zweryfikuj zapis i zgłoś osobno zmienione pliki, zaktualizowane rekordy oraz elementy pominięte lub zakończone błędem.
-
-Przed wykonaniem workflow przeczytaj [references/workflow.md](references/workflow.md). Zawiera reguły wyboru treści, format notatek i wymagania synchronizacji bazy.
+Przed rozpoczęciem przeczytaj w całości [references/workflow.md](references/workflow.md) i wykonaj wszystkie kroki po kolei. To jedyne źródło procedury: pobranie materiału (REST), wybór chunków, indeks i słownik STT w vaulcie, geopolityczne pytania kontrolne (krok 4), fragmenty oznaczone do dyskusji z LLM (krok 4b), jeden pakiet zmian do zatwierdzenia (krok 5), synchronizacja bazy z weryfikacją (krok 6), rejestr organizacji (krok 6C) i cross-reference (krok 7).
 
 ## Granice bezpieczeństwa
 

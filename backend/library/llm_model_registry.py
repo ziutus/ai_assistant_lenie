@@ -28,11 +28,14 @@ _TASKS = {
     "transcript_spellcheck",  # speech-to-text slips found by the dictionary (library/transcript_spellcheck.py)
     "entity_research",  # person name and description from pasted source material
     "chapter_analysis",  # tone, historical period and dated events of one chapter (library/chapter_analysis_model.py)
+    "search_answer", "pr_analysis",
+    "world_event_participants",  # kind, title and countries with roles for the registry form (library/event_participants_suggest.py)
 }
 
 # Tasks whose answer must be structured JSON: models that cannot honour a JSON-schema ``response_format`` are not
 # offered (and, where it is known without a network call, not accepted) for them.
-_STRUCTURED_OUTPUT_TASKS = {"content_group_suggestion", "world_event_web_enrich"}
+_STRUCTURED_OUTPUT_TASKS = {"content_group_suggestion", "world_event_web_enrich", "world_event_participants",
+                            "pr_analysis"}
 
 _OPENROUTER_PREFIX = "openrouter/"
 PRICE_SOURCE_OPENROUTER = "openrouter_api"
@@ -53,6 +56,14 @@ def _provider_problem(provider: str) -> str | None:
 
     Only Google Vertex AI has a local check today; every other provider is assumed to be reachable.
     """
+    if provider == "mistral":
+        try:
+            from library.config_loader import load_config
+
+            configured = bool(load_config().get("MISTRAL_API_KEY"))
+        except (Exception, SystemExit):
+            configured = False
+        return None if configured else "Brak klucza MISTRAL_API_KEY w konfiguracji."
     if provider != "google-vertexai":
         return None
     from library.api.google import google_vertexai
@@ -80,9 +91,11 @@ def _base_models(task: str) -> list[dict]:
     problems: dict[str, str | None] = {}
     models = []
     for m in llm_model_store.get_models():
-        if m.status == "retired" or (m.provider == "openrouter" and not show_openrouter):
+        if m.status in llm_model_store.HIDDEN_STATUSES or (m.provider == "openrouter" and not show_openrouter):
             continue
         if needs_json and m.provider not in _RESPONSE_FORMAT_PROVIDERS:
+            continue
+        if task == "pr_analysis" and not m.special_tasks:
             continue
         if m.provider not in problems:
             problems[m.provider] = _provider_problem(m.provider)
@@ -187,12 +200,18 @@ def selectable_models(task: str = "organization_description") -> list[dict]:
 
 
 def is_selectable(model: str, task: str = "organization_description") -> bool:
-    """Allowlist check — no catalog lookup and no query of its own (the store is cached), it runs on every request.
+    """Allowlist check using the cached model store and, for PR analysis, the cached OpenRouter catalog.
 
     A listed model whose provider has no credentials is NOT selectable: the endpoints reject it and a saved household
     choice falls back to the task default until the credential is configured.
     """
-    return any(item["id"] == model and item["available"] for item in _base_models(task))
+    candidates = _base_models(task)
+    for item in candidates:
+        if item["id"] == model and item["available"]:
+            if task == "pr_analysis" and item["provider"] == "openrouter":
+                return _openrouter_details(model)["supports_structured_outputs"] is not False
+            return True
+    return False
 
 
 def model_details(model: str, task: str = "organization_description") -> dict | None:

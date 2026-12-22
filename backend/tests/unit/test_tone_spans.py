@@ -199,7 +199,7 @@ def test_detect_reads_every_fragment_of_a_long_chapter(monkeypatch):
     text = "\n\n".join(f"{n:03d} " + "x" * 996 for n in range(40))  # 40 000 characters
     seen = []
 
-    def fake(fragment, model, *, document_id=None):
+    def fake(fragment, model, *, document_id=None, prompt=None):
         seen.append(fragment)
         return [], {"invalid_json": 0, "rejected_no_quote": 0, "rejected_invalid": 0}
 
@@ -215,7 +215,9 @@ def test_detect_stores_the_chapter_position_of_each_passage(monkeypatch):
     doc = SimpleNamespace(id=1, text_md="## A\n\nTekst pierwszy.\n\n## B\n\nTekst drugi.", text=None, title="T")
     monkeypatch.setattr(
         tone_spans, "detect_in_fragment",
-        lambda fragment, model, *, document_id=None: ([_span("outlier", fragment.strip()[:20])], {"invalid_json": 0}),
+        lambda fragment, model, *, document_id=None, prompt=None: (
+            [_span("outlier", fragment.strip()[:20])], {"invalid_json": 0},
+        ),
     )
 
     result = tone_spans.detect_spans(doc, "m")
@@ -269,6 +271,20 @@ def test_redetection_replaces_proposals_but_keeps_what_was_settled(session, monk
     }, "a rejected passage must not come back as a proposal, and old proposals must go"
     assert {row.id for row in result["all"]} >= {confirmed.id, rejected.id}
     assert len(result["all"]) == 3
+
+
+def test_review_status_keeps_prompt_version_and_editing_a_quote_clears_it(session):
+    row = _store(session, "Cytat przed redakcją.")
+    row.prompt_version = "tone_span_detection-v3"
+    session.flush()
+
+    row.status = "confirmed"
+    session.flush()
+    assert row.prompt_version == "tone_span_detection-v3"
+
+    row.quote = "Cytat po redakcji."
+    session.flush()
+    assert row.prompt_version is None
 
 
 def test_redetection_of_one_chapter_leaves_the_other_chapters_alone(session, monkeypatch):

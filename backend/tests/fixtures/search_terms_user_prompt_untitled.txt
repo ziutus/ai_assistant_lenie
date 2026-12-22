@@ -1,0 +1,7 @@
+Na podstawie tytułu i treści podaj 3-6 krótkich fraz, po których użytkownik mógłby później chcieć znaleźć ten dokument. Uwzględnij nazwane pojęcia, synonimy i cel użytkownika, ale nie wymyślaj faktów. Jeżeli tekst opisuje narzędzie lub usługę, PIERWSZA fraza musi opisywać intencję użytkownika (np. „sprawdzenie umowy”, „analiza dokumentu”), a nie tylko nazwę narzędzia.
+Zwróć wyłącznie frazy oddzielone przecinkami, bez numeracji i wyjaśnień.
+
+TYTUŁ: 
+
+TREŚĆ:
+Treść umowy.

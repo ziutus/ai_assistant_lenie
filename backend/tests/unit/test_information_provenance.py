@@ -9,12 +9,45 @@ from library.information_provenance import (
     _json_array,
     extract_information_sources,
     extract_known_reporting_sources,
+    extract_ner_cited_people,
     extract_ner_cited_sources,
     publisher_domain,
     refresh_document_information_sources,
     refresh_ner_cited_sources,
     refresh_rule_based_sources,
 )
+
+MAGOWAN_QUOTE = (
+    "Rob Magowan powiedział stacji Sky News: - Rosja, Chiny, Iran i Korea Północna stanowią "
+    "zagrożenie dla naszego stylu życia i prowadzą operacje w cyberprzestrzeni."
+)
+
+
+def test_document_11346_ner_persists_speaker_and_not_interviewing_station(source_refresh_session):
+    session, rows = source_refresh_session
+    magowan = InformationSource(id=2298, canonical_name="Rob Magowan", source_type="person")
+    doc = SimpleNamespace(id=11346)
+    with patch("library.information_provenance._get_or_create_source", return_value=magowan) as resolve, \
+            patch("library.information_provenance.apply_source_attribution"):
+        result = refresh_ner_cited_sources(
+            session, doc, f"Gen. {MAGOWAN_QUOTE}", [{"text": "Sky News"}], people=["Rob Magowan"],
+        )
+    assert result == {"sources": ["Rob Magowan"]}
+    resolve.assert_called_once()
+    assert resolve.call_args.args[1]["source_type"] == "person"
+    assert [(row.source_id, row.role, row.evidence_excerpt) for row in rows] == [
+        (magowan.id, "cited", MAGOWAN_QUOTE),
+    ]
+
+
+@pytest.mark.parametrize("text", [
+    "Stacja Sky News podała, że Rob Magowan obejmie nowe stanowisko.",
+    "O Robie Magowanie powiedział dziennikarz: zadzwonię jutro.",
+    "Rob Magowan nie powiedział stacji Sky News: to koniec.",
+    "Rob Magowan spotkał się z dziennikarzem Sky News.",
+])
+def test_a_mentioned_person_is_not_a_cited_speaker(text):
+    assert extract_ner_cited_people(text, ["Rob Magowan"]) == []
 
 
 def test_document_11299_reporting_verb_closes_prefix_attribution():
@@ -193,6 +226,56 @@ def test_ner_temporal_za_forms_are_not_attribution(phrase):
 @pytest.mark.parametrize("phrase", ["za agencją X", "za X"])
 def test_ner_non_temporal_za_still_attributes_source(phrase):
     assert extract_ner_cited_sources(f"Podano {phrase} najnowsze dane.", ["X"])
+
+
+CENTRUM_16_EXCERPT = (
+    "Za operację obwiniono jednostkę o nazwie Centrum 16, która miała stać także "
+    "za podobnym atakiem w Polsce w grudniu 2025 r."
+)
+
+
+def test_document_11346_accused_organization_is_not_a_cited_source():
+    assert extract_ner_cited_sources(CENTRUM_16_EXCERPT, ["Centrum 16"]) == []
+
+
+@pytest.mark.parametrize("text", [
+    f"Według AFP {CENTRUM_16_EXCERPT[0].lower()}{CENTRUM_16_EXCERPT[1:]}",
+    f"{CENTRUM_16_EXCERPT} Raport przytoczono za agencją AFP.",
+])
+def test_citation_cue_still_identifies_the_actual_source(text):
+    sources = extract_ner_cited_sources(text, ["Centrum 16", "AFP"])
+    assert [(source["canonical_name"], source["role"]) for source in sources] == [("AFP", "cited")]
+
+
+@pytest.mark.parametrize("text", [
+    "O niedawnej wizycie Patela donosił wcześniej portal Axios.",
+    "Otóż w tej chwili Axios, zresztą powołując się na cztery źródła, informuje o wizycie.",
+])
+def test_document_11329_axios_is_a_cited_source(text):
+    result = extract_ner_cited_sources(text, ["Axios"])
+    assert [(item["canonical_name"], item["role"]) for item in result] == [("Axios", "cited")]
+    assert result[0]["evidence_excerpt"] == text
+
+
+@pytest.mark.parametrize("phrase", ["donosi portal", "informowała wcześniej agencja", "pisał już wcześniej tygodnik"])
+def test_reporting_verb_with_media_noun(phrase):
+    assert extract_ner_cited_sources(f"O wizycie {phrase} Axios.", ["Axios"])
+
+
+@pytest.mark.parametrize("text", [
+    "Rzecznik donosił wcześniej na Axios.",
+    "O wizycie donosił już bardzo dawno portal Axios.",
+    "O wizycie donosił portal znany Axios.",
+    "Axios, zapewne powołując się na źródła, opisuje wizytę.",
+    "Axios, zresztą również też powołując się na źródła, opisuje wizytę.",
+])
+def test_document_11329_attribution_bounds(text):
+    assert extract_ner_cited_sources(text, ["Axios"]) == []
+
+
+@pytest.mark.parametrize("interjection", ["zresztą", "również", "także", "też", "zresztą również"])
+def test_citing_suffix_accepts_closed_interjections(interjection):
+    assert extract_ner_cited_sources(f"Axios, {interjection} powołując się na źródła.", ["Axios"])
 
 
 def test_ner_bare_organization_mention_is_not_a_source():
@@ -418,3 +501,24 @@ def test_known_reporting_rules_detect_afp_and_france24_from_podaja_attribution()
     assert {(item["canonical_name"], item["role"]) for item in found} == {
         ("AFP", "original_reporting"), ("France24", "original_reporting"),
     }
+
+
+@pytest.mark.parametrize("text", [
+    "Jak ustaliła NRK, policja zamierzała zachować raporty.",
+    "Jak nieoficjalnie ustalili dziennikarze NRK, raporty zniknęły.",
+    "Według ustaleń norweskiej telewizji publicznej NRK raporty zniknęły.",
+    "Jak podaje NRK, policja usunęła zapisy. Jak ustaliła NRK, raporty zniknęły.",
+])
+def test_own_findings_are_original_reporting(text):
+    [source] = extract_ner_cited_sources(text, ["NRK"])
+    assert source["role"] == "original_reporting"
+    assert "ustal" in source["evidence_excerpt"]
+
+
+@pytest.mark.parametrize("text", [
+    "Jak podaje NRK, policja usunęła zapisy.",
+    "Według ustaleń Reutersa sprawę opisała NRK. Jak podaje NRK, trwa kontrola.",
+])
+def test_plain_attribution_stays_cited(text):
+    [source] = extract_ner_cited_sources(text, ["NRK"])
+    assert source["role"] == "cited"

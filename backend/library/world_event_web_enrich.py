@@ -17,10 +17,11 @@ from library.llm_model_registry import is_selectable, model_details, selectable_
 from library.llm_usage.pricing import estimate_cost
 from library.llm_usage.report import usage_report
 from library.geo_event_kind_store import kind_codes, list_kinds
+from library.default_models import DEFAULT_LLM_MODEL
 
 TASK = "world_event_web_enrich"
 SETTING_KEY = "world_event_web_enrich_model"
-DEFAULT_MODEL = "Bielik-11B-v3.0-Instruct"
+DEFAULT_MODEL = DEFAULT_LLM_MODEL
 OUTPUT_TOKENS = 1500
 RESPONSE_SCHEMA = {
     "type": "json_schema",

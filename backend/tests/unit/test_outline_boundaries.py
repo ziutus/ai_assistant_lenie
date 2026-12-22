@@ -8,6 +8,7 @@ import pytest
 
 from library.document_analysis_service import _chapter_chunks_from_text
 from library import outline_boundaries as ob
+from library import prompt_templates
 
 
 def fake_llm(*quotes):
@@ -37,7 +38,7 @@ def test_exact_and_normalised_offsets_and_prompt_separation():
     call = llm.call_args.kwargs
     data = json.loads(call["query"])
     assert data == {"topics": [dict(topic, id=i) for i, topic in enumerate(topics(3))], "transcript": text}
-    assert call["system_prompt"] == ob.SYSTEM_PROMPT
+    assert call["system_prompt"] == prompt_templates.builtin(*[prompt_templates.TASK_OUTLINE_BOUNDARIES] * 2).system
     assert text not in call["system_prompt"]
     assert call["temperature"] == 0
 

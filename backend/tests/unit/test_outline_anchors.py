@@ -234,7 +234,7 @@ def test_outline_preview_quotes_never_calls_llm_and_emits_json(monkeypatch, tmp_
     monkeypatch.setattr(preview.requests, "get", get)
     llm = Mock(side_effect=AssertionError("No LLM calls"))
     monkeypatch.setattr(preview, "_read_only_llm", llm)
-    monkeypatch.setattr(preview, "locate_topic_starts", llm)
+    monkeypatch.setattr(preview, "locate_topic_boundaries", llm)
     quotes = tmp_path / "quotes.json"
     quotes.write_text(json.dumps({"starts": [{"id": i, "sentence": a["sentence"]}
                                            for i, a in enumerate(payload()["anchors"])]}), encoding="utf-8")
@@ -289,7 +289,7 @@ def test_outline_preview_emit_llm_mode_or_one_topic_fallback(monkeypatch, tmp_pa
     assert preview.main(args) == 0
     output = capsys.readouterr()
     if quotes is None:
-        assert json.loads(output.out) == payload()
+        assert json.loads(output.out) == {**payload(), "prompt_version": "outline_boundaries-builtin"}
         fake.assert_called_once()
     else:
         assert len(json.loads(output.out)["anchors"]) == 1

@@ -130,6 +130,15 @@ def llm_costs():
             LlmCallPayload.usage_log_id.in_([row.id for row in calls]),
         )).all())
 
+    prompt_versions = session.execute(
+        select(LlmUsageLog.operation, LlmUsageLog.prompt_version, LlmUsageLog.cost_currency,
+               func.count().label("calls"), func.coalesce(func.sum(LlmUsageLog.total_tokens), 0).label("tokens"),
+               func.sum(LlmUsageLog.cost_amount).label("cost"),
+               func.count().filter(LlmUsageLog.success.is_(False)).label("failed_calls"))
+        .where(*filters).group_by(LlmUsageLog.operation, LlmUsageLog.prompt_version, LlmUsageLog.cost_currency)
+        .order_by(func.sum(LlmUsageLog.cost_amount).desc().nullslast(),
+                  LlmUsageLog.operation, LlmUsageLog.prompt_version, LlmUsageLog.cost_currency)
+    ).all()
     return jsonify({
         "status": "success", "from": date_from.isoformat() if date_from else None,
         "to": date_to.isoformat() if date_to else None,
@@ -143,6 +152,9 @@ def llm_costs():
                    "tokens": r.tokens, "cost": _money(r.cost)} for r in daily],
         "operations": [{"operation": r.operation, "model": r.model, "currency": r.cost_currency,
                         "calls": r.calls, "tokens": r.tokens, "cost": _money(r.cost)} for r in operations],
+        "prompt_versions": [{"operation": r.operation, "prompt_version": r.prompt_version,
+                             "currency": r.cost_currency, "calls": r.calls, "tokens": r.tokens,
+                             "cost": _money(r.cost), "failed_calls": r.failed_calls} for r in prompt_versions],
         "documents": [{"document_id": r.document_id, "title": r.title, "currency": r.cost_currency,
                        "calls": r.calls, "tokens": r.tokens, "cost": _money(r.cost),
                        "unknown_calls": r.unknown_calls} for r in documents],

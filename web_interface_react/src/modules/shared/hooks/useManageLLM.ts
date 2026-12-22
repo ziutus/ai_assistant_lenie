@@ -4,6 +4,7 @@ import { AuthorizationContext } from "../context/authorizationContext";
 import { useNavigate } from "react-router-dom";
 import { describeRequestError } from "../utils/requestError";
 import { probeBackend } from "../utils/backendProbe";
+import { isTranscriptType } from "../utils/transcriptTypes";
 
 /** Size of what is about to be sent, in units a person can judge ("812 KB"). Never the content itself. */
 const payloadSize = (payload: unknown): string => {
@@ -18,7 +19,28 @@ const payloadSize = (payload: unknown): string => {
 const looksLikeRequestError = (error: any): boolean =>
   Boolean(error && (error.isAxiosError || error.config || error.response || error.code));
 
-export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: string; selectedDocumentState: string }) => {
+const METADATA_FIELDS = ["tags", "title", "summary", "source", "language", "byline", "email_sender", "note", "search_terms"];
+const CONTENT_FIELDS = ["text", "text_md", "chapter_list", "outline_md"];
+
+export const useManageLLM = ({ formik, section }: {
+  formik: any;
+  selectedDocumentType: string;
+  selectedDocumentState: string;
+  section?: "metadata" | "content";
+}) => {
+  const defaultValues = React.useRef(formik.values);
+
+  const editorPayload = (website: any) => {
+    const fields = section === "content" ? CONTENT_FIELDS : METADATA_FIELDS;
+    const initial = formik.initialValues;
+    const changed = fields.filter((field) => !initial.id || website[field] !== initial[field]);
+    return {
+      id: initial.id,
+      url: website.url,
+      ...(!initial.id && { document_type: website.document_type }),
+      ...Object.fromEntries(changed.map((field) => [field, website[field] ?? ""])),
+    };
+  };
   const [isLoading, setIsLoading] = React.useState(false);
   const [isError, setIsError] = React.useState(false);
   const [message, setMessage] = React.useState("");
@@ -102,12 +124,15 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
 
       if (redirect) {
         navigate(`/${response.data.document_type}/${response.data.id}`);
+        setIsLoading(false);
       } else {
         // await formik.setFieldValue("id", link_id);
         // console.log(website);
-        await formik.setFormikState({
-          values: { ...formik.values, ...response.data },
-        });
+        if (section) {
+          formik.resetForm({ values: { ...defaultValues.current, ...response.data } });
+        } else {
+          await formik.setFormikState({ values: { ...formik.values, ...response.data } });
+        }
         // setWebsite(response.data);
         setIsLoading(false);
         setIsError(false);
@@ -154,15 +179,11 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
             // console.log(response.data.message)
             // console.log(response.data)
 
-            formik.setFormikState({
-              values: {
-                ...formik.values,
-                text: response.data.text,
-                summary: response.data.summary,
-                title: response.data.title,
-                language: response.data.language,
-              },
-            });
+            const { text, summary, title, language } = response.data;
+            const fields = section === "metadata" ? { summary, title, language }
+              : section === "content" ? { text, ...(formik.values.document_type === "webpage" && { text_md: text }) }
+                : { text, summary, title, language };
+            await formik.setValues({ ...formik.values, ...fields });
             setMessage(response.data.message);
             console.log("end of checking if link handleGetLinkAll");
           } catch (error: any) {
@@ -182,7 +203,7 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
     }
   };
 
-  const handleSaveWebsiteToCorrect = async (website: any) => {
+  const handleSaveWebsiteToCorrect = async (website: any, approveMarkdown = false): Promise<boolean> => {
     setIsLoading(true);
     var text_tmp = website.text;
     var text_tmp_md = website.text_md;
@@ -193,21 +214,24 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
 
     const startedAt = Date.now();
     const savePayload = {
-      id: website.id,
-      url: website.url,
-      tags: website.tags,
-      title: website.title,
-      summary: website.summary,
-      source: website.source,
-      text: text_tmp,
-      text_md: text_tmp_md,
-      language: website.language,
-      document_type: website.document_type,
-      chapter_list: website.chapter_list,
-      outline_md: website.outline_md,
-      byline: website.byline,
-      email_sender: website.email_sender,
-      note: website.note,
+      ...(section ? editorPayload(website) : {
+        id: website.id,
+        url: website.url,
+        tags: website.tags,
+        title: website.title,
+        summary: website.summary,
+        source: website.source,
+        text: text_tmp,
+        text_md: text_tmp_md,
+        language: website.language,
+        document_type: website.document_type,
+        chapter_list: website.chapter_list,
+        outline_md: website.outline_md,
+        byline: website.byline,
+        email_sender: website.email_sender,
+        note: website.note,
+      }),
+      ...(approveMarkdown && website.document_type === "webpage" ? { processing_status: "MD_SIMPLIFIED" } : {}),
     };
     try {
       const response = await axios.post(
@@ -220,11 +244,21 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
           },
         },
       );
+      if (section && savePayload.id) {
+        formik.resetForm({ values: {
+          ...website,
+          id: savePayload.id,
+          processing_status: savePayload.processing_status ?? website.processing_status,
+        } });
+      } else if (section && response.data.id) {
+        navigate(`/${website.document_type}/${response.data.id}`, { replace: true });
+      }
       setMessage(response.data.message);
       console.log(response.data.message);
       console.log(response.data);
       setIsLoading(false);
       setIsError(false);
+      return true;
     } catch (error: any) {
       await reportRequestError(error, "Nie udało się zapisać dokumentu", startedAt, {
         Dokument: website.id,
@@ -233,6 +267,7 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
       });
       setIsLoading(false);
       setIsError(true);
+      return false;
     }
   };
 
@@ -253,29 +288,31 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
       const response = await axios.post(
         `${apiUrl}/website_save`,
         {
-          id: website.id,
-          url: website.url,
-          tags: website.tags,
-          title: website.title,
-          summary: website.summary,
-          source: website.source,
-          text: text_tmp,
-          text_md: text_tmp_md,
-          language: website.language,
-          document_type: website.document_type,
+          ...(section ? editorPayload(website) : {
+            id: website.id,
+            url: website.url,
+            tags: website.tags,
+            title: website.title,
+            summary: website.summary,
+            source: website.source,
+            text: text_tmp,
+            text_md: text_tmp_md,
+            language: website.language,
+            document_type: website.document_type,
+            chapter_list: website.chapter_list,
+            outline_md: website.outline_md,
+            byline: website.byline,
+            email_sender: website.email_sender,
+            note: website.note,
+          }),
           // A reviewed webpage is ready for chunking, not yet for embeddings.
           // The YouTube flow opens the chunk review explicitly below, so keep
           // it in manual review until that analysis has been completed.
           processing_status: website.document_type === "webpage"
             ? "MD_SIMPLIFIED"
-            : website.document_type === "youtube"
+            : isTranscriptType(website.document_type)
               ? "NEED_MANUAL_REVIEW"
             : "READY_FOR_EMBEDDING",
-          chapter_list: website.chapter_list,
-          outline_md: website.outline_md,
-          byline: website.byline,
-          email_sender: website.email_sender,
-          note: website.note,
         },
         {
           headers: {
@@ -341,7 +378,7 @@ export const useManageLLM = ({ formik }: { formik: any; selectedDocumentType: st
         return;
       }
 
-      if (website.document_type === "youtube") {
+      if (isTranscriptType(website.document_type)) {
         setMessage(response.data.message);
         setIsLoading(false);
         setIsError(false);

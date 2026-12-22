@@ -9,6 +9,7 @@ export const SOURCE_TYPES: { code: string; label: string }[] = [
   { code: "newspaper", label: "gazeta" },
   { code: "portal", label: "portal" },
   { code: "database", label: "baza danych" },
+  { code: "person", label: "osoba" },
   { code: "other", label: "inne" },
 ];
 

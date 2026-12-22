@@ -4,8 +4,11 @@ import { Link } from "react-router-dom";
 import ChapterModelPicker, { useChapterModel } from "../ChapterModelPicker/chapterModelPicker";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import SkillHint from "../SkillHint";
+import EventReviewControls from "./eventReviewControls";
 import { SOURCE_ROLES, SOURCE_TYPES } from "../ChapterSourcesPanel/sourceOptions";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
+import { countryLabel, type CountryRef } from "../../utils/countryDisplay";
+import { modelOptionText, isModelUnavailable, type ModelOption } from "../../utils/modelDetails";
 
 interface RegistryRef { id: number; title: string }
 
@@ -13,6 +16,12 @@ interface EventProposal {
   id?: number;
   /** The reader dismissed it ("not an event"): hidden from the list, kept so a new detection leaves it out. */
   ignored?: boolean;
+  /** Marked "Wymaga poprawki LLM": waits for the /lenie-event-fix skill, kept by a new detection. */
+  review_requested?: boolean;
+  review_comment?: string | null;
+  /** The quote with some text around it, for the copied context block. */
+  context?: string;
+  date_precision?: string;
   world_events?: RegistryRef[];
   date_text: string;
   event_date: string | null;
@@ -33,6 +42,13 @@ const STATUS_LABEL: Record<string, string> = { confirmed: "zatwierdzone", propos
 
 interface Candidate { reason: string; score: number; event: { id: number; title: string; event_date: string | null } }
 interface Kind { code: string; label: string }
+interface Role { code: string; label: string }
+/** A country, organization or person the new registry event is about (`POST /document_events/:id/to_world_event`). */
+interface PickedParticipant { type: "country" | "organization" | "person"; ref: string | number; role: string; label: string }
+
+const PARTICIPANT_TYPE_LABEL: Record<PickedParticipant["type"], string> = {
+  country: "kraj", organization: "organizacja", person: "osoba",
+};
 
 interface PromoteProps {
   apiUrl: string;
@@ -53,17 +69,113 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
   const [kinds, setKinds] = React.useState<Kind[]>([]);
   const [candidates, setCandidates] = React.useState<Candidate[]>([]);
   const [target, setTarget] = React.useState<number | null>(null);
+  const [countries, setCountries] = React.useState<CountryRef[]>([]);
+  const [roles, setRoles] = React.useState<Role[]>([]);
+  const [participants, setParticipants] = React.useState<PickedParticipant[]>([]);
+  const [pick, setPick] = React.useState<{ type: PickedParticipant["type"]; ref: string; role: string }>(
+    { type: "country", ref: "", role: "location" },
+  );
+  const [withoutEntities, setWithoutEntities] = React.useState(false);
+  const [documentCountries, setDocumentCountries] = React.useState<{ slug: string; name: string; mentions?: number }[]>([]);
+  const [showManual, setShowManual] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);
+  const [llmModels, setLlmModels] = React.useState<ModelOption[]>([]);
+  const [llmModel, setLlmModel] = React.useState("");
+  const [proposing, setProposing] = React.useState(false);
+  const [proposalNote, setProposalNote] = React.useState("");
+
+  React.useEffect(() => {
+    axios.get<{ default_model: string | null; models: ModelOption[] }>(
+      `${apiUrl}/world_events/participants/model`, { headers },
+    ).then(({ data }) => {
+      setLlmModels(data.models ?? []);
+      setLlmModel(data.default_model ?? "");
+    }).catch(() => setLlmModels([]));
+  }, [apiUrl, headers]);
 
   React.useEffect(() => {
     axios.get<{ kinds: Kind[] }>(`${apiUrl}/geo_event_kinds`, { headers })
       .then(({ data }) => setKinds(data.kinds ?? []))
       .catch(() => setKinds([]));
+    axios.get<{ countries: CountryRef[] }>(`${apiUrl}/countries`, { headers })
+      .then(({ data }) => setCountries(data.countries ?? []))
+      .catch(() => setCountries([]));
+    axios.get<{ roles: Role[] }>(`${apiUrl}/geo_event_roles`, { headers })
+      .then(({ data }) => setRoles(data.roles ?? []))
+      .catch(() => setRoles([]));
   }, [apiUrl, headers]);
 
-  const lookup = async () => {
-    const name = title.trim();
+  // Countries named in the entry, then the most mentioned ones of the document, are offered as one-click buttons;
+  // nothing is selected or saved before the reviewer clicks. Nothing is saved before "Dodaj".
+  React.useEffect(() => {
+    if (event.id == null) return;
+    axios.get<{ in_entry: { slug: string; name: string }[]; in_document: { slug: string; name: string; mentions: number }[] }>(
+      `${apiUrl}/document_events/${event.id}/country_suggestions`, { headers },
+    ).then(({ data }) => {
+      // Hints only (the role of a country is the model's or the reviewer's call): countries named in the entry first.
+      setDocumentCountries([...(data.in_entry ?? []), ...(data.in_document ?? [])]);
+    }).catch(() => setDocumentCountries([]));
+  }, [apiUrl, headers, event.id]);
+
+  // One short, cheap model call fills kind, title and countries with roles; the reviewer corrects and confirms.
+  const proposeWithModel = async () => {
+    if (event.id == null || proposing) return;
+    setProposing(true);
+    setError(null);
+    setProposalNote("");
+    const startedAt = Date.now();
+    try {
+      const { data } = await axios.post<{
+        proposal: { title: string | null; kind: string | null; no_entities: boolean;
+          participants: { ref: string; role: string; label: string }[] } | null;
+        rejected: Record<string, number>;
+        usage?: { llm_cost_amount?: string | null; llm_cost_currency?: string | null };
+      }>(`${apiUrl}/document_events/${event.id}/suggest_participants`, llmModel ? { model: llmModel } : {}, { headers });
+      const proposal = data.proposal;
+      if (!proposal) {
+        setProposalNote("Model nie zwrócił użytecznej odpowiedzi.");
+        return;
+      }
+      if (proposal.title) setTitle(proposal.title);
+      if (proposal.kind) setKind(proposal.kind);
+      setParticipants(proposal.participants.map((p) => ({ type: "country" as const, ref: p.ref, role: p.role, label: p.label })));
+      setWithoutEntities(proposal.no_entities);
+      setShowManual(false);
+      void lookup(proposal.title ?? title);
+      const cost = data.usage?.llm_cost_amount;
+      const dropped = Object.values(data.rejected ?? {}).reduce((a, b) => a + b, 0);
+      setProposalNote(
+        `Propozycja modelu — sprawdź przed „Dodaj”. Rodzaj: ${proposal.kind ? (kinds.find((k) => k.code === proposal.kind)?.label ?? proposal.kind) : "model nie wybrał (zostaje bieżący)"}.${cost ? ` Koszt: ${cost} ${data.usage?.llm_cost_currency ?? ""}.` : ""}`
+        + (dropped > 0 ? ` Odrzucono ${dropped} niepoprawnych pozycji.` : ""),
+      );
+    } catch (err) {
+      setError(describeRequestError(err, "Propozycja uczestników wydarzenia", {
+        startedAt, context: { wpis: event.id },
+      }));
+    } finally {
+      setProposing(false);
+    }
+  };
+
+  const addSuggestedCountry = (slug: string, name: string) => {
+    if (participants.some((p) => p.type === "country" && p.ref === slug)) return;
+    setParticipants([...participants, { type: "country", ref: slug, role: "location", label: name }]);
+  };
+
+  const addParticipant = () => {
+    const raw = pick.ref.trim();
+    if (!raw) return;
+    const country = pick.type === "country" ? countries.find((c) => c.slug === raw) : undefined;
+    const label = country ? countryLabel(country) : raw;
+    const ref = pick.type !== "country" && /^\d+$/.test(raw) ? Number(raw) : raw;
+    if (participants.some((p) => p.type === pick.type && p.ref === ref && p.role === pick.role)) return;
+    setParticipants([...participants, { type: pick.type, ref, role: pick.role, label }]);
+    setPick({ ...pick, ref: "" });
+  };
+
+  const lookup = async (nameOverride?: string) => {
+    const name = (nameOverride ?? title).trim();
     if (!name) { setCandidates([]); return; }
     try {
       const { data } = await axios.get<{ candidates: Candidate[] }>(
@@ -76,7 +188,10 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
     }
   };
 
-  const canSubmit = !busy && event.id != null && (target !== null || title.trim() !== "");
+  // A NEW event must say who or where it is about, or the reviewer states that it has no country or person
+  // (an outage, a product launch); attaching a source to an existing event needs neither.
+  const entitiesDecided = target !== null || participants.length > 0 || withoutEntities;
+  const canSubmit = !busy && event.id != null && (target !== null || title.trim() !== "") && entitiesDecided;
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -84,7 +199,15 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
     setError(null);
     const startedAt = Date.now();
     try {
-      const body = target !== null ? { event_id: target } : { title: title.trim(), kind };
+      const body = target !== null
+        ? { event_id: target }
+        : {
+          title: title.trim(),
+          kind,
+          ...(participants.length > 0
+            ? { participants: participants.map(({ type, ref, role }) => ({ type, ref, role })) }
+            : {}),
+        };
       const { data } = await axios.post<{ event: RegistryRef }>(
         `${apiUrl}/document_events/${event.id}/to_world_event`, body, { headers },
       );
@@ -112,6 +235,79 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
           {kinds.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}
         </select>
       </label>
+      {target === null && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", margin: "4px 0" }}>
+          <button type="button" disabled={proposing || event.id == null || !llmModel} onClick={() => void proposeWithModel()}>
+            {proposing ? "Model pracuje…" : "✨ Zaproponuj (LLM)"}
+          </button>
+          <select aria-label="Model propozycji" value={llmModel} onChange={(e) => setLlmModel(e.target.value)}>
+            {llmModels.map((m) => (
+              <option key={m.id} value={m.id} disabled={isModelUnavailable(m)}>{modelOptionText(m)}</option>
+            ))}
+          </select>
+          {proposalNote && <span role="status">{proposalNote}</span>}
+        </div>
+      )}
+      {target === null && (
+        <fieldset style={{ margin: "4px 0 8px", border: "1px solid #e2e8f0" }}>
+          <legend>Kogo i gdzie dotyczy wydarzenie</legend>
+          {participants.length > 0 && (
+            <ul aria-label="Wybrani uczestnicy" style={{ margin: "0 0 6px", paddingLeft: 18 }}>
+              {participants.map((p, i) => (
+                <li key={`${p.type}-${p.ref}-${p.role}`}>
+                  {PARTICIPANT_TYPE_LABEL[p.type]}: {p.label} ({roles.find((r) => r.code === p.role)?.label ?? p.role}){" "}
+                  <button type="button" aria-label={`Usuń uczestnika ${p.label}`}
+                    onClick={() => setParticipants(participants.filter((_, j) => j !== i))}>×</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {documentCountries.filter((c) => !participants.some((p) => p.type === "country" && p.ref === c.slug)).length > 0 && (
+            <div aria-label="Podpowiedziane kraje" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
+              <span>Podpowiedź krajów:</span>
+              {documentCountries
+                .filter((c) => !participants.some((p) => p.type === "country" && p.ref === c.slug))
+                .map((c) => (
+                  <button key={c.slug} type="button" title={c.mentions ? `${c.mentions} wzmianek w dokumencie` : "wymieniony we wpisie"}
+                    onClick={() => addSuggestedCountry(c.slug, c.name)}>+ {c.name}</button>
+                ))}
+            </div>
+          )}
+          {!(showManual || participants.length === 0) && (
+            <button type="button" onClick={() => setShowManual(true)}>+ Dodaj kolejny kraj, osobę lub organizację</button>
+          )}
+          {(showManual || participants.length === 0) && <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            <select aria-label="Typ uczestnika" value={pick.type}
+              onChange={(e) => setPick({
+                type: e.target.value as PickedParticipant["type"], ref: "", role: e.target.value === "person" ? "subject" : "location",
+              })}>
+              {Object.entries(PARTICIPANT_TYPE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            {pick.type === "country"
+              ? (
+                <select aria-label="Kraj uczestnika" value={pick.ref} onChange={(e) => setPick({ ...pick, ref: e.target.value })}>
+                  <option value="">— kraj —</option>
+                  {countries.map((c) => <option key={c.id} value={c.slug}>{countryLabel(c)}</option>)}
+                </select>
+              )
+              : (
+                <input type="text" aria-label="Uczestnik (id lub dokładna nazwa)" placeholder="id lub dokładna nazwa z rejestru"
+                  value={pick.ref} onChange={(e) => setPick({ ...pick, ref: e.target.value })} />
+              )}
+            <select aria-label="Rola uczestnika" value={pick.role} onChange={(e) => setPick({ ...pick, role: e.target.value })}>
+              {(pick.type === "person" ? roles.filter((r) => r.code !== "location") : roles)
+                .map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
+            </select>
+            <button type="button" disabled={!pick.ref.trim()} onClick={addParticipant}>Dodaj uczestnika</button>
+          </div>}
+          {participants.length === 0 && (
+            <label style={{ display: "block", marginTop: 6 }}>
+              <input type="checkbox" checked={withoutEntities} onChange={(e) => setWithoutEntities(e.target.checked)} />
+              {" "}To wydarzenie nie dotyczy żadnego kraju ani osoby (np. awaria, premiera produktu)
+            </label>
+          )}
+        </fieldset>
+      )}
       <button type="button" onClick={() => void lookup()} style={{ marginBottom: 6 }}>
         🔎 Sprawdź, czy już jest w rejestrze
       </button>
@@ -140,6 +336,11 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
         </button>
         <button type="button" disabled={busy} onClick={onCancel}>Anuluj</button>
       </div>
+      {!entitiesDecided && title.trim() !== "" && (
+        <small style={{ color: "#64748b" }}>
+          Wskaż kraj lub osobę, której dotyczy wydarzenie, albo zaznacz, że nie dotyczy żadnej.
+        </small>
+      )}
       {error && (
         <div role="alert" style={{ color: "#a33" }}>
           <p>{error.summary}</p>
@@ -297,6 +498,7 @@ const ChapterEventsPanel = ({
   const [registrySources, setRegistrySources] = React.useState<RegistrySource[]>([]);
   const [note, setNote] = React.useState("");
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);
+  const [documentInfo, setDocumentInfo] = React.useState<{ title?: string; published_on?: string | null }>({});
   const [promoting, setPromoting] = React.useState<number | null>(null);
   const [convertingToSource, setConvertingToSource] = React.useState<number | null>(null);
 
@@ -337,12 +539,15 @@ const ChapterEventsPanel = ({
   // The panel is always expanded: proposals saved by an earlier run are loaded as soon as it appears.
   const load = async () => {
     try {
-      const { data } = await axios.get<{ events: EventProposal[]; registry_sources?: RegistrySource[] }>(
+      const { data } = await axios.get<{
+        events: EventProposal[]; registry_sources?: RegistrySource[]; title?: string; published_on?: string | null;
+      }>(
         `${apiUrl}/document/${docId}/events`,
         { headers, params: { chapter_position: position, include_ignored: 1 } },
       );
       setEvents(Array.isArray(data?.events) ? data.events : []);
       setRegistrySources(Array.isArray(data?.registry_sources) ? data.registry_sources : []);
+      setDocumentInfo({ title: data?.title, published_on: data?.published_on });
     } catch {
       setEvents([]);
       setRegistrySources([]);
@@ -365,7 +570,9 @@ const ChapterEventsPanel = ({
         { headers, timeout: 240000 },
       );
       // The new proposals replace the earlier ones of this chapter; dismissed ones are kept (the server leaves them).
-      setEvents((current) => [...(current ?? []).filter((entry) => entry.ignored), ...data.events]);
+      setEvents((current) => [
+        ...(current ?? []).filter((entry) => entry.ignored || entry.review_requested), ...data.events,
+      ]);
       const publications = data.publications_as_sources ?? 0;
       if (publications > 0) onSourcesChanged?.();
       const rejected = data.rejected_without_quote + data.rejected_without_date;
@@ -375,7 +582,7 @@ const ChapterEventsPanel = ({
         + (publications > 0
           ? `; ${publications} publikacji zapisano jako źródła informacji do potwierdzenia, bo to nie wydarzenia`
           : "")
-        + ((data.skipped_ignored ?? 0) > 0 ? `; pominięto ${data.skipped_ignored} zignorowanych fragmentów` : "")
+        + ((data.skipped_ignored ?? 0) > 0 ? `; pominięto ${data.skipped_ignored} zignorowanych lub oznaczonych fragmentów` : "")
         + ((data.knowledge_dates ?? 0) > 0
           ? `; ${data.knowledge_dates} lat ustalił model z własnej wiedzy (oznaczone w opisie, sprawdź je)` : "")
         + ".");
@@ -459,7 +666,7 @@ const ChapterEventsPanel = ({
                 {registrySources.map((source) => (
                   <li key={source.id} style={{ marginBottom: 4 }}>
                     <span style={{ color: "#166534" }}>✓ </span>
-                    <Link to={`/world-events?q=${encodeURIComponent(source.event.title)}`} target="_blank" rel="noopener noreferrer">#{source.event.id} {source.event.title}</Link>
+                    <Link to={`/world-events?id=${source.event.id}`} target="_blank" rel="noopener noreferrer">#{source.event.id} {source.event.title}</Link>
                     <small style={{ color: "#64748b" }}>
                       {" "}({source.event.event_date ?? "bez daty"}, {STATUS_LABEL[source.event.status] ?? source.event.status}
                       {source.stance === "disputes" ? ", przeczy" : ""})
@@ -485,9 +692,16 @@ const ChapterEventsPanel = ({
                   {(event.world_events ?? []).map((registry) => (
                     <div key={registry.id} style={{ fontSize: "0.85em", color: "#166534" }}>
                       ✓ W rejestrze wydarzeń:{" "}
-                      <Link to={`/world-events?q=${encodeURIComponent(registry.title)}`} target="_blank" rel="noopener noreferrer">#{registry.id} {registry.title}</Link>
+                      <Link to={`/world-events?id=${registry.id}`} target="_blank" rel="noopener noreferrer">#{registry.id} {registry.title}</Link>
                     </div>
                   ))}
+                  {event.id != null && (
+                    <EventReviewControls apiUrl={apiUrl} headers={headers} docId={docId} position={position}
+                      documentInfo={documentInfo} event={{ ...event, id: event.id }}
+                      onChange={(requested, comment) => setEvents((current) => (current ?? []).map((entry) => (
+                        entry.id === event.id ? { ...entry, review_requested: requested, review_comment: comment } : entry
+                      )))} />
+                  )}
                   {event.id != null && promoting !== event.id && (
                     <button type="button" onClick={() => setPromoting(event.id ?? null)}
                       title="Zapisuje to wydarzenie w globalnym rejestrze wydarzeń świata (/world-events)">

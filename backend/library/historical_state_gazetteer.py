@@ -70,6 +70,36 @@ _HISTORICAL_STATES: tuple[HistoricalState, ...] = (
         "Niemcy, Polska, Rosja (obwód królewiecki) i Litwa",
     ),
     HistoricalState(
+        "Austro-Węgry", ("austro wegry", "austro wegier", "austro wegrom", "austro wegrami", "austro wegrzech"),
+        48.2, 16.4, 1867, 1918,
+        "Austria, Węgry, Czechy, Słowacja, Chorwacja, Słowenia, Bośnia i Hercegowina oraz części Polski, Ukrainy, "
+        "Rumunii i Włoch",
+    ),
+    HistoricalState(
+        "Imperium Osmańskie", ("imperi* osmansk*", "imperi* otomansk*", "imperi* ottomansk*"), 41.0, 29.0, 1299, 1922,
+        "Turcja i państwa Bliskiego Wschodu oraz Bałkanów",
+    ),
+    HistoricalState(
+        "III Rzesza", ("iii rzesz*", "trzeci* rzesz*"), 52.5, 13.4, 1933, 1945,
+        "Niemcy",
+    ),
+    HistoricalState(
+        "Księstwo Warszawskie", ("ksiestw* warszawsk*",), 52.2, 21.0, 1807, 1815,
+        "Królestwo Polskie i Wielkie Księstwo Poznańskie",
+    ),
+    HistoricalState(
+        "Rzeczpospolita Obojga Narodów", ("rzeczpospolit* obojga narodow",), 52.2, 21.0, 1569, 1795,
+        "Polska, Litwa, Białoruś, Ukraina i Łotwa",
+    ),
+    HistoricalState(
+        "Persja", ("persja", "persji", "persje"), 32.6, 51.7, -550, 1935,
+        "Iran",
+    ),
+    HistoricalState(
+        "Abisynia", ("abisyni*",), 9.0, 38.7, 1270, 1974,
+        "Etiopia",
+    ),
+    HistoricalState(
         "Cejlon", ("cejlon*",), 7.9, 80.7, 1815, 1972,
         "Sri Lanka",
     ),
@@ -128,6 +158,21 @@ def canonical_historical_state_name(mention: str) -> str | None:
         if any(p.fullmatch(normalized) for p in compiled.patterns)
     }
     return next(iter(matches)) if len(matches) == 1 else None
+
+
+def find_historical_states(text: str) -> list[tuple[str, int, int]]:
+    """(canonical name, start, end) of every historical state named in the text, in text order.
+
+    Matching runs on a diacritic-free copy with one character per original one, so offsets fit ``text``.
+    """
+    folded = "".join((unidecode(char) or char)[:1] for char in text.lower())
+    found = {
+        (match.start(), match.end(), compiled.state.name_pl)
+        for compiled in _compiled_states()
+        for pattern in compiled.patterns
+        for match in pattern.finditer(folded)
+    }
+    return [(name, start, end) for start, end, name in sorted(found)]
 
 
 def historical_state(canonical_name: str) -> HistoricalState | None:

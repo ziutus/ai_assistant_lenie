@@ -29,8 +29,32 @@ Implementacja: `backend/library/search_routes.py`.
 - `POST /search` — albo `{"natural_query": "..."}`, albo jawne kryteria bez wywołania LLM:
   `{"query", "filters": {...}, "limit", "offset", "sort"}`. Odpowiedź: `search_id`,
   interpretacja, wyniki, paginacja. To jedyny endpoint wyszukiwania (`/website_similar` usunięty).
+  Karta wyniku zawsze pokazuje ocenę tekstową albo brak oceny dla wyszukiwania
+  wyłącznie po filtrach. „Dlaczego ten wynik?” pokazuje faktyczną frazę, obie
+  składowe oceny i pełny tekst dopasowanego embeddingu, jeśli występuje.
 - `POST /search/<search_id>/feedback` — `correct` / `partially_correct` / `incorrect`,
   komentarz i opcjonalny poprawiony obiekt zapytania.
+- `GET /search/answer/models` zwraca modele odpowiedzi, model domyślny i limit źródeł.
+- `POST /search/answer` przyjmuje `{question, document_ids, model}` i zwraca akapity z
+  `source_ids`, wykorzystane źródła oraz identyfikatory pominiętych dokumentów.
+  Na ekranie wyszukiwania domyślnie zaznaczonych jest do pięciu pierwszych źródeł
+  z bieżącej strony. Pole „Użyj jako źródła” pojawia się przy tytule od razu
+  po wyświetleniu wyników i pozwala skorygować zaznaczenie po przeczytaniu
+  tytułu i fragmentu. Przyciski zbiorcze
+  czyszczą wybór albo uzupełniają go możliwymi wynikami do limitu.
+  Opcjonalny próg procentowy
+  usuwa z zaznaczenia wyniki poniżej progu i wyniki bez oceny, pozostawiając
+  je na liście. Backend otrzymuje identyfikatory źródeł wybranych przez czytelnika.
+  Backend pobiera tekst dokumentów, wybiera fragmenty dłuższych tekstów i sprawdza,
+  czy odwołania wskazują przekazane źródła. Odpowiedź zawiera do pięciu krótkich
+  akapitów. Dla modeli obsługujących schemat JSON backend wymaga ustrukturyzowanej
+  odpowiedzi. Modele oznaczone jako zewnętrzne
+  otrzymują wyłącznie dokumenty bez oznaczenia prywatności. Odpowiedź nie jest
+  zapisywana w bibliotece, a dziennik użycia modelu przechowuje metryki wywołania
+  bez pytania i fragmentów.
+
+Jeśli interpretacja wyszukiwania według trafności nie zwróci ani tematu, ani filtrów,
+backend używa dosłownej frazy z pytania zamiast wyświetlać listę całej biblioteki.
 
 Przykład: „niewolnictwo w afryce miedzy od konca II wojny swiatowej" →
 `query: "niewolnictwo w Afryce"`, `subject_period_start_year: 1945`,

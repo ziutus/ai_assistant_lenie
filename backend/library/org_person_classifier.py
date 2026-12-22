@@ -90,7 +90,8 @@ def _candidate_payloads(session, text: str, groups: dict) -> list[dict]:
         if (entity_type != "orgName" or not 1 <= len(words) <= 3
                 or not all(word[0].isupper() for word in words)
                 or entity_text.isupper() or any(char.isdigit() for char in entity_text)
-                or group.get("pseudonym") or group.get("manual") or group.get("source") == "manual"):
+                or group.get("pseudonym") or group.get("explicit_media")
+                or group.get("manual") or group.get("source") == "manual"):
             continue
         terms = list(dict.fromkeys([entity_text, *identity_variants(group)]))
         try:

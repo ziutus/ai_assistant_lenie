@@ -1,17 +1,23 @@
 """State institutions whose name is shared by many countries ("MSZ", "Ministerstwo Obrony", "rząd").
 
 One organization per (institution, country): "Ministerstwo Obrony (Rosja)". The country is decided
-per mention, deterministically (no LLM), in this order:
+per mention, in this order:
 
 1. the country named after the institution ("Ministerstwo Obrony Rosji", "MSZ USA"),
 2. the country adjective next to it ("rosyjskie MSZ", "brytyjski wywiad"),
 3. only for institutions that are names (ministries, departments, named courts): the latest mention of
    the same institution with a country, earlier in the same chapter.
+4. for still unresolved institutions in public documents, contextual LLM confirmation
+   among countries mentioned in that chapter, with an explicit uncertain outcome. At most
+   40 unqualified common-noun mentions per chapter are candidates for this step.
 
 A name without any of these stays "… (kraj nieustalony)", without a registry link. A common noun
-("rząd", "policja") without a country is ignored. Mentions are stored as quoted ``scoped_mentions``,
-never as row variants or global aliases: the same "MSZ" belongs to different countries in one text.
+("rząd", "policja") still without a country after resolution is ignored. Mentions are stored
+as quoted ``scoped_mentions``, never as row variants or global aliases: the same "MSZ" belongs
+to different countries in one text.
 A mention with another qualifier ("Ministerstwo Obrony Talibów", "europejski parlament") is left to NER.
+An explicit "holenderski wywiad wojskowy MIVD" is one mention of MIVD and is left out of
+the generic country-level "Wywiad" detector. The descriptive surface stays document-local.
 """
 
 import re
@@ -27,6 +33,29 @@ from library.transcript_chapter_boundaries import parse_sections
 UNKNOWN_COUNTRY = "kraj nieustalony"
 # A bare name inherits the country only from a mention this close (a headingless transcript is one "chapter").
 CONTEXT_DISTANCE = 3000
+MAX_COMMON_NOUN_CANDIDATES = 40
+_MIVD_DESCRIPTION = r"(?i:holenderski(?:ego|emu|m)?\s+wywiad(?:u|owi|em)?\s+wojskow(?:y|ego|emu|ym))"
+_MIVD_FULL = re.compile(rf"(?<![\w-]){_MIVD_DESCRIPTION}\s+(?:MIVD|\(MIVD\))(?![\w-])")
+_MIVD_MENTION = re.compile(rf"{_MIVD_FULL.pattern}|(?<![\w-])MIVD(?![\w-])")
+
+
+def fold_mivd_mentions(groups, text):
+    """Use the explicit description plus acronym as one mention of MIVD."""
+    if not _MIVD_FULL.search(text):
+        return
+    names = {"mivd"}
+    mentions = [match.group() for match in _MIVD_MENTION.finditer(text)]
+    descriptions = list(dict.fromkeys(form for form in mentions if form != "MIVD"))
+    names.update(form.casefold() for form in descriptions)
+    for key, group in list(groups.items()):
+        forms = identity_variants(group) or [key[1]]
+        if key[0] in {"orgName", "geogName", "placeName"} and all(
+            form.casefold() in names for form in forms
+        ):
+            del groups[key]
+    groups["orgName", "MIVD"] = {
+        "count": len(mentions), "variants": ["MIVD", *descriptions], "descriptor_variants": descriptions,
+    }
 
 
 @dataclass(frozen=True)
@@ -94,7 +123,17 @@ def _institutions():
                     _p(r"(?:sąd|sądu|sądowi|sądem|sądzie)\s+najwyższ(?:y|ego|emu|ym)")),
         Institution("constitutional_court", "Trybunał Konstytucyjny",
                     _p(r"trybuna(?:ł|łu|łowi|łem|le)\s+konstytucyjn(?:y|ego|emu|ym)")),
+        # Leave title-cased names with a place qualifier ("Dwór Królewski w Warszawie") to NER.
+        Institution("royal_court", "Dwór królewski",
+                    _p(r"(?:dwór|dwor(?:u|owi|em|ze))\s+"
+                       r"(?!(?-i:K)\w+\s+(?:w|we)\s+(?-i:[A-ZĄĆĘŁŃÓŚŹŻ]))królewsk(?:i|iego|iemu|im)")),
+        Institution("royal_family", "Rodzina królewska",
+                    _p(r"rodzin(?:a|y|ie|ę|ą)\s+królewsk(?:a|iej|ą|ie|ich|im|imi)"
+                       r"(?!\s+(?:w|we)\s+(?-i:[A-ZĄĆĘŁŃÓŚŹŻ]))"),
+                    named=False, organization_type="other"),
         Institution("government", "Rząd", _p(r"rząd(?:u|owi|em|zie)?"), named=False),
+        # "senat" is also a university or a Roman body: only with a country ("Senat Filipin", "filipiński senat").
+        Institution("senate", "Senat", _p(r"senat(?:u|owi|em)?|senacie"), named=False),
         Institution("parliament", "Parlament", _p(r"parlament(?:u|owi|em)?|parlamencie"), named=False),
         Institution("prosecutor", "Prokuratura", _p(r"prokuratur(?:a|y|ze|ę|ą)(?:\s+generaln(?:a|ej|ą))?"), named=False),
         Institution("police", "Policja", _p(r"policj(?:a|i|ę|ą)"), named=False),
@@ -242,19 +281,22 @@ def find_mentions(text):
                     country, stop = _trailing_adjective(text, end)
                 else:
                     stop = end
+            if institution.key == "intelligence_agency" and _MIVD_FULL.match(text, begin):
+                continue
             found.append({"institution": institution, "start": begin, "end": stop, "head": (start, end),
                           "country": country, "blocked": blocked})
     return sorted(found, key=lambda item: item["head"])
 
 
-def parse_name(name):
+def parse_name(name, *, allow_bare_for=None):
     """(Institution, country or None) when the WHOLE string is one institution mention, else None."""
     text = " ".join((name or "").split())
     for mention in find_mentions(text):
         start, end = mention["start"], mention["end"]
         if start == 0 and end == len(text) and not mention["blocked"]:
-            if mention["country"] or mention["institution"].named:
-                return mention["institution"], mention["country"]
+            institution = mention["institution"]
+            if mention["country"] or institution.named or institution.key == allow_bare_for:
+                return institution, mention["country"]
     return None
 
 
@@ -266,12 +308,14 @@ def country_slug(country):
     return next((entry.slug for entry in detect_countries(country) if entry.name_pl == country), None)
 
 
-def detect_institutions(text):
+def detect_institutions(text, *, resolve_unknown=None):
     """{entity name: {institution, country, mentions: [{form, quote}], explicit_forms}} for the whole text."""
     entities = {}
     for section in parse_sections(text):
         body = section.body
         latest = {}
+        resolved = []
+        common_noun_candidates = 0
         for mention in find_mentions(body):
             institution, country = mention["institution"], mention["country"]
             position = mention["head"][0]
@@ -282,35 +326,56 @@ def detect_institutions(text):
             if explicit:
                 latest[institution.key] = (country, position)
             elif not institution.named:
-                continue
+                if resolve_unknown is None or common_noun_candidates >= MAX_COMMON_NOUN_CANDIDATES:
+                    continue
+                common_noun_candidates += 1
             else:
                 previous = latest.get(institution.key)
                 if previous and position - previous[1] <= CONTEXT_DISTANCE:
                     country = previous[0]
                     latest[institution.key] = (country, position)
+            resolved.append({**mention, "country": country, "explicit": explicit})
+        if resolve_unknown is not None:
+            unknown = [mention for mention in resolved if mention["country"] is None]
+            if unknown:
+                countries = resolve_unknown(section, unknown)
+                for mention, country in zip(unknown, countries, strict=True):
+                    mention["country"] = country
+        for mention in resolved:
+            institution, country = mention["institution"], mention["country"]
+            if country is None and not institution.named:
+                continue
             start, end = mention["start"], mention["end"]
             name = entity_name(institution.canonical, country)
             entry = entities.setdefault(name, {"institution": institution, "country": country,
                                                "mentions": [], "explicit_forms": []})
             form = " ".join(body[start:end].split())
             entry["mentions"].append({"form": form, "quote": _snippet(body, start, end, 30)})
-            if explicit and form not in entry["explicit_forms"]:
+            if mention["explicit"] and form not in entry["explicit_forms"]:
                 entry["explicit_forms"].append(form)
     return entities
 
 
-def extract_institutions(groups, text):
+def extract_institutions(groups, text, *, document_id=None, document_type=None, is_private=True):
     """Detect institutions in ``text`` and remove the NER orgName groups they replace.
 
     A group is replaced only when every one of its spellings is such a mention; anything longer or
     differently qualified ("Główny Zarząd Wywiadu Ministerstwa Obrony Ukrainy") stays with NER.
     """
-    entities = detect_institutions(text)
+    from functools import partial
+
+    from library.country_institution_context import classify_institution_countries
+    from library.org_ambiguous_words import PUBLIC_DOCUMENT_TYPES
+
+    resolve_unknown = None
+    if is_private is False and getattr(document_type, "name", document_type) in PUBLIC_DOCUMENT_TYPES:
+        resolve_unknown = partial(classify_institution_countries, document_id=document_id)
+    entities = detect_institutions(text, resolve_unknown=resolve_unknown)
     detected = {entry["institution"].key for entry in entities.values()}
     for key, group in list(groups.items()):
         if key[0] != "orgName" or group.get("manual"):
             continue
-        parsed = [parse_name(form) for form in (identity_variants(group) or [key[1]])]
+        parsed = [parse_name(form, allow_bare_for="royal_family") for form in (identity_variants(group) or [key[1]])]
         if all(item and item[0].key in detected for item in parsed):
             del groups[key]
     return entities

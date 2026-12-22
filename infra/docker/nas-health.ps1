@@ -8,6 +8,8 @@
 #   .\nas-health.ps1 -NoSsh         # tylko sondy sieciowe
 #   .\nas-health.ps1 -Logs          # + ostatnie linie logu backendu
 #   .\nas-health.ps1 -Json          # + zwiezle podsumowanie JSON
+#   .\nas-health.ps1 -Watch 900     # powtarzaj co 900 s
+#   .\nas-health.ps1 -Watch 900 -LogFile nas-health.log
 #
 # LENIE_API_KEY z otoczenia (jesli ustawiony) jest przekazywany dalej.
 # ============================================================================
@@ -15,7 +17,9 @@
 param(
     [switch]$NoSsh,
     [switch]$Logs,
-    [switch]$Json
+    [switch]$Json,
+    [int]$Watch,
+    [string]$LogFile
 )
 
 . "$PSScriptRoot\nas-common.ps1"
@@ -24,5 +28,8 @@ $fwd = @()
 if ($NoSsh) { $fwd += "--no-ssh" }
 if ($Logs)  { $fwd += "--logs" }
 if ($Json)  { $fwd += "--json" }
+if ($Watch) { $fwd += "--watch=$Watch" }
+if ($LogFile) { $fwd += "--log-file=$($LogFile -replace '\\','/')" }
 
-exit (Invoke-NasBashScript -Script "nas-health.sh" -Arguments $fwd)
+Invoke-NasBashScript -Script "nas-health.sh" -Arguments $fwd
+exit $LASTEXITCODE

@@ -21,7 +21,7 @@ vi.mock("../components/EntitiesPanel/entitiesPanel", async () => {
       return <div data-testid="panel" data-hide-countries={hideCountriesRow ? "yes" : "no"}
         data-external-disabled={externalDisabled ? "yes" : "no"}>
         <div role="group" aria-label="Akcje dla całego dokumentu">
-          {actionGroups?.detection}{actionGroups?.analysis}{actionGroups?.text}
+          {actionGroups?.first}{actionGroups?.text}{actionGroups?.analysis}{actionGroups?.detection}{actionGroups?.last}
         </div>
         {actionGroups?.status}
         {headerExtra}
@@ -88,6 +88,8 @@ function mockApi(overrides: Record<string, unknown> = {}) {
     if (url.endsWith("/chapter_entities")) return { data: { ...entities, sections: entities.sections.map(section =>
       position === undefined || section.position === position ? section : { ...section, entities: emptyGroups }) } };
     if (url.endsWith("/website_get")) return { data: { title: "Film testowy", document_type: "youtube" } };
+    if (url.endsWith("/pr_analysis")) return { data: { latest_analysis: null, signals: [] } };
+    if (url.endsWith("/pr_analysis/model")) return { data: { models: [], default_model: null, saved: false } };
     if (url.endsWith("/ner_channel_glossary/applications")) return { data: { author: null, entries: [], applications: [] } };
     if (url.endsWith("/offices")) return { data: { items: [] } };
     throw new Error("unexpected " + url);
@@ -102,14 +104,15 @@ async function open() {
 beforeEach(() => { vi.resetAllMocks(); mockApi(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it("links to the transcription errors page for youtube and movie, but not webpage documents; the panel is not embedded", async () => {
-  for (const document_type of ["youtube", "movie", "webpage"]) {
+it("has no shortcut links past the stage bar; only types without the bar link to chunks", async () => {
+  for (const document_type of ["youtube", "movie", "webpage", "text"]) {
     mockApi({ "/website_get": { title: "Film testowy", document_type } });
     await open();
     await screen.findByText("Film testowy");
     expect(screen.queryByText("Błędy transkrypcji (słownik + model)")).toBeNull();
-    const link = screen.queryByRole("link", { name: "Błędy transkrypcji →" });
-    expect(link?.getAttribute("href") ?? null).toBe(document_type !== "webpage" ? "/spellcheck/42" : null);
+    expect(screen.queryByRole("link", { name: "Błędy transkrypcji →" })).toBeNull();
+    const chunks = screen.queryByRole("link", { name: "Chunki →" });
+    expect(chunks?.getAttribute("href") ?? null).toBe(document_type === "text" ? "/chunks/42" : null);
     expect(vi.mocked(axios.get).mock.calls.some(([url]) => url.endsWith("/transcript_spellcheck/model"))).toBe(false);
     cleanup();
   }
@@ -118,11 +121,11 @@ it("links to the transcription errors page for youtube and movie, but not webpag
 it("offers tone, period and highlighted passages in the right column of each content chapter", async () => {
   const toneRow = {
     chapter_position: 1, emotion: "gniewny", secondary_emotions: null, sentiment: "negatywne",
-    intensity: "wysoka", registers: null, evidence: null,
+    intensity: "wysoka", registers: null, evidence: null, prompt_version: "tone_classification-v2",
   };
   const span = {
     id: 1, chapter_position: 1, role: "outlier", label: "złośliwy", quote: "Docinek w tekście rozdziału.",
-    note: null, importance: null, status: "proposed", model: "m",
+    note: null, importance: null, status: "proposed", model: "m", prompt_version: "tone_span_detection-v4",
   };
   vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
     url.endsWith("/tones") ? { status: "success", enrichment_run_at: "2026-11-01T10:00:00", tones: [toneRow] }
@@ -134,14 +137,29 @@ it("offers tone, period and highlighted passages in the right column of each con
   const group = within(screen.getByRole("region", { name: "#1 Wstęp" })).getByLabelText("Ton i okres rozdziału 1");
 
   expect(await within(group).findByText("gniewny")).toBeTruthy();
+  expect(within(group).getByText("Prompt tone_classification-v2")).toBeTruthy();
   expect(within(group).getByRole("button", { name: "🎭 Oceń ton rozdziału" })).toBeTruthy();
   expect(within(group).getByRole("button", { name: "⏳ Oceń okres rozdziału" })).toBeTruthy();
   expect(await within(group).findByText("🔦 Wyróżnione fragmenty (1)")).toBeTruthy();
   expect(within(group).getByText(/Docinek w tekście rozdziału/)).toBeTruthy();
+  expect(within(group).getByText("Prompt tone_span_detection-v4")).toBeTruthy();
   // /ner does not highlight the passages in the sentences, so it offers no highlighting switch
   expect(within(group).queryByLabelText(/Podświetlaj w tekście/)).toBeNull();
   // a skipped (advertisement) chapter has no right-hand column
   expect(screen.queryByLabelText("Ton i okres rozdziału 2")).toBeNull();
+});
+
+it("shows a saved biography excerpt when hovering a person mention", async () => {
+  const firstChapter = entities.sections[0];
+  mockApi({ "/document/42/chapter_entities": { ...entities, sections: [
+    { ...firstChapter, entities: { ...firstChapter.entities, persName: firstChapter.entities.persName.map(person => ({
+      ...person, person_description: null, person_long_description_excerpt: "Opis zapisany w rejestrze.",
+    })) } },
+    ...entities.sections.slice(1),
+  ] } });
+  await open();
+  const mention = await screen.findByText("Tusk", { selector: "mark" });
+  expect(mention.getAttribute("title")).toBe("Donald Tusk (Osoby) — Opis zapisany w rejestrze.");
 });
 
 it("shows chapters with highlighted mentions, entity chips and skipped chapters", async () => {
@@ -178,11 +196,10 @@ it("shows a loading note instead of zero entities until the entity request answe
   expect(await within(chapter).findByText("2 zdań · 2 encji")).toBeTruthy();
 });
 
-it("links to the editor, chunks and reader and names the document", async () => {
+it("links to the editor and reader and names the document", async () => {
   await open();
   await screen.findByText("Film testowy");
   expect(screen.getByRole("link", { name: "← Edytor" }).getAttribute("href")).toBe("/youtube/42");
-  expect(screen.getByRole("link", { name: "Chunki →" }).getAttribute("href")).toBe("/chunks/42");
   expect(screen.getByRole("link", { name: "Czytnik" }).getAttribute("href")).toBe("/read/42");
 });
 
@@ -366,8 +383,18 @@ it("starts a new paragraph where the server marks a paragraph start", async () =
 it("keeps working when the entity request fails", async () => {
   mockApi({ "/document/42/chapter_entities": new Error("boom") });
   await open();
-  expect(await screen.findByText("Nie udało się pobrać encji rozdziałów.")).toBeTruthy();
-  expect(screen.getByRole("region", { name: "#1 Wstęp" })).toBeTruthy();
+  const chapter = await screen.findByRole("region", { name: "#1 Wstęp" });
+  expect(await within(chapter).findByText("Nie udało się pobrać encji rozdziałów.")).toBeTruthy();
+  expect(within(chapter).queryByText("Brak encji w tym rozdziale.")).toBeNull();
+  expect(within(chapter).queryByText(/\d+ encji/)).toBeNull();
+});
+
+it("reports failed requests where the chapters would be, not above the page", async () => {
+  mockApi({ "/document/42/chapter_sections": new Error("boom"), "/document/42/chapter_entities": new Error("boom") });
+  render(<MemoryRouter initialEntries={["/ner/42"]}><Routes><Route path="/ner/:id" element={<NerChapters />} /></Routes></MemoryRouter>);
+  const main = within(await screen.findByRole("main"));
+  expect(await main.findByText("Nie udało się pobrać rozdziałów dokumentu.")).toBeTruthy();
+  expect(await main.findByText("Nie udało się pobrać encji rozdziałów.")).toBeTruthy();
 });
 
 it("marks a chapter as noise and deletes only the entities found nowhere else", async () => {
@@ -688,6 +715,44 @@ it("copies the selected fragment from the context menu", async () => {
   fireEvent.click(screen.getByRole("menuitem", { name: "📋 Kopiuj" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("Nic więcej"));
   await waitFor(() => expect(screen.queryByRole("menu", { name: "Dodaj encję z zaznaczenia" })).toBeNull());
+});
+
+it("copies debug data for selected text and keeps it available after closing the menu", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const previousUrl = window.location.href;
+  window.history.replaceState(null, "", "/ner/42");
+  try {
+    await open();
+    vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "  Nic   więcej " } as Selection);
+    fireEvent.contextMenu(sentenceBlock());
+    const menu = screen.getByRole("menu", { name: "Dodaj encję z zaznaczenia" });
+    const debug = within(menu).getByRole("menuitem", { name: "Dane do debug" });
+    expect(within(menu).getAllByRole("menuitem").slice(-1)[0]).toBe(debug);
+    fireEvent.click(debug);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    const dialog = within(screen.getByRole("dialog", { name: "Dane do debug" }));
+    const text = [
+      `Strona: ${window.location.href}`,
+      "Dokument: 42",
+      "Rozdział: 1 „Wstęp”",
+      "Element: Zaznaczony tekst",
+      "Nazwa elementu: Nic więcej",
+    ].join("\n");
+    const preview = dialog.getByRole("textbox") as HTMLTextAreaElement;
+    expect(preview.value).toBe(text);
+    expect(preview.readOnly).toBe(true);
+    expect(await dialog.findByText("Skopiowano do schowka.")).toBeTruthy();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(text);
+    fireEvent.click(dialog.getByRole("button", { name: "Kopiuj" }));
+    await waitFor(() => expect(dialog.getByRole("status").textContent).toBe("Skopiowano do schowka."));
+    expect(writeText.mock.calls).toEqual([[text], [text]]);
+    fireEvent.click(dialog.getByRole("button", { name: "Zamknij" }));
+    expect(screen.queryByRole("dialog", { name: "Dane do debug" })).toBeNull();
+  } finally {
+    window.history.replaceState(null, "", previousUrl);
+  }
 });
 
 it("searches the selected fragment in Google from the context menu", async () => {
@@ -1043,6 +1108,159 @@ it("does nothing when the whole-document analysis is not confirmed", async () =>
   expect(axios.post).not.toHaveBeenCalled();
 });
 
+it("asks for the model only after the PR button is clicked and posts on the explicit run button", async () => {
+  const model = "openrouter/anthropic/claude-sonnet-5.5";
+  mockApi({ "/pr_analysis/model": {
+    default_model: model, models: [{ id: model, label: "Claude Sonnet 5.5", currency: "USD",
+      input_price_per_million: "3", output_price_per_million: "15" }],
+  } });
+  vi.mocked(axios.post).mockResolvedValue({ data: {
+    latest_analysis: { id: 2, model, created_at: "2026-12-22T11:00:00Z", reference_date: "2026-12-21",
+      reference_date_source: "published_on", truncated: true,
+      cost: { amount: "0.0125", currency: "USD", status: "estimated", prompt_tokens: 2000, completion_tokens: 900 } },
+    signals: [],
+  } });
+  await open();
+  const header = within(screen.getByRole("group", { name: "Akcje dla całego dokumentu" }));
+  const button = header.getByRole("button", { name: "💰 Analiza działań PR" });
+  expect(button.getAttribute("title"))
+    .toBe("Drogi model do zadań specjalnych. Nie jest uruchamiany przez „Uruchom wszystkie analizy”.");
+  expect(screen.queryByRole("button", { name: "Uruchom płatną analizę" })).toBeNull();
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  const run = screen.getByRole("button", { name: "Uruchom płatną analizę" });
+  await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.getByText(/\$3 \/ \$15 za 1 mln tok\./)).toBeTruthy();
+  expect(axios.post).not.toHaveBeenCalled();
+  fireEvent.click(run);
+  expect(axios.post).toHaveBeenCalledWith("/document/42/pr_analysis", { model }, { headers: { "x-api-key": "test-key" } });
+  const result = within(await screen.findByRole("region", { name: "Wyniki analizy działań PR" }));
+  expect(result.getByText(/nic nie znaleziono/)).toBeTruthy();
+  expect(result.getByText("Tekst skrócono do 30 000 znaków.")).toBeTruthy();
+  // A fresh run opens the section; it can be folded away like the other panels of the column.
+  const section = result.getByText("Analiza działań PR (0)").closest("details")!;
+  expect(section.open).toBe(true);
+  expect(result.getByText(/Koszt: 0\.0125 USD \(szacunek\) · tokeny: 2000/)).toBeTruthy();
+});
+
+it("shows all PR signal kinds, keeps rejected signals behind a toggle, and records a decision", async () => {
+  const technique = { id: 2, analysis_id: 8, kind: "technique", code: "reframing", quote: "Cytat techniki",
+    details: { who: "Rzecznik", explanation: "Zmienia temat." }, status: "proposed" };
+  mockApi({ "/document/42/pr_analysis": {
+    latest_analysis: { id: 8, model: "Sonnet", created_at: "2026-12-22T11:00:00Z",
+      reference_date: "2026-12-21", reference_date_source: "ingested_at", prompt_version: "pr_analysis-v3" },
+    signals: [
+      { id: 1, analysis_id: 8, kind: "version_conflict", status: "confirmed",
+        details: { act: "Zmiana decyzji", versions: [
+          { actor: "Osoba A", quote: "Cytat pierwszej wersji" },
+          { actor: "Osoba B", quote: "Cytat drugiej wersji" },
+        ] } },
+      technique,
+      { id: 3, analysis_id: 8, kind: "absent_actor", status: "proposed", quote: "Cytat o królu",
+        details: { person: "Jan III", qid: "Q53453", died: "1696-06-17", reference_date: "2026-12-21" } },
+      { ...technique, id: 4, status: "rejected", quote: "Odrzucony cytat" },
+    ],
+  } });
+  vi.mocked(axios.patch).mockResolvedValue({ data: { signal: { ...technique, status: "rejected" } } });
+  await open();
+  const result = within(await screen.findByRole("region", { name: "Wyniki analizy działań PR" }));
+  expect(result.getByText(/Sonnet · Prompt: pr_analysis-v3/)).toBeTruthy();
+  expect(result.getByText("Cytat pierwszej wersji")).toBeTruthy();
+  expect(result.getByText("Cytat drugiej wersji")).toBeTruthy();
+  expect(result.getByText("Zmiana ramy")).toBeTruthy();
+  expect(result.getByText(/Data śmierci: 1696-06-17 · Data odniesienia: 2026-12-21/)).toBeTruthy();
+  expect(result.getByRole("link", { name: "Sprawdź dopasowanie w Wikidanych (Q53453)" }).getAttribute("href"))
+    .toBe("https://www.wikidata.org/wiki/Q53453");
+  expect(result.queryByText("Odrzucony cytat")).toBeNull();
+  const item = result.getByText("Cytat techniki").closest("li")!;
+  fireEvent.click(within(item).getByRole("button", { name: "Odrzuć" }));
+  expect(axios.patch).toHaveBeenCalledWith(
+    "/pr_signals/2", { status: "rejected" }, { headers: { "x-api-key": "test-key" } },
+  );
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Pokaż odrzucone (2)" }));
+  expect(result.getByText("Odrzucony cytat")).toBeTruthy();
+});
+
+it("runs all analyses with one request per content chapter and excludes PR analysis", async () => {
+  vi.stubGlobal("confirm", vi.fn(() => true));
+  vi.mocked(axios.post).mockResolvedValue({
+    data: { llm_calls: 1, events_found: 2, geopolitics_proposed: 1, incomplete: [], warnings: [] },
+  });
+  await open();
+  expect(screen.getByRole("button", { name: "💰 Analiza działań PR" })).toBeTruthy();
+  fireEvent.click(within(screen.getByRole("group", { name: "Akcje dla całego dokumentu" }))
+    .getByRole("button", { name: "Uruchom wszystkie analizy" }));
+  await screen.findByText(/zapytania do modelu: 2/);
+  // Periods come before NER; countries and NER belong to the whole document and run once.
+  expect(vi.mocked(axios.post).mock.calls.map(([url]) => url)).toEqual([
+    "/document/42/chapter/1/detect_time_period",
+    "/document/42/chapter/3/detect_time_period",
+    "/document/42/countries/detect",
+    "/website_entities",
+    "/document/42/chapter/1/analyse_all",
+    "/document/42/chapter/3/analyse_all",
+  ]);
+  expect(vi.mocked(axios.post).mock.calls[2][1]).toEqual({ trigger: "combined_analysis" });
+  expect(vi.mocked(axios.post).mock.calls[3][1]).toEqual({ id: "42" });
+});
+
+it("goes on with the chapter analyses when country detection and NER fail", async () => {
+  vi.stubGlobal("confirm", vi.fn(() => true));
+  vi.mocked(axios.post).mockImplementation(async (url: string) => {
+    if (url.endsWith("/countries/detect") || url.endsWith("/website_entities")) throw new Error("boom");
+    return { data: { llm_calls: 1, events_found: 0, geopolitics_proposed: 0, incomplete: [], warnings: [] } };
+  });
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Uruchom wszystkie analizy" }));
+  expect(await screen.findByText(/gotowe rozdziały 2 z 2.*Państwa nie zostały wykryte.*NER nie został wykonany/)).toBeTruthy();
+  expect(vi.mocked(axios.post).mock.calls.map(([url]) => url)).toEqual([
+    "/document/42/chapter/1/detect_time_period",
+    "/document/42/chapter/3/detect_time_period",
+    "/document/42/countries/detect",
+    "/website_entities",
+    "/document/42/chapter/1/analyse_all",
+    "/document/42/chapter/3/analyse_all",
+  ]);
+});
+
+it("does not count an incomplete combined response as a finished chapter", async () => {
+  vi.stubGlobal("confirm", vi.fn(() => true));
+  vi.mocked(axios.post).mockResolvedValue({
+    data: { llm_calls: 1, events_found: 0, geopolitics_proposed: 0, incomplete: ["events"], warnings: [] },
+  });
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Uruchom wszystkie analizy" }));
+  expect(await screen.findByText(/gotowe rozdziały 0 z 2.*do ponowienia: wydarzenia/)).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Dalej: Chunki i embeddingi/ })).toBeNull();
+});
+
+it("lists the problems of a run and retries only those chapters", async () => {
+  vi.stubGlobal("confirm", vi.fn(() => true));
+  const finished = { llm_calls: 1, events_found: 1, geopolitics_proposed: 0, incomplete: [], issues: [], warnings: [] };
+  vi.mocked(axios.post)
+    .mockResolvedValueOnce({ data: {} })
+    .mockResolvedValueOnce({ data: {} })
+    .mockResolvedValueOnce({ data: { added: ["polska"] } })
+    .mockResolvedValueOnce({ data: {} })
+    .mockResolvedValueOnce({ data: finished })
+    .mockResolvedValueOnce({ data: { ...finished, events_found: 0, incomplete: ["events"], issues: [{
+      section: "events", reason: "wszystkie zaproponowane wydarzenia odrzucone przez walidację", fragment: 1,
+      usage_log_id: 77, rejected_count: 1, rejected: [{ why: "nierozpoznana data", date_text: "we wtorek", quote: "q" }],
+    }] } })
+    .mockResolvedValue({ data: finished });
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Uruchom wszystkie analizy" }));
+  const panel = await screen.findByRole("region", { name: "Problemy analizy" });
+  expect(panel.textContent).toContain("Rozdział 3: do ponowienia: wydarzenia");
+  expect(panel.textContent).toContain("/llm_usage/77/payload");
+  expect(panel.textContent).toContain("Ponowienie zwykle da ten sam wynik");
+  vi.mocked(axios.post).mockClear();
+  fireEvent.click(within(panel).getByRole("button", { name: "Ponów problematyczne (1)" }));
+  await screen.findByText(/gotowe rozdziały 1 z 1/);
+  expect(vi.mocked(axios.post).mock.calls.map(([url]) => url)).toEqual(["/document/42/chapter/3/analyse_all"]);
+  expect(screen.queryByRole("region", { name: "Problemy analizy" })).toBeNull();
+});
+
 it("detects offices of one chapter from the chapter button bar", async () => {
   vi.mocked(axios.post).mockResolvedValue({ data: { status: "success", items: [], warnings: [] } });
   await open();
@@ -1051,4 +1269,59 @@ it("detects offices of one chapter from the chapter button bar", async () => {
   fireEvent.click(bar.getByRole("button", { name: /Wykryj stanowiska/ }));
   await screen.findByText(/Wykrywanie stanowisk: gotowe rozdziały 1 z 1/);
   expect(axios.post).toHaveBeenCalledWith("/document/42/chapter/1/offices/detect", {}, expect.anything());
+});
+
+it("renames a chapter in place with a clear button and reloads the sections", async () => {
+  mockApi();
+  vi.mocked(axios.post).mockResolvedValue({ data: { chapter_list_updated: true } });
+  await open();
+  const sectionCalls = () => vi.mocked(axios.get).mock.calls.filter(([url]) => String(url).endsWith("/chapter_sections")).length;
+  const before = sectionCalls();
+  fireEvent.click(screen.getByRole("button", { name: "Zmień tytuł rozdziału 2" }));
+  const input = screen.getByRole("textbox", { name: "Tytuł rozdziału 2" });
+  expect((input as HTMLInputElement).value).toBe("Sponsor");
+  fireEvent.click(screen.getByRole("button", { name: "Wyczyść" }));
+  expect((input as HTMLInputElement).value).toBe("");
+  expect((screen.getByRole("button", { name: "Zapisz" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(input, { target: { value: "Reklama banku" } });
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+  await waitFor(() => expect(axios.post).toHaveBeenCalledWith(expect.stringMatching(/\/document\/42\/rename_chapter$/),
+    { position: 2, title: "Reklama banku" }, expect.anything()));
+  await waitFor(() => expect(sectionCalls()).toBe(before + 1));
+  expect(screen.queryByRole("textbox", { name: "Tytuł rozdziału 2" })).toBeNull();
+});
+
+it("shows the text of a skipped chapter only on request", async () => {
+  mockApi();
+  await open();
+  expect(screen.queryByText("Kup teraz.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Pokaż treść rozdziału 2" }));
+  expect(screen.getByText("Kup teraz.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Ukryj treść rozdziału 2" }));
+  expect(screen.queryByText("Kup teraz.")).toBeNull();
+});
+
+it("highlights the wording about an unnamed informant and lets it be switched off", async () => {
+  const anonymous = [{ ...sections[0], sentences: [{ index: 1, text: "Dwoje z tych anonimowych urzędników to potwierdza." }] }];
+  mockApi({ "http://unused": {} });
+  const base = vi.mocked(axios.get).getMockImplementation()!;
+  vi.mocked(axios.get).mockImplementation(async (url: string, config) =>
+    url.endsWith("/chapter_sections") ? { data: { sections: anonymous } } : base(url, config));
+  await open();
+
+  const mark = await screen.findByText("anonimowych urzędników", { selector: "mark" });
+  expect(mark.getAttribute("title")).toContain("Anonimowe źródło");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Anonimowe źródła" }));
+  expect(screen.queryByText("anonimowych urzędników", { selector: "mark" })).toBeNull();
+});
+
+it("backs and scrolls to the sentence a registry link quotes (?quote=), and only that one", async () => {
+  mockApi();
+  Element.prototype.scrollIntoView = vi.fn();
+  const first = (sections[0].sentences as { text: string }[])[1].text;
+  render(<MemoryRouter initialEntries={[`/ner/42?quote=${encodeURIComponent(first)}`]}><Routes><Route path="/ner/:id" element={<NerChapters />} /></Routes></MemoryRouter>);
+  await screen.findByRole("region", { name: "#1 Wstęp" });
+  await waitFor(() => expect(document.querySelectorAll("[data-source-quote]").length).toBe(1));
+  expect(document.querySelector("[data-source-quote]")?.textContent).toContain(first.slice(0, 10));
+  await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
 });

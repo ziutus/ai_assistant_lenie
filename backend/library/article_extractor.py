@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import os
+from library.default_models import BIELIK_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -398,7 +399,7 @@ def _truncate_for_llm(text: str, max_chars: int = 15000) -> str:
     return text[:max_chars] + "\n\n[...tekst przycięty...]"
 
 
-CLOUDFERRO_FALLBACK_MODEL = "Bielik-11B-v3.0-Instruct"
+CLOUDFERRO_FALLBACK_MODEL = BIELIK_MODEL
 
 
 def _parse_llm_json_response(response_text: str) -> dict | None:
@@ -428,7 +429,7 @@ def _parse_llm_json_response(response_text: str) -> dict | None:
 
 
 def extract_article_markers_with_llm(markdown_text: str, url: str = "",
-                                     model: str = "speakleash/Bielik-11B-v3.0-Instruct",
+                                     model: str = f"speakleash/{BIELIK_MODEL}",
                                      operation: str = "article_extraction") -> dict | None:
     """Wyślij markdown do ARK Labs (Bielik) i pobierz markery granic artykułu.
 
@@ -717,7 +718,7 @@ def _escape_for_regex(line: str) -> str:
 
 def process_article_with_llm_fallback(markdown_text: str, document_id: int,
                                        cache_dir: str, url: str,
-                                       model: str = "speakleash/Bielik-11B-v3.0-Instruct",
+                                       model: str = f"speakleash/{BIELIK_MODEL}",
                                        arklabs_first: bool = False,
                                        operation: str = "article_extraction") -> str | None:
     """Główna funkcja fallback: ekstrakcja artykułu przez LLM + generowanie regex draft.

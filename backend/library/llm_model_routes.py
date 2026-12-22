@@ -1,6 +1,6 @@
 """REST for the database-backed model allowlist (ADR-032); writes need a service key.
 
-A retired model disappears from every picker (``PATCH {"status": "retired"}``), a new one is offered
+A retired or suspended model (temporary, needs ``suspended_reason``) disappears from every picker (``PATCH {"status": "retired"}``), a new one is offered
 after ``POST``; both take effect within the store's cache TTL, without a deploy.
 """
 
@@ -12,13 +12,13 @@ from sqlalchemy.exc import IntegrityError
 
 from library import llm_model_store
 from library.db.engine import get_scoped_session
-from library.db.models import LlmModel, LlmPricing
+from library.db.models import LlmCatalogModel, LlmModel, LlmPricing
 from library.llm_model_store import check_model, invalidate_cache
 
 bp = Blueprint("llm_models", __name__)
 
 _PATCHABLE = ("label", "external", "verified", "status", "retires_on", "note", "context_length",
-              "max_output_tokens")
+              "max_output_tokens", "suspended_reason", "special_tasks")
 
 
 def _require_service() -> None:
@@ -77,6 +77,7 @@ def add_model():
         external=data.get("external"), verified=data.get("verified", False),
         status=data.get("status", "active"), retires_on=data.get("retires_on"), note=data.get("note"),
         context_length=data.get("context_length"), max_output_tokens=data.get("max_output_tokens"),
+        suspended_reason=data.get("suspended_reason"), special_tasks=data.get("special_tasks", False),
     )
     if problem:
         return _error(problem, 400)
@@ -84,6 +85,11 @@ def add_model():
     if session.scalars(select(LlmModel.id).where(LlmModel.model_id == values["model_id"])).first() is not None:
         return _error("Model o tym identyfikatorze już istnieje", 409)
     model = LlmModel(**values)
+    model.added_on = datetime.date.today()
+    if values["status"] == "retired":
+        model.retired_on = datetime.date.today()
+    elif values["status"] == "suspended":
+        model.suspended_at = datetime.date.today()
     try:
         session.add(model)
         session.commit()
@@ -111,10 +117,19 @@ def patch_model(model_pk: int):
             return _error(f"{key} jest niezmienny: usuń model i dodaj go ponownie", 400)
     merged = {key: getattr(model, key) for key in ("model_id", "provider", *_PATCHABLE)}
     merged.update({key: data[key] for key in _PATCHABLE if key in data})
+    merged["special_tasks"] = data.get("special_tasks", bool(model.special_tasks))
     values, problem = check_model(**merged)
     if problem:
         return _error(problem, 400)
     try:
+        if values["status"] != "retired":
+            model.retired_on = None
+        elif model.status != "retired":
+            model.retired_on = datetime.date.today()
+        if values["status"] != "suspended":
+            model.suspended_at = None
+        elif model.status != "suspended":
+            model.suspended_at = datetime.date.today()
         for key in _PATCHABLE:
             setattr(model, key, values[key])
         model.updated_at = datetime.datetime.now()
@@ -141,3 +156,36 @@ def delete_model(model_pk: int):
         raise
     invalidate_cache()
     return jsonify({"status": "success", "deleted_model_id": model_pk})
+
+
+@bp.get("/llm_models/alerts")
+def model_alerts():
+    from library.llm_catalog_monitor import alerts
+
+    return jsonify({"status": "success", "alerts": alerts(get_scoped_session())})
+
+
+@bp.post("/llm_models/catalog/check")
+def check_model_catalog():
+    """Open to household keys: it only refreshes the observed catalog (the button on /llm-models)."""
+    from library.llm_catalog_monitor import alerts, check_catalogs
+
+    session = get_scoped_session()
+    result = check_catalogs(session)
+    return jsonify({"status": "success", "result": result, "alerts": alerts(session)})
+
+
+@bp.post("/llm_models/alerts/<int:catalog_id>/ack")
+def acknowledge_model(catalog_id: int):
+    """Open to household keys: hides one "new model" notice."""
+    session = get_scoped_session()
+    model = session.get(LlmCatalogModel, catalog_id)
+    if model is None:
+        abort(404, "Nie znaleziono modelu w katalogu")
+    try:
+        model.acknowledged_at = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return jsonify({"status": "success"})
