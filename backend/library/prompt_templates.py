@@ -720,12 +720,12 @@ Return only JSON: {"starts": [{"id": 0, "sentence": "Exact sentence."}]}.
 _OUTLINE_BOUNDARIES_USER = """{{ payload }}"""
 
 DEFAULTS = {
-    (TASK_ARTICLE_CHUNK, TASK_ARTICLE_CHUNK): (None, _ARTICLE_CHUNK_USER),
-    (TASK_TOPIC_GROUPING, TASK_TOPIC_GROUPING): (None, _TOPIC_GROUPING_USER),
-    (TASK_DOCUMENT_SYNTHESIS, TASK_DOCUMENT_SYNTHESIS): (None, _DOCUMENT_SYNTHESIS_USER),
-    (TASK_PARAGRAPHIZATION, TASK_PARAGRAPHIZATION): (_PARAGRAPHIZATION_SYSTEM, _PARAGRAPHIZATION_USER),
-    (TASK_TRANSCRIPT_CHAPTERS, TASK_TRANSCRIPT_CHAPTERS): (_TRANSCRIPT_CHAPTERS_SYSTEM, _TRANSCRIPT_CHAPTERS_USER),
-    (TASK_OUTLINE_BOUNDARIES, TASK_OUTLINE_BOUNDARIES): (_OUTLINE_BOUNDARIES_SYSTEM, _OUTLINE_BOUNDARIES_USER),
+    (TASK_ARTICLE_CHUNK, TASK_ARTICLE_CHUNK): {"system": None, "user": _ARTICLE_CHUNK_USER},
+    (TASK_TOPIC_GROUPING, TASK_TOPIC_GROUPING): {"system": None, "user": _TOPIC_GROUPING_USER},
+    (TASK_DOCUMENT_SYNTHESIS, TASK_DOCUMENT_SYNTHESIS): {"system": None, "user": _DOCUMENT_SYNTHESIS_USER},
+    (TASK_PARAGRAPHIZATION, TASK_PARAGRAPHIZATION): {"system": _PARAGRAPHIZATION_SYSTEM, "user": _PARAGRAPHIZATION_USER},
+    (TASK_TRANSCRIPT_CHAPTERS, TASK_TRANSCRIPT_CHAPTERS): {"system": _TRANSCRIPT_CHAPTERS_SYSTEM, "user": _TRANSCRIPT_CHAPTERS_USER},
+    (TASK_OUTLINE_BOUNDARIES, TASK_OUTLINE_BOUNDARIES): {"system": _OUTLINE_BOUNDARIES_SYSTEM, "user": _OUTLINE_BOUNDARIES_USER},
     (TASK_CHUNK_COMBINED, TASK_CHUNK_COMBINED): {"system": _CHUNK_COMBINED_SYSTEM, "user": _CHUNK_COMBINED_USER},
     (TASK_CHUNK_REWRITE, TASK_CHUNK_REWRITE): {"system": None, "user": _CHUNK_REWRITE_USER},
     (TASK_CHUNK_SUMMARY, TASK_CHUNK_SUMMARY): {"system": None, "user": _CHUNK_SUMMARY_USER},
@@ -1042,7 +1042,7 @@ def label_for(variant: str, version: int | None) -> str:
 
 
 def is_prompt_label(variant: str, label: object) -> bool:
-    return isinstance(label, str) and re.fullmatch(rf"{re.escape(variant)}-(?:builtin|v[1-9][0-9]{0,9})", label) is not None
+    return isinstance(label, str) and re.fullmatch(rf"{re.escape(variant)}-(?:builtin|v[1-9][0-9]{{0,9}})", label) is not None
 
 
 def builtin(task: str, variant: str) -> ResolvedTemplate:

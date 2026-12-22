@@ -931,7 +931,7 @@ class DocumentAnalysisService:
                     "chunk_indices": [i + 1 for i in valid],
                     "summary": merged_summary.strip(),
                     "prompt_versions": {
-                        "type": grouping_inputs if "type" in group else [],
+                        "type": grouping_inputs,
                         "grouping": [grouping_version] if grouping_version else [],
                         "title": grouping_inputs if group.get("title") else [],
                         "chunk_positions": grouping_inputs,

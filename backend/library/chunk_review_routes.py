@@ -819,7 +819,9 @@ def apply_outline_chapters(doc_id: int):
         return jsonify({"status": "error", "message": str(exc)}), 400
     stale_runs = _chapter_boundary_run_count(session, doc_id)
     if not dry_run:
+        anchor_version = doc.outline_anchors.get("prompt_version")
         doc.text = marked
+        doc.set_segmentation_prompt_versions({"outline": anchor_version} if anchor_version else None)
         session.commit()
     return jsonify({
         "status": "success", "doc_id": doc_id, "dry_run": dry_run,

@@ -19,11 +19,46 @@ def test_builtin_is_valid_and_renders_every_sample(task):
     prompt_templates.validate(task, task, template.system, template.user)
 
 
-def test_goldens_cover_every_migrated_prompt():
+def _between(text, before, after=""):
+    value = text.split(before, 1)[1]
+    return value.rsplit(after, 1)[0] if after else value
+
+
+def _golden_cases():
     goldens = json.loads((Path(__file__).parents[1] / "fixtures" / "analysis_segmentation_prompt_goldens.json")
                          .read_text(encoding="utf-8"))
-    assert {"article", "grouping_article", "synthesis_article", "grouping_transcript", "synthesis_transcript",
-            "paragraphs", "chapters", "outline"} <= set(goldens)
+    for name, value in goldens.items():
+        for golden in value if isinstance(value, list) else [value]:
+            user = golden["user"]
+            if name == "article":
+                task = prompt_templates.TASK_ARTICLE_CHUNK
+                variables = {"position": 2, "total": 4, "text": _between(user, "--- TEKST ---\n", "\n--- KONIEC ---")}
+            elif name.startswith("grouping"):
+                task = prompt_templates.TASK_TOPIC_GROUPING
+                source = "dokumentu" if name.endswith("article") else "transkrypcji podcastu"
+                variables = {"count": 2, "source_desc": source, "chunk_list": _between(user, "Fragmenty:\n")}
+            elif name.startswith("synthesis"):
+                task = prompt_templates.TASK_DOCUMENT_SYNTHESIS
+                source = "dokumentu" if name.endswith("article") else "podcastu YouTube"
+                variables = {"source_desc": source, "title": "Tytuł dokumentu",
+                             "summaries": _between(user, "--- STRESZCZENIA SEKCJI ---\n", "\n--- KONIEC ---")}
+            elif name == "paragraphs":
+                task = prompt_templates.TASK_PARAGRAPHIZATION
+                variables = {"numbered": _between(user, "ZDANIA:\n")}
+            elif name == "chapters":
+                task = prompt_templates.TASK_TRANSCRIPT_CHAPTERS
+                offset = int(_between(user, "Pierwszy start_sentence: ").split(";")[0])
+                variables = {"target": 5, "offset": offset, "numbered": _between(user, '"Tytuł"}]}.\n')}
+            else:
+                task = prompt_templates.TASK_OUTLINE_BOUNDARIES
+                variables = {"payload": user}
+            yield name, task, variables, golden
+
+
+@pytest.mark.parametrize("name,task,variables,golden", list(_golden_cases()))
+def test_builtin_renders_the_old_prompt_byte_for_byte(name, task, variables, golden):
+    rendered = prompt_templates.render_document_analysis_prompt(task, prompt_templates.builtin(task, task), **variables)
+    assert (rendered.system, rendered.user) == (golden["system"], golden["user"])
 
 
 def test_only_unchanged_chapter_proposals_keep_the_label():

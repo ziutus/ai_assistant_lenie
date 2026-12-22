@@ -62,7 +62,7 @@ def article_env(monkeypatch, session):
 
     calls = {"article": 0, "transcript": 0, "speakers": 0, "fillers": 0, "tagging": 0}
 
-    def fake_article(text, model, position=1, total=1):
+    def fake_article(text, model, position=1, total=1, **_kwargs):
         calls["article"] += 1
         return {
             "type": "TEMAT",
@@ -88,9 +88,9 @@ def article_env(monkeypatch, session):
     monkeypatch.setattr(llm, "analyze_chunk", fail_transcript)
     monkeypatch.setattr(llm, "extract_speaker_info", fail_speakers)
     monkeypatch.setattr(llm, "remove_speech_fillers", fail_fillers)
-    monkeypatch.setattr(das, "_merge_topics", lambda sections, model, mode="transcript": [])
+    monkeypatch.setattr(das, "_merge_topics", lambda sections, model, mode="transcript": ([], None))
     monkeypatch.setattr(
-        das, "_synthesize", lambda sections, title, model, mode="transcript": "synteza",
+        das, "_synthesize", lambda sections, title, model, mode="transcript": ("synteza", None),
     )
 
     def fake_tag_article(text, title):
@@ -355,7 +355,7 @@ class TestArticleMode:
         doc.text = "Krótki akapit merytoryczny o jednym temacie. " * 5
         monkeypatch.setattr(das.Document, "get_by_id", staticmethod(lambda _s, _id: doc))
 
-        def fake_article(text, model, position=1, total=1):
+        def fake_article(text, model, position=1, total=1, **_kwargs):
             return {
                 "type": "TEMAT", "topic": "jedyny temat",
                 "corrected_text": None, "summary": "streszczenie jedynego chunka",
@@ -367,7 +367,7 @@ class TestArticleMode:
 
         monkeypatch.setattr(llm, "analyze_article_chunk", fake_article)
         monkeypatch.setattr(das, "_merge_topics", fail_merge_topics)
-        monkeypatch.setattr(das, "_synthesize", lambda sections, title, model, mode="transcript": "")
+        monkeypatch.setattr(das, "_synthesize", lambda sections, title, model, mode="transcript": ("", None))
 
         captured = {}
 
