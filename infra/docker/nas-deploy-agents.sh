@@ -8,7 +8,7 @@
 # Jeden plik key=value na branch w ${NAS_COMPOSE_DIR}/.nas-agents/<branch>.env.
 # Stany: deploying -> deployed (czeka na test) -> done (uzytkownik potwierdzil);
 # deploying zamienia sie w failed, gdy skrypt konczy sie bledem.
-# Wymaga od hosta: nas_ssh, log/ok/warn/error, NAS_COMPOSE_DIR, NAS_HOST, PROJECT_ROOT.
+# Wymaga od hosta: nas_ssh, log/ok/warn/error, wait_log, NAS_COMPOSE_DIR, NAS_HOST, PROJECT_ROOT.
 
 AGENTS_DIR="${NAS_COMPOSE_DIR}/.nas-agents"
 AGENT_ENTRY_TTL_S="${LENIE_AGENT_ENTRY_TTL:-86400}"
@@ -85,6 +85,7 @@ agent_mark_done() {
     printf '%s\n' "$body" | grep -v '^state=' | grep -v '^updated=' \
         | { cat; printf 'state=done\nupdated=%s\n' "$(date +%s)"; } \
         | nas_ssh "cat > '${AGENTS_DIR}/${name}.env'"
+    wait_log resumed --reason=user_test --branch="$(printf '%s\n' "$body" | sed -n 's/^branch=//p' | head -1)"
     ok "Wpis '${name}' oznaczony jako done (test potwierdzony)"
 }
 
