@@ -786,6 +786,7 @@ class Document(Base):
     # Separate from the controlled thematic taxonomy in ``tags``.
     search_terms: Mapped[str | None] = mapped_column(Text)
     search_terms_prompt_version: Mapped[str | None] = mapped_column(String(64))
+    chunk_prompt_versions: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     document_length: Mapped[int | None] = mapped_column(Integer)
     chapter_list: Mapped[str | None] = mapped_column(Text)
     chapter_notes: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
@@ -951,9 +952,15 @@ class Document(Base):
 
     # --- Domain methods (migrated from stalker_web_document.py) ---
 
-    def set_search_terms(self, terms: str, prompt_version: str | None = None) -> None:
+    def set_search_terms(self, terms: str, prompt_version: str | None = None, *,
+                         chunk_versions: list[str] | None = None) -> None:
         self.search_terms = terms
         self.search_terms_prompt_version = prompt_version
+        versions = dict(self.chunk_prompt_versions or {})
+        versions.pop("search_terms", None)
+        if chunk_versions:
+            versions["search_terms"] = chunk_versions
+        self.chunk_prompt_versions = versions or None
         # Include both columns in the UPDATE even when only one changed in this session.
         # A concurrent write may have changed the other one since this row was read.
         flag_modified(self, "search_terms")
@@ -1283,6 +1290,20 @@ class ImportLog(Base):
 # ---------------------------------------------------------------------------
 
 
+@event.listens_for(Document, "before_update")
+def _prune_chunk_tag_prompt_versions(_mapper, _connection, row: Document) -> None:
+    if not inspect(row).attrs.tags.history.has_changes():
+        return
+    versions = dict(row.chunk_prompt_versions or {})
+    if "tags" not in versions:
+        return
+    tags = {tag.strip() for tag in (row.tags or "").split(",")}
+    remaining = {tag: labels for tag, labels in versions.pop("tags").items() if tag in tags}
+    if remaining:
+        versions["tags"] = remaining
+    row.chunk_prompt_versions = versions or None
+
+
 class DocumentAnalysisRun(Base):
     __tablename__ = "document_analysis_runs"
 
@@ -1293,6 +1314,7 @@ class DocumentAnalysisRun(Base):
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     chunk_size: Mapped[int] = mapped_column(Integer, nullable=False, server_default=sa_text("5000"))
     synthesis: Mapped[str | None] = mapped_column(Text)
+    prompt_versions: Mapped[dict[str, list[str]] | None] = mapped_column(JSONB(none_as_null=True))
     speakers: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'"))
     # mode: transcript (YouTube STT — rewrite + speakers) | article (clean markdown — no rewrite)
     mode: Mapped[str] = mapped_column(
@@ -1342,6 +1364,7 @@ class DocumentChunk(Base):
     original_text: Mapped[str] = mapped_column(Text, nullable=False)
     corrected_text: Mapped[str | None] = mapped_column(Text)
     summary: Mapped[str | None] = mapped_column(Text)
+    prompt_versions: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
     seg_start: Mapped[int | None] = mapped_column(Integer)
     seg_end: Mapped[int | None] = mapped_column(Integer)
     rewrite_ratio: Mapped[int | None] = mapped_column(SmallInteger)
@@ -1422,6 +1445,7 @@ class DocumentTopicSection(Base):
     type: Mapped[str] = mapped_column(String(20), nullable=False)         # TEMAT | ZRODLA | REKLAMA | SZUM
     title: Mapped[str | None] = mapped_column(String(500))
     summary: Mapped[str | None] = mapped_column(Text)
+    prompt_versions: Mapped[dict[str, list[str]] | None] = mapped_column(JSONB(none_as_null=True))
     chunk_positions: Mapped[list[int]] = mapped_column(ARRAY(Integer), nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
