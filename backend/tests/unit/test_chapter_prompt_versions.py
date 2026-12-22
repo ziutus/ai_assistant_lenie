@@ -59,12 +59,17 @@ def test_period_builtin_request_matches_pre_migration_bytes(monkeypatch, has_dat
 @pytest.mark.parametrize("full", [False, True])
 def test_combined_prompt_keeps_pre_migration_wording(monkeypatch, full):
     monkeypatch.setattr(prompt_templates, "load_active_prompt", Mock(side_effect=AssertionError("standalone lookup")))
+    task = prompt_templates.TASK_COMBINED_CHAPTER_ANALYSIS
+    builtin = prompt_templates.builtin(task, task)
     geo = prompt_templates.builtin(prompt_templates.TASK_GEOPOLITICS, "event_extraction")
-    prompt = combined_chapter_analysis._prompt(
+    component = combined_chapter_analysis.render_geopolitics(["polska", "niemcy"], _REFERENCE, geo) if full else None
+    variables = combined_chapter_analysis.prompt_variables(
         _FRAGMENT, _HINTS if full else [], _REFERENCE if full else None, _REFERENCE if full else None,
-        ["polska", "niemcy"] if full else [], geo,
+        component,
     )
-    assert sha256(prompt.encode("utf-8")).hexdigest() == _GOLDENS["combined"][str(int(full))]
+    prompt = prompt_templates.render_chapter_prompt(builtin, **variables)
+    assert prompt.system is None
+    assert sha256(prompt.user.encode("utf-8")).hexdigest() == _GOLDENS["combined"][str(int(full))]
 
 
 def _activate(monkeypatch, task, user_template):
