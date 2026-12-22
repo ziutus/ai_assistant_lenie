@@ -10,6 +10,7 @@ from sqlalchemy import Date, Integer, String, Text, inspect
 from imports import extract_events
 from library import chunk_review_routes, timeline_events
 from library.db.models import DocumentEvent
+from library.timeline_events import resolve_month_adjective_date, validate_fragment_events
 
 
 def fake_usage(usage_log_id=1, total_tokens=1):
@@ -812,3 +813,32 @@ def test_offset_event_is_kept_and_says_where_the_date_comes_from():
     assert events[0]["description"].endswith(
         "(data wyliczona z tekstu: „Miesiąc później” względem „grudniu 2012 r.”)"
     )
+
+
+@pytest.mark.parametrize(("date_text", "quote", "expected"), [
+    ("marcowej", "W marcowej rozmowie z norweską telewizją publiczną przyznała.", datetime.date(2026, 3, 1)),
+    ("W marcowej rozmowie", "W marcowej rozmowie z telewizją przyznała.", datetime.date(2026, 3, 1)),
+    ("grudniowym", "Po grudniowym [link1] szczycie w Brukseli.", datetime.date(2026, 12, 1)),
+    ("lipcowych", "Po lipcowych rosyjskich atakach na Kijów.", datetime.date(2026, 7, 1)),
+    ("ubiegłorocznej marcowej", "W ubiegłorocznej marcowej debacie.", datetime.date(2025, 3, 1)),
+    ("marcowej", "W ubiegłorocznej marcowej debacie.", datetime.date(2025, 3, 1)),
+    ("listopadowym", "Walczył w powstaniu listopadowym.", None),
+    ("październikowej", "Po rewolucji październikowej wyjechał.", None),
+    ("majowym", "Po majowym przewrocie objął urząd.", None),
+    ("marcowych", "Po marcowych wydarzeniach wyjechał z Polski.", None),
+    ("marcowej", "Przed marcową rozmową milczała.", None),
+])
+def test_month_adjective_dates(date_text, quote, expected):
+    result = resolve_month_adjective_date(date_text, quote, datetime.date(2026, 12, 22))
+    assert (result and result["event_date"]) == expected
+
+
+def test_month_adjective_event_is_kept_with_year_note():
+    quote = "W marcowej rozmowie z telewizją przyznała, że żałuje."
+    events, report = validate_fragment_events(
+        [{"date_text": "marcowej", "description": "Przyznała, że żałuje.", "quote": quote}],
+        quote, 0, reference_date=datetime.date(2027, 1, 5), reference_source="ingested",
+    )
+    assert report["rejected_without_date"] == 0
+    assert events[0]["event_date"] == datetime.date(2026, 3, 1)
+    assert "rok ustalony z daty dodania" in events[0]["description"]
