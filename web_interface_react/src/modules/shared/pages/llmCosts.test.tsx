@@ -82,6 +82,7 @@ describe("LlmCosts provider breakdown", () => {
       { operation: "pr_analysis", prompt_version: "pr_analysis-v2", currency: "USD", cost: "0.08", tokens: 900, calls: 4, failed_calls: 1 },
       { operation: "pr_analysis", prompt_version: "pr_analysis-v2", currency: "EUR", cost: "0.01", tokens: 100, calls: 1, failed_calls: 0 },
       { operation: "combined_chapter_analysis", prompt_version: "combined_chapter_analysis-v4", currency: "USD", cost: "0.02", tokens: 200, calls: 2, failed_calls: 0 },
+      { operation: "ner_org_context_verification", prompt_version: "ner_org_context_verification-v1", currency: "USD", cost: "0.01", tokens: 50, calls: 1, failed_calls: 0 },
       { operation: "ai_ask", prompt_version: null, currency: null, cost: null, tokens: 20, calls: 1, failed_calls: 0 },
     ] } });
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ balance: { status: "not_configured" } }) })));
@@ -93,6 +94,7 @@ describe("LlmCosts provider breakdown", () => {
       ["Analiza działań PR", "pr_analysis-v2", "0.080000 USD", "4", "900", "1"],
       ["Analiza działań PR", "pr_analysis-v2", "0.010000 EUR", "1", "100", "0"],
       ["Łączna analiza rozdziału", "combined_chapter_analysis-v4", "0.020000 USD", "2", "200", "0"],
+      ["Weryfikacja organizacji w kontekście", "ner_org_context_verification-v1", "0.010000 USD", "1", "50", "0"],
       ["ai_ask", "Bez wersji", "—", "1", "20", "0"],
     ]);
   });

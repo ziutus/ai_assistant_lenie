@@ -39,6 +39,9 @@ def test_doc_11287_two_descriptors_merge_independently(confidence):
     assert target["count"] == 7
     assert set(target["variants"]) == {"NATO", "sojusz", LONG}
     assert target["raw_lemmas"] == ["NATO"]
+    assert [(item["forms"][0], item["prompt_version"]) for item in target["prompt_evidence"]] == [
+        (name, call.kwargs["prompt_version"]) for name, call in zip((LONG, "sojusz"), ask.call_args_list, strict=True)
+    ]
     assert ask.call_count == 2
     for call in ask.call_args_list:
         assert call.kwargs["operation"] == "ner_org_descriptor_verification"

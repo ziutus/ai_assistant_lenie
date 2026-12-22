@@ -92,7 +92,10 @@ def test_invalid_json_splits(monkeypatch):
     ask = MagicMock(side_effect=[SimpleNamespace(response_text="{"), answer(), answer()])
     monkeypatch.setattr("library.ai.ai_ask", ask)
     candidates = [{"entity_text": name, "context": TEXT} for name in ["Gidi Eisencot", "Eisencot"]]
-    results = classifier._classify_with_split(candidates, "", 11316, "test")
+    from library.prompt_templates import builtin
+
+    template = builtin(classifier.TASK, classifier.TASK)
+    results = classifier._classify_with_split(candidates, "", 11316, "test", template)
     assert len(results) == 2 and ask.call_count == 3
 
 

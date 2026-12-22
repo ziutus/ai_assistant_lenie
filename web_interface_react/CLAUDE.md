@@ -435,7 +435,7 @@ The transcript chunk variants on `/prompt-templates` preview a synthetic transcr
 edits both message roles. Rewrite, summary and semantic reanalysis edit the user message.
 `/llm-costs` shows their operation labels and prompt versions.
 The same editor previews spellcheck, metadata, article extraction and tagging prompts. It also previews
-person and geographic verification with synthetic candidates and shows their operation labels in the cost report. The spellcheck
+person, geographic and organization verification with synthetic candidates and shows their operation labels in the cost report. The spellcheck
 panel forwards the server's signed proposal token when the displayed model replacement is applied
 unchanged, both to the transcript correction endpoint and to channel memory.
 

@@ -150,6 +150,8 @@ def _sync_source_name(session, organization: Organization, old_name: str, new_na
 
 
 def _rename_entities(session, organization: Organization, new_name: str) -> dict:
+    from library.entity_service import clear_entity_prompt_provenance
+
     renamed = conflicts = 0
     rows = session.scalars(
         select(DocumentEntity)
@@ -172,6 +174,7 @@ def _rename_entities(session, organization: Organization, new_name: str) -> dict
         variants.setdefault(row.entity_text)
         row.variants = list(variants)
         row.entity_text = new_name
+        clear_entity_prompt_provenance(row)
         renamed += 1
     if renamed:
         session.flush()

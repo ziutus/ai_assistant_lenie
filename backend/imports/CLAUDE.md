@@ -838,6 +838,10 @@ reaching for `--apply`.
 
 - `compare_org_person_models.py` — from `backend/`: `PYTHONPATH=. .venv/Scripts/python.exe imports/compare_org_person_models.py --export --documents 11316 11299 --out C:/lenie-eval/org-person.json --base-url http://192.168.200.7:5055` (GET only, `LENIE_API_KEY`); compare: `PYTHONPATH=. .venv/Scripts/python.exe imports/compare_org_person_models.py --dataset C:/lenie-eval/org-person.json --models openrouter/google/gemma-4-31b-it decision:typesafe/jev-1.13 --out-dir C:/lenie-eval/org-person-results --labels tests/fixtures/org_person_real_labels.json --thresholds 0 0.6 0.9 0.95` (optional `--prompt-file F`). All output paths must be outside any Git repository; reports omit contexts and count (document, name) occurrences.
 
+Both organization-to-person evaluators use the versioned built-in chat prompt by default. A system prompt
+supplied with `--prompt-file` is used literally and receives a content-derived label. The comparison JSON
+records the chat verdict and confirmation labels per occurrence. Typed comparisons leave those labels unknown.
+
 ## `detect_version_conflicts.py` (prototype)
 
 Read-only: finds two versions of who is responsible for one act, communication techniques (closed list, verbatim

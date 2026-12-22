@@ -10,6 +10,7 @@ from library import org_ambiguous_words as words
 from library.db.models import DocumentEntity, NerExclusion
 from library.entity_service import filter_entities_to_text, get_document_entities
 from library.models.stalker_document_type import StalkerDocumentType
+from library.prompt_templates import builtin
 
 PARTY = "Rząd PiSu dużo mówił, a niewiele zrobił i rząd Platformy kontynuuje tego rodzaju linie."
 SUPPORT = "To jest główna narracja użytkowników wspierających Platformę."
@@ -68,6 +69,7 @@ def test_threshold(providers, answer, raw, accepted):
     target = row()
     refresh(session(), [target])
     assert bool(target.scoped_mentions) == accepted
+    assert all("prompt_version" not in mention for mention in target.scoped_mentions or [])
     assert decision.call_args.kwargs["model"] == "typesafe/jev-1.13"
     ask.assert_not_called()
 
@@ -99,7 +101,8 @@ def test_fallback(providers, disabled, kind):
     ask.assert_called_once()
     assert decision.call_count == (0 if disabled else 1)
     assert ask.call_args.kwargs["operation"] == "ner_org_ambiguous_word_verification"
-    assert ask.call_args.kwargs["system_prompt"] == words._SYSTEM
+    assert ask.call_args.kwargs["system_prompt"] == builtin(words.TASK, words.TASK).system
+    assert target.scoped_mentions[0]["prompt_version"] == ask.call_args.kwargs["prompt_version"]
     assert ask.call_args.kwargs["response_format"]["json_schema"]["strict"] is True
 
 

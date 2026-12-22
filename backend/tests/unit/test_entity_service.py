@@ -945,11 +945,20 @@ class TestAmbiguousOrganizationNames:
 
     def _refresh(self, chosen):
         session = _session_with_exclusions([])
+
+        def select_alias(*args, evidence, **kwargs):
+            if chosen is not None:
+                evidence.update(
+                    kind="organization_alias", form=args[2], organization_id=chosen.id,
+                    prompt_version="organization_alias_context_resolution-v3",
+                )
+            return chosen
+
         with patch("library.entity_service.extract_entities", return_value=self.RAW), \
              patch("library.entity_service.ambiguous_alias_candidates_for_forms",
                    return_value=("Kongres", self.CANDIDATES)) as lookup, \
              patch("library.entity_service.select_ambiguous_alias_candidate_with_llm",
-                   return_value=chosen) as select, \
+                   side_effect=select_alias) as select, \
              patch("library.entity_service.resolve_or_create") as resolve:
             rows = refresh_document_entities(session, 11237, "Kongres, Kongresie, Kongresu")
         return session, rows, lookup, select, resolve
@@ -971,12 +980,17 @@ class TestAmbiguousOrganizationNames:
         resolve.assert_not_called()
         links = [c.args[0] for c in session.add.call_args_list if type(c.args[0]).__name__ == "DocumentOrganization"]
         assert [(link.organization_id, link.confidence) for link in links] == [(55, "context_llm_matched")]
+        assert rows[0].prompt_evidence == [{
+            "kind": "organization_alias", "form": "Kongres", "organization_id": links[0].organization_id,
+            "prompt_version": "organization_alias_context_resolution-v3",
+        }]
 
     def test_no_choice_leaves_the_mention_unresolved_without_a_global_alias_or_new_organization(self):
         session, rows, _lookup, _select, resolve = self._refresh(None)
 
         resolve.assert_not_called()
         assert [row.entity_text for row in rows] == ["Kongresie"]
+        assert rows[0].prompt_evidence is None
         assert rows[0].mention_count >= 1
         assert not [c for c in session.add.call_args_list if type(c.args[0]).__name__ == "DocumentOrganization"]
 
@@ -1479,6 +1493,11 @@ def test_org_person_conversion_before_registry(existing_person):
              if isinstance(r, NerContextClassification)]
     assert len(saved) == 1 and saved[0].dropped is True
     assert saved[0].entity_type == "orgName" and saved[0].predicted_class == "person"
+    assert saved[0].prompt_version == saved[0].confirmation_prompt_version == "ner_org_person_verification-builtin"
+    assert rows[0].prompt_evidence == [{
+        "kind": "org_person", "form": name, "prompt_version": saved[0].prompt_version,
+        "confirmation_prompt_version": saved[0].confirmation_prompt_version,
+    }]
 
 
 @pytest.mark.parametrize("protection", ["manual", "correction"])
