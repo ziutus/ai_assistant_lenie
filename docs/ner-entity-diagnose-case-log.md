@@ -1641,3 +1641,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_country_institutions.py::test_police_mentions_in_document_11355` sprawdza pięć wzmianek z cytatami. Pozostałe testy obejmują brak rozstrzygnięcia, dokument prywatny i limit kandydatów na rozdział.
 - **Status:** poprawka kodu, niewdrożone.
 
+### E127 — pominięta rodzina królewska (dok. #11355, PR n/d, 2026-12-22)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** pominięcie rzeczownika pospolitego przed klasyfikacją kraju z kontekstu (jak w E125).
+- **Zdanie źródłowe:** „Dwór królewski przedstawił inną wersję: o ochronę prywatności rodziny zabiegał ówczesny król Harald V.” Odrębna wzmianka z tego dokumentu to „ochrony rodziny królewskiej” (E126).
+- **Objaw:** wzmianki o rodzinie królewskiej nie miały własnej encji organizacji. Wcześniej jako obejście dodano pojęcie nr 4 z rejestru `/concepts`.
+- **Przyczyna źródłowa:** `country_institutions.py` rozpoznawał dwór królewski i pomijał odmiany frazy „rodzina królewska”, więc wzmianki o rodzinie nie trafiały do `resolve_unknown`.
+- **Poprawka:** kod. `royal_family` tworzy osobny wpis „Rodzina królewska (<kraj>)” i zastępuje obejście z pojęciem nr 4. Kraj wynika z przymiotnika, dopełnienia lub kontekstu rozdziału w dokumencie publicznym. Wzmianka bez ustalonego kraju jest pomijana.
+- **Test regresyjny:** `backend/tests/unit/test_country_institutions.py::test_royal_family_mentions_in_document_11355` sprawdza cytaty przypisane rodzinie i odrębny wpis dworu. Pozostałe testy sprawdzają brak rozstrzygnięcia, kwalifikatory miejsca oraz zastąpienie grupy `orgName` z NER.
+- **Status:** implemented, not deployed
+
