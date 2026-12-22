@@ -34,7 +34,20 @@ type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "
   | "relation_verification"
   | "information_provenance"
   | "source_attribution"
-  | "source_relationship_analysis";
+  | "source_relationship_analysis"
+  | "document_quality"
+  | "author_biography_extract"
+  | "author_biography_merge"
+  | "entity_description_batch"
+  | "entity_research_name"
+  | "entity_research_description"
+  | "event_description"
+  | "organization_description"
+  | "world_event_participants"
+  | "world_event_web_enrich"
+  | "tool_candidate_detect"
+  | "tool_tag_suggestion"
+  | "tool_profile_suggestion";
 type Template = {
   id: number; variant: Variant; version: number; label: string; system_template: string | null; user_template: string;
   note: string | null; is_active: boolean; created_at: string | null;
@@ -53,6 +66,19 @@ type ComparisonRow = {
 };
 
 const VARIANT_LABELS: Record<Variant, string> = {
+  document_quality: "Ocena jakości artykułu",
+  author_biography_extract: "Biogram autora",
+  author_biography_merge: "Porównanie biogramów autora",
+  entity_description_batch: "Opisy encji w rozdziale",
+  entity_research_name: "Pełne nazwisko osoby",
+  entity_research_description: "Opis encji na podstawie źródeł",
+  event_description: "Opis wzmianki o wydarzeniu",
+  organization_description: "Opis organizacji z rozdziału",
+  world_event_participants: "Uczestnicy wydarzenia",
+  world_event_web_enrich: "Uzupełnianie wydarzenia z internetu",
+  tool_candidate_detect: "Wykrywanie narzędzi w newsletterze",
+  tool_tag_suggestion: "Propozycje tagów narzędzi",
+  tool_profile_suggestion: "Propozycje profilu narzędzia",
   ner_entity_sense: "Rozpoznawanie znaczenia wzmianki (model czatowy)",
   ner_entity_sense_decision: "Rozpoznawanie znaczenia wzmianki (decyzja typowana)",
   ner_org_ambiguous_word_decision: "Wieloznaczne nazwy organizacji (decyzja typowana)",
@@ -108,6 +134,19 @@ const VARIANT_LABELS: Record<Variant, string> = {
 };
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
 const TASK_OF: Record<Variant, string> = {
+  document_quality: "document_quality",
+  author_biography_extract: "author_biography_extract",
+  author_biography_merge: "author_biography_merge",
+  entity_description_batch: "entity_description_batch",
+  entity_research_name: "entity_research_name",
+  entity_research_description: "entity_research_description",
+  event_description: "event_description",
+  organization_description: "organization_description",
+  world_event_participants: "world_event_participants",
+  world_event_web_enrich: "world_event_web_enrich",
+  tool_candidate_detect: "tool_candidate_detect",
+  tool_tag_suggestion: "tool_tag_suggestion",
+  tool_profile_suggestion: "tool_profile_suggestion",
   ner_entity_sense: "ner_entity_sense",
   ner_entity_sense_decision: "ner_entity_sense_decision",
   ner_org_ambiguous_word_decision: "ner_org_ambiguous_word_decision",
@@ -164,6 +203,10 @@ const TASK_OF: Record<Variant, string> = {
 const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
 // Order of the prompt picker. A variant missing here still shows up, under "Inne".
 const NAMED_GROUPS: readonly (readonly [string, readonly Variant[]])[] = [
+  ["Ocena artykułu i biogram", ["document_quality", "author_biography_extract", "author_biography_merge"]],
+  ["Opisy i badanie encji", ["entity_description_batch", "entity_research_name", "entity_research_description", "event_description", "organization_description"]],
+  ["Rejestr wydarzeń", ["world_event_participants", "world_event_web_enrich"]],
+  ["Radar narzędzi", ["tool_candidate_detect", "tool_tag_suggestion", "tool_profile_suggestion"]],
   ["Wyszukiwanie", ["search_query_parse", "search_answer", "search_terms_generation"]],
   ["Transkrypcje", [
     "chunk_combined_analysis", "chunk_rewrite", "chunk_summary", "chunk_semantic_analysis",
@@ -210,6 +253,19 @@ const TRANSCRIPT_VARIANTS: readonly Variant[] = [
 ];
 const DECISION_VARIANTS: readonly Variant[] = ["ner_entity_sense_decision", "ner_org_ambiguous_word_decision"];
 const DOCUMENT_VARIANTS: readonly Variant[] = [
+  "document_quality",
+  "author_biography_extract",
+  "author_biography_merge",
+  "entity_description_batch",
+  "entity_research_name",
+  "entity_research_description",
+  "event_description",
+  "organization_description",
+  "world_event_participants",
+  "world_event_web_enrich",
+  "tool_candidate_detect",
+  "tool_tag_suggestion",
+  "tool_profile_suggestion",
   "information_provenance", "source_attribution", "source_relationship_analysis",
   "article_chunk_analysis", "topic_grouping", "document_synthesis", "speaker_extraction", "author_extraction",
   "publication_date_extraction", "thematic_tagging", "country_tagging", "place_relevance", "infrastructure_relevance",
@@ -219,6 +275,7 @@ const SEGMENTATION_VARIANTS: readonly Variant[] = [
   "transcript_paragraphization", "transcript_chapter_suggestion", "outline_boundaries",
 ];
 const DOCUMENT_SYSTEM_VARIANTS: readonly Variant[] = [
+  "tool_candidate_detect",
   ...DECISION_VARIANTS, "ner_entity_sense", "relation_extraction", "relation_verification",
   ...SEGMENTATION_VARIANTS, "transcript_spellcheck", "transcript_spellcheck_reanalysis", "article_extraction",
   "ner_capital_metonymy",

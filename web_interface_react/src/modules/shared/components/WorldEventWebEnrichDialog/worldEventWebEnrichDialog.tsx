@@ -87,8 +87,9 @@ const WorldEventWebEnrichDialog = ({ event, kinds, apiUrl, headers, onClose, onC
     try {
       const changes: Record<string, unknown> = { expected_version: event.version };
       for (const field of Object.keys(FIELDS) as Field[]) if (checked.has(field)) changes[field] = value(field);
-      if (Object.keys(changes).length > 1) await api.patch(event.id, changes);
-      for (const p of participants) if (checked.has(`${p.type}:${p.ref}`)) await api.participant(event.id, p.type, p.ref);
+      if (Object.keys(changes).length > 1) await api.patch(event.id, { ...changes,
+        ...(result?.proposal_tokens && { proposal_tokens: result.proposal_tokens }) });
+      for (const p of participants) if (checked.has(`${p.type}:${p.ref}`)) await api.participant(event.id, p.type, p.ref, result?.proposal_tokens);
       setApplied(true); onChanged();
     } catch (err) {
       setApplyFailed(true);

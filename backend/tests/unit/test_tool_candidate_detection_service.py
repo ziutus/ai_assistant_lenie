@@ -90,6 +90,7 @@ class TestExecuteToolCandidateDetect:
         assert added.name == "Grafana"
         assert added.source_document_id == 5
         assert added.context_snippet == "dashboard do Grafana"
+        assert added.prompt_version == "tool_candidate_detect-builtin"
         assert result == {
             "documents_scanned": 1, "candidates_created": 1, "mentions_evaluated": 1,
             "documents_skipped_empty": 0, "documents_failed": 0,
@@ -103,9 +104,11 @@ class TestExecuteToolCandidateDetect:
         job = MagicMock(id="job-2", parameters={"document_id": 6})
 
         mentions = [{"name": "KubeCon", "context_snippet": "byliśmy na KubeCon", "is_tool": False, "reason": "to konferencja"}]
-        with patch("library.tool_candidate_detection_service.ai_ask", return_value=_ai_response(mentions)):
+        with patch("library.tool_candidate_detection_service.ai_ask", return_value=_ai_response(mentions)) as ask:
             result = execute_tool_candidate_detect(session, job)
 
+        assert ask.call_args.kwargs["prompt_version"] == "tool_candidate_detect-builtin"
+        assert not ask.call_args.kwargs["store_payload"]
         session.add.assert_not_called()
         assert result["candidates_created"] == 0
         assert result["mentions_evaluated"] == 1

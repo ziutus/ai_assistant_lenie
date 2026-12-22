@@ -2298,6 +2298,8 @@ class PlaceProfile(Base):
 
     __tablename__ = "place_profiles"
 
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+
     id: Mapped[int] = mapped_column(primary_key=True)
     canonical_name: Mapped[str] = mapped_column(Text, nullable=False)
     name_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
@@ -2343,6 +2345,8 @@ class DocumentEntity(Base):
     """
 
     __tablename__ = "document_entities"
+
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     __table_args__ = (UniqueConstraint("document_id", "entity_type", "entity_text"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -2646,6 +2650,8 @@ class Person(Base):
 
     __tablename__ = "persons"
 
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+
     id: Mapped[int] = mapped_column(primary_key=True)
     uuid: Mapped[str] = mapped_column(
         String(100), nullable=False, unique=True, server_default=func.gen_random_uuid(),
@@ -2847,6 +2853,8 @@ class Organization(Base):
     """
 
     __tablename__ = "organizations"
+
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     uuid: Mapped[str] = mapped_column(
@@ -3694,6 +3702,8 @@ class ToolCandidate(Base):
 
     __tablename__ = "tool_candidates"
 
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
+
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=sa_text("'pending'"))
@@ -3718,6 +3728,8 @@ class ToolRecommendation(Base):
     """
 
     __tablename__ = "tool_recommendations"
+
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -3825,6 +3837,8 @@ class ToolRecommendationEvidence(Base):
     """
 
     __tablename__ = "tool_recommendation_evidence"
+
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     tool_recommendation_id: Mapped[int] = mapped_column(
@@ -5123,6 +5137,8 @@ class GeoEvent(Base):
     """
 
     __tablename__ = "geo_events"
+
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     __table_args__ = (
         CheckConstraint("status IN ('proposed', 'confirmed', 'rejected')", name="ck_geo_events_status"),
         CheckConstraint("date_precision IN ('day', 'month', 'year', 'unknown')", name="ck_geo_events_precision"),
@@ -5688,3 +5704,30 @@ class LlmCatalogModel(Base):
     context_length: Mapped[int | None] = mapped_column(Integer)
     acknowledged_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
     __table_args__ = (UniqueConstraint("provider", "model_id", name="uq_llm_catalog_provider_model"),)
+
+
+def _clear_review_prompt_version(row, value, previous, initiator):
+    if value == previous or not row.review_prompt_versions:
+        return
+    field = initiator.key
+    versions = dict(row.review_prompt_versions)
+    if field == "tags":
+        old_tags = previous if isinstance(previous, list) else ()
+        retained = set(value or ()) & set(old_tags)
+        versions = {key: label for key, label in versions.items()
+                    if not key.startswith("tag:") or key[4:] in retained}
+    else:
+        versions.pop(field, None)
+    row.review_prompt_versions = versions or None
+
+
+for _model, _fields in (
+    (DocumentEntity, ("description",)),
+    (Person, ("canonical_name", "description", "long_description")),
+    (Organization, ("description",)),
+    (PlaceProfile, ("note",)),
+    (GeoEvent, ("title", "kind", "description", "event_date", "event_date_end", "is_ongoing")),
+    (ToolRecommendation, ("description", "category", "tags")),
+):
+    for _field in _fields:
+        event.listen(getattr(_model, _field), "set", _clear_review_prompt_version, active_history=True)

@@ -33,7 +33,7 @@ type Recommendation = {
     recommender_document: { id: number; title: string | null; url: string | null; discovery_source: string | null } | null;
   }>;
 };
-type TagSuggestion = { status: "ok" | "error"; tags: string[]; model: string; error_code?: string; tokens: number | null; cost: string | null; currency: string | null };
+type TagSuggestion = { proposal_tokens?: Record<string, string>; status: "ok" | "error"; tags: string[]; model: string; error_code?: string; tokens: number | null; cost: string | null; currency: string | null };
 type ImportResult = { created?: number; skipped?: number; tools_skipped?: number; linked_existing?: number; evidence_created?: number; evidence_upgraded?: number; skipped_items?: Array<{ name?: string; reason?: string }>; resolved_source_document?: { id: number; title: string | null; discovery_source: string | null } | null };
 
 const tabs: Array<[RecommendationStatus | "all", string]> = [
@@ -112,7 +112,7 @@ function TagFilter({ allTags, selected, onToggle, onClear }: {
 
 // Tags of one entry: click a tag to filter by it, × removes it, the input adds new ones (Enter or comma).
 function TagEditor({ tags, onFilter, onSave, onSuggest, disabled }: {
-  tags: string[]; onFilter: (tag: string) => void; onSave: (tags: string[]) => Promise<void>;
+  tags: string[]; onFilter: (tag: string) => void; onSave: (tags: string[], proposalTokens?: Record<string, string>) => Promise<void>;
   onSuggest: () => Promise<TagSuggestion>; disabled: boolean;
 }) {
   const [draft, setDraft] = React.useState("");
@@ -131,7 +131,7 @@ function TagEditor({ tags, onFilter, onSave, onSuggest, disabled }: {
   const accept = async (accepted: string[]) => {
     if (!accepted.length) return;
     setSuggestion(current => current && { ...current, tags: current.tags.filter(tag => !accepted.includes(tag)) });
-    await onSave([...tags, ...accepted]);
+    await onSave([...tags, ...accepted], suggestion?.proposal_tokens);
   };
   const add = async () => {
     const added = draft.split(",").map(value => value.trim()).filter(Boolean);
@@ -300,7 +300,8 @@ export default function ToolRecommendations() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : failure); }
     finally { setBusy(null); }
   };
-  const saveTags = (item: Recommendation, tags: string[]) => patchItem(item, { tags }, "Nie udało się zapisać tagów");
+  const saveTags = (item: Recommendation, tags: string[], proposalTokens?: Record<string, string>) =>
+    patchItem(item, { tags, ...(proposalTokens && { proposal_tokens: proposalTokens }) }, "Nie udało się zapisać tagów");
   const saveLinks = (item: Recommendation, links: Array<{ url: string; label: string }>) => patchItem(item, { links }, "Nie udało się zapisać linków");
   // The repository's own website becomes the tool's page; the old address stays as a link when it is a repository,
   // because the statistics are counted from the homepage and the links.
@@ -313,7 +314,8 @@ export default function ToolRecommendations() {
   };
   const addLink = (item: Recommendation, url: string, label: string) =>
     patchItem(item, { links: [...(item.links ?? []), { url, label }] }, "Nie udało się zapisać linku");
-  const saveDescription = (item: Recommendation, description: string) => patchItem(item, { description }, "Nie udało się zapisać opisu");
+  const saveDescription = (item: Recommendation, description: string, proposalTokens?: Record<string, string>) =>
+    patchItem(item, { description, ...(proposalTokens && { proposal_tokens: proposalTokens }) }, "Nie udało się zapisać opisu");
 
   // Forced refresh of ONE entry's repository, ignoring the 24 h freshness rule of the bulk button.
   const refreshOneGithub = async (item: Recommendation) => {
@@ -355,7 +357,8 @@ export default function ToolRecommendations() {
     if (!response.ok) throw new Error(String(data.message || "Nie udało się pobrać podpowiedzi"));
     return data as ProfileSuggestion;
   };
-  const saveCategory = (item: Recommendation, category: string) => patchItem(item, { category }, "Nie udało się zapisać kategorii");
+  const saveCategory = (item: Recommendation, category: string, proposalTokens?: Record<string, string>) =>
+    patchItem(item, { category, ...(proposalTokens && { proposal_tokens: proposalTokens }) }, "Nie udało się zapisać kategorii");
 
   const saveDefaultTagModel = async (model: string | null) => {
     setTagModelMessage("");
@@ -531,11 +534,11 @@ export default function ToolRecommendations() {
   const cardDetails = (item: Recommendation) => <>
     {item.category && <span style={{ background: "#e2e8f0", color: "#334155", borderRadius: 4, padding: "2px 6px", fontSize: ".75rem" }}>{item.category}</span>}
     <TagEditor tags={item.tags ?? []} onFilter={tag => setSelectedTags(current => current.includes(tag) ? current : [...current, tag])}
-      onSave={tags => saveTags(item, tags)} onSuggest={() => suggestTags(item)} disabled={busy === item.id} />
+      onSave={(tags, tokens) => saveTags(item, tags, tokens)} onSuggest={() => suggestTags(item)} disabled={busy === item.id} />
     <ToolProfileSuggest description={item.description} category={item.category} tags={item.tags ?? []} disabled={busy === item.id}
-      onSuggest={() => suggestProfile(item)} onUseDescription={text => saveDescription(item, text)}
-      onUseCategory={category => saveCategory(item, category)}
-      onAddTags={added => saveTags(item, [...(item.tags ?? []), ...added.filter(tag => !(item.tags ?? []).includes(tag))])} />
+      onSuggest={() => suggestProfile(item)} onUseDescription={(text, tokens) => saveDescription(item, text, tokens)}
+      onUseCategory={(category, tokens) => saveCategory(item, category, tokens)}
+      onAddTags={(added, tokens) => saveTags(item, [...(item.tags ?? []), ...added.filter(tag => !(item.tags ?? []).includes(tag))], tokens)} />
     {item.origin === "ai_detected" && <span style={{ marginLeft: 6, background: "#fef3c7", color: "#92400e", borderRadius: 4, padding: "2px 6px", fontSize: ".75rem" }}>wykryte przez AI<Help text="Narzędzie wykrył model Bielik w tekście dokumentu; wymaga Twojej oceny." /></span>}
     {item.source_candidate_id != null && (
       <SkillHint skill="/lenie-tool-draft" command={`/lenie-tool-draft ${item.source_candidate_id}`}>

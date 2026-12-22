@@ -1,6 +1,6 @@
 """Unit tests for the /website_entities endpoints (GET read, POST refresh)."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
@@ -363,9 +363,10 @@ def test_research_draft_proposes_missing_name(client, provided_name, proposal):
         response = client.post("/website_entities/1/research_description", headers=API_HEADERS, json=body)
     accepted = proposal if isinstance(proposal, str) else None
     assert response.status_code == 200
-    assert response.get_json() == {"status": "success", "description": "Opis.", "name": accepted}
-    propose.assert_called_once_with("Czajkowskiego", "Materiał.", model="research-model")
-    draft.assert_called_once_with("persName", accepted or "Czajkowskiego", "Materiał.", model="research-model")
+    assert response.get_json() == {"status": "success", "description": "Opis.", "name": accepted,
+                                   "prompt_versions": {}, "proposal_tokens": {}}
+    propose.assert_called_once_with("Czajkowskiego", "Materiał.", model="research-model", provenance=ANY)
+    draft.assert_called_once_with("persName", accepted or "Czajkowskiego", "Materiał.", model="research-model", provenance=ANY)
     session.add.assert_not_called()
     session.commit.assert_not_called()
 
@@ -396,7 +397,7 @@ def test_research_drafts_one_entity_from_stored_text(client, position, kind, sta
         response = client.post("/website_entities/1/research_description", headers=API_HEADERS, json=body)
     assert response.status_code == status
     if status == 200:
-        draft.assert_called_once_with(entity_type, name, material, model="research-model")
+        draft.assert_called_once_with(entity_type, name, material, model="research-model", provenance=ANY)
         assert response.get_json()["description"] == "Opis."
     else:
         draft.assert_not_called()
@@ -447,7 +448,7 @@ def test_research_skips_name_lookup(client, kind):
     else:
         assert response.get_json()["name"] is None
         expected = "Jan Czajkowski" if kind == "typed" else person.canonical_name if kind == "linked" else entity.entity_text
-        draft.assert_called_once_with(entity.entity_type, expected, "Materiał.", model="research-model")
+        draft.assert_called_once_with(entity.entity_type, expected, "Materiał.", model="research-model", provenance=ANY)
 
 
 @pytest.mark.parametrize("answer,expected", [
@@ -464,7 +465,8 @@ def test_research_name_validation(answer, expected):
     ):
         assert draft_person_name("Czajkowskiego", "Piotr Czajkowski był kompozytorem.") == expected
     assert ask.call_args.kwargs == {"model": "test-model", "temperature": 0.0,
-                                    "max_token_count": 100, "operation": "entity_research_name"}
+                                    "max_token_count": 100, "operation": "entity_research_name",
+                                    "prompt_version": "entity_research_name-builtin", "store_payload": False}
     assert '"wzmianka": "Czajkowskiego"' in ask.call_args.args[0]
     assert '"materiał": "Piotr Czajkowski był kompozytorem."' in ask.call_args.args[0]
 
@@ -484,7 +486,7 @@ def test_research_draft_uses_pasted_text_without_writing(client):
         })
     assert response.status_code == 200
     assert response.get_json()["description"] == "Rzeczniczka gubernatora."
-    draft.assert_called_once_with("persName", "Mariam Baszkirowa", "Materiał znaleziony w Google.", model="research-model")
+    draft.assert_called_once_with("persName", "Mariam Baszkirowa", "Materiał znaleziony w Google.", model="research-model", provenance=ANY)
     session.add.assert_not_called()
     session.commit.assert_not_called()
 
@@ -528,7 +530,7 @@ def test_research_save_links_unresolved_person_in_the_same_transaction(client):
             "name": "Mariam Baszkirowa", "description": "Rzeczniczka gubernatora.",
         })
     assert response.status_code == 200 and response.get_json()["person_id"] == 9
-    assign.assert_called_once_with(session, entity, "Mariam Baszkirowa", require_unique=True)
+    assign.assert_called_once_with(session, entity, "Mariam Baszkirowa", require_unique=True, prompt_version=None)
     assert person.long_description == "Rzeczniczka gubernatora."
     session.commit.assert_called_once()
 

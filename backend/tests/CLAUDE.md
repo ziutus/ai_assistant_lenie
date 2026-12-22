@@ -1,5 +1,7 @@
 # Tests — CLAUDE.md
 
+`test_prompt_batches_20_25.py` compares captured old request bytes and checks exact proposal attribution.
+
 Pytest test suite for the backend. Split into **unit tests** (41 files, ~690 tests — pure functions, ORM models with no DB connection, Flask endpoints with mocked sessions) and **integration tests** (6 files — REST API endpoints via Flask test client, require a running PostgreSQL database).
 
 ## Two Test Environments

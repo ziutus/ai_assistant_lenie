@@ -1,7 +1,7 @@
 import React from "react";
 
 export type ProfileSuggestion = {
-  status: "ok" | "error"; model: string; error_code?: string;
+  status: "ok" | "error"; model: string; error_code?: string; proposal_tokens?: Record<string, string>;
   description?: string; category?: string | null; category_is_new?: boolean; category_changed?: boolean;
   tags?: string[]; confidence?: "known" | "partial" | "unknown";
   tokens: number | null; cost: string | null; currency: string | null;
@@ -23,9 +23,9 @@ const CONFIDENCE_TEXT: Record<string, { text: string; color: string }> = {
 export default function ToolProfileSuggest({ description, category, tags, disabled, onSuggest, onUseDescription, onUseCategory, onAddTags }: {
   description: string | null; category: string | null; tags: string[]; disabled: boolean;
   onSuggest: () => Promise<ProfileSuggestion>;
-  onUseDescription: (text: string) => void | Promise<void>;
-  onUseCategory: (category: string) => void | Promise<void>;
-  onAddTags: (tags: string[]) => void | Promise<void>;
+  onUseDescription: (text: string, proposalTokens?: Record<string, string>) => void | Promise<void>;
+  onUseCategory: (category: string, proposalTokens?: Record<string, string>) => void | Promise<void>;
+  onAddTags: (tags: string[], proposalTokens?: Record<string, string>) => void | Promise<void>;
 }) {
   const [asking, setAsking] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -48,7 +48,7 @@ export default function ToolProfileSuggest({ description, category, tags, disabl
   const addTags = async (added: string[]) => {
     if (!added.length) return;
     setAcceptedTags(current => [...current, ...added]);
-    await onAddTags(added);
+    await onAddTags(added, suggestion?.proposal_tokens);
   };
 
   const proposedDescription = (suggestion?.description ?? "").trim();
@@ -73,7 +73,7 @@ export default function ToolProfileSuggest({ description, category, tags, disabl
         {descriptionDone
           ? <span style={{ color: "#166534" }}>✓ zapisano</span>
           : descriptionDiffers
-            ? <button type="button" disabled={disabled} onClick={() => { setDescriptionDone(true); void onUseDescription(proposedDescription); }}>
+            ? <button type="button" disabled={disabled} onClick={() => { setDescriptionDone(true); void onUseDescription(proposedDescription, suggestion.proposal_tokens); }}>
               {description ? "Zastąp opis" : "Użyj jako opisu"}</button>
             : <span style={{ color: "#64748b" }}>(taki sam jak Twój opis)</span>}
       </div>}
@@ -85,7 +85,7 @@ export default function ToolProfileSuggest({ description, category, tags, disabl
             {suggestion.category_is_new && <span title="Takiej kategorii nie ma jeszcze w radarze" style={{ marginLeft: 4, background: "#fef3c7", color: "#92400e", borderRadius: 4, padding: "1px 5px", fontSize: ".72rem" }}>nowa</span>}{" "}
             {categoryDone
               ? <span style={{ color: "#166534" }}>✓ zapisano</span>
-              : <button type="button" disabled={disabled} onClick={() => { setCategoryDone(true); void onUseCategory(proposedCategory); }}>Użyj kategorii</button>}</>
+              : <button type="button" disabled={disabled} onClick={() => { setCategoryDone(true); void onUseCategory(proposedCategory, suggestion.proposal_tokens); }}>Użyj kategorii</button>}</>
           : <span style={{ color: "#64748b" }}>bez zmian ({proposedCategory})</span>}
       </div>}
 

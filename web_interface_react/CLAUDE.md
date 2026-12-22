@@ -1,5 +1,7 @@
 # Frontend (React) — CLAUDE.md
 
+The prompt picker groups article evaluation, entity research, world-event and tool-radar templates. Review actions pass the signed proposal fields returned by the API when saving.
+
 React 18 single-page application for managing documents and running AI operations (text correction, embedding, similarity search). Built with **Vite** and **TypeScript**.
 
 The frontend displays the version from `package.json`.

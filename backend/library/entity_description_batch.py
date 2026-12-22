@@ -16,6 +16,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
+from library.prompt_templates import ResolvedTemplate, load_active_prompt, resolve_document_analysis_prompt
 from library.event_description import MAX_CHAPTER_CHARS, usage_summary
 
 logger = logging.getLogger(__name__)
@@ -87,27 +88,21 @@ def response_schema(batch: list[Candidate]) -> dict:
     }
 
 
-def build_prompt(batch: list[Candidate], chapter_title: str, chapter_text: str, title: str = "") -> str:
+def _render_prompt(batch: list[Candidate], chapter_title: str, chapter_text: str, title: str = "",
+                   template: ResolvedTemplate | None = None) -> ResolvedTemplate:
     """The exact prompt sent to the model; the chapter is capped at ``MAX_CHAPTER_CHARS``."""
     organizations = [c for c in batch if c.kind == "organization"]
     persons = [c for c in batch if c.kind == "person"]
-    lines = []
-    if organizations:
-        lines.append("ORGANIZACJE:\n" + "\n".join(f"[{c.key}] {c.name}" for c in organizations))
-    if persons:
-        lines.append("OSOBY:\n" + "\n".join(f"[{c.key}] {c.name}" for c in persons))
-    keys = ", ".join(c.key for c in batch)
-    return (
-        "Poniżej jest rozdział dokumentu oraz lista organizacji i osób, które w nim występują.\n"
-        "Napisz po polsku krótki opis (1-2 zdania) każdej pozycji: czym jest, czym się zajmuje, w jakim "
-        "kraju działa (organizacja) albo kim jest i jaką pełni rolę (osoba) — ale TYLKO jeśli wynika to "
-        "z podanego rozdziału. Niczego nie dodawaj z własnej wiedzy. Tekst pochodzi czasem z transkrypcji "
-        "mowy, więc może zawierać przejęzyczenia.\n"
-        f"Odpowiedz wyłącznie obiektem JSON z kluczami {keys}: wartością jest opis albo null, gdy rozdział "
-        "nie wystarcza do opisu danej pozycji.\n\n"
-        + "\n\n".join(lines)
-        + f"\n\nTYTUŁ DOKUMENTU: {title}\nTYTUŁ ROZDZIAŁU: {chapter_title}\n\nROZDZIAŁ:\n{chapter_text[:MAX_CHAPTER_CHARS]}"
+    return resolve_document_analysis_prompt(
+        OPERATION, template, keys=", ".join(c.key for c in batch),
+        organizations="\n".join(f"[{c.key}] {c.name}" for c in organizations),
+        persons="\n".join(f"[{c.key}] {c.name}" for c in persons),
+        title=title, chapter_title=chapter_title, text=chapter_text[:MAX_CHAPTER_CHARS],
     )
+
+
+def build_prompt(batch: list[Candidate], chapter_title: str, chapter_text: str, title: str = "") -> str:
+    return _render_prompt(batch, chapter_title, chapter_text, title).user
 
 
 def parse_answer(raw: str | None, batch: list[Candidate]) -> dict[str, str | None] | None:
@@ -172,22 +167,24 @@ def max_tokens_for(batch_size: int, model: str) -> int:
     return min(budget, limit) if isinstance(limit, int) and limit > 0 else budget
 
 
-def _call_model(prompt: str, batch: list[Candidate], model: str):
+def _call_model(prompt: ResolvedTemplate, batch: list[Candidate], model: str):
     from library.ai import ai_ask
 
     return ai_ask(
-        prompt, model=model, temperature=0.0, max_token_count=max_tokens_for(len(batch), model),
+        prompt.user, model=model, temperature=0.0, max_token_count=max_tokens_for(len(batch), model),
         response_format=response_schema(batch) if supports_structured_output(model) else None,
-        operation=OPERATION,
+        operation=OPERATION, prompt_version=prompt.label, store_payload=False,
     )
 
 
-def describe_batch(batch: list[Candidate], chapter_title: str, chapter_text: str, title: str, model: str) -> dict:
+def describe_batch(batch: list[Candidate], chapter_title: str, chapter_text: str, title: str, model: str, *,
+                   template: ResolvedTemplate | None = None) -> dict:
     """One model call for ``batch``; an unusable answer splits the batch in halves and retries each half.
 
     Returns ``{"answers": {key: description | None}, "errors": {key: error_code}, "calls": [usage, ...]}``.
     """
-    prompt = build_prompt(batch, chapter_title, chapter_text, title)
+    template = template if template is not None else load_active_prompt(OPERATION, OPERATION)
+    prompt = _render_prompt(batch, chapter_title, chapter_text, title, template)
     try:
         response = _call_model(prompt, batch, model)
     except Exception as exc:
@@ -196,14 +193,15 @@ def describe_batch(batch: list[Candidate], chapter_title: str, chapter_text: str
     call = usage_summary(response)
     answers = parse_answer(getattr(response, "response_text", None), batch)
     if answers is not None:
-        return {"answers": answers, "errors": {}, "calls": [call]}
+        return {"answers": answers, "errors": {}, "calls": [call], "versions": dict.fromkeys(answers, prompt.label)}
     if len(batch) == 1:
         return {"answers": {}, "errors": {batch[0].key: "UnparseableAnswer"}, "calls": [call]}
     middle = len(batch) // 2
-    first = describe_batch(batch[:middle], chapter_title, chapter_text, title, model)
-    second = describe_batch(batch[middle:], chapter_title, chapter_text, title, model)
+    first = describe_batch(batch[:middle], chapter_title, chapter_text, title, model, template=template)
+    second = describe_batch(batch[middle:], chapter_title, chapter_text, title, model, template=template)
     return {"answers": {**first["answers"], **second["answers"]}, "errors": {**first["errors"], **second["errors"]},
-            "calls": [call, *first["calls"], *second["calls"]]}
+            "calls": [call, *first["calls"], *second["calls"]],
+            "versions": {**first.get("versions", {}), **second.get("versions", {})}}
 
 
 def describe_candidates(candidates: list[Candidate], chapter_title: str, chapter_text: str, title: str = "",
@@ -216,11 +214,12 @@ def describe_candidates(candidates: list[Candidate], chapter_title: str, chapter
     from library.article_tagging import _tagging_model
 
     model = model or _tagging_model()
+    template = load_active_prompt(OPERATION, OPERATION)
     proposals: list[dict] = []
     calls: list[dict] = []
     for start in range(0, len(candidates), MAX_ENTITIES_PER_CALL):
         batch = candidates[start:start + MAX_ENTITIES_PER_CALL]
-        result = describe_batch(batch, chapter_title, chapter_text, title, model)
+        result = describe_batch(batch, chapter_title, chapter_text, title, model, template=template)
         calls.extend(result["calls"])
         for candidate in batch:
             description = result["answers"].get(candidate.key)
@@ -230,6 +229,7 @@ def describe_candidates(candidates: list[Candidate], chapter_title: str, chapter
                 "key": candidate.key, "kind": candidate.kind, "entity_id": candidate.entity_id,
                 "registry_id": candidate.registry_id, "name": candidate.name, "mentions": candidate.mentions,
                 "status": status, "description": description, "error_code": error_code,
+                "prompt_version": result.get("versions", {}).get(candidate.key),
             })
     return {"model": model, "proposals": proposals, "usage": _sum_usage(calls), "model_calls": len(calls)}
 

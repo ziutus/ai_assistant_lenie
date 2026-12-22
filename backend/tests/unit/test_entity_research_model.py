@@ -92,10 +92,13 @@ def test_post_rejects_explicit_invalid_model_before_database(client, model):
 
 @pytest.mark.parametrize("explicit", [True, False])
 def test_same_model_reaches_both_llm_calls(client, explicit):
-    from library.db.models import DocumentEntity
+    from library.db.models import AppSetting, DocumentEntity
 
     session = MagicMock()
-    session.get.return_value = DocumentEntity(id=1, document_id=2, entity_type="persName", entity_text="Czajkowskiego")
+    entity = DocumentEntity(id=1, document_id=2, entity_type="persName", entity_text="Czajkowskiego")
+    session.get.side_effect = lambda model, _key, **_kwargs: {
+        DocumentEntity: entity, AppSetting: AppSetting(value="test-only-key")
+    }.get(model)
     body = {"kind": "person", "mention": "Czajkowskiego", "source": "Piotr Czajkowski."}
     if explicit:
         body["model"] = "override"
@@ -109,6 +112,11 @@ def test_same_model_reaches_both_llm_calls(client, explicit):
         response = client.post("/website_entities/1/research_description", headers=HEADERS, json=body)
     assert response.status_code == 200
     assert [call.kwargs["model"] for call in ask.call_args_list] == ["override" if explicit else "household"] * 2
+    assert [call.kwargs["prompt_version"] for call in ask.call_args_list] == [
+        "entity_research_name-builtin", "entity_research_description-builtin"
+    ]
+    assert all(not call.kwargs["store_payload"] for call in ask.call_args_list)
+    assert set(response.json["proposal_tokens"]) == {"canonical_name", "long_description"}
     assert default.call_count == (0 if explicit else 1)
     session.commit.assert_not_called()
 
