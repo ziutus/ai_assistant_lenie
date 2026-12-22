@@ -41,7 +41,9 @@ button appear only after the action button is clicked.
 
 ## 3. Prompts
 
-Prompts that a person should be able to tune live in the `prompt_templates` table (versioned, Jinja2 in a
+**Every LLM prompt, without exception,** lives in the `prompt_templates` table, and every stored result keeps the
+prompt version that produced it, so versions can be compared. Older features still carry hard-coded prompts; move
+one to the table when you change it. The table (versioned, Jinja2 in a
 sandbox, UI at `/prompt-templates`, `library/prompt_templates.py`). The table is generic over `(task, variant)`:
 `content_group_suggestion` (feed review, documents) and `geopolitics_events` (`event_extraction`) use it today.
 
