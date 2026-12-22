@@ -15,6 +15,8 @@ create table documents
     tags                 text,
     search_terms         text,
     search_terms_prompt_version varchar(64),
+    chunk_prompt_versions jsonb,
+    segmentation_prompt_versions jsonb,
     text                 text,
     paywall              boolean     default false,
     title                text,

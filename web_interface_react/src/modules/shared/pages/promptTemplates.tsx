@@ -4,7 +4,9 @@ import { AuthorizationContext } from "../context/authorizationContext";
 
 type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "search_query_parse" | "search_answer" | "search_terms_generation"
   | "timeline_event_extraction" | "time_period_classification" | "tone_classification" | "tone_span_detection"
-  | "combined_chapter_analysis";
+  | "combined_chapter_analysis" | "control_question_selection"
+  | "chunk_combined_analysis" | "chunk_rewrite" | "chunk_summary" | "chunk_semantic_analysis"
+  | "article_chunk_analysis" | "topic_grouping" | "document_synthesis" | "transcript_paragraphization" | "transcript_chapter_suggestion" | "outline_boundaries";
 type Template = {
   id: number; variant: Variant; version: number; label: string; system_template: string | null; user_template: string;
   note: string | null; is_active: boolean; created_at: string | null;
@@ -25,6 +27,17 @@ const VARIANT_LABELS: Record<Variant, string> = {
   timeline_event_extraction: "Wydarzenia na osi czasu", time_period_classification: "Okresy historyczne",
   tone_classification: "Analiza tonu", tone_span_detection: "Wyróżnione fragmenty",
   combined_chapter_analysis: "Łączna analiza rozdziału",
+  control_question_selection: "Odpowiedzi na pytania kontrolne",
+  chunk_combined_analysis: "Łączna analiza fragmentu transkrypcji",
+  chunk_rewrite: "Korekta transkrypcji STT",
+  chunk_summary: "Streszczenia fragmentów",
+  chunk_semantic_analysis: "Klasyfikacja i streszczenia fragmentów",
+  article_chunk_analysis: "Analiza fragmentów artykułu",
+  topic_grouping: "Grupowanie tematów",
+  document_synthesis: "Synteza dokumentu",
+  transcript_paragraphization: "Podział na akapity",
+  transcript_chapter_suggestion: "Propozycje rozdziałów",
+  outline_boundaries: "Granice tematów konspektu",
 };
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
 const TASK_OF: Record<Variant, string> = {
@@ -34,11 +47,29 @@ const TASK_OF: Record<Variant, string> = {
   timeline_event_extraction: "timeline_event_extraction", time_period_classification: "time_period_classification",
   tone_classification: "tone_classification", tone_span_detection: "tone_span_detection",
   combined_chapter_analysis: "combined_chapter_analysis",
+  control_question_selection: "control_question_selection",
+  chunk_combined_analysis: "chunk_combined_analysis",
+  chunk_rewrite: "chunk_rewrite",
+  chunk_summary: "chunk_summary",
+  chunk_semantic_analysis: "chunk_semantic_analysis",
+  article_chunk_analysis: "article_chunk_analysis",
+  topic_grouping: "topic_grouping",
+  document_synthesis: "document_synthesis",
+  transcript_paragraphization: "transcript_paragraphization",
+  transcript_chapter_suggestion: "transcript_chapter_suggestion",
+  outline_boundaries: "outline_boundaries",
 };
 const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
 const CHAPTER_VARIANTS: readonly Variant[] = [
   "timeline_event_extraction", "time_period_classification", "tone_classification", "tone_span_detection",
-  "combined_chapter_analysis",
+  "combined_chapter_analysis", "control_question_selection",
+];
+const TRANSCRIPT_VARIANTS: readonly Variant[] = [
+  "chunk_combined_analysis", "chunk_rewrite", "chunk_summary", "chunk_semantic_analysis",
+];
+const DOCUMENT_VARIANTS: readonly Variant[] = ["article_chunk_analysis", "topic_grouping", "document_synthesis"];
+const SEGMENTATION_VARIANTS: readonly Variant[] = [
+  "transcript_paragraphization", "transcript_chapter_suggestion", "outline_boundaries",
 ];
 const DAY_OPTIONS = [{ value: 30, label: "30 dni" }, { value: 90, label: "90 dni" }, { value: 365, label: "rok" }, { value: 0, label: "całość" }];
 const TIMEOUT_MS = 20_000;
@@ -77,9 +108,14 @@ export default function PromptTemplates() {
   const isSearchTerms = variant === "search_terms_generation";
   const isCombinedAnalysis = variant === "combined_chapter_analysis";
   const isChapterAnalysis = CHAPTER_VARIANTS.includes(variant);
-  const syntheticPreview = isSearchQuery || isSearchAnswer || isSearchTerms || isChapterAnalysis;
-  const hasSystemPrompt = !isPrAnalysis && !isSearchTerms && !isChapterAnalysis;
-  const requiresSystemPrompt = isSearchQuery || isSearchAnswer;
+  const isTranscript = TRANSCRIPT_VARIANTS.includes(variant);
+  const isCombinedTranscript = variant === "chunk_combined_analysis";
+  const isSegmentation = SEGMENTATION_VARIANTS.includes(variant);
+  const isDocumentAnalysis = DOCUMENT_VARIANTS.includes(variant) || isSegmentation;
+  const syntheticPreview = isSearchQuery || isSearchAnswer || isSearchTerms || isChapterAnalysis || isTranscript || isDocumentAnalysis;
+  const hasSystemPrompt = isCombinedTranscript || isSegmentation
+    || !(isPrAnalysis || isSearchTerms || isChapterAnalysis || isTranscript || isDocumentAnalysis);
+  const requiresSystemPrompt = isSearchQuery || isSearchAnswer || isCombinedTranscript || isSegmentation;
   const documentPreview = isGeopolitics || isPrAnalysis;
   const showComparison = task === "content_group_suggestion";
   const headers = React.useMemo(() => ({ "x-api-key": apiKey || "", "Content-Type": "application/json" }), [apiKey]);
@@ -244,6 +280,10 @@ export default function PromptTemplates() {
           ? <p>Kod sprawdza cztery pola odpowiedzi: <code>tone</code>, <code>periods</code>, <code>events</code> i <code>geopolitics</code>.</p>
           : isChapterAnalysis
           ? <p>Ten prompt działa przy osobnym uruchomieniu analizy. „Uruchom wszystkie analizy” ma własny szablon.</p>
+          : isCombinedTranscript
+          ? <p>Aplikacja dołącza schemat JSON i sprawdza zgodność korekty z transkrypcją. Po dwóch odrzuconych odpowiedziach używa osobnych promptów korekty i streszczenia.</p>
+          : isTranscript
+          ? <p>Podgląd korzysta z przykładowego fragmentu transkrypcji.</p>
           : isPrAnalysis
           ? <p>Tytuł, tekst, kody technik i format odpowiedzi są dołączane automatycznie. Cytaty są sprawdzane względem tekstu dokumentu.</p>
           : <p>{showComparison && <>Dla modeli bez trybu strukturalnego schemat JSON trafia do <code>schema</code>; dla pozostałych <code>schema</code> jest pusty, a schemat idzie osobno jako <code>response_format</code>. </>}

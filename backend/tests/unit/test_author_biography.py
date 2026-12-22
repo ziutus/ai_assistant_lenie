@@ -1,3 +1,4 @@
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -186,3 +187,11 @@ def test_approve_review_applies_proposed_description():
     assert link.bio_review_status == "approved"
     assert link.bio_reviewed_at is not None
     assert result["status"] == "approved"
+
+
+def test_split_author_block_stays_fast_on_a_long_run_without_spaces():
+    text = "b" * 100_000
+    started = time.perf_counter()
+    assert split_author_block(text) == (text, None)
+    # linear: milliseconds; the quadratic pattern needed minutes here
+    assert time.perf_counter() - started < 2

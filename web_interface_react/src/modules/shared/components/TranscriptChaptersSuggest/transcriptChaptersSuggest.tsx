@@ -14,7 +14,7 @@ const USABLE_WINDOW_SHARE = 0.7;
 const count = (value: number) => String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 const tokens = (value: number) => value >= 1_000_000 ? `${+(value / 1_000_000).toFixed(1)} mln`
   : value >= 1000 ? `${Math.round(value / 1000)} tys.` : String(value);
-type Chapter = { start_sentence: number; title: string; preview: string; checked: boolean };
+type Chapter = { start_sentence: number; title: string; preview: string; checked: boolean; proposal_sha256?: string };
 type Option = ModelOption & { candidates?: Candidates };
 
 export default function TranscriptChaptersSuggest({ docId, onSaved, disabled = false, onBusyChange }: {
@@ -26,6 +26,7 @@ export default function TranscriptChaptersSuggest({ docId, onSaved, disabled = f
   const [candidates, setCandidates] = React.useState<Candidates>();
   const [chapters, setChapters] = React.useState<Chapter[]>([]);
   const [hash, setHash] = React.useState<string>();
+  const [promptVersion, setPromptVersion] = React.useState<string>();
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState("");
   const [cost, setCost] = React.useState("");
@@ -60,11 +61,14 @@ export default function TranscriptChaptersSuggest({ docId, onSaved, disabled = f
     if (data.status === "error") throw new Error(data.error_code);
     setChapters(data.chapters.map((item: Omit<Chapter, "checked">) => ({ ...item, checked: true })));
     setHash(data.text_sha256);
+    setPromptVersion(data.prompt_version);
     setCost(`${data.model} · ${data.model_calls} wywołań · ${data.usage.tokens ?? "?"} tokenów · koszt: ${data.usage.cost ?? "nieznany"} ${data.usage.currency ?? ""}`);
   });
   const save = () => run(async () => {
     await axios.post(`${apiUrl}/document/${docId}/apply_chapters`, {
-      chapters: chapters.filter(item => item.checked).map(({ start_sentence, title }) => ({ start_sentence, title })),
+      chapters: chapters.filter(item => item.checked)
+        .map(({ start_sentence, title, proposal_sha256 }) => ({ start_sentence, title, proposal_sha256 })),
+      prompt_version: promptVersion,
       expected_text_sha256: hash,
     }, config);
     await onSaved(); setChapters([]); setMessage("Zapisano rozdziały.");

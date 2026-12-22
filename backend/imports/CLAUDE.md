@@ -511,6 +511,16 @@ python imports/backfill_person_wikipedia_url.py                    # dry-run (de
 python imports/backfill_person_wikipedia_url.py --apply --limit 200
 ```
 
+### `backfill_person_life_dates.py`
+
+Fills empty `persons.birth_date` / `death_date` from Wikidata for persons with a `wikidata_qid` (hand-entered dates are never overwritten; a later run also picks up newly recorded deaths). Dry-run by default, 50 ids per request with a pause; `--limit` / `--after-id` for portions.
+
+```bash
+cd backend
+python imports/backfill_person_life_dates.py
+python imports/backfill_person_life_dates.py --apply --limit 200
+```
+
 ### `organization_descriptions_backfill.py`
 
 One-off backfill for `Organization.description` (global organization registry, `library/db/models.py`) — shown as a tooltip and ℹ️ marker on organization chips in the reader (`EntitiesPanel.tsx`/`read.tsx`, `GET /website_entities`'s `organization_description` field). For each organization missing a description, asks the tagging LLM (`TAGGING_MODEL` config, default Bielik) for one short Polish sentence; skips (never guesses) an organization the model answers "NIEZNANA" for, so an ambiguous/obscure name doesn't get a wrong tooltip shown to every future reader. New organizations resolved after this backfill (or edited by a human) can also get their `description` set directly via `PATCH /organizations/<id>` from the reader's "Edytuj" mode.
@@ -706,12 +716,10 @@ The default questions file path is currently hardcoded (Obsidian vault) — see 
 
 ### `import_control_questions.py`
 
-One-way sync of the Obsidian control-question bank (`_pytania_kontrolne/*.md`) into the `control_questions` DB
-table. Necessary because `_pytania_kontrolne/*.md` falls outside the sync folders (`OBSIDIAN_SYNC_SUBFOLDERS`) that `library/obsidian_reimport_service.py` (Epic 42) gives the backend (NAS)
-runtime read access to — `library/control_question_selection.py`'s router reads this table, not the filesystem.
-Reuses `parse_sections()`/`TAG_TO_HEADERS` from `control_questions.py` (one heading = one question; body text is
-context/examples for a human author, not sub-questions). Replace semantics per `source_file` — safe to re-run
-after editing questions in Obsidian. **Does not touch the Lenie database** in dry-run (default) mode.
+Seeds the `control_questions` table from Obsidian markdown using `parse_sections()` and the shared
+`library/control_question_tags.py` mapping. The question bank is managed in the database via
+`/control-questions`. Dry-run mode avoids database access. `--apply` skips existing categories and
+`--apply --replace` explicitly replaces the categories present in the input.
 
 **Data access: ORM (SQLAlchemy)** via `get_session()`, only when `--apply` is passed.
 
@@ -728,7 +736,7 @@ python imports/import_control_questions.py --dir "C:\...\_pytania_kontrolne" --a
 Cheap-LLM (Bielik) router: for one document, selects which control questions (from `control_questions`, filtered
 to the document's tags) are actually answered by its content, and stores the answers in
 `document_control_answers` (`library/control_question_selection.py`, replace semantics, per reader chapter for
-books). Zero LLM calls when the document has no tag matching any active question. Also runs automatically as
+books) with the `control_question_selection` prompt version. Zero LLM calls when the document has no tag matching any active question. Also runs automatically as
 part of `library/document_enrichment.py`'s per-document enrichment stage — this CLI is for manual/local runs
 (dry-run preview, single-chapter reruns). The `/lenie-obsidian-note` skill's on-demand trigger goes through
 `POST /document/<id>/select_control_questions` instead (same `refresh_document_control_answers()` under the

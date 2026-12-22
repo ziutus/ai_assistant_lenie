@@ -1,0 +1,17 @@
+[
+  {
+    "fragment": "Podpisano umow?.",
+    "questions": [
+      "Kiedy podpisano umow??"
+    ],
+    "prompt": "Poniżej jest lista ponumerowanych pytań analitycznych oraz fragment artykułu.\nWskaż WYŁĄCZNIE te pytania, na które ten konkretny fragment daje faktyczną, konkretną\nodpowiedź (nie ogólnikową) popartą treścią fragmentu — pomiń pytania, których fragment\nnie porusza.\n\nPYTANIA:\n0. Kiedy podpisano umow??\n\nZwróć WYŁĄCZNIE poprawny JSON (tablica obiektów; pusta tablica [] jeśli żadne pytanie\nnie pasuje). Bądź maksymalnie zwięzły — to ma zmieścić się w limicie odpowiedzi:\n[\n  {\"index\": <numer pytania z listy powyżej>,\n    \"answer_summary\": \"JEDNO krótkie zdanie po polsku, maksymalnie ~20 słów\",\n    \"evidence\": \"krótki cytat, max ~15 słów (opcjonalne, pomiń jeśli zbędne)\"}\n]\n\nFRAGMENT:\nPodpisano umow?.\n"
+  },
+  {
+    "fragment": "  ???? i {{ tre?? }}\r\nDruga linia.\n",
+    "questions": [
+      "Kto podpisa? umow??",
+      "Co znaczy {{ skr?t }}?"
+    ],
+    "prompt": "Poniżej jest lista ponumerowanych pytań analitycznych oraz fragment artykułu.\nWskaż WYŁĄCZNIE te pytania, na które ten konkretny fragment daje faktyczną, konkretną\nodpowiedź (nie ogólnikową) popartą treścią fragmentu — pomiń pytania, których fragment\nnie porusza.\n\nPYTANIA:\n0. Kto podpisa? umow??\n1. Co znaczy {{ skr?t }}?\n\nZwróć WYŁĄCZNIE poprawny JSON (tablica obiektów; pusta tablica [] jeśli żadne pytanie\nnie pasuje). Bądź maksymalnie zwięzły — to ma zmieścić się w limicie odpowiedzi:\n[\n  {\"index\": <numer pytania z listy powyżej>,\n    \"answer_summary\": \"JEDNO krótkie zdanie po polsku, maksymalnie ~20 słów\",\n    \"evidence\": \"krótki cytat, max ~15 słów (opcjonalne, pomiń jeśli zbędne)\"}\n]\n\nFRAGMENT:\n  ???? i {{ tre?? }}\r\nDruga linia.\n\n"
+  }
+]

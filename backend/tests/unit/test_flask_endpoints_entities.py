@@ -1518,7 +1518,8 @@ class TestPersonUpdate:
         session.commit.assert_not_called()
 
     def test_updates_descriptions_and_links(self, client):
-        person = MagicMock(id=5, canonical_name="Lula", wikidata_qid="Q37181", wikipedia_url=None, kind=None, role=None, obsidian_note_path=None)
+        person = MagicMock(id=5, canonical_name="Lula", wikidata_qid="Q37181", wikipedia_url=None, kind=None, role=None, obsidian_note_path=None,
+                           birth_date=None, death_date=None)
         session = MagicMock()
         session.get.return_value = person
         body = {
@@ -1543,7 +1544,7 @@ class TestPersonUpdate:
 
     def test_empty_string_clears_description(self, client):
         person = MagicMock(id=5, canonical_name="Lula", wikidata_qid=None, wikipedia_url=None, description=None, links=[],
-                           kind=None, role=None, obsidian_note_path=None)
+                           kind=None, role=None, obsidian_note_path=None, birth_date=None, death_date=None)
         session = MagicMock()
         session.get.return_value = person
         with patch("server.get_scoped_session", return_value=session), \
@@ -1554,7 +1555,8 @@ class TestPersonUpdate:
 
     def test_public_person_fields_are_saved_and_validated(self, client):
         person = MagicMock(id=5, canonical_name="Szewko", wikidata_qid=None, wikipedia_url=None, links=[], kind=None, role=None,
-                           obsidian_note_path=None, description=None, long_description=None, aliases=[])
+                           obsidian_note_path=None, description=None, long_description=None, aliases=[],
+                           birth_date=None, death_date=None)
         session = MagicMock()
         session.get.return_value = person
         with patch("server.get_scoped_session", return_value=session), \
@@ -2056,7 +2058,7 @@ class TestWikipediaUrl:
     def _patch_person(client, body, **person_kwargs):
         defaults = dict(id=5, canonical_name="Lula", wikidata_qid=None, wikipedia_url=None, links=[], kind=None,
                         description=None, long_description=None,
-                        role=None, obsidian_note_path=None, aliases=[])
+                        role=None, obsidian_note_path=None, aliases=[], birth_date=None, death_date=None)
         person = MagicMock(**{**defaults, **person_kwargs})
         session = MagicMock()
         session.get.return_value = person

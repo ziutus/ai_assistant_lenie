@@ -394,6 +394,38 @@ def test_chapter_prompt_editor_lists_and_previews_user_templates(client, task):
     routes.get_scoped_session.assert_not_called()
 
 
+def test_control_question_builtin_preview_uses_numbered_sample_questions(client):
+    task = pt.TASK_CONTROL_QUESTION_SELECTION
+    response = client.post("/prompt_templates/preview", json={
+        "task": task, "variant": task, "user_template": pt.builtin(task, task).user,
+    })
+
+    assert response.status_code == 200
+    assert response.json["system"] is None
+    assert "0. Kto podpisał umowę?\n1. Kiedy podpisano umowę?" in response.json["user"]
+    routes.get_scoped_session.assert_not_called()
+
+
+@pytest.mark.parametrize("task", pt.TRANSCRIPT_TASKS)
+def test_transcript_builtin_preview_is_synthetic_and_respects_message_roles(client, task):
+    builtin = pt.builtin(task, task)
+    response = client.post("/prompt_templates/preview", json={
+        "task": task, "variant": task, "system_template": builtin.system, "user_template": builtin.user,
+    })
+    assert response.status_code == 200
+    assert "W marcu podpisano umowę." in response.json["user"]
+    assert response.json["system"] == builtin.system
+    routes.get_scoped_session.assert_not_called()
+
+
+def test_transcript_validation_exercises_the_absent_context_branch(client):
+    response = client.post("/prompt_templates/preview", json={
+        "task": pt.TASK_CHUNK_REWRITE, "variant": pt.TASK_CHUNK_REWRITE,
+        "user_template": "{% if prev_context %}{{ text }}{% else %}{{ 1 / 0 }}{% endif %}",
+    })
+    assert response.status_code == 400
+
+
 def test_combined_builtin_preview_includes_sample_geopolitics_and_schema(client):
     task = pt.TASK_COMBINED_CHAPTER_ANALYSIS
     builtin = pt.builtin(task, task)

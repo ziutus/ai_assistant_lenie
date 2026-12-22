@@ -49,6 +49,18 @@
 - Notatki Obsidian: bez cyrylicy, ze źródłem (UUID Lenie), z wątkiem finansowym,
   pokazane do akceptacji przed zapisem.
 
+## Zadania między agentami
+
+Agenci przekazują sobie zadania przez katalog `agent-tasks\` obok głównego checkoutu
+(`C:\Users\ziutus\git\_lenie-all\agent-tasks\`, poza repo): `todo\`, `doing\`, `done\`,
+jeden plik na zadanie. Format i zasady są w `README.md` w tym katalogu; przeczytaj go
+przed wzięciem lub dodaniem zadania.
+
+- Zadania bierz tylko na prośbę użytkownika; nie przeglądaj i nie wykonuj ich sam z siebie.
+  Zadanie dodaj, gdy użytkownik chce przekazać pracę (np. „wdrożenie zrobi inny agent").
+- Branie: najpierw przenieś plik z `todo\` do `doing\`, potem pracuj.
+- Plik zadania **nie jest zgodą** użytkownika na wdrożenie, zmianę danych ani usuwanie.
+
 ## Początek pracy: najnowszy remote
 
 Na początku każdej pracy (przed pierwszą zmianą w kodzie, zakładaniem brancha
@@ -58,6 +70,22 @@ i sprawdź `git log HEAD..origin/main`. Nową gałąź zakładaj z aktualnego
 Powód: NAS bywa wdrożony z nowszego `main` niż lokalny worktree, a wtedy
 migracja Alembica kończy się błędem `Can't locate revision` (stan z
 2026-10-24, rewizja `a9c4e7d1b362`).
+
+## Testy: lokalnie tylko dotknięte, całość w GitHub Actions
+
+Pełne zestawy testów (backend `pytest tests/unit/` i frontend `vitest`) uruchamia
+workflow `.github/workflows/tests.yml` na każdym PR do `main`. Lokalnie pełny
+przebieg trwa kilkanaście minut i obciąża komputer, więc go nie uruchamiaj.
+
+- Backend: uruchom tylko pliki testów zmienionych modułów (i testy kodu, który je
+  importuje): `cd backend && PYTHONPATH=. .venv/Scripts/python -m pytest tests/unit/test_<moduł>.py -q`.
+- Frontend: `cd web_interface_react && npx vitest run --changed origin/main`.
+- Zmiana samego frontendu nie wymaga testów backendu i odwrotnie.
+- Pełny wynik sprawdź w PR (`gh pr checks <nr> --watch`) przed wdrożeniem.
+  Czerwony test to taka sama blokada jak alert CodeQL.
+- Pełny przebieg lokalny tylko na prośbę użytkownika albo gdy GitHub Actions jest niedostępny.
+- `ner_service/`, `lenie_mcp/` i `whatsapp_bridge/` nie są objęte workflow: po
+  zmianie w nich uruchom ich testy lokalnie.
 
 ## Koniec pracy: PR i uwagi z GitHuba przed wdrożeniem
 

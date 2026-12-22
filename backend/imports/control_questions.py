@@ -11,82 +11,19 @@ import argparse
 import os
 import re
 import sys
+from pathlib import Path
+
+# A direct script invocation puts imports/, not the backend root, on sys.path.
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from library.control_question_tags import TAG_TO_HEADERS  # noqa: E402
 
 DEFAULT_QUESTIONS_FILE = (
     r"C:\Users\ziutus\Obsydian\personal\02-wiedza"
     r"\Geopolityka i polityka\_pytania_kontrolne"
     r"\_Pytania do każdego kraju czy obszaru.md"
 )
-
-# Mapping: tag → substrings to match in ## / # section headers (case-insensitive)
-TAG_TO_HEADERS: dict[str, list[str]] = {
-    "wojsko": [
-        "jaką ma armię",
-        "w razie ataku może oddać",
-        "agresywne czy pasywne",
-        "prowadzi konflikty",
-    ],
-    "gospodarka": [
-        "stan finansów",
-        "model ekonomiczny",
-        "gospodarka internetowa",
-    ],
-    "geopolityka": [
-        "poziom ważności",
-        "rolę pełni w systemie",
-        "strefy buforowe",
-        "dystrybucja prestiżu",
-        "powiązane jest państwo",
-        "aspiracje",
-        "cele strategiczne",
-        "jakie nianie dominują",
-    ],
-    "ideologia": [
-        "jaka panuje ideologia",
-        "aspiracje",
-        "cele strategiczne",
-    ],
-    "religia": [
-        "rola religii",
-    ],
-    "demografia": [
-        "demografia",
-    ],
-    "etniczne": [
-        "podziały etniczne",
-    ],
-    "soft-power-religijny": [
-        "podmiotem lub obiektem religijnego",
-    ],
-    "ustroj": [
-        "faktyczny ustrój polityczny",
-        "bliski rewolucji",
-        "politykę da się ukryć",
-        "status państwa",
-        "rząd centralny kontroluje",
-        "bloku politycznego",
-        "bloku mentalnych",
-        "regionalnym hegemonem",
-    ],
-    "sluzby-specjalne": [
-        "służby specjalne kontrolują",
-    ],
-    "technologia": [
-        "czyjej technologii używa",
-    ],
-    "internet": [
-        "internet i gospodarka internetowa",
-    ],
-    "finanse-publiczne": [
-        "stan finansów",
-    ],
-    "sojusze": [
-        "bloku politycznego",
-        "bloku mentalnych",
-        "rolę pełni w systemie",
-        "jakie ma sojusze",
-    ],
-}
 
 ALL_TAGS = sorted(TAG_TO_HEADERS.keys())
 

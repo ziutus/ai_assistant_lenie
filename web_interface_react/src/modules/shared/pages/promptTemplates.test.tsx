@@ -208,6 +208,11 @@ it.each([
   { variant: "tone_classification", label: "Analiza tonu", system: null, user: "{{ emotions }} {{ fragment }}" },
   { variant: "tone_span_detection", label: "Wyróżnione fragmenty", system: null, user: "{{ outlier_labels }} {{ fragment }}" },
   { variant: "combined_chapter_analysis", label: "Łączna analiza rozdziału", system: null, user: "{{ geopolitics }} {{ fragment }}" },
+  { variant: "control_question_selection", label: "Odpowiedzi na pytania kontrolne", system: null, user: "{{ numbered }} {{ fragment }}" },
+  { variant: "chunk_combined_analysis", label: "Łączna analiza fragmentu transkrypcji", system: "System", user: "{{ text }}" },
+  { variant: "chunk_rewrite", label: "Korekta transkrypcji STT", system: null, user: "{{ text }}" },
+  { variant: "chunk_summary", label: "Streszczenia fragmentów", system: null, user: "{{ text }}" },
+  { variant: "chunk_semantic_analysis", label: "Klasyfikacja i streszczenia fragmentów", system: null, user: "{{ text }}" },
 ])("edits and previews $variant with the correct message roles", async ({ variant, label, system, user }) => {
   const listing = {
     templates: [],

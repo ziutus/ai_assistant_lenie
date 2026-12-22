@@ -28,6 +28,7 @@ from library.organization_type_routes import organization_types_bp
 from library.organization_type_store import check_organization_type
 from library.auth import is_read_only_request_allowed, resolve_api_key
 from library.chunk_review_routes import bp as chunk_review_bp, start_analysis_worker
+from library.control_question_routes import bp as control_question_bp
 from library.llm_cost_routes import bp as llm_cost_bp
 from library.provider_balance_routes import bp as provider_balance_bp
 from library.service_status_routes import bp as service_status_bp
@@ -144,6 +145,7 @@ CORS(app)  # This will enable CORS for all routes
 
 app.register_blueprint(office_mentions_bp)
 app.register_blueprint(chunk_review_bp)
+app.register_blueprint(control_question_bp)
 app.register_blueprint(llm_cost_bp)
 app.register_blueprint(provider_balance_bp)
 app.register_blueprint(service_status_bp)
@@ -1087,6 +1089,7 @@ def person_update(person_id: int):
     from sqlalchemy import select as sa_select
     from library import person_registry
     from library.db.models import Person
+    from library.person_life_dates import check_order
 
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or not data:
@@ -1130,7 +1133,11 @@ def person_update(person_id: int):
     from library import knowledge_sources
 
     try:
-        public_fields = knowledge_sources.validate_person_fields(data)  # kind / role / obsidian_note_path
+        # kind / role / obsidian_note_path / birth_date / death_date
+        public_fields = knowledge_sources.validate_person_fields(data)
+        if {"birth_date", "death_date"} & public_fields.keys():
+            check_order(public_fields.get("birth_date", person.birth_date),
+                        public_fields.get("death_date", person.death_date))
     except ValueError as exc:
         return {"status": "error", "message": str(exc)}, 400
 
@@ -1161,6 +1168,12 @@ def person_update(person_id: int):
                 # A new Wikidata id: take the article address from its sitelinks (fail-soft, no address = unchanged).
                 from library.wikidata_client import wikipedia_url_for_qid
                 person.wikipedia_url = wikipedia_url_for_qid(qid) or person.wikipedia_url
+            if qid and qid_changed and not {'birth_date', 'death_date'} & data.keys():
+                # The dates describe the Wikidata entity: replace both (fail-soft, no answer = unchanged).
+                from library.wikidata_life_dates import life_dates_for_qid
+                dates = life_dates_for_qid(qid)
+                if dates:
+                    person.birth_date, person.death_date = dates["birth_date"], dates["death_date"]
         if 'wikipedia_url' in data:
             person.wikipedia_url = wikipedia_url
         if aliases is not None:

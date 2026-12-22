@@ -93,6 +93,16 @@ def preview_prompt_template():
                                                   system_template, user_template)
         rendered = prompt_templates.render_search_prompt(task, draft, **prompt_templates._samples(task)[0])
         return jsonify(system=rendered.system, user=rendered.user)
+    if task in prompt_templates.DOCUMENT_ANALYSIS_TASKS:
+        draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),
+                                                  system_template, user_template)
+        rendered = prompt_templates.render_document_analysis_prompt(task, draft, **prompt_templates._samples(task)[0])
+        return jsonify(system=rendered.system, user=rendered.user)
+    if task in prompt_templates.TRANSCRIPT_TASKS:
+        draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),
+                                                  system_template, user_template)
+        rendered = prompt_templates.render_transcript_prompt(task, draft, **prompt_templates._samples(task)[0])
+        return jsonify(system=rendered.system, user=rendered.user)
     if task in prompt_templates.CHAPTER_TASKS:
         draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),
                                                   system_template, user_template)

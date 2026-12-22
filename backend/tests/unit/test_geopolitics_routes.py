@@ -28,6 +28,7 @@ class StubDocument(_StubBase):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(100), default="t")
     text_md: Mapped[str | None] = mapped_column(Text)
+    text: Mapped[str | None] = mapped_column(Text)
 
 
 @pytest.fixture
