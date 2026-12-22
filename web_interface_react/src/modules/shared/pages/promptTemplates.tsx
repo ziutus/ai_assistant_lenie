@@ -110,6 +110,32 @@ const TASK_OF: Record<Variant, string> = {
   ner_person_title: "ner_person_title",
 };
 const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
+// Order of the prompt picker. A variant missing here still shows up, under "Inne".
+const NAMED_GROUPS: readonly (readonly [string, readonly Variant[]])[] = [
+  ["Wyszukiwanie", ["search_query_parse", "search_answer", "search_terms_generation"]],
+  ["Transkrypcje", [
+    "chunk_combined_analysis", "chunk_rewrite", "chunk_summary", "chunk_semantic_analysis",
+    "transcript_spellcheck", "transcript_spellcheck_reanalysis", "transcript_paragraphization",
+    "transcript_chapter_suggestion", "outline_boundaries", "speaker_extraction",
+  ]],
+  ["Artykuły i metadane", [
+    "article_extraction", "article_chunk_analysis", "topic_grouping", "document_synthesis",
+    "author_extraction", "publication_date_extraction",
+  ]],
+  ["Analizy rozdziałów i dokumentów", [
+    "combined_chapter_analysis", "timeline_event_extraction", "time_period_classification",
+    "tone_classification", "tone_span_detection", "control_question_selection", "pr_analysis",
+  ]],
+  ["Tagowanie", ["thematic_tagging", "country_tagging", "place_relevance", "infrastructure_relevance"]],
+  ["Osoby i miejsca (NER)", [
+    "place_candidate_selection", "ner_person_context_verification", "ner_person_title",
+    "ner_place_context_verification", "ner_capital_metonymy", "ner_country_abbreviation_verification",
+    "ner_institution_country", "ner_generic_geo_head_verification", "ner_state_descriptor_verification",
+  ]],
+  ["Tematy, feedy i geopolityka", ["feed_item", "document", "event_extraction"]],
+];
+const UNGROUPED = VARIANTS.filter(value => !NAMED_GROUPS.some(([, items]) => items.includes(value)));
+const VARIANT_GROUPS = UNGROUPED.length ? [...NAMED_GROUPS, ["Inne", UNGROUPED] as const] : NAMED_GROUPS;
 const CHAPTER_VARIANTS: readonly Variant[] = [
   "timeline_event_extraction", "time_period_classification", "tone_classification", "tone_span_detection",
   "combined_chapter_analysis", "control_question_selection",
@@ -296,11 +322,15 @@ export default function PromptTemplates() {
       Wersja promptu geopolitycznego zapisuje się przy każdym wydarzeniu i propozycji na <Link to="/geopolitics?tab=events">stronie Geopolityka</Link>.
     </p>
 
-    <div role="tablist" style={{ display: "flex", flexWrap: "wrap", gap: 8, margin: "12px 0" }}>
-      {(Object.keys(VARIANT_LABELS) as Variant[]).map(key => (
-        <button key={key} type="button" role="tab" aria-selected={key === variant} disabled={key === variant}
-          onClick={() => setSearchParams({ variant: key })}>{VARIANT_LABELS[key]}</button>
-      ))}
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", margin: "12px 0" }}>
+      <label htmlFor="pt-variant">Prompt</label>
+      <select id="pt-variant" value={variant} onChange={event => setSearchParams({ variant: event.target.value })}>
+        {VARIANT_GROUPS.map(([group, items]) => (
+          <optgroup key={group} label={group}>
+            {items.map(key => <option key={key} value={key}>{VARIANT_LABELS[key]}</option>)}
+          </optgroup>
+        ))}
+      </select>
     </div>
 
     {error && <p role="alert" style={{ color: "#b91c1c" }}>{error}</p>}
