@@ -13,7 +13,7 @@ import pytest
 
 import library.chunk_llm_analysis as llm
 import library.document_analysis_service as das
-from library.db.models import DocumentChunk
+from library.db.models import Document, DocumentChunk
 from library.document_analysis_service import ANALYSIS_MODES, DocumentAnalysisService, _apply_tags
 
 
@@ -98,7 +98,7 @@ def article_env(monkeypatch, session):
 
     monkeypatch.setattr("library.article_tagging.tag_article_with_llm", fake_tag_article)
     monkeypatch.setattr("library.article_tagging.extract_countries_hybrid", lambda text, title, audit=None: [])
-    monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title, audit=None: [])
+    monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title: ([], "search_terms_generation-builtin"))
     # Keep pipeline routing tests independent of local Vault/NER/LLM configuration.
     monkeypatch.setattr("library.entity_service.extract_entities", lambda _text: [])
     monkeypatch.setattr("library.entity_service.is_available", lambda: False)
@@ -299,15 +299,18 @@ class TestArticleMode:
         assert doc.tags == "geopolityka,kraj-polska"
 
     def test_generates_search_terms_once_after_full_analysis(self, session, article_env, monkeypatch):
-        doc = FakeDoc()
+        doc = Document(id=42, title="Testowy artykuł", text=ARTICLE_TEXT)
         monkeypatch.setattr(das.Document, "get_by_id", staticmethod(lambda _s, _id: doc))
-        monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title, audit=None: ["NDA", "audyt umowy"])
+        generate = MagicMock(return_value=(["NDA", "audyt umowy"], "search_terms_generation-v5"))
+        monkeypatch.setattr("library.search_terms.generate_search_terms", generate)
 
         DocumentAnalysisService(session).create_run(
             doc_id=42, model="test-model", mode="article", chunk_size=300,
         )
 
         assert doc.search_terms == "NDA, audyt umowy"
+        assert doc.search_terms_prompt_version == "search_terms_generation-v5"
+        generate.assert_called_once_with("synteza", doc.title)
 
     def test_tagging_skipped_for_split_only(self, session, article_env, monkeypatch):
         doc = FakeDoc()
@@ -541,6 +544,11 @@ def test_create_run_tagging_usage_context(session, article_env, monkeypatch):
     # Restore the real LLM leaves hidden by the pipeline-routing fixture.
     importlib.reload(article_tagging)
     importlib.reload(search_terms)
+    doc = Document(id=42, title="Testowy artykuł", text=ARTICLE_TEXT)
+    monkeypatch.setattr(Document, "get_by_id", staticmethod(lambda _s, _id: doc))
+    template_session = MagicMock()
+    template_session.__enter__.return_value.scalar.return_value = None
+    monkeypatch.setattr(search_terms.prompt_templates, "get_session", lambda: template_session)
     monkeypatch.setattr(article_tagging, "_tagging_model", lambda: "test-model")
     monkeypatch.setattr(article_tagging, "extract_countries_hybrid", lambda *a, **kw: [])
     seen = []

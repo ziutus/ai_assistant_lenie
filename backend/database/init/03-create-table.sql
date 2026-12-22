@@ -13,6 +13,8 @@ create table documents
     canonical_url        text not null,
     language             varchar(10),
     tags                 text,
+    search_terms         text,
+    search_terms_prompt_version varchar(64),
     text                 text,
     paywall              boolean     default false,
     title                text,

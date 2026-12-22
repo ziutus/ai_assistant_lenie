@@ -158,7 +158,7 @@ def transcript_env(monkeypatch, session):
     monkeypatch.setattr(llm, "analyze_chunk", fake_transcript)
     monkeypatch.setattr(das, "_merge_topics", lambda sections, model, mode="transcript": [])
     monkeypatch.setattr(das, "_synthesize", lambda sections, title, model, mode="transcript": "")
-    monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title: [])
+    monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title: ([], "search_terms_generation-builtin"))
     monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda text, title: [])
     monkeypatch.setattr("library.article_tagging.extract_countries_hybrid", lambda text, title, audit=None: [])
     monkeypatch.setattr("library.entity_service.refresh_document_entities", lambda session, doc_id, text: [])

@@ -82,6 +82,13 @@ prompt if the active row is absent, unreadable, or invalid. Each attempt sends t
 label to usage accounting and the interpretation audit. Historical audit rows retain
 their original numeric prompt version.
 
+`search_answer` and `search_terms_generation` use the same short-lived lookup and built-in
+fallback as the parser. All three have synthetic previews in `/prompt-templates`. Search answers
+keep the schema and citation validation in code and record the prompt label in LLM usage with
+payload capture disabled. Search terms pass capped text and the document title to an editable
+user message. Document analysis and on-demand generation both save the terms with their prompt
+label. A changed value submitted through the document editor clears the label.
+
 **Managing topics.** `PATCH /content_groups/<id>` renames (409 on a duplicate active name
 or an archived topic), `DELETE` archives only an unused topic (409 + counts otherwise), and
 `POST /content_groups/<id>/merge` (`{target_id}`, `content_group_service.merge_groups()`) is the

@@ -5189,10 +5189,10 @@ def generate_document_search_terms(document_id: int):
     from library.llm_usage.context import document_usage_context
 
     with document_usage_context(doc.id):
-        terms = generate_search_terms(text, doc.title or "")
+        terms, prompt_version = generate_search_terms(text, doc.title or "")
     if not terms:
         return {"status": "error", "message": "Could not generate search terms"}, 502
-    doc.search_terms = ", ".join(terms)
+    doc.set_search_terms(", ".join(terms), prompt_version)
     session.commit()
     return {"status": "success", "search_terms": doc.search_terms, "generated": True}, 200
 

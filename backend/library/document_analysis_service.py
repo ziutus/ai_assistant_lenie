@@ -946,9 +946,9 @@ class DocumentAnalysisService:
                     if not (getattr(doc, "search_terms", None) or "").strip():
                         from library.search_terms import generate_search_terms
 
-                        terms = generate_search_terms(tagging_text, doc.title or "")
+                        terms, prompt_version = generate_search_terms(tagging_text, doc.title or "")
                         if terms:
-                            doc.search_terms = ", ".join(terms)
+                            doc.set_search_terms(", ".join(terms), prompt_version)
 
             # 11b2. Article author fallback (LLM) — article_metadata.extract_article_author()
             #       (deterministic, WP.pl only) already ran at import time; this is a

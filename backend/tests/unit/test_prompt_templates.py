@@ -333,3 +333,45 @@ def test_requests_without_a_key_are_refused(monkeypatch):
     app.register_blueprint(routes.bp)
     monkeypatch.setattr(routes, "get_scoped_session", MagicMock())
     assert app.test_client().get("/prompt_templates").status_code == 403
+
+
+@pytest.mark.parametrize(("task", "variables"), [
+    (pt.TASK_SEARCH_ANSWER, {"material"}),
+    (pt.TASK_SEARCH_TERMS, {"title", "text"}),
+])
+def test_search_answer_and_terms_list_and_preview_without_using_documents(client, task, variables):
+    session = routes.get_scoped_session()
+    session.scalars.return_value.all.return_value = []
+    listing = client.get("/prompt_templates", query_string={"task": task})
+    assert listing.status_code == 200 and listing.json["variants"] == [task]
+    assert set(listing.json["variables"]) == variables
+    routes.get_scoped_session.reset_mock()
+
+    draft = {"task": task, "variant": task, **listing.json["builtin"][task], "document_id": 42}
+    preview = client.post("/prompt_templates/preview", json=draft)
+    assert preview.status_code == 200
+    if task == pt.TASK_SEARCH_ANSWER:
+        assert json.loads(preview.json["user"]) == {
+            "question": "Kiedy otwarto bibliotekę?",
+            "sources": [{"id": 1, "title": "Kronika miasta", "text": "Bibliotekę otwarto w 1998 roku."}],
+        }
+        assert preview.json["system"] == draft["system_template"]
+    else:
+        assert preview.json["system"] is None
+        assert preview.json["user"].endswith("TYTUŁ: Audyt umów\n\nTREŚĆ:\nProgram pomaga sprawdzać umowy.")
+    routes.get_scoped_session.assert_not_called()
+
+
+@pytest.mark.parametrize(("task", "changes"), [
+    (pt.TASK_SEARCH_ANSWER, {"system_template": "{{ material }}"}),
+    (pt.TASK_SEARCH_ANSWER, {"system_template": None}),
+    (pt.TASK_SEARCH_ANSWER, {"user_template": "{% if false %}{{ unknown }}{% endif %}ok"}),
+    (pt.TASK_SEARCH_TERMS, {"system_template": "Instrukcja"}),
+    (pt.TASK_SEARCH_TERMS, {"user_template": "{{ unclosed"}),
+    (pt.TASK_SEARCH_TERMS, {"user_template": "{% if title %}{{ text }}{% endif %}"}),
+])
+def test_search_answer_and_terms_reject_invalid_templates(client, task, changes):
+    default = pt.builtin(task, task)
+    draft = {"task": task, "variant": task, "system_template": default.system, "user_template": default.user, **changes}
+    for path in ("/prompt_templates", "/prompt_templates/preview"):
+        assert client.post(path, json=draft).status_code == 400
