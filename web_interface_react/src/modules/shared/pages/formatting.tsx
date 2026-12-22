@@ -8,7 +8,7 @@ import TranscriptPageShell, { useTranscriptDoc } from "../components/TranscriptP
 const Formatting = () => {
   const { id } = useParams();
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
-  const { doc, reload } = useTranscriptDoc(id);
+  const { doc, error, reload } = useTranscriptDoc(id);
   const [paragraphizing, setParagraphizing] = React.useState(false);
   const [applyingOutline, setApplyingOutline] = React.useState(false);
   const [paragraphMessage, setParagraphMessage] = React.useState("");
@@ -63,7 +63,7 @@ const Formatting = () => {
   };
 
   return (
-    <TranscriptPageShell id={id} doc={doc} heading="Formatowanie transkrypcji" page="formatting"
+    <TranscriptPageShell id={id} doc={doc} error={error} reload={reload} heading="Formatowanie transkrypcji" page="formatting"
       refreshKey={`${version}|${paragraphizing}`}>
       {doc && !text.trim()
         ? <p style={{ color: "#92400e" }}>Transkrypcja nie jest jeszcze dostępna — pobierz ją w <Link to={`/${doc.document_type}/${id}`}>edytorze</Link>.</p>

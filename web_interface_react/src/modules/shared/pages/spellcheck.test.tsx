@@ -1,5 +1,5 @@
 import axios from "axios";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Spellcheck from "./spellcheck";
@@ -38,4 +38,17 @@ it("explains that other document types have no transcription errors", async () =
   open();
   await screen.findByText(/dotyczy tylko filmów i nagrań/);
   expect(screen.queryByTestId("panel")).toBeNull();
+});
+
+it("reports a failed load instead of a wrong document type, and retries", async () => {
+  vi.mocked(axios.get).mockRejectedValueOnce({ message: "Network Error" })
+    .mockResolvedValue({ data: { title: "Film testowy", document_type: "youtube" } });
+  open();
+  expect((await screen.findByRole("alert")).textContent).toContain("Nie udało się pobrać dokumentu");
+  expect(screen.queryByText(/dotyczy tylko filmów i nagrań/)).toBeNull();
+  expect(screen.queryByTestId("panel")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Spróbuj ponownie" }));
+  await screen.findByText("Film testowy");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByTestId("panel")).toBeTruthy();
 });

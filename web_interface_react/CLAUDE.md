@@ -131,7 +131,7 @@ without it). `/formatting/:id` (`pages/formatting.tsx`: "Podziel transkrypcję n
 text has no `##` chapters, then `ChapterBoundariesPanel` with `collapsible={false}`: a plain always-open frame, because it is the
 page's only element; elsewhere the panel stays a collapsible section) were moved out of `/youtube/:id`; the content screen keeps the description fetching action and the raw transcript fields; the stage bar leads to these pages (the raw text textarea stays hidden once chapters exist — the text is edited
 per chapter on `/chapters/:id`). `/formatting`, `/chapters` and `/spellcheck` share `components/TranscriptPageShell` (title,
-links to the editor / reader — deliberately NO link to `/ner/:id` (nor in `ChapterBoundariesPanel`): the flow goes through the stage bar —, the stage bar, "only for YouTube and movies" notice) and `useTranscriptDoc`
+links to the editor / reader — deliberately NO link to `/ner/:id` (nor in `ChapterBoundariesPanel`): the flow goes through the stage bar —, the stage bar, "only for YouTube and movies" notice; a failed load shows the request error with "Spróbuj ponownie", never that notice) and `useTranscriptDoc`
 (`GET /website_get`, `reload()` after a change). The shell also ends with `components/NextStageButton` ("Dalej: <stage> →"
 a plain link unless leaving the page marks its stage: `metadata` from the editor, `chapter_review` from `/chapters`): `nextStage()` (`utils/analysisProgress.ts`; skips a stage with `blocked_reason`, which the bar draws disabled with the reason as tooltip — a hard prerequisite of the text, decided by the backend) takes the first stage after the last stage of the
 current page that belongs to another page, in the order `GET .../analysis_progress` lists them, so reordering the stages in
