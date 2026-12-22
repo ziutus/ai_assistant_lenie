@@ -1,7 +1,7 @@
 """Add on-request document PR analyses and the special-task model flag.
 
 Revision ID: b7e4c2a9f615
-Revises: a5d3c8e1f704
+Revises: f8b42d1a739c
 """
 
 import sqlalchemy as sa
@@ -9,7 +9,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "b7e4c2a9f615"
-down_revision = "a5d3c8e1f704"
+down_revision = "f8b42d1a739c"
 branch_labels = None
 depends_on = None
 

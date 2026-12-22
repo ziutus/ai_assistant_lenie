@@ -117,6 +117,7 @@ def patch_model(model_pk: int):
             return _error(f"{key} jest niezmienny: usuń model i dodaj go ponownie", 400)
     merged = {key: getattr(model, key) for key in ("model_id", "provider", *_PATCHABLE)}
     merged.update({key: data[key] for key in _PATCHABLE if key in data})
+    merged["special_tasks"] = data.get("special_tasks", bool(model.special_tasks))
     values, problem = check_model(**merged)
     if problem:
         return _error(problem, 400)
