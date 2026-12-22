@@ -148,7 +148,7 @@ def test_long_chapter_tone_reads_every_fragment(monkeypatch):
     text = _paragraphs(40, 1_000)
     seen: list[str] = []
 
-    def fake_classify(fragment, model, *, document_id=None):
+    def fake_classify(fragment, model, *, document_id=None, prompt=None):
         seen.append(fragment)
         return _tone("smutny", "negatywne"), {"invalid_json": 0, "rejected_invalid": 0}
 

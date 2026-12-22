@@ -121,11 +121,11 @@ it("has no shortcut links past the stage bar; only types without the bar link to
 it("offers tone, period and highlighted passages in the right column of each content chapter", async () => {
   const toneRow = {
     chapter_position: 1, emotion: "gniewny", secondary_emotions: null, sentiment: "negatywne",
-    intensity: "wysoka", registers: null, evidence: null,
+    intensity: "wysoka", registers: null, evidence: null, prompt_version: "tone_classification-v2",
   };
   const span = {
     id: 1, chapter_position: 1, role: "outlier", label: "złośliwy", quote: "Docinek w tekście rozdziału.",
-    note: null, importance: null, status: "proposed", model: "m",
+    note: null, importance: null, status: "proposed", model: "m", prompt_version: "tone_span_detection-v4",
   };
   vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
     url.endsWith("/tones") ? { status: "success", enrichment_run_at: "2026-11-01T10:00:00", tones: [toneRow] }
@@ -137,10 +137,12 @@ it("offers tone, period and highlighted passages in the right column of each con
   const group = within(screen.getByRole("region", { name: "#1 Wstęp" })).getByLabelText("Ton i okres rozdziału 1");
 
   expect(await within(group).findByText("gniewny")).toBeTruthy();
+  expect(within(group).getByText("Prompt tone_classification-v2")).toBeTruthy();
   expect(within(group).getByRole("button", { name: "🎭 Oceń ton rozdziału" })).toBeTruthy();
   expect(within(group).getByRole("button", { name: "⏳ Oceń okres rozdziału" })).toBeTruthy();
   expect(await within(group).findByText("🔦 Wyróżnione fragmenty (1)")).toBeTruthy();
   expect(within(group).getByText(/Docinek w tekście rozdziału/)).toBeTruthy();
+  expect(within(group).getByText("Prompt tone_span_detection-v4")).toBeTruthy();
   // /ner does not highlight the passages in the sentences, so it offers no highlighting switch
   expect(within(group).queryByLabelText(/Podświetlaj w tekście/)).toBeNull();
   // a skipped (advertisement) chapter has no right-hand column

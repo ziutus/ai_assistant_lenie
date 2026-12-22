@@ -96,9 +96,17 @@ periods. All fragments merged into one chapter's periods use the same rendered v
 An event correction or a changed source value clears the corresponding label. Approval,
 dismissal and review flags preserve it. Timeline extraction reads the document's publication
 date as a reference and stores cited publications as information-source links.
-`combined_chapter_analysis` uses the shared built-in timeline and period wording until its
-own migration in batch 5. Its existing geopolitics template still applies. Combined event,
-period and publication rows have a NULL prompt version.
+`tone_classification` and `tone_span_detection` use editable user messages with synthetic
+previews. Both resolve the active template in a separate read session. All fragments of a
+chapter use the same rendered version, including when a draft fails to render and the
+chapter uses the built-in prompt. Usage and stored tones and passages carry the label.
+Recomputing the tone without outliers stores a separate label in `core_tone.prompt_version`.
+Changing generated fields on stored tones or passages clears the corresponding row label.
+Confirming or rejecting a passage preserves it.
+
+`combined_chapter_analysis` uses its built-in tone, timeline and period wording until its
+own migration in batch 5. Its existing geopolitics template still applies. Combined tone,
+event, period and publication rows have a NULL prompt version.
 
 **Managing topics.** `PATCH /content_groups/<id>` renames (409 on a duplicate active name
 or an archived topic), `DELETE` archives only an unused topic (409 + counts otherwise), and

@@ -31,6 +31,7 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     func,
+    inspect,
     select,
     text as sa_text,
 )
@@ -1934,6 +1935,7 @@ class DocumentTone(Base):
     evidence: Mapped[str | None] = mapped_column(Text)
     # Tone of the chapter recomputed without its outlier passages (tone_spans.recompute_core_tone); NULL until asked.
     core_tone: Mapped[dict | None] = mapped_column(JSONB)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -1970,6 +1972,7 @@ class DocumentToneSpan(Base):
     importance: Mapped[int | None] = mapped_column(SmallInteger)
     status: Mapped[str] = mapped_column(String(10), nullable=False, server_default="proposed")
     model: Mapped[str | None] = mapped_column(String(120))
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -1981,6 +1984,21 @@ class DocumentToneSpan(Base):
             f"DocumentTone(id={self.id!r}, document_id={self.document_id!r}, "
             f"chapter={self.chapter_position!r}, emotion={self.emotion!r})"
         )
+
+
+@event.listens_for(DocumentTone, "before_update")
+def _clear_edited_tone_prompt_version(_mapper, _connection, row: DocumentTone) -> None:
+    attrs = inspect(row).attrs
+    fields = ("emotion", "secondary_emotions", "sentiment", "intensity", "registers", "evidence")
+    if any(attrs[field].history.has_changes() for field in fields):
+        row.prompt_version = None
+
+
+@event.listens_for(DocumentToneSpan, "before_update")
+def _clear_edited_tone_span_prompt_version(_mapper, _connection, row: DocumentToneSpan) -> None:
+    attrs = inspect(row).attrs
+    if any(attrs[field].history.has_changes() for field in ("role", "label", "quote", "note", "importance")):
+        row.prompt_version = None
 
 
 class DocumentPrAnalysis(Base):

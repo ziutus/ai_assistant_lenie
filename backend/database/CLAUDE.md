@@ -269,7 +269,8 @@ in Python (LLM output with stripped diacritics is canonicalized, e.g. "srednia" 
 | `intensity` | `varchar(10) NOT NULL` | `niska`, `średnia`, or `wysoka` |
 | `registers` | `varchar(100)` | Up to 2 language registers (`formalny`, `potoczny`, `dziecinny`, `wulgarny`, `obraźliwy`, `ironiczny`), comma-separated |
 | `evidence` | `text` | One LLM sentence grounding the classification |
-| `core_tone` | `jsonb` | The chapter's tone recomputed WITHOUT its outlier passages (`tone_spans.recompute_core_tone`): the six tone fields plus `excluded` (how many passages were cut out) and `model`; `NULL` until asked, and lost when the tone is replaced |
+| `core_tone` | `jsonb` | The chapter's tone recomputed without its outlier passages: the six tone fields plus `excluded` (passages cut out), `model` and `prompt_version`. NULL until requested. Replacing the tone also replaces this value. |
+| `prompt_version` | `varchar(64)` | Label of the standalone tone classifier prompt. Nullable for older, combined or manually corrected results. |
 | `created_at` | `timestamp` | Row creation timestamp |
 
 **Index:** `(document_id, chapter_position)`.
@@ -295,7 +296,10 @@ model invented is dropped before storing). A reviewer settles each row (`status`
 | `importance` | `smallint` | 1–3, key passages only |
 | `status` | `varchar(10) NOT NULL` | `proposed` (default), `confirmed`, `rejected` |
 | `model` | `varchar(120)` | Model that proposed it |
+| `prompt_version` | `varchar(64)` | Label of the passage detection prompt. Nullable for older or manually corrected results. Review status changes preserve it. |
 | `created_at` | `timestamp` | Row creation timestamp |
+
+Alembic creates both tone tables and adds their nullable prompt version columns in revision `e14c8b7d2a65`.
 
 **Index:** `(document_id, chapter_position)`.
 

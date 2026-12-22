@@ -387,10 +387,10 @@ def test_chapter_prompt_editor_lists_and_previews_user_templates(client, task):
     assert listing.json["builtin"][task]["system_template"] is None
     routes.get_scoped_session.reset_mock()
 
-    draft = {"task": task, "variant": task, "user_template": "{{ reference_date }}: {{ fragment }}"}
+    draft = {"task": task, "variant": task, "user_template": "Fragment: {{ fragment }}"}
     preview = client.post("/prompt_templates/preview", json=draft)
     sample = pt._samples(task)[0]
-    assert preview.json == {"system": None, "user": f"{sample['reference_date']}: {sample['fragment']}"}
+    assert preview.json == {"system": None, "user": f"Fragment: {sample['fragment']}"}
     routes.get_scoped_session.assert_not_called()
 
 

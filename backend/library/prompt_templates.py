@@ -30,7 +30,9 @@ TASK_SEARCH_TERMS = "search_terms_generation"
 SEARCH_TASKS = (TASK_SEARCH_QUERY_PARSE, TASK_SEARCH_ANSWER, TASK_SEARCH_TERMS)
 TASK_TIMELINE_EVENTS = "timeline_event_extraction"
 TASK_TIME_PERIODS = "time_period_classification"
-CHAPTER_TASKS = (TASK_TIMELINE_EVENTS, TASK_TIME_PERIODS)
+TASK_TONE_CLASSIFICATION = "tone_classification"
+TASK_TONE_SPANS = "tone_span_detection"
+CHAPTER_TASKS = (TASK_TIMELINE_EVENTS, TASK_TIME_PERIODS, TASK_TONE_CLASSIFICATION, TASK_TONE_SPANS)
 logger = logging.getLogger(__name__)
 VARIANTS = {
     TASK_CONTENT_GROUPS: ("feed_item", "document"),
@@ -41,6 +43,8 @@ VARIANTS = {
     TASK_SEARCH_TERMS: (TASK_SEARCH_TERMS,),
     TASK_TIMELINE_EVENTS: (TASK_TIMELINE_EVENTS,),
     TASK_TIME_PERIODS: (TASK_TIME_PERIODS,),
+    TASK_TONE_CLASSIFICATION: (TASK_TONE_CLASSIFICATION,),
+    TASK_TONE_SPANS: (TASK_TONE_SPANS,),
 }
 # Variables a template may use; ``schema`` is empty when the model gets the schema as ``response_format``.
 VARIABLES = {
@@ -87,6 +91,23 @@ VARIABLES = {
         "reference_date": "data publikacji ISO albo pusty tekst",
         "reference_year": "rok publikacji albo None",
         "max_periods": "maksymalna liczba okresów",
+    },
+    TASK_TONE_CLASSIFICATION: {
+        "fragment": "fragment dokumentu do analizy",
+        "emotions": "dozwolone emocje",
+        "sentiments": "dozwolone wartości nacechowania",
+        "intensities": "dozwolone poziomy intensywności",
+        "registers": "dozwolone rejestry językowe",
+        "max_secondary_emotions": "maksymalna liczba emocji dodatkowych",
+        "max_registers": "maksymalna liczba rejestrów",
+    },
+    TASK_TONE_SPANS: {
+        "fragment": "fragment dokumentu do analizy",
+        "outlier_labels": "dozwolone etykiety odstających fragmentów",
+        "max_outliers": "maksymalna liczba odstających fragmentów z jednego wywołania",
+        "max_keys": "maksymalna liczba kluczowych fragmentów z jednego wywołania",
+        "min_quote_chars": "minimalna długość cytatu",
+        "max_quote_chars": "maksymalna długość cytatu",
     },
 }
 MAX_TEMPLATE_CHARS = 20000
@@ -384,6 +405,52 @@ TEKST:
 {{ fragment }}
 """)
 
+_TONE_USER = """Przeanalizuj poniższy tekst i określ jego ton emocjonalny oraz rejestr językowy.
+
+Zwróć WYŁĄCZNIE poprawny JSON (pojedynczy obiekt):
+{
+  "emocja": "dokładnie jedna z: {{ emotions }}",
+  "emocje_dodatkowe": ["0-{{ max_secondary_emotions }} dodatkowe etykiety z tej samej listy"],
+  "nacechowanie": "{{ sentiments }}",
+  "intensywnosc": "{{ intensities }}",
+  "rejestry": ["0-{{ max_registers }} z listy: {{ registers }}"],
+  "uzasadnienie": "jedno zdanie po polsku"
+}
+
+Emocja opisuje, co tekst wyraża; rejestr — jakim językiem jest napisany. Przykład: wesoła relacja
+pisana językiem małego dziecka to emocja "radosny" i rejestr "dziecinny". Rzeczowy tekst bez
+szczególnego stylu: rejestry []. Rzeczowy reportaż o trudnych wydarzeniach może być emocjonalnie
+"neutralny" przy wysokiej intensywności opisywanych treści.
+
+TEKST:
+{{ fragment }}
+"""
+
+_TONE_SPAN_USER = """Przeanalizuj poniższy fragment tekstu (artykułu albo wypowiedzi z nagrania) i wskaż w nim KRÓTKIE
+fragmenty dwojakiego rodzaju. Ocena całego tekstu jednym tonem zaciera te fragmenty, a one są najważniejsze.
+
+1. "odstaje" - fragment, którego ton wyraźnie odbiega od reszty: {{ outlier_labels }}.
+   To NIE jest zwykła krytyczna opinia o temacie ani emocjonalny, ale rzeczowy opis. Szukaj docinków, kpiny,
+   obelg, pogardy wobec osób, prób manipulowania czytelnikiem. Maksymalnie {{ max_outliers }} fragmentów.
+2. "kluczowy" - najwyżej {{ max_keys }} zdanie (lub dwa sąsiednie), które najlepiej oddaje sedno: opisuje
+   problem, główną tezę albo najważniejszy fakt, bez względu na ton. Może leżeć wewnątrz fragmentu "odstaje" -
+   wtedy zwróć je osobno, jako własny wpis. Pole "waga": 1-3 (3 = bez tego zdania tekst traci sens).
+
+Zwróć WYŁĄCZNIE poprawny JSON: listę obiektów (pustą [], jeśli nic się nie kwalifikuje):
+[
+  {"rola": "odstaje" albo "kluczowy",
+    "etykieta": "dla odstaje: dokładnie jedna z listy powyżej; dla kluczowy: kluczowy",
+    "cytat": "DOSŁOWNY cytat z tekstu, od {{ min_quote_chars }} do {{ max_quote_chars }} znaków, nic nie zmieniaj ani nie skracaj w środku",
+    "uzasadnienie": "jedno zdanie po polsku",
+    "waga": 1-3 tylko dla kluczowy}
+]
+
+Cytat musi występować w tekście słowo w słowo. Nie wymyślaj fragmentów.
+
+TEKST:
+{{ fragment }}
+"""
+
 
 DEFAULTS = {
     (TASK_CONTENT_GROUPS, "feed_item"): {
@@ -402,6 +469,8 @@ DEFAULTS = {
     (TASK_SEARCH_TERMS, TASK_SEARCH_TERMS): {"system": None, "user": _SEARCH_TERMS_USER},
     (TASK_TIMELINE_EVENTS, TASK_TIMELINE_EVENTS): {"system": None, "user": _TIMELINE_USER},
     (TASK_TIME_PERIODS, TASK_TIME_PERIODS): {"system": None, "user": _TIME_PERIOD_USER},
+    (TASK_TONE_CLASSIFICATION, TASK_TONE_CLASSIFICATION): {"system": None, "user": _TONE_USER},
+    (TASK_TONE_SPANS, TASK_TONE_SPANS): {"system": None, "user": _TONE_SPAN_USER},
 }
 
 
@@ -460,6 +529,14 @@ def _samples(task: str) -> list[dict]:
 
         return [time_periods.prompt_variables("Rozmowa o starożytnym Egipcie.", reference)
                 for reference in (date(2026, 3, 10), None)]
+    if task == TASK_TONE_CLASSIFICATION:
+        from library import tones
+
+        return [tones.prompt_variables("To wspaniała wiadomość! Na wyniki czekaliśmy od miesięcy.")]
+    if task == TASK_TONE_SPANS:
+        from library import tone_spans
+
+        return [tone_spans.prompt_variables("Umowa obejmuje dwa nowe połączenia. Tylko głupiec by tego nie zauważył.")]
     if task == TASK_PR_ANALYSIS:
         return [
             {"title": title, "text": "Rzecznik przedstawił drugą wersję wydarzeń."}
