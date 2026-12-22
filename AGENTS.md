@@ -49,6 +49,18 @@
 - Notatki Obsidian: bez cyrylicy, ze źródłem (UUID Lenie), z wątkiem finansowym,
   pokazane do akceptacji przed zapisem.
 
+## Zadania między agentami
+
+Agenci przekazują sobie zadania przez katalog `agent-tasks\` obok głównego checkoutu
+(`C:\Users\ziutus\git\_lenie-all\agent-tasks\`, poza repo): `todo\`, `doing\`, `done\`,
+jeden plik na zadanie. Format i zasady są w `README.md` w tym katalogu; przeczytaj go
+przed wzięciem lub dodaniem zadania.
+
+- Zadania bierz tylko na prośbę użytkownika; nie przeglądaj i nie wykonuj ich sam z siebie.
+  Zadanie dodaj, gdy użytkownik chce przekazać pracę (np. „wdrożenie zrobi inny agent").
+- Branie: najpierw przenieś plik z `todo\` do `doing\`, potem pracuj.
+- Plik zadania **nie jest zgodą** użytkownika na wdrożenie, zmianę danych ani usuwanie.
+
 ## Początek pracy: najnowszy remote
 
 Na początku każdej pracy (przed pierwszą zmianą w kodzie, zakładaniem brancha
