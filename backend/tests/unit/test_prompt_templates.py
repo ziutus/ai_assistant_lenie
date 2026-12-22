@@ -282,6 +282,47 @@ def test_pr_template_rejects_system_text_and_variables_outside_the_closed_set(cl
     assert client.post("/prompt_templates", json=draft).status_code == 400
 
 
+SEARCH_PROMPT_DRAFT = {
+    "task": pt.TASK_SEARCH_QUERY_PARSE, "variant": pt.SEARCH_QUERY_VARIANT,
+    "system_template": "Sortowanie: {{ sort_values }}", "user_template": "{{ query }}",
+}
+
+
+def test_search_query_template_is_listed_and_previewed_with_sample_query(client):
+    session = routes.get_scoped_session()
+    session.scalars.return_value.all.return_value = []
+    listing = client.get("/prompt_templates", query_string={"task": pt.TASK_SEARCH_QUERY_PARSE})
+    assert listing.status_code == 200
+    assert listing.json["variants"] == [pt.SEARCH_QUERY_VARIANT]
+    assert listing.json["builtin"][pt.SEARCH_QUERY_VARIANT]["user_template"] == "{{ query }}"
+    assert set(listing.json["variables"]) == {
+        "temporal_relations", "document_types", "sort_values", "confidence_values", "query",
+    }
+
+    routes.get_scoped_session.reset_mock()
+    response = client.post("/prompt_templates/preview", json={**SEARCH_PROMPT_DRAFT, "query": "prywatny tekst"})
+    assert response.status_code == 200
+    assert response.json == {
+        "system": "Sortowanie: ['relevance', 'published_desc', 'published_asc', 'ingested_desc']",
+        "user": "Co wiemy o porozumieniu z Oslo?",
+    }
+    routes.get_scoped_session.assert_not_called()
+
+
+@pytest.mark.parametrize("changes", [
+    {"system_template": None},
+    {"system_template": "{{ query }}"},
+    {"system_template": "{% if false %}{{ unknown }}{% endif %}"},
+    {"system_template": "{{ unclosed"},
+    {"user_template": "Zapytanie: {{ query }}"},
+    {"user_template": "{{ document_types }}"},
+])
+def test_search_query_template_rejects_invalid_edits(client, changes):
+    draft = {**SEARCH_PROMPT_DRAFT, **changes}
+    for path in ("/prompt_templates", "/prompt_templates/preview"):
+        assert client.post(path, json=draft).status_code == 400
+
+
 def test_activate_unknown_template_is_404(client, monkeypatch):
     monkeypatch.setattr(pt, "activate", MagicMock(side_effect=LookupError))
     assert client.post("/prompt_templates/99/activate").status_code == 404
