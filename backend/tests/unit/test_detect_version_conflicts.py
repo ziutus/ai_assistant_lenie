@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from imports.detect_version_conflicts import analyze, parse_answer, parse_document_date, parse_wikidata_date
+from library.pr_analysis import analyze, parse_answer, parse_document_date, parse_wikidata_date
 
 TEXT = ("Według stacji usunięcia miała żądać sama księżna. "
         "Dwór przedstawił inną wersję: zabiegał o to król Jan III [link0].")
@@ -46,6 +46,17 @@ def test_private_documents_are_never_sent():
 
     with pytest.raises(ValueError):
         analyze(_document(document_type="email"), "m", ask)
+
+
+def test_wikidata_failure_keeps_grounded_results(caplog):
+    def failed_lookup(name):
+        raise RuntimeError("Wikidata offline")
+
+    result = analyze(_document(), "m", lambda prompt, model: _answer(), failed_lookup)
+
+    assert len(result["conflicts"]) == 1
+    assert result["absent_actor"] == []
+    assert "Wikidata actor lookup failed" in caplog.text
 
 
 @pytest.mark.parametrize("value,precision,expected", [

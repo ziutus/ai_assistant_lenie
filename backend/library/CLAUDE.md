@@ -376,6 +376,9 @@ Supported models:
 - **`transcript_chapter_boundaries.py`** — Pure lossless H2 parsing/rendering, sentence lists, optionally bundled by `describe_sections(with_sentences=True)` (preamble at position 0), boundary moves, sentence-based splits and merges with transcript/order invariants. Routes in `chunk_review_routes.py` atomically maintain `Document.text` and positional `chapter_types`, report merge type conflicts and stale analysis runs, and let transcript analysis approve non-TEMAT chapters without LLM rewriting.
 - **`text_transcript.py`** — Chapter/timestamp parsing, transcript splitting by chapters (for YouTube).
 
+- **`pr_analysis.py` / `pr_analysis_routes.py`** — on-demand public-document analysis with special-task models,
+  grounded quotes, Wikidata death-date checks, and review decisions preserved across reruns.
+
 ### Website Processing (`website/`)
 
 - **`website_download_context.py`** — `download_raw_html()`, `webpage_raw_parse()` (BeautifulSoup), `webpage_text_clean()` (applies site-specific rules from `data/site_rules.json`).

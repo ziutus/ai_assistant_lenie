@@ -21,7 +21,7 @@ vi.mock("../components/EntitiesPanel/entitiesPanel", async () => {
       return <div data-testid="panel" data-hide-countries={hideCountriesRow ? "yes" : "no"}
         data-external-disabled={externalDisabled ? "yes" : "no"}>
         <div role="group" aria-label="Akcje dla całego dokumentu">
-          {actionGroups?.first}{actionGroups?.text}{actionGroups?.analysis}{actionGroups?.detection}
+          {actionGroups?.first}{actionGroups?.text}{actionGroups?.analysis}{actionGroups?.detection}{actionGroups?.last}
         </div>
         {actionGroups?.status}
         {headerExtra}
@@ -88,6 +88,8 @@ function mockApi(overrides: Record<string, unknown> = {}) {
     if (url.endsWith("/chapter_entities")) return { data: { ...entities, sections: entities.sections.map(section =>
       position === undefined || section.position === position ? section : { ...section, entities: emptyGroups }) } };
     if (url.endsWith("/website_get")) return { data: { title: "Film testowy", document_type: "youtube" } };
+    if (url.endsWith("/pr_analysis")) return { data: { latest_analysis: null, signals: [] } };
+    if (url.endsWith("/pr_analysis/model")) return { data: { models: [], default_model: null, saved: false } };
     if (url.endsWith("/ner_channel_glossary/applications")) return { data: { author: null, entries: [], applications: [] } };
     if (url.endsWith("/offices")) return { data: { items: [] } };
     throw new Error("unexpected " + url);
@@ -1104,12 +1106,80 @@ it("does nothing when the whole-document analysis is not confirmed", async () =>
   expect(axios.post).not.toHaveBeenCalled();
 });
 
-it("runs all analyses with one request per content chapter and reports the model calls", async () => {
+it("confirms the selected special model before posting PR analysis and shows an empty run", async () => {
+  const model = "openrouter/anthropic/claude-sonnet-5.5";
+  mockApi({ "/pr_analysis/model": {
+    default_model: model, models: [{ id: model, label: "Claude Sonnet 5.5", currency: "USD",
+      input_price_per_million: "3", output_price_per_million: "15" }],
+  } });
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal("confirm", confirm);
+  vi.mocked(axios.post).mockResolvedValue({ data: {
+    latest_analysis: { id: 2, model, created_at: "2026-12-22T11:00:00Z", reference_date: "2026-12-21",
+      reference_date_source: "published_on", truncated: true },
+    signals: [],
+  } });
+  await open();
+  const header = within(screen.getByRole("group", { name: "Akcje dla całego dokumentu" }));
+  const button = header.getByRole("button", { name: "💰 Analiza działań PR" });
+  expect(header.getByText("Drogi model do zadań specjalnych. Nie jest uruchamiany przez „Uruchom wszystkie analizy”."))
+    .toBeTruthy();
+  expect(header.getByText(/\$3 \/ \$15 za 1 mln tok\./)).toBeTruthy();
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Claude Sonnet 5.5"));
+  expect(axios.post).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(axios.post).toHaveBeenCalledWith("/document/42/pr_analysis", { model }, { headers: { "x-api-key": "test-key" } });
+  const result = within(await screen.findByRole("region", { name: "Wyniki analizy działań PR" }));
+  expect(result.getByText(/nic nie znaleziono/)).toBeTruthy();
+  expect(result.getByText("Tekst skrócono do 30 000 znaków.")).toBeTruthy();
+});
+
+it("shows all PR signal kinds, keeps rejected signals behind a toggle, and records a decision", async () => {
+  const technique = { id: 2, analysis_id: 8, kind: "technique", code: "reframing", quote: "Cytat techniki",
+    details: { who: "Rzecznik", explanation: "Zmienia temat." }, status: "proposed" };
+  mockApi({ "/document/42/pr_analysis": {
+    latest_analysis: { id: 8, model: "Sonnet", created_at: "2026-12-22T11:00:00Z",
+      reference_date: "2026-12-21", reference_date_source: "ingested_at" },
+    signals: [
+      { id: 1, analysis_id: 8, kind: "version_conflict", status: "confirmed",
+        details: { act: "Zmiana decyzji", versions: [
+          { actor: "Osoba A", quote: "Cytat pierwszej wersji" },
+          { actor: "Osoba B", quote: "Cytat drugiej wersji" },
+        ] } },
+      technique,
+      { id: 3, analysis_id: 8, kind: "absent_actor", status: "proposed", quote: "Cytat o królu",
+        details: { person: "Jan III", qid: "Q53453", died: "1696-06-17", reference_date: "2026-12-21" } },
+      { ...technique, id: 4, status: "rejected", quote: "Odrzucony cytat" },
+    ],
+  } });
+  vi.mocked(axios.patch).mockResolvedValue({ data: { signal: { ...technique, status: "rejected" } } });
+  await open();
+  const result = within(await screen.findByRole("region", { name: "Wyniki analizy działań PR" }));
+  expect(result.getByText("Cytat pierwszej wersji")).toBeTruthy();
+  expect(result.getByText("Cytat drugiej wersji")).toBeTruthy();
+  expect(result.getByText("Zmiana ramy")).toBeTruthy();
+  expect(result.getByText(/Data śmierci: 1696-06-17 · Data odniesienia: 2026-12-21/)).toBeTruthy();
+  expect(result.getByRole("link", { name: "Sprawdź dopasowanie w Wikidanych (Q53453)" }).getAttribute("href"))
+    .toBe("https://www.wikidata.org/wiki/Q53453");
+  expect(result.queryByText("Odrzucony cytat")).toBeNull();
+  const item = result.getByText("Cytat techniki").closest("li")!;
+  fireEvent.click(within(item).getByRole("button", { name: "Odrzuć" }));
+  expect(axios.patch).toHaveBeenCalledWith(
+    "/pr_signals/2", { status: "rejected" }, { headers: { "x-api-key": "test-key" } },
+  );
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Pokaż odrzucone (2)" }));
+  expect(result.getByText("Odrzucony cytat")).toBeTruthy();
+});
+
+it("runs all analyses with one request per content chapter and excludes PR analysis", async () => {
   vi.stubGlobal("confirm", vi.fn(() => true));
   vi.mocked(axios.post).mockResolvedValue({
     data: { llm_calls: 1, events_found: 2, geopolitics_proposed: 1, incomplete: [], warnings: [] },
   });
   await open();
+  expect(screen.getByRole("button", { name: "💰 Analiza działań PR" })).toBeTruthy();
   fireEvent.click(within(screen.getByRole("group", { name: "Akcje dla całego dokumentu" }))
     .getByRole("button", { name: "Uruchom wszystkie analizy" }));
   await screen.findByText(/zapytania do modelu: 2/);

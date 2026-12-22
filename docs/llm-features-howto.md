@@ -33,6 +33,12 @@ a model has no price.
   1 mln tokens, context window, "niedostępny: …" for models without credentials, `disabled` for those), the
   default marked "— domyślny", and "Ustaw jako domyślny". Show the cost of the finished call from the response.
 
+### Expensive analyses
+
+Always exclude actions that use expensive paid models from **Uruchom wszystkie analizy**. The UI description of each
+such action says that the combined run skips it. PR analysis is a whole-document action with its own model picker
+and confirmation.
+
 ## 3. Prompts
 
 Prompts that a person should be able to tune live in the `prompt_templates` table (versioned, Jinja2 in a

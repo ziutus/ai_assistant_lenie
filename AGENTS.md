@@ -14,6 +14,8 @@
 
 ## Konwencje
 
+- Kosztowne analizy korzystające z mocnych, płatnych modeli zawsze pomijaj w „Uruchom wszystkie analizy” i informuj o tym w opisie przycisku.
+
 - Komunikacja z użytkownikiem po polsku; pliki `CLAUDE.md` po angielsku.
 - Użytkownik testuje każdą ukończoną zmianę produktową na NAS. Po implementacji i weryfikacji
   wdróż ją na NAS i podaj adres testowy (zasady wdrożeń niżej). Nie uznawaj zmiany za oddaną

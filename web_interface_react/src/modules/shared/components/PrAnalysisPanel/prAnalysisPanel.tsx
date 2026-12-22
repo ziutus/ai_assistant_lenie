@@ -1,0 +1,211 @@
+import React from "react";
+import axios from "axios";
+import ChapterModelPicker, { useChapterModel } from "../ChapterModelPicker/chapterModelPicker";
+import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
+import { isModelUnavailable } from "../../utils/modelDetails";
+import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
+
+const description = "Drogi model do zadań specjalnych. Nie jest uruchamiany przez „Uruchom wszystkie analizy”.";
+const techniqueLabels: Record<string, string> = {
+  no_denial: "Brak zaprzeczenia",
+  reframing: "Zmiana ramy",
+  refusal_to_answer: "Odmowa odpowiedzi",
+  memory_gap: "Zasłanianie się niepamięcią",
+  anonymous_attribution: "Powołanie się na anonimowe źródło",
+  agentless_wording: "Sformułowanie bez sprawcy",
+};
+const replyLabels: Record<string, string> = {
+  denies: "Zaprzecza drugiej wersji",
+  confirms: "Potwierdza drugą wersję",
+  does_not_address: "Nie odnosi się do drugiej wersji",
+};
+const referenceLabels: Record<string, string> = {
+  published_on: "data publikacji",
+  ingested_at: "data dodania dokumentu",
+  created_at: "data utworzenia dokumentu",
+  today: "data analizy",
+};
+
+interface Version {
+  actor: string;
+  told_by?: string;
+  speaker_interest?: string | null;
+  response_to_other?: string;
+  quote: string;
+}
+
+type SignalStatus = "proposed" | "confirmed" | "rejected";
+type Signal = { id: number; analysis_id: number; quote: string; status: SignalStatus } & (
+  | { kind: "version_conflict"; details: { act: string; versions: Version[] } }
+  | { kind: "technique"; code: string; details: { who: string; explanation: string } }
+  | { kind: "absent_actor"; details: {
+    person: string; qid: string; description: string; died: string; reference_date: string;
+    told_by?: string; speaker_interest?: string | null;
+  } }
+);
+
+interface Result {
+  latest_analysis: { id: number; model: string; created_at: string; reference_date: string;
+    reference_date_source: string; truncated: boolean } | null;
+  signals: Signal[];
+}
+
+function SignalContent({ signal }: { signal: Signal }) {
+  switch (signal.kind) {
+    case "version_conflict":
+      return <>
+        <strong>Sprzeczne wersje: {signal.details.act}</strong>
+        <ol>{signal.details.versions.map((version, index) => <li key={index}>
+          <div><strong>{version.actor}</strong>{version.told_by && <> — wersję podaje {version.told_by}</>}</div>
+          {version.speaker_interest && <div>Czyjego interesu broni: {version.speaker_interest}</div>}
+          {version.response_to_other && <small>{replyLabels[version.response_to_other]}</small>}
+          <blockquote>{version.quote}</blockquote>
+        </li>)}</ol>
+      </>;
+    case "technique":
+      return <>
+        <strong>{techniqueLabels[signal.code] ?? "Technika komunikacyjna"}</strong>
+        {signal.details.who && <div>Kto jej używa: {signal.details.who}</div>}
+        <p>{signal.details.explanation}</p>
+        <blockquote>{signal.quote}</blockquote>
+      </>;
+    case "absent_actor": {
+      const { person, qid, description, died, reference_date, told_by, speaker_interest } = signal.details;
+      return <div style={{ background: "#fff7ed", color: "#7c2d12", borderLeft: "4px solid #f59e0b", padding: 8 }}>
+        <strong>⚠ Możliwa niezgodność dat — sprawdź tożsamość osoby</strong>
+        <div>{person}{description && <> — {description}</>}</div>
+        <div>Data śmierci: {died} · Data odniesienia: {reference_date}</div>
+        {told_by && <div>Wersję podaje: {told_by}</div>}
+        {speaker_interest && <div>Czyjego interesu broni: {speaker_interest}</div>}
+        {/^Q[1-9]\d*$/.test(qid) && (
+          <a href={`https://www.wikidata.org/wiki/${qid}`} target="_blank" rel="noreferrer">
+            Sprawdź dopasowanie w Wikidanych ({qid})
+          </a>
+        )}
+        <blockquote>{signal.quote}</blockquote>
+      </div>;
+    }
+  }
+}
+
+interface Props {
+  apiUrl: string;
+  apiKey: string | null | undefined;
+  docId: string | undefined;
+  enabled: boolean;
+  disabled?: boolean;
+  children: (action: React.ReactNode, results: React.ReactNode) => React.ReactNode;
+}
+
+export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabled, children }: Props) {
+  const modelState = useChapterModel(apiUrl, apiKey ?? undefined, "/pr_analysis/model");
+  const { load } = modelState;
+  const headers = React.useMemo(() => ({ "x-api-key": apiKey ?? "" }), [apiKey]);
+  const url = `${apiUrl}/document/${docId}/pr_analysis`;
+  const [result, setResult] = React.useState<Result | null>(null);
+  const [error, setError] = React.useState<RequestErrorInfo | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [loaded, setLoaded] = React.useState(false);
+  const [showRejected, setShowRejected] = React.useState(false);
+  const descriptionId = React.useId();
+
+  React.useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    const startedAt = Date.now();
+    load();
+    setLoaded(false);
+    setError(null);
+    axios.get<Result>(url, { headers })
+      .then(({ data }) => { if (active) setResult(data); })
+      .catch((cause) => {
+        if (active) setError(describeRequestError(cause, "Pobieranie analizy działań PR", { startedAt }));
+      })
+      .finally(() => { if (active) setLoaded(true); });
+    return () => { active = false; };
+  }, [enabled, headers, load, url]);
+
+  const selected = modelState.models.find((model) => model.id === modelState.model && !isModelUnavailable(model));
+  const run = async () => {
+    if (!selected || !window.confirm(`Uruchomić płatną analizę działań PR modelem ${selected.label}?`)) return;
+    setBusy(true);
+    setError(null);
+    const startedAt = Date.now();
+    try {
+      const { data } = await axios.post<Result>(url, { model: selected.id }, { headers });
+      setResult(data);
+    } catch (cause) {
+      setError(describeRequestError(cause, "Analiza działań PR", { startedAt }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const review = async (id: number, status: SignalStatus) => {
+    setBusy(true);
+    setError(null);
+    const startedAt = Date.now();
+    try {
+      const { data } = await axios.patch<{ signal: Signal }>(`${apiUrl}/pr_signals/${id}`, { status }, { headers });
+      setResult((current) => current && {
+        ...current, signals: current.signals.map((signal) => signal.id === id ? data.signal : signal),
+      });
+    } catch (cause) {
+      setError(describeRequestError(cause, "Zapis decyzji o sygnale", { startedAt }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!enabled) return <>{children(null, null)}</>;
+  const action = <div>
+    <button className="button" type="button" title={description} aria-describedby={descriptionId}
+      disabled={disabled || busy || !loaded || !selected || modelState.loading}
+      onClick={() => void run()}>
+      💰 Analiza działań PR
+    </button>
+    <ChapterModelPicker state={modelState} ariaLabel="Model do analizy działań PR"
+      disabled={busy} externalText="tekst dokumentu" />
+    <small id={descriptionId}>{description}</small>
+    {!modelState.loading && !modelState.error && !selected && <div>Brak dostępnego modelu.</div>}
+  </div>;
+
+  const latest = result?.latest_analysis;
+  const signals = result?.signals ?? [];
+  const rejectedCount = signals.filter(({ status }) => status === "rejected").length;
+  const results = (latest || error || busy) && (
+    <section aria-label="Wyniki analizy działań PR">
+      {busy && <p role="status">Trwa operacja analizy działań PR…</p>}
+      {error && <div role="alert">{error.summary}<RequestErrorDetails details={error.details} /></div>}
+      {latest && <>
+        <h3>Wyniki analizy działań PR</h3>
+        <p>
+          {new Date(latest.created_at).toLocaleString("pl-PL")} · {latest.model}
+          <br />Data odniesienia: {latest.reference_date} ({referenceLabels[latest.reference_date_source]})
+        </p>
+        {latest.truncated && <p>Tekst skrócono do 30 000 znaków.</p>}
+        <p>To sygnały do sprawdzenia, a nie werdykt.</p>
+        {!signals.some((signal) => signal.analysis_id === latest.id) &&
+          <p>W najnowszej analizie nic nie znaleziono do ponownej oceny.</p>}
+        {rejectedCount > 0 && <label>
+          <input type="checkbox" checked={showRejected} onChange={(event) => setShowRejected(event.target.checked)} />
+          Pokaż odrzucone ({rejectedCount})
+        </label>}
+        <ul>{signals.filter(({ status }) => showRejected || status !== "rejected").map((signal) => (
+          <li key={signal.id}>
+            <SignalContent signal={signal} />
+            {signal.status === "confirmed" && <span>Potwierdzony </span>}
+            {signal.status === "rejected" && <span>Odrzucony </span>}
+            {signal.status !== "confirmed" &&
+              <button type="button" disabled={busy} onClick={() => void review(signal.id, "confirmed")}>
+                Potwierdź
+              </button>}
+            {signal.status !== "rejected" &&
+              <button type="button" disabled={busy} onClick={() => void review(signal.id, "rejected")}>Odrzuć</button>}
+          </li>
+        ))}</ul>
+      </>}
+    </section>
+  );
+  return <>{children(action, results)}</>;
+}

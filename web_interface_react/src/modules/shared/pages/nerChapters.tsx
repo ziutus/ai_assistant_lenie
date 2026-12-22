@@ -15,6 +15,7 @@ import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
 import OfficesPanel, { useOffices, officeTitle, OfficeError } from "../components/OfficesPanel/officesPanel";
 import TonePanel from "../components/TonePanel/tonePanel";
 import ToneSpansPanel, { useToneSpans } from "../components/ToneSpansPanel/toneSpansPanel";
+import PrAnalysisPanel from "../components/PrAnalysisPanel/prAnalysisPanel";
 import { type GlossaryInfo, glossaryHint, glossarySwaps, GLOSSARY_UNDERLINE } from "../utils/channelGlossary";
 import type { RegionDictionaryInfo } from "../utils/regionDictionary";
 import SelectionEntityMenu, { selectedFragment } from "../components/SelectionEntityMenu/selectionEntityMenu";
@@ -233,7 +234,9 @@ const NerChapters = () => {
   const [loadError, setLoadError] = React.useState("");
   // Without plain text there is nothing to show per chapter; the panel then lists the whole document's entities.
   const [noText, setNoText] = React.useState(false);
-  const [doc, setDoc] = React.useState<{ title?: string; document_type?: string; byline?: string } | null>(null);
+  const [doc, setDoc] = React.useState<{
+    title?: string; document_type?: string; byline?: string; is_private?: boolean; loadedFor?: string;
+  } | null>(null);
   const [version, setVersion] = React.useState(0);
   const [kinds, setKinds] = React.useState<Set<HighlightKind>>(new Set(KINDS));
   const [onlyWithEntities, setOnlyWithEntities] = React.useState(false);
@@ -277,7 +280,7 @@ const NerChapters = () => {
     if (!id) return;
     let cancelled = false;
     axios.get(`${apiUrl}/website_get`, { headers, params: { id } })
-      .then((response) => { if (!cancelled) setDoc(response.data); })
+      .then((response) => { if (!cancelled) setDoc({ ...response.data, loadedFor: id }); })
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [id, apiUrl, headers]);
@@ -1015,7 +1018,11 @@ const NerChapters = () => {
               })}
               onAdded={(message) => { setSelectionMenu(null); setAddedMessage(message); setPanelKey((current) => current + 1); setVersion((current) => current + 1); }} />
           )}
-          <EntitiesPanel
+          <PrAnalysisPanel key={base} apiUrl={apiUrl} apiKey={apiKey} docId={id}
+            enabled={Boolean(id && doc && doc.loadedFor === id && !doc.is_private && !noText && sections.length &&
+              ["webpage", "link", "youtube", "movie"].includes(doc.document_type ?? ""))}
+            disabled={analysing}>
+          {(prAction, prResults) => <EntitiesPanel
             docId={id}
             hideCountriesRow={chapterMode}
             headerExtra={chaptered ? scopeSwitch : null}
@@ -1034,7 +1041,8 @@ const NerChapters = () => {
                 {paragraphizing === "all" ? "⏳ Dzielę cały tekst na akapity…" : "¶ Podziel cały tekst na akapity"}
               </button>
               ),
-              status: <DocumentAnalysisStatus analyses={analyses} />,
+              last: prAction,
+              status: <><DocumentAnalysisStatus analyses={analyses} />{prResults}</>,
             }}
             refreshKey={panelKey}
             onShowInText={showInText}
@@ -1228,7 +1236,8 @@ const NerChapters = () => {
                 )}
               </div>
             )}
-          />
+          />}
+          </PrAnalysisPanel>
         </main>
       </div>
     </div>

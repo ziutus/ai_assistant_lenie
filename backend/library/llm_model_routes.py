@@ -18,7 +18,7 @@ from library.llm_model_store import check_model, invalidate_cache
 bp = Blueprint("llm_models", __name__)
 
 _PATCHABLE = ("label", "external", "verified", "status", "retires_on", "note", "context_length",
-              "max_output_tokens", "suspended_reason")
+              "max_output_tokens", "suspended_reason", "special_tasks")
 
 
 def _require_service() -> None:
@@ -77,7 +77,7 @@ def add_model():
         external=data.get("external"), verified=data.get("verified", False),
         status=data.get("status", "active"), retires_on=data.get("retires_on"), note=data.get("note"),
         context_length=data.get("context_length"), max_output_tokens=data.get("max_output_tokens"),
-        suspended_reason=data.get("suspended_reason"),
+        suspended_reason=data.get("suspended_reason"), special_tasks=data.get("special_tasks", False),
     )
     if problem:
         return _error(problem, 400)

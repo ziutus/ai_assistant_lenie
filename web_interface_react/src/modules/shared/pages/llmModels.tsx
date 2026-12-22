@@ -16,6 +16,7 @@ type Model = {
   id: number; model_id: string; provider: string; status: string; retires_on: string | null;
   added_on?: string | null; retired_on?: string | null; note?: string | null;
   suspended_reason?: string | null; suspended_at?: string | null;
+  special_tasks?: boolean;
 };
 const labels = {
   retiring: "Model jest wycofywany", missing: "Model zniknął z katalogu", new: "Nowy model",
@@ -84,6 +85,26 @@ export default function LlmModels() {
       setBusy(false);
     }
   }, [apiUrl, apiKey, run]);
+  const setSpecialTasks = async (model: Model, specialTasks: boolean) => {
+    setBusy(true);
+    setError(null);
+    const startedAt = Date.now();
+    try {
+      const { data } = await axios.patch<{ model: Model }>(
+        `${apiUrl}/llm_models/${model.id}`, { special_tasks: specialTasks }, { headers: { "x-api-key": apiKey ?? "" } },
+      );
+      setModels((current) => current.map((item) => item.id === model.id ? data.model : item));
+    } catch (cause) {
+      setError(describeRequestError(cause, "Zapis ustawienia do zadań specjalnych", { startedAt }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const specialTasksCheckbox = (model: Model) => (
+    <input type="checkbox" checked={Boolean(model.special_tasks)} disabled={busy}
+      aria-label={`Do zadań specjalnych: ${model.model_id}`}
+      onChange={(event) => void setSpecialTasks(model, event.target.checked)} />
+  );
   const offered = models.filter(m => m.status !== "retired" && m.status !== "suspended");
   const suspended = models.filter(m => m.status === "suspended")
     .sort((a, b) => (b.suspended_at ?? "").localeCompare(a.suspended_at ?? ""));
@@ -105,23 +126,29 @@ export default function LlmModels() {
       {a.kind === "new" && <button disabled={busy} onClick={() => void run(`/llm_models/alerts/${a.catalog_id}/ack`)}>Przyjąłem</button>}
     </li>)}</ul>
     <h3>Lista dozwolonych modeli</h3>
-    <table><thead><tr><th>Model</th><th>Dostawca</th><th>Status</th><th>Dodany</th><th>Data wycofania</th></tr></thead>
+    <table><thead><tr><th>Model</th><th>Dostawca</th><th>Status</th><th>Dodany</th><th>Data wycofania</th>
+      <th>Do zadań specjalnych</th></tr></thead>
       <tbody>{offered.map(m => <tr key={m.id}><td>{m.model_id}</td><td>{m.provider}</td>
         <td>{{ active: "Aktywny", deprecated: "Wycofywany" }[m.status] ?? m.status}</td>
-        <td>{m.added_on ?? "—"}</td><td>{m.retires_on ?? "—"}</td></tr>)}</tbody>
+        <td>{m.added_on ?? "—"}</td><td>{m.retires_on ?? "—"}</td>
+        <td>{specialTasksCheckbox(m)}</td></tr>)}</tbody>
     </table>
     <h3>Zawieszone modele</h3>
     {loaded && !suspended.length && <p>Brak zawieszonych modeli.</p>}
-    {suspended.length > 0 && <table><thead><tr><th>Model</th><th>Dostawca</th><th>Zawieszony</th><th>Powód</th><th></th></tr></thead>
+    {suspended.length > 0 && <table><thead><tr><th>Model</th><th>Dostawca</th><th>Zawieszony</th><th>Powód</th>
+      <th>Do zadań specjalnych</th><th></th></tr></thead>
       <tbody>{suspended.map(m => <tr key={m.id}><td>{m.model_id}</td><td>{m.provider}</td>
         <td>{m.suspended_at ?? "—"}</td><td>{m.suspended_reason ?? "—"}</td>
+        <td>{specialTasksCheckbox(m)}</td>
         <td><button disabled={busy} onClick={() => void resume(m)}>Wznów</button></td></tr>)}</tbody>
     </table>}
     <h3>Wycofane modele</h3>
     {loaded && !retired.length && <p>Brak wycofanych modeli.</p>}
-    {retired.length > 0 && <table><thead><tr><th>Model</th><th>Dostawca</th><th>Dodany</th><th>Wycofany</th><th>Uwagi</th></tr></thead>
+    {retired.length > 0 && <table><thead><tr><th>Model</th><th>Dostawca</th><th>Dodany</th><th>Wycofany</th><th>Uwagi</th>
+      <th>Do zadań specjalnych</th></tr></thead>
       <tbody>{retired.map(m => <tr key={m.id}><td>{m.model_id}</td><td>{m.provider}</td>
-        <td>{m.added_on ?? "—"}</td><td>{m.retired_on ?? "—"}</td><td>{m.note ?? "—"}</td></tr>)}</tbody>
+        <td>{m.added_on ?? "—"}</td><td>{m.retired_on ?? "—"}</td><td>{m.note ?? "—"}</td>
+        <td>{specialTasksCheckbox(m)}</td></tr>)}</tbody>
     </table>}
   </section>;
 }
