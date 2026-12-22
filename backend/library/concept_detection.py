@@ -10,6 +10,8 @@ from library import concept_service
 from library.db.models import Concept, ConceptMentionLink, Document, DocumentEntity, EntityReviewDecision, NerExclusion
 from library.geopolitics_service import name_key
 
+_FIRST_LETTER = re.compile(r"[^\W\d_]")
+
 
 def _word_pattern(word: str) -> str:
     if word.isupper():
@@ -55,22 +57,30 @@ class ConceptMatch:
     skip_reason: str | None = None
 
 
-def find_concept_mentions(text: str, concepts) -> list[ConceptMatch]:
-    """Pure matcher; longest overlapping span wins, with registry id breaking ties."""
+def registry_name_spans(text: str, entries, *, case_sensitive_initial=False):
+    """Find non-overlapping registry spans, preferring the longest match."""
     candidates = []
-    for concept in concepts:
-        for name in {concept.name, *(alias.alias for alias in concept.aliases)}:
+    for entry in entries:
+        for name in sorted({entry.name, *(alias.alias for alias in entry.aliases)}):
             if not name.strip():
                 continue
+            initial = _FIRST_LETTER.search(name) if case_sensitive_initial else None
             for match in _name_pattern(name).finditer(text):
-                candidates.append((match.start(), match.end(), concept, match.group()))
+                if initial and _FIRST_LETTER.search(match.group())[0] != initial[0]:
+                    continue
+                candidates.append((match.start(), match.end(), entry, match.group()))
     accepted = []
     for candidate in sorted(candidates, key=lambda item: (item[0] - item[1], item[0], item[2].id)):
         start, end = candidate[:2]
         if not any(start < other[1] and other[0] < end for other in accepted):
             accepted.append(candidate)
+    return sorted(accepted, key=lambda item: item[0])
+
+
+def find_concept_mentions(text: str, concepts) -> list[ConceptMatch]:
+    """Pure matcher; registry id breaks ties."""
     found = {}
-    for _start, _end, concept, surface in sorted(accepted, key=lambda item: item[0]):
+    for _start, _end, concept, surface in registry_name_spans(text, concepts):
         match = found.setdefault(concept.id, ConceptMatch(concept, [], 0))
         match.mention_count += 1
         if surface not in match.surfaces:

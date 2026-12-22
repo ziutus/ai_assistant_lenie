@@ -4,6 +4,8 @@ Core library for Project Lenie providing document processing, LLM abstraction, e
 
 ## Key Modules
 
+- **`product_service.py`, `product_routes.py`, `product_detection.py`** — maintain three-level product families and resolve bounded registry mentions, including document-local family aliases, after manual NER decisions are replayed.
+
 - **`concept_detection.py`** ? detects registry concept names/aliases with bounded Polish inflection, whole-word
   matching and longest-span precedence. Adds canonical `conceptName` NER rows and confirmed links after manual
   replays, using the original transcript. Reader vetoes, existing rows and scoped exclusions win; refresh failures
