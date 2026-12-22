@@ -126,15 +126,16 @@ page's only element; elsewhere the panel stays a collapsible section) were moved
 per chapter on `/chapters/:id`). `/formatting`, `/chapters` and `/spellcheck` share `components/TranscriptPageShell` (title,
 links to the editor / reader — deliberately NO link to `/ner/:id` (nor in `ChapterBoundariesPanel`): the flow goes through the stage bar —, the stage bar, "only for YouTube and movies" notice) and `useTranscriptDoc`
 (`GET /website_get`, `reload()` after a change). The shell also ends with `components/NextStageButton` ("Dalej: <stage> →"
-a plain link, never marks anything): `nextStage()` (`utils/analysisProgress.ts`; skips a stage with `blocked_reason`, which the bar draws disabled with the reason as tooltip — a hard prerequisite of the text, decided by the backend) takes the first stage after the last stage of the
+a plain link unless leaving the page marks its stage: `metadata` from the editor, `chapter_review` from `/chapters`): `nextStage()` (`utils/analysisProgress.ts`; skips a stage with `blocked_reason`, which the bar draws disabled with the reason as tooltip — a hard prerequisite of the text, decided by the backend) takes the first stage after the last stage of the
 current page that belongs to another page, in the order `GET .../analysis_progress` lists them, so reordering the stages in
-the backend needs no frontend change; none on the page holding the last stage. These three pages use the plain link (`/ner` and
+the backend needs no frontend change; none on the page holding the last stage. Of these three, `/formatting` and `/spellcheck` use the plain link (`/ner` and
 `/chunks` hold several stages each). Tests: `nextStageButton.test.tsx`, `analysisProgressBar.test.tsx`, `formatting.test.tsx`,
 `chapters.test.tsx`, `spellcheck.test.tsx`.
 
 Document editors keep metadata at `/<type>/:id` and open text at `/<type>/:id/content` for webpages, YouTube,
 movies, plain text, email and social posts. Saving in either editor sends only changed fields from that screen.
-The metadata stage comes first and is marked by hand after review. Marking it saves pending metadata edits first.
+The metadata stage comes first. On documents with a stage bar, “Dalej” / “Zapisz i dalej” on the metadata screen marks it
+as done (after a successful save); it can also be marked by hand on the bar, which saves pending edits first.
 At the top of the metadata screen, “Dalej” opens the next step from the progress bar order. Pending edits change the
 action to “Zapisz i dalej”; it opens the next screen after saving successfully. Document types without a stage bar
 use the same action labels to open their content screen directly. The same control is repeated at the bottom of the
