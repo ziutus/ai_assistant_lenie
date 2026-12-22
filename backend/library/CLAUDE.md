@@ -119,6 +119,12 @@ carry the combined label. Geopolitical events and relation proposals record
 `prompt_version` columns, where each revision is `builtin` or `vN`. Historical combined
 geopolitics labels use `combined-v2/event_extraction-…`.
 
+`control_question_selection` has an editable user message and a synthetic preview
+with numbered questions and an example fragment. The CLI, enrichment and on-demand
+API use the same selector. It resolves one active template per document selection
+with matching questions and uses one version across the selected chapters. LLM usage
+and `document_control_answers.prompt_version` record the version sent to the model.
+
 **Managing topics.** `PATCH /content_groups/<id>` renames (409 on a duplicate active name
 or an archived topic), `DELETE` archives only an unused topic (409 + counts otherwise), and
 `POST /content_groups/<id>/merge` (`{target_id}`, `content_group_service.merge_groups()`) is the
