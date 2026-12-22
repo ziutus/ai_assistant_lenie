@@ -63,7 +63,9 @@ def test_describe_rejects_a_prompt_that_is_too_long(client):
 
 def test_describe_sends_the_custom_prompt_and_model_verbatim(client):
     reply = SimpleNamespace(response_text="Francuski operator energetyczny.")
+    # Whether the provider has credentials depends on the machine's config, not on this endpoint
     with patch("server.get_scoped_session", return_value=_session()), \
+            patch("library.llm_model_registry.is_selectable", return_value=True), \
             patch("library.ai.ai_ask", return_value=reply) as ask:
         response = client.post("/website_entities/7/describe",
                                json={"model": "openrouter/openai/gpt-4o-mini", "prompt": "Mój prompt"}, headers=API_HEADERS)
