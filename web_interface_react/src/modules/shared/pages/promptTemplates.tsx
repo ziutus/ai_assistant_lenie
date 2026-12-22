@@ -9,7 +9,16 @@ type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "
   | "article_chunk_analysis" | "topic_grouping" | "document_synthesis" | "transcript_paragraphization" | "transcript_chapter_suggestion" | "outline_boundaries"
   | "transcript_spellcheck" | "transcript_spellcheck_reanalysis" | "speaker_extraction" | "author_extraction"
   | "publication_date_extraction" | "article_extraction" | "thematic_tagging" | "country_tagging" | "place_relevance"
-  | "infrastructure_relevance";
+  | "infrastructure_relevance"
+  | "place_candidate_selection"
+  | "ner_capital_metonymy"
+  | "ner_country_abbreviation_verification"
+  | "ner_institution_country"
+  | "ner_generic_geo_head_verification"
+  | "ner_state_descriptor_verification"
+  | "ner_place_context_verification"
+  | "ner_person_context_verification"
+  | "ner_person_title";
 type Template = {
   id: number; variant: Variant; version: number; label: string; system_template: string | null; user_template: string;
   note: string | null; is_active: boolean; created_at: string | null;
@@ -51,6 +60,15 @@ const VARIANT_LABELS: Record<Variant, string> = {
   country_tagging: "Tagi krajów (lista otwarta)",
   place_relevance: "Ocena istotności miejsc",
   infrastructure_relevance: "Weryfikacja krajów z gazetteera",
+  place_candidate_selection: "Wybór osoby z Wikidanych",
+  ner_capital_metonymy: "Rozróżnianie stolicy i władz",
+  ner_country_abbreviation_verification: "Weryfikacja skrótów nazw państw",
+  ner_institution_country: "Przypisywanie instytucji do państwa",
+  ner_generic_geo_head_verification: "Rozpoznawanie ogólnych nazw geograficznych",
+  ner_state_descriptor_verification: "Przypisywanie określeń do państwa",
+  ner_place_context_verification: "Weryfikacja miejsc w kontekście",
+  ner_person_context_verification: "Weryfikacja osób w kontekście",
+  ner_person_title: "Przypisywanie tytułów do osób",
 };
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
 const TASK_OF: Record<Variant, string> = {
@@ -81,8 +99,43 @@ const TASK_OF: Record<Variant, string> = {
   country_tagging: "country_tagging",
   place_relevance: "place_relevance",
   infrastructure_relevance: "infrastructure_relevance",
+  place_candidate_selection: "place_candidate_selection",
+  ner_capital_metonymy: "ner_capital_metonymy",
+  ner_country_abbreviation_verification: "ner_country_abbreviation_verification",
+  ner_institution_country: "ner_institution_country",
+  ner_generic_geo_head_verification: "ner_generic_geo_head_verification",
+  ner_state_descriptor_verification: "ner_state_descriptor_verification",
+  ner_place_context_verification: "ner_place_context_verification",
+  ner_person_context_verification: "ner_person_context_verification",
+  ner_person_title: "ner_person_title",
 };
 const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
+// Order of the prompt picker. A variant missing here still shows up, under "Inne".
+const NAMED_GROUPS: readonly (readonly [string, readonly Variant[]])[] = [
+  ["Wyszukiwanie", ["search_query_parse", "search_answer", "search_terms_generation"]],
+  ["Transkrypcje", [
+    "chunk_combined_analysis", "chunk_rewrite", "chunk_summary", "chunk_semantic_analysis",
+    "transcript_spellcheck", "transcript_spellcheck_reanalysis", "transcript_paragraphization",
+    "transcript_chapter_suggestion", "outline_boundaries", "speaker_extraction",
+  ]],
+  ["Artykuły i metadane", [
+    "article_extraction", "article_chunk_analysis", "topic_grouping", "document_synthesis",
+    "author_extraction", "publication_date_extraction",
+  ]],
+  ["Analizy rozdziałów i dokumentów", [
+    "combined_chapter_analysis", "timeline_event_extraction", "time_period_classification",
+    "tone_classification", "tone_span_detection", "control_question_selection", "pr_analysis",
+  ]],
+  ["Tagowanie", ["thematic_tagging", "country_tagging", "place_relevance", "infrastructure_relevance"]],
+  ["Osoby i miejsca (NER)", [
+    "place_candidate_selection", "ner_person_context_verification", "ner_person_title",
+    "ner_place_context_verification", "ner_capital_metonymy", "ner_country_abbreviation_verification",
+    "ner_institution_country", "ner_generic_geo_head_verification", "ner_state_descriptor_verification",
+  ]],
+  ["Tematy, feedy i geopolityka", ["feed_item", "document", "event_extraction"]],
+];
+const UNGROUPED = VARIANTS.filter(value => !NAMED_GROUPS.some(([, items]) => items.includes(value)));
+const VARIANT_GROUPS = UNGROUPED.length ? [...NAMED_GROUPS, ["Inne", UNGROUPED] as const] : NAMED_GROUPS;
 const CHAPTER_VARIANTS: readonly Variant[] = [
   "timeline_event_extraction", "time_period_classification", "tone_classification", "tone_span_detection",
   "combined_chapter_analysis", "control_question_selection",
@@ -93,12 +146,21 @@ const TRANSCRIPT_VARIANTS: readonly Variant[] = [
 const DOCUMENT_VARIANTS: readonly Variant[] = [
   "article_chunk_analysis", "topic_grouping", "document_synthesis", "speaker_extraction", "author_extraction",
   "publication_date_extraction", "thematic_tagging", "country_tagging", "place_relevance", "infrastructure_relevance",
+  "place_candidate_selection",
 ];
 const SEGMENTATION_VARIANTS: readonly Variant[] = [
   "transcript_paragraphization", "transcript_chapter_suggestion", "outline_boundaries",
 ];
 const DOCUMENT_SYSTEM_VARIANTS: readonly Variant[] = [
   ...SEGMENTATION_VARIANTS, "transcript_spellcheck", "transcript_spellcheck_reanalysis", "article_extraction",
+  "ner_capital_metonymy",
+  "ner_country_abbreviation_verification",
+  "ner_institution_country",
+  "ner_generic_geo_head_verification",
+  "ner_state_descriptor_verification",
+  "ner_place_context_verification",
+  "ner_person_context_verification",
+  "ner_person_title",
 ];
 const DAY_OPTIONS = [{ value: 30, label: "30 dni" }, { value: 90, label: "90 dni" }, { value: 365, label: "rok" }, { value: 0, label: "całość" }];
 const TIMEOUT_MS = 20_000;
@@ -260,11 +322,15 @@ export default function PromptTemplates() {
       Wersja promptu geopolitycznego zapisuje się przy każdym wydarzeniu i propozycji na <Link to="/geopolitics?tab=events">stronie Geopolityka</Link>.
     </p>
 
-    <div role="tablist" style={{ display: "flex", flexWrap: "wrap", gap: 8, margin: "12px 0" }}>
-      {(Object.keys(VARIANT_LABELS) as Variant[]).map(key => (
-        <button key={key} type="button" role="tab" aria-selected={key === variant} disabled={key === variant}
-          onClick={() => setSearchParams({ variant: key })}>{VARIANT_LABELS[key]}</button>
-      ))}
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", margin: "12px 0" }}>
+      <label htmlFor="pt-variant">Prompt</label>
+      <select id="pt-variant" value={variant} onChange={event => setSearchParams({ variant: event.target.value })}>
+        {VARIANT_GROUPS.map(([group, items]) => (
+          <optgroup key={group} label={group}>
+            {items.map(key => <option key={key} value={key}>{VARIANT_LABELS[key]}</option>)}
+          </optgroup>
+        ))}
+      </select>
     </div>
 
     {error && <p role="alert" style={{ color: "#b91c1c" }}>{error}</p>}

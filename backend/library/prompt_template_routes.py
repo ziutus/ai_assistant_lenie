@@ -94,6 +94,7 @@ def preview_prompt_template():
         rendered = prompt_templates.render_search_prompt(task, draft, **prompt_templates._samples(task)[0])
         return jsonify(system=rendered.system, user=rendered.user)
     if task in prompt_templates.DOCUMENT_ANALYSIS_TASKS:
+        # Entity context prompts use synthetic candidates instead of document or registry data.
         draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),
                                                   system_template, user_template)
         samples = prompt_templates._samples(task)

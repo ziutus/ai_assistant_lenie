@@ -422,6 +422,17 @@ def prune_unsupported_place_tags(doc, entities) -> list[str]:
     return stale
 
 
+def _set_place_context_evidence(entity: DocumentEntity, result: dict) -> None:
+    from library.place_context_classifier import TASK
+
+    evidence = [item for item in (getattr(entity, "prompt_evidence", None) or [])
+                if not item["prompt_version"].startswith(f"{TASK}-")]
+    if version := result.get("prompt_version"):
+        evidence.append({"prompt_version": version, "verdict": result["predicted_class"],
+                         "entity_text": result["entity_text"]})
+    entity.prompt_evidence = evidence or None
+
+
 def _reclassify_as_organization(session, doc, ent: DocumentEntity) -> None:
     """Retype a place entity used metonymically for the institution housed
     there (doc #9345's "Na Kremlu rozumieją, że..." — Russia's leadership,
@@ -668,13 +679,19 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
             else:
                 unresolved_by_text.setdefault(ent.entity_text, ent)
 
+        from functools import cache, partial
+
+        from library.place_context_classifier import TASK, classify_place_context_candidates
+        from library.prompt_templates import load_active_prompt
+
+        get_template = cache(partial(load_active_prompt, TASK, TASK))
         tagged: list[str] = []
         if groups:
-            from library.place_context_classifier import classify_place_context_candidates
 
             # Capitals are decided mention by mention (capital_metonymy), not once per name.
             context_results = classify_place_context_candidates(
                 text, doc.title or "", {name: g for name, g in groups.items() if name not in CAPITALS}, doc.id,
+                get_template,
             )
             if context_results:
                 from library.db.models import NerContextClassification
@@ -690,6 +707,7 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
                         context_excerpt=result["context"][:2000],
                         model=result["model"],
                         dropped=result["dropped"],
+                        prompt_version=result.get("prompt_version"),
                     )
                     for result in context_results
                 ])
@@ -708,11 +726,13 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
                             and ent.place_verification_status != "confirmed" and ent.source != "manual"):
                         ent.place_verification_status = "rejected"
                         ent.place_review_reason = "context_" + result["predicted_class"]
+                        _set_place_context_evidence(ent, result)
                         # A tag written by an earlier run (before this verdict) must not outlive the place.
                         remove_orphaned_tag(session, doc, ent)
                     if not result["organization"]:
                         continue
                     if ent is not None:
+                        _set_place_context_evidence(ent, result)
                         _reclassify_as_organization(session, doc, ent)
 
             confirmed = [name for name, g in groups.items() if g["mentions"] >= AUTO_CONFIRM_MENTIONS]
@@ -748,12 +768,12 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
                 add_tag_versions(doc, versions)
 
         if unresolved_by_text:
-            from library.place_context_classifier import classify_place_context_candidates
-
             unresolved_groups = {
                 text_: {"surface": text_, "variants": ent.variants or []} for text_, ent in unresolved_by_text.items()
             }
-            unresolved_results = classify_place_context_candidates(text, doc.title or "", unresolved_groups, doc.id)
+            unresolved_results = classify_place_context_candidates(
+                text, doc.title or "", unresolved_groups, doc.id, get_template,
+            )
             if unresolved_results:
                 from library.db.models import NerContextClassification
 
@@ -768,6 +788,7 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
                         context_excerpt=result["context"][:2000],
                         model=result["model"],
                         dropped=result["dropped"],
+                        prompt_version=result.get("prompt_version"),
                     )
                     for result in unresolved_results
                 ])
@@ -778,15 +799,17 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
                             and ent.place_verification_status != "confirmed" and ent.source != "manual"):
                         ent.place_verification_status = "rejected"
                         ent.place_review_reason = "context_" + result["predicted_class"]
-                organization_texts = [result["key"] for result in unresolved_results if result["organization"]]
-                for text_ in organization_texts:
-                    ent = unresolved_by_text.get(text_)
+                        _set_place_context_evidence(ent, result)
+                organizations = [result for result in unresolved_results if result["organization"]]
+                for result in organizations:
+                    ent = unresolved_by_text.get(result["key"])
                     if ent is not None:
+                        _set_place_context_evidence(ent, result)
                         _reclassify_as_organization(session, doc, ent)
-                if organization_texts:
+                if organizations:
                     logger.info(
                         "Context verification reclassified %d unresolved place(s) as organizations for doc %s: %s",
-                        len(organization_texts), doc.id, organization_texts,
+                        len(organizations), doc.id, [result["key"] for result in organizations],
                     )
 
         pruned: list[str] = []

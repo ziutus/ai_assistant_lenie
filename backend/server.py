@@ -1492,13 +1492,18 @@ def approve_document_information_source(doc_id: int, link_id: int):
 @app.route('/document/<int:doc_id>/organizations/<int:link_id>/approve', methods=['POST'])
 def approve_document_organization(doc_id: int, link_id: int):
     """Explicitly protect one document-organization link from NER refreshes."""
-    from library.db.models import DocumentOrganization
+    from library.db.models import DocumentEntity, DocumentOrganization
+    from library.entity_service import clear_entity_prompt_provenance
 
     session = get_scoped_session()
     link = session.get(DocumentOrganization, link_id)
     if link is None or link.document_id != doc_id:
         return {"status": "error", "message": "Organization link not found"}, 404
     link.review_status = "approved"
+    if link.document_entity_id is not None:
+        entity = session.get(DocumentEntity, link.document_entity_id)
+        if entity is not None:
+            clear_entity_prompt_provenance(entity)
     session.commit()
     return {"status": "success", "id": link.id, "review_status": link.review_status}, 200
 
@@ -1978,6 +1983,9 @@ def website_entities_rename(entity_id: int):
             # Only the mistaken name itself: inflected variants would get a wrong grammatical form.
             document.text, text_replacements = re.subn(
                 rf"(?<!\w){re.escape(old_name)}(?!\w)", lambda _m: name, document.text, flags=re.IGNORECASE)
+        from library.entity_service import clear_entity_prompt_provenance
+
+        clear_entity_prompt_provenance(entity)
         entity.entity_text = name
         entity.variants = list(dict.fromkeys([*old_variants, old_name, name]))
         entity.source = "manual"
@@ -2054,6 +2062,9 @@ def website_entities_manual_rename(entity_id: int):
             if value.casefold() not in seen:
                 variants.append(value)
                 seen.add(value.casefold())
+        from library.entity_service import clear_entity_prompt_provenance
+
+        clear_entity_prompt_provenance(entity)
         entity.entity_text = name
         entity.variants = variants
         record_entity_decision(
@@ -2097,6 +2108,9 @@ def website_entities_confirm_place(entity_id: int):
             remove_orphaned_tag(session, document, entity)
         entity.place_verification_status = "confirmed"
         entity.place_review_reason = None
+        from library.entity_service import clear_entity_prompt_provenance
+
+        clear_entity_prompt_provenance(entity)
         entity.source = "manual"
         geocode_single_place(session, document, entity, selected_geocode=proposal)
         record_entity_decision(
@@ -2132,6 +2146,9 @@ def website_entities_reject_place(entity_id: int):
         proposal = entity.geocode
         entity.place_verification_status = "rejected"
         entity.place_review_reason = "rejected_by_user"
+        from library.entity_service import clear_entity_prompt_provenance
+
+        clear_entity_prompt_provenance(entity)
         entity.source = "manual"
         record_entity_decision(
             session, document_id=entity.document_id, document_entity_id=entity.id,
@@ -4067,6 +4084,9 @@ def document_organizations_merge(doc_id: int):
                 v for v in combined_variants if v.casefold() != result["canonical_name"].casefold()
             ]
             surviving_entity = source_entity
+        from library.entity_service import clear_entity_prompt_provenance
+
+        clear_entity_prompt_provenance(surviving_entity)
         session.flush()
 
         alias_id = None

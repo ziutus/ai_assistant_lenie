@@ -454,3 +454,17 @@ def test_chapter_prompt_templates_validate_all_reference_date_branches(client, t
     draft = {"task": task, "variant": task, "user_template": "{{ fragment }}", **changes}
     for path in ("/prompt_templates", "/prompt_templates/preview"):
         assert client.post(path, json=draft).status_code == 400
+
+
+@pytest.mark.parametrize("task", pt.ENTITY_CONTEXT_TASKS)
+def test_entity_preview_uses_synthetic_candidates(client, task):
+    builtin = pt.builtin(task, task)
+    samples = pt._samples(task)
+    response = client.post("/prompt_templates/preview", json={
+        "task": task, "variant": task, "system_template": builtin.system, "user_template": builtin.user,
+        "sample_index": len(samples) - 1,
+    })
+    rendered = pt.render_document_analysis_prompt(task, builtin, **samples[-1])
+    assert response.status_code == 200
+    assert response.json == {"system": rendered.system, "user": rendered.user}
+    routes.get_scoped_session.assert_not_called()

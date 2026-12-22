@@ -67,6 +67,7 @@ def convert_place_to_organization(
     ``new_text`` names the organization when the mention is a mis-heard form of it ("Xie" for "X"); the
     mention itself stays a surface form so the text keeps highlighting.
     """
+    from library.entity_service import clear_entity_prompt_provenance
     from library.db.models import DocumentOrganization
     from library.organization_registry import resolve_or_create
 
@@ -88,6 +89,7 @@ def convert_place_to_organization(
             target.mention_count = (target.mention_count or 0) + (count or 0)
         target.variants = list(dict.fromkeys([*(target.variants or []), *variants]))
         target.source = "manual"
+        clear_entity_prompt_provenance(target)
     else:
         target = DocumentEntity(
             document_id=document_id, entity_type="orgName", entity_text=canonical,
@@ -136,6 +138,7 @@ def add_manual_entity(
     committing; geocoding a place and resolving a person are the caller's job. Returns
     ``(row, Organization | None)``. ``survivors`` (replay only) already carry this mention's count.
     """
+    from library.entity_service import clear_entity_prompt_provenance
     surface = surface.strip()
     name = (name or surface).strip()
     organization = None
@@ -157,6 +160,7 @@ def add_manual_entity(
             row.mention_count = (row.mention_count or 0) + count
         row.variants = list(dict.fromkeys([*(row.variants or []), *variants]))
         row.source = "manual"
+        clear_entity_prompt_provenance(row)
     else:
         row = DocumentEntity(
             document_id=document_id, entity_type=types[-1] if entity_type == "placeName" else entity_type,
@@ -280,6 +284,7 @@ def convert_person_to_place(
     ``survivors`` (replay only) are manual rows that already carry the mention count, so folding into one
     of them does not count the mention again.
     """
+    from library.entity_service import clear_entity_prompt_provenance
     name = (new_text or entity.entity_text).strip()
     document_id, count = entity.document_id, entity.mention_count or 0
     forms = list(dict.fromkeys([entity.entity_text, *(entity.variants or [])]))
@@ -298,6 +303,7 @@ def convert_person_to_place(
             row.mention_count = (row.mention_count or 0) + count
         row.variants = list(dict.fromkeys([*(row.variants or []), *variants]))
         row.source = "manual"
+        clear_entity_prompt_provenance(row)
     else:
         row = DocumentEntity(
             document_id=document_id, entity_type="placeName", entity_text=name,
@@ -320,6 +326,7 @@ def convert_entity_to_person(
     caller's job (``drop_organization_links``); linking the person to the registry is too
     (``person_registry.resolve_document_persons``). Queues changes without committing.
     """
+    from library.entity_service import clear_entity_prompt_provenance
     document_id, count, name = entity.document_id, entity.mention_count or 0, entity.entity_text
     forms = list(dict.fromkeys([entity.entity_text, *(entity.variants or [])]))
     variants = [form for form in forms if form.casefold() != name.casefold()]
@@ -337,6 +344,7 @@ def convert_entity_to_person(
             row.mention_count = (row.mention_count or 0) + count
         row.variants = list(dict.fromkeys([*(row.variants or []), *variants]))
         row.source = "manual"
+        clear_entity_prompt_provenance(row)
     else:
         row = DocumentEntity(
             document_id=document_id, entity_type="persName", entity_text=name,
@@ -361,6 +369,7 @@ def convert_entity_to_product(
     only queues entity changes, without committing. ``replay`` (after an entity refresh) does not count
     the mention again when a manual product row survived the refresh.
     """
+    from library.entity_service import clear_entity_prompt_provenance
     name = (new_text or entity.entity_text).strip()
     document_id, count = entity.document_id, entity.mention_count or 0
     forms = list(dict.fromkeys([entity.entity_text, *(entity.variants or [])]))
@@ -376,6 +385,7 @@ def convert_entity_to_product(
             row.mention_count = (row.mention_count or 0) + count
         row.variants = list(dict.fromkeys([*(row.variants or []), *variants]))
         row.source = "manual"
+        clear_entity_prompt_provenance(row)
     else:
         row = DocumentEntity(
             document_id=document_id, entity_type=target_type, entity_text=name,
@@ -393,6 +403,7 @@ def merge_product_entities(session, rows: list[DocumentEntity], name: str) -> Do
     surface forms of the others (and the target's old name) end up as variants. Queues changes without
     committing.
     """
+    from library.entity_service import clear_entity_prompt_provenance
     from library.entity_service import merge_document_entities
 
     name = name.strip()
@@ -406,6 +417,7 @@ def merge_product_entities(session, rows: list[DocumentEntity], name: str) -> Do
     target.entity_text = name
     target.variants = [value for value in variants if value.casefold() != name.casefold()]
     target.source = "manual"
+    clear_entity_prompt_provenance(target)
     session.flush()
     return target
 
@@ -448,6 +460,7 @@ def split_place_entity(
     highlighting still finds "Pakistanem" for Pakistan. Queues changes without committing.
     ``entities`` is the caller's in-memory list (replay); it is kept in step with the session.
     """
+    from library.entity_service import clear_entity_prompt_provenance
     from library.entity_service import split_place_tokens
 
     document_id, entity_type, count = entity.document_id, entity.entity_type, entity.mention_count or 0
@@ -476,6 +489,7 @@ def split_place_entity(
                 row.mention_count = (row.mention_count or 0) + count
             row.variants = list(dict.fromkeys([*(row.variants or []), *variants]))
             row.source = "manual"
+            clear_entity_prompt_provenance(row)
         else:
             row = DocumentEntity(
                 document_id=document_id, entity_type=entity_type, entity_text=part,
@@ -515,6 +529,7 @@ def split_organization_entity(
     organization it pointed at stays in the registry. ``fold_counts=False`` leaves the counts of rows that
     already exist alone (replay after a refresh). Queues changes without committing.
     """
+    from library.entity_service import clear_entity_prompt_provenance
     from library.db.models import DocumentOrganization
     from library.entity_service import split_place_tokens
     from library.organization_registry import resolve_or_create
@@ -549,6 +564,7 @@ def split_organization_entity(
                 row.mention_count = (row.mention_count or 0) + count
             row.variants = list(dict.fromkeys([*(row.variants or []), *variants]))
             row.source = "manual"
+            clear_entity_prompt_provenance(row)
         else:
             row = DocumentEntity(
                 document_id=document_id, entity_type="orgName", entity_text=canonical,
@@ -621,6 +637,7 @@ def apply_decisions(session, decisions, entities: list[DocumentEntity]) -> tuple
     ``entities`` is kept in step with the session so later decisions see the
     result of earlier ones.
     """
+    from library.entity_service import clear_entity_prompt_provenance
     touched: dict[int, DocumentEntity] = {}
     stats = {"renamed": 0, "merged": 0, "deleted": 0}
     # Manual rows that survived the refresh already carry the counts of earlier replays; a fresh NER row
@@ -656,6 +673,7 @@ def apply_decisions(session, decisions, entities: list[DocumentEntity]) -> tuple
             row.place_verification_status = "confirmed"
             row.place_review_reason = None
             row.source = "manual"
+            clear_entity_prompt_provenance(row)
             touched[id(row)] = row
             stats["confirmed"] = stats.get("confirmed", 0) + 1
         elif decision.decision == "place_rejected":
@@ -665,6 +683,7 @@ def apply_decisions(session, decisions, entities: list[DocumentEntity]) -> tuple
             row.place_verification_status = "rejected"
             row.place_review_reason = "rejected_by_user"
             row.source = "manual"
+            clear_entity_prompt_provenance(row)
             stats["place_rejected"] = stats.get("place_rejected", 0) + 1
         elif decision.decision == "place_to_organization":
             row = _by_name_or_variant(entities, decision.entity_text, PLACE_TYPES)
@@ -773,6 +792,7 @@ def apply_decisions(session, decisions, entities: list[DocumentEntity]) -> tuple
                 row.entity_text = new_name
                 row.variants = list(variants)
                 row.source = "manual"
+                clear_entity_prompt_provenance(row)
                 row.geocode = None
                 row.geocode_id = None
                 session.flush()

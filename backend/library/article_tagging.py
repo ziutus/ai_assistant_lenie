@@ -144,7 +144,8 @@ def confirm_places_with_llm(text: str, title: str, candidate_names: list[str], *
 
 def confirm_person_with_llm(text: str, title: str, mention: str, candidates: list[dict], *,
                             reference_date: datetime.date | None = None,
-                            periods: list[str] | None = None) -> str | None:
+                            periods: list[str] | None = None, template=None,
+                            provenance: dict | None = None) -> str | None:
     """Wybierz, który kandydat z Wikidaty to osoba wspomniana w artykule.
 
     Kandydaci: [{"qid", "label", "description"}, ...] — opis (zawód/funkcja)
@@ -154,56 +155,28 @@ def confirm_person_with_llm(text: str, title: str, mention: str, candidates: lis
     """
     from library.ai import ai_ask
 
+    from library.prompt_templates import resolve_document_analysis_prompt
+
     if not candidates:
         return None
 
     # Kontekst wokół wzmianek tej osoby — początek długiego dokumentu często
     # w ogóle jej nie zawiera i LLM błędnie odpowiadał NONE
     context = _mention_snippets(text, mention) or text[:3000]
-    listing = "\n".join(f"{c['qid']}: {c['label']} — {c['description'] or 'brak opisu'}" for c in candidates)
-    date_context = ""
-    if reference_date is not None:
-        rows = []
-        for c in candidates:
-            birth, death = c.get("birth_year"), c.get("death_year")
-            years = ""
-            if birth is not None and death is not None:
-                years = f" ({birth}-{death})"
-            elif birth is not None:
-                years = f" (ur. {birth})"
-            elif death is not None:
-                years = f" (zm. {death})"
-            rows.append(f"{c['qid']}: {c['label']}{years} — {c['description'] or 'brak opisu'}")
-        listing = "\n".join(rows)
-        date_context = (
-            f"DATA DOKUMENTU: {reference_date.year}\n"
-            "Kandydat zmarły przed datą dokumentu pasuje tylko, gdy fragmenty mówią o jego historycznej roli.\n"
-            "Jeśli fragmenty opisują BIEŻĄCĄ funkcję (np. lider większości w senacie, prezydent), "
-            "a kandydat tej funkcji nie pełnił lub nie żyje, zwróć NONE.\n"
-            "Wzmianka może być przekręcona przez automatyczną transkrypcję; samo podobieństwo imienia nie wystarcza.\n\n"
-        )
-    if periods:
-        date_context += (
-            f"OKRESY, O KTÓRYCH MOWA W ROZDZIAŁACH Z TĄ WZMIANKĄ: {'; '.join(periods)}\n"
-            "Kandydat musi pasować do okresu, o którym mówi fragment: osoba urodzona po jego zakończeniu nie pasuje, "
-            "a osoba zmarła przed datą dokumentu pasuje, jeśli żyła w tym okresie.\n\n"
-        )
-    prompt = (
-        f'Poniżej są fragmenty artykułu wokół wzmianek osoby "{mention}".\n'
-        f"Z listy kandydatów wybierz tego, o którym faktycznie mowa w artykule.\n\n"
-        f"{date_context}"
-        f"Kandydaci:\n{listing}\n\n"
-        f"Zwróć TYLKO identyfikator wybranego kandydata (np. Q946), bez wyjaśnień.\n"
-        f"Jeśli żaden kandydat nie pasuje do kontekstu artykułu, zwróć NONE.\n\n"
-        f"TYTUŁ: {title}\n\nFRAGMENTY:\n{context[:3000]}"
-    )
     try:
-        response = ai_ask(prompt, model=_tagging_model(), temperature=0.0, max_token_count=20,
-                          operation="place_candidate_selection")
+        prompt = resolve_document_analysis_prompt(
+            "place_candidate_selection", template, mention=mention, candidates=candidates, title=title,
+            context=context[:3000], year=reference_date.year if reference_date is not None else None,
+            periods="; ".join(periods) if periods else "",
+        )
+        response = ai_ask(prompt.user, model=_tagging_model(), temperature=0.0, max_token_count=20,
+                          operation="place_candidate_selection", prompt_version=prompt.label)
         raw = response.response_text.strip().upper()
         valid = {c["qid"] for c in candidates}
         for token in re.findall(r"Q\d+", raw):
             if token in valid:
+                if provenance is not None:
+                    provenance["prompt_version"] = prompt.label
                 return token
         return None
     except Exception as e:
@@ -252,7 +225,8 @@ def extract_countries_hybrid(text: str, title: str, audit: dict | None = None, *
                      else confirmed_country_abbreviations(text, title))
     for abbreviation, info in abbreviations.items():
         tag = country_tag_for(info["country"]) if canonical_country_name(info["country"]) else None
-        if tag and tag not in tags:
+        added_by_abbreviation = tag and tag not in tags
+        if added_by_abbreviation:
             tags.append(tag)
         if tag and audit is not None:
             slug = tag[5:]
@@ -262,7 +236,12 @@ def extract_countries_hybrid(text: str, title: str, audit: dict | None = None, *
                                 mention_count=0, snippets=[])
                 audit["decisions"].append(decision)
             decision["mention_count"] += info["count"]
+            if added_by_abbreviation:
+                decision["tag_prompt_version"] = info.get("prompt_version")
+            elif decision.get("llm_confirmed") and decision["decision"] != "abbreviation_confirmed":
+                decision.setdefault("tag_prompt_version", decision.get("prompt_version"))
             decision["decision"] = "abbreviation_confirmed"
+            decision["prompt_version"] = info.get("prompt_version")
             snippet = _mention_snippets(text, abbreviation, window=160)
             if snippet:
                 decision["snippets"].extend(snippet.split("\n[...]\n"))

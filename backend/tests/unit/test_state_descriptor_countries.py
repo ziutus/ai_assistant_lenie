@@ -92,7 +92,15 @@ def test_no_candidate_means_no_llm_call(llm):
 
 def test_confirmed_descriptor_is_counted_for_the_country(llm):
     confirmed = sdc.confirmed_state_descriptors(TEXT, "Wojna", 7)
-    assert confirmed == {"Arabia Saudyjska": {"count": 3, "variants": ["Królestwo", "królestwo", "Królestwa"]}}
+    assert confirmed == {
+        "Arabia Saudyjska": {
+            "count": 3, "variants": ["Królestwo", "królestwo", "Królestwa"],
+            "prompt_evidence": [{
+                "count": 3, "forms": ["Królestwo", "królestwo", "Królestwa"],
+                "prompt_version": "ner_state_descriptor_verification-builtin", "scope": 1,
+            }],
+        },
+    }
     assert llm[0][1]["document_id"] == 7
     assert "Arabia Saudyjska" in llm[0][0]
 
@@ -157,6 +165,10 @@ def test_a_new_country_group_is_created_when_ner_never_found_the_country(llm):
             "count": 3,
             "variants": ["Królestwo", "królestwo", "Królestwa"],
             "raw_lemmas": ["Arabia Saudyjska"],
+            "prompt_evidence": [{
+                "count": 3, "forms": ["Królestwo", "królestwo", "Królestwa"],
+                "prompt_version": "ner_state_descriptor_verification-builtin", "scope": 1,
+            }],
         }
     }
 

@@ -141,7 +141,7 @@ it("edits only the PR instructions and previews the complete prompt for a docume
   render(<MemoryRouter initialEntries={["/prompt-templates?variant=pr_analysis"]}><PromptTemplates /></MemoryRouter>);
 
   const editor = await screen.findByDisplayValue("PR {{ title }}");
-  expect(screen.getByRole("tab", { name: "Analiza działań PR" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("option", { name: "Analiza działań PR", selected: true })).toBeTruthy();
   expect(screen.queryByLabelText(/Prompt systemowy/)).toBeNull();
   fireEvent.change(editor, { target: { value: "Nowe instrukcje dla {{ title }}" } });
   fireEvent.change(screen.getByLabelText("na dokumencie nr"), { target: { value: "42" } });
@@ -177,7 +177,7 @@ it("edits the search system prompt and previews a sample query with the user tem
   render(<MemoryRouter initialEntries={["/prompt-templates?variant=search_query_parse"]}><PromptTemplates /></MemoryRouter>);
 
   const editor = await screen.findByDisplayValue("Sortowanie: {{ sort_values }}");
-  expect(screen.getByRole("tab", { name: "Interpretacja zapytań" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("option", { name: "Interpretacja zapytań", selected: true })).toBeTruthy();
   expect(screen.getByDisplayValue("{{ query }}").hasAttribute("readonly")).toBe(true);
   expect(screen.queryByLabelText(/na (wpisie|dokumencie) nr/)).toBeNull();
   fireEvent.change(editor, { target: { value: "Wybierz sortowanie: {{ sort_values }}" } });
@@ -231,7 +231,7 @@ it.each([
   }));
   render(<MemoryRouter initialEntries={[`/prompt-templates?variant=${variant}`]}><PromptTemplates /></MemoryRouter>);
 
-  expect(screen.getByRole("tab", { name: label }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("option", { name: label, selected: true })).toBeTruthy();
   const editor = await screen.findByDisplayValue(user);
   expect(Boolean(screen.queryByLabelText(/Prompt systemowy/))).toBe(system !== null);
   expect(screen.queryByLabelText(/na (wpisie|dokumencie) nr/)).toBeNull();
@@ -252,4 +252,14 @@ it.each([
   const save = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith("/prompt_templates") && init?.method === "POST");
   expect(JSON.parse(String(save?.[1]?.body))).toEqual({ ...draft, note: "", activate: true });
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/comparison"))).toBe(false);
+});
+
+it("picks a prompt from a grouped list that holds every variant once", async () => {
+  renderPage();
+  const picker = await screen.findByLabelText("Prompt") as HTMLSelectElement;
+  const values = Array.from(picker.options, option => option.value);
+  expect(new Set(values).size).toBe(values.length);
+  expect(picker.querySelector('optgroup[label="Inne"]')).toBeNull();
+  fireEvent.change(picker, { target: { value: "outline_boundaries" } });
+  expect(picker.value).toBe("outline_boundaries");
 });

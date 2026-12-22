@@ -610,7 +610,7 @@ python imports/create_country_organizations.py --apply
 
 ### `evaluate_person_context.py`
 
-Runs the real one-word person classifier (`library/person_context_classifier.py`, Bielik via `NER_CONTEXT_MODEL`) on `tests/fixtures/person_context_cases.json` — real contexts of doc #11274, each case labelled `person` / `not_person` — and prints, per run, the real persons it would wrongly drop (`harmful`) and the non-persons it would keep (`missed`). `--shuffle --repeat N` changes the batch composition every run (a verdict depends on the neighbours), `--single-pass` skips the confirming second pass, `--prompt-file F` swaps the system prompt, `--model M` the model, `--verbose` prints the rationale of every wrong verdict. Makes paid LLM calls (usage rows with no document id); no database writes otherwise.
+Runs the real one-word person classifier (`library/person_context_classifier.py`, Bielik via `NER_CONTEXT_MODEL`) on `tests/fixtures/person_context_cases.json` — real contexts of doc #11274, each case labelled `person` / `not_person` — and prints, per run, the real persons it would wrongly drop (`harmful`) and the non-persons it would keep (`missed`). `--shuffle --repeat N` changes the batch composition every run (a verdict depends on the neighbours), `--single-pass` skips the confirming second pass, `--prompt-file F` swaps the system prompt and identifies it by a content hash, `--model M` the model, `--verbose` prints the rationale of every wrong verdict. Makes paid LLM calls (usage rows with no document id); no database writes otherwise.
 
 ```bash
 cd backend
@@ -619,7 +619,7 @@ PYTHONPATH=. python -X utf8 imports/evaluate_person_context.py --shuffle --repea
 
 ### `evaluate_place_context.py`
 
-Replays the captured candidate batches in `tests/fixtures/place_context_cases.json` through the production place context classifier. Omitting `--model` scores the stored baseline offline. Repeat `--model` to compare models on the same candidate contexts, order and batch composition. The JSON report gives per-case verdicts, confidence and missing responses. The fixture records the original provider, model ID, usage log ID and system prompt hash. Cases without `expected` preserve the original batch composition and are excluded from scoring. Live calls may incur charges and record usage without a document ID.
+Replays the captured candidate batches in `tests/fixtures/place_context_cases.json` through the production place context classifier. Omitting `--model` scores the stored baseline offline. Repeat `--model` to compare models on the same candidate contexts, order and batch composition. Live comparisons use the built-in template snapshot. The JSON report gives per-case verdicts, prompt versions, confidence and missing responses. The fixture records the original provider, model ID, usage log ID and system prompt hash. Cases without `expected` preserve the original batch composition and are excluded from scoring. Live calls may incur charges and record usage without a document ID.
 
 ```bash
 cd backend
