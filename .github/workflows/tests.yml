@@ -1,0 +1,63 @@
+name: "Tests"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          # Same Python as backend/Dockerfile
+          python-version: "3.11"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-extras
+
+      - name: Run unit tests
+        env:
+          PYTHONPATH: .
+        # pytest-xdist is layered on for CI only; --durations shows what to speed up next
+        run: uv run --no-sync --with pytest-xdist python -m pytest tests/unit/ -q -n auto --durations=25
+
+  frontend:
+    name: Frontend (vitest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web_interface_react
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          # Same Node as web_interface_react/Dockerfile
+          node-version: "24"
+
+      # No package-lock.json on purpose (see the Dockerfile), so `npm ci` is not available
+      - name: Install dependencies
+        run: npm install
+
+      - name: Run tests
+        run: npm test
