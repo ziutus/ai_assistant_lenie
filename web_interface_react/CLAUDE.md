@@ -539,4 +539,4 @@ Note: The Dockerfile expects the build context to be the repository root (set in
 
 ## i18n
 
-`react-i18next` and `i18next` are installed as dependencies but not yet configured. UI strings are currently hardcoded in Polish.
+No i18n library is installed; UI strings are hardcoded in Polish.
