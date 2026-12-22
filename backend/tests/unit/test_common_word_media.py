@@ -44,8 +44,12 @@ def test_real_and_invented_candidate_gates(case, ask):
 def test_11299_creates_group_and_passes_call_contract(ask):
     groups = {}
     media.merge_confirmed_media(groups, TEXT, "Tytuł", 11299)
-    assert groups[KEY] == {"count": 1, "variants": ["republikę"], "descriptor_variants": ["republikę"]}
     kwargs = ask.call_args.kwargs
+    target = groups[KEY]
+    evidence, = target.pop("prompt_evidence")
+    assert target == {"count": 1, "variants": ["republikę"], "descriptor_variants": ["republikę"]}
+    assert evidence["prompt_version"] == kwargs["prompt_version"] == f"{media.TASK}-builtin"
+    assert TEXT[evidence["start"]:evidence["end"]] == evidence["form"] == "republikę"
     assert kwargs["operation"] == "ner_common_word_media_verification"
     assert kwargs["document_id"] == 11299
     assert kwargs["temperature"] == 0
@@ -67,7 +71,9 @@ def test_11299_extra_id_from_live_model_is_ignored(ask):
         '{"id":1,"class":"other","confidence":"low"}]}')
     groups = {}
     media.merge_confirmed_media(groups, TEXT, document_id=11299)
-    assert groups[KEY] == {"count": 1, "variants": ["republikę"], "descriptor_variants": ["republikę"]}
+    assert groups[KEY]["count"] == 1
+    assert groups[KEY]["variants"] == groups[KEY]["descriptor_variants"] == ["republikę"]
+    assert len(groups[KEY]["prompt_evidence"]) == 1
 
 
 @pytest.mark.parametrize("extra", [

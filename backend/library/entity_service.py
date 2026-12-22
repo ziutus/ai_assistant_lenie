@@ -11,6 +11,7 @@ import datetime
 import logging
 import re
 from collections import Counter
+from functools import cache
 
 from sqlalchemy import delete, func, select, update
 from unidecode import unidecode
@@ -36,11 +37,13 @@ from library.org_generic_nouns import is_generic_group
 from library.organization_registry import (
     CONFIDENCE_CANONICAL_MATCHED,
     CONFIDENCE_CONTEXT_LLM_MATCHED,
+    TASK as ORGANIZATION_ALIAS_TASK,
     ambiguous_alias_candidates_for_forms,
     merge_ner_groups,
     resolve_or_create,
     select_ambiguous_alias_candidate_with_llm,
 )
+from library.prompt_templates import load_active_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -1089,6 +1092,8 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     context_excerpt=result["context"][:2000],
                     model=result["model"],
                     dropped=result["dropped"],
+                    prompt_version=result.get("prompt_version"),
+                    confirmation_prompt_version=result.get("confirmation_prompt_version"),
                 )
                 for result in org_classifications
             ])
@@ -1138,6 +1143,11 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             if converted:
                 group = groups.pop(result["key"])
                 target_key = ("persName", result["entity_text"])
+                if version := result.get("prompt_version"):
+                    group["prompt_evidence"] = [*group.get("prompt_evidence", []), {
+                        "kind": "org_person", "form": result["entity_text"], "prompt_version": version,
+                        "confirmation_prompt_version": result.get("confirmation_prompt_version"),
+                    }]
                 if target_key in groups:
                     target = groups[target_key]
                     target["count"] += group["count"]
@@ -1145,6 +1155,8 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     for field in ("variants", "raw_lemmas", "descriptor_variants"):
                         if field in group:
                             target[field] = list(dict.fromkeys([*target.get(field, []), *group[field]]))
+                    if evidence := group.get("prompt_evidence"):
+                        target.setdefault("prompt_evidence", []).extend(evidence)
                 else:
                     groups[target_key] = group
             session.add_all([NerContextClassification(
@@ -1152,6 +1164,8 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                 predicted_class=result["predicted_class"][:20], confidence=result["confidence"],
                 rationale=result["rationale"], context_excerpt=result["context"][:2000],
                 model=result["model"], dropped=converted,
+                prompt_version=result.get("prompt_version"),
+                confirmation_prompt_version=result.get("confirmation_prompt_version"),
             )])
 
         # orgName groups: merge same-organization spelling splits within this one
@@ -1164,6 +1178,10 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         org_keys = [key for key in groups if key[0] == "orgName"]
         organization_confidence: dict[str, tuple[int, str]] = {}
         if org_keys:
+            @cache
+            def alias_template():
+                return load_active_prompt(ORGANIZATION_ALIAS_TASK, ORGANIZATION_ALIAS_TASK)
+
             org_groups_by_name = {key[1]: groups[key] for key in org_keys}
             merged_org_groups = merge_ner_groups(org_groups_by_name)
             for key in org_keys:
@@ -1187,11 +1205,13 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                 ambiguous_form, candidates = ambiguous_alias_candidates_for_forms(
                     session, [name, *identity_variants(group)],
                 )
+                alias_evidence = {}
                 organization = select_ambiguous_alias_candidate_with_llm(
                     text, getattr(doc, "title", "") or "", ambiguous_form or name, candidates,
                     extra_context=_organization_document_context(
                         doc, historical_periods(session, doc, [name, *identity_variants(group)]),
                     ),
+                    get_template=alias_template, evidence=alias_evidence,
                 )
                 confidence = CONFIDENCE_CONTEXT_LLM_MATCHED
                 if organization is None and len(candidates) >= 2:
@@ -1226,6 +1246,11 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     result["descriptor_variants"] = list(dict.fromkeys([
                         *result.get("descriptor_variants", []), *group["descriptor_variants"],
                     ]))
+                evidence = list(group.get("prompt_evidence", []))
+                if alias_evidence:
+                    evidence.append(alias_evidence)
+                if evidence:
+                    groups[merged_key].setdefault("prompt_evidence", []).extend(evidence)
                 if organization is not None:
                     organization_confidence.setdefault(canonical_name, (organization.id, confidence))
 

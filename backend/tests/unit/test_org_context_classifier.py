@@ -141,7 +141,9 @@ def test_split_truncated_batches_and_reorder_second_pass():
             for item in items
         ]}))
 
-    with patch("library.ai.ai_ask", side_effect=ask):
+    with patch("library.ai.ai_ask", side_effect=ask), patch(
+        "library.org_context_classifier.map_llm_calls", side_effect=lambda fn, batches: list(map(fn, batches)),
+    ):
         result = classify_suspicious_org_candidates(MagicMock(), " ".join(names), "", groups(*names), 1)
     assert len(result) == len(names)
     assert all(item["dropped"] for item in result)

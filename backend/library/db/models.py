@@ -2358,7 +2358,7 @@ class DocumentEntity(Base):
     mention_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=sa_text("1"))
     scoped_mentions: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # Model evidence for counted mentions and entity-level context decisions.
-    prompt_evidence: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
+    prompt_evidence: Mapped[list[dict] | None] = mapped_column(JSON().with_variant(JSONB(none_as_null=True), "postgresql"))
     # variants: distinct surface forms seen in the text ("Kijów", "Kijowa") —
     # lets the chapter-scoped entity filter match regardless of Polish
     # inflection. Empty = row predates the column (refilled on next refresh).

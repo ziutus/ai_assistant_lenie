@@ -76,19 +76,24 @@ def test_decision_one_retry_and_unknown_cost():
     assert errors == ["RuntimeError"]
 
 
-def test_failed_model_continues_and_prompt_is_restored(monkeypatch):
-    old_prompt = evaluation.classifier._SYSTEM_PROMPT
-    def classify(candidates, title, document_id, model):
-        assert evaluation.classifier._SYSTEM_PROMPT == "Nowy prompt"
+def test_failed_model_continues_with_literal_versioned_draft(monkeypatch):
+    from library.prompt_templates import render_document_analysis_prompt
+
+    draft = "Nowy prompt {{ literal }}"
+    expected = evaluation.evaluation_template(draft)
+
+    def classify(candidates, title, document_id, model, *, template):
+        assert template == expected
+        assert render_document_analysis_prompt(evaluation.classifier.TASK, template, title=title, items="[]").system == draft
         if model == "bad":
             raise RuntimeError("TAJNY KONTEKST")
         return [{"entity_text": c["entity_text"], "dropped": True} for c in candidates]
     monkeypatch.setattr(evaluation.classifier, "classify_candidates", classify)
-    rows = evaluation.compare(dataset(), ["bad", "good"], {}, [0], ask=MagicMock(), prompt="Nowy prompt")
+    rows = evaluation.compare(dataset(), ["bad", "good"], {}, [0], ask=MagicMock(), prompt=draft)
     assert rows[0]["failed"] == 4
     assert rows[0]["cost"] == "unknown"
     assert rows[1]["converted"] == 4
-    assert evaluation.classifier._SYSTEM_PROMPT == old_prompt
+    assert all(r["prompt_version"] == expected.label for r in rows)
     report = evaluation.markdown(rows)
     assert "Continued with other models" in report
     assert "TAJNY KONTEKST" not in report
@@ -98,6 +103,7 @@ def test_failed_model_continues_and_prompt_is_restored(monkeypatch):
 def test_production_two_pass_calls_and_cost(monkeypatch, amount, expected):
     monkeypatch.setattr(evaluation.classifier, "map_llm_calls", lambda fn, batches: list(map(fn, batches)))
     def ask(prompt, **kwargs):
+        assert kwargs["prompt_version"] == "ner_org_person_verification-builtin"
         candidates = json.loads(prompt.split("DANE JSON:\n")[1])
         return SimpleNamespace(response_text=json.dumps({"results": [
             {"id": c["id"], "class": "person", "confidence": "high", "rationale": "Człowiek"}
@@ -109,6 +115,8 @@ def test_production_two_pass_calls_and_cost(monkeypatch, amount, expected):
     assert rows[0]["converted"] == 4
     assert rows[0]["correct"] == 2
     assert rows[0]["cost"] == expected
+    assert all(row["prompt_version"] == row["confirmation_prompt_version"] == "ner_org_person_verification-builtin"
+               for row in rows[0]["occurrences"])
 
 
 def test_repo_output_rejected_before_export(monkeypatch):
@@ -168,7 +176,7 @@ def test_output_files_contain_no_contexts(monkeypatch):
     written = {}
     monkeypatch.setattr(Path, "write_text", lambda path, content, **kwargs: written.update({path: content}))
     monkeypatch.setattr(Path, "mkdir", lambda *args, **kwargs: None)
-    def classify(candidates, *args):
+    def classify(candidates, *args, **kwargs):
         return [{"entity_text": c["entity_text"], "dropped": False} for c in candidates]
     monkeypatch.setattr(evaluation.classifier, "classify_candidates", classify)
     out = external / "results"

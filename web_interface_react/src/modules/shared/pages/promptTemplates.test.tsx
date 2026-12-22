@@ -213,6 +213,8 @@ it.each([
   { variant: "chunk_rewrite", label: "Korekta transkrypcji STT", system: null, user: "{{ text }}" },
   { variant: "chunk_summary", label: "Streszczenia fragmentów", system: null, user: "{{ text }}" },
   { variant: "chunk_semantic_analysis", label: "Klasyfikacja i streszczenia fragmentów", system: null, user: "{{ text }}" },
+  { variant: "ner_org_context_verification", label: "Weryfikacja organizacji w kontekście", system: "System", user: "{{ items }}" },
+  { variant: "organization_alias_context_resolution", label: "Rozstrzyganie wieloznacznych aliasów organizacji", system: null, user: "{{ alias }}" },
 ])("edits and previews $variant with the correct message roles", async ({ variant, label, system, user }) => {
   const listing = {
     templates: [],
@@ -260,6 +262,13 @@ it("picks a prompt from a grouped list that holds every variant once", async () 
   const values = Array.from(picker.options, option => option.value);
   expect(new Set(values).size).toBe(values.length);
   expect(picker.querySelector('optgroup[label="Inne"]')).toBeNull();
+  const ner = picker.querySelector<HTMLOptGroupElement>('optgroup[label="Encje (NER)"]');
+  expect(Array.from(ner?.querySelectorAll("option") ?? [], option => option.value)).toEqual(expect.arrayContaining([
+    "ner_person_context_verification", "ner_place_context_verification", "ner_common_word_media_verification",
+    "ner_org_ambiguous_word_verification", "ner_org_bare_head_verification", "ner_org_context_verification",
+    "ner_org_descriptor_verification", "ner_org_person_verification", "ner_org_short_name_verification",
+    "organization_alias_context_resolution",
+  ]));
   fireEvent.change(picker, { target: { value: "outline_boundaries" } });
   expect(picker.value).toBe("outline_boundaries");
 });
