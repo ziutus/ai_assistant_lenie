@@ -11,8 +11,10 @@ from library.db.models import DocumentPerson, Person
 
 logger = logging.getLogger(__name__)
 
+# The lookbehind lets a match start only at the beginning of a run; without it a long run with
+# no "@" is rescanned from every position (quadratic: 50 s for 48k characters).
 _AUTHOR_BLOCK_END_RE = re.compile(
-    r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+\s*(?:więcej\s+)?o\s+autorze\s*$",
+    r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+\s*(?:więcej\s+)?o\s+autorze\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
 _AUTHOR_BLOCK_START_RE = re.compile(
