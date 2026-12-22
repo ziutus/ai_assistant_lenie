@@ -1428,6 +1428,15 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             rows.extend(row for row in final_rows if row not in rows and row.source == "ner")
         except (Exception, SystemExit):
             logger.warning("Ambiguous-word refresh failed for document %s", document_id, exc_info=True)
+        try:
+            from library.public_broadcasters import apply_public_broadcasters
+
+            session.flush()
+            apply_public_broadcasters(session.execute(select(DocumentEntity).where(
+                DocumentEntity.document_id == document_id,
+            )).scalars().all(), scoped_text)
+        except (Exception, SystemExit):
+            logger.warning("Public broadcaster mentions failed for document %s", document_id, exc_info=True)
         # "rozmów Moskwy z Waszyngtonem" are governments, "w Moskwie" is the city: decided per mention.
         try:
             from library.capital_metonymy import apply_capital_metonymy
