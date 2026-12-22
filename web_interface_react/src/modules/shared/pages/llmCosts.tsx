@@ -34,6 +34,7 @@ const OPERATION_LABELS: Record<string, string> = {
   timeline_event_extraction: "Ekstrakcja wydarzeń na osi czasu",
   time_period_classification: "Rozpoznawanie okresów historycznych",
   tone_classification: "Analiza tonu",
+  tone_span_detection: "Wyróżnione fragmenty",
   control_question_selection: "Odpowiedzi na pytania kontrolne",
   place_candidate_selection: "Wybór kandydatów na miejsca",
   place_relevance: "Ocena istotności miejsc",

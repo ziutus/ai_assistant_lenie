@@ -134,5 +134,6 @@ def test_failed_template_lookup_uses_builtin_without_using_the_write_session(mon
 
 def test_migration_is_the_single_head():
     scripts = ScriptDirectory(str(Path(__file__).parents[2] / "alembic"))
-    assert scripts.get_current_head() == "a6e31b7d4c92"
+    assert scripts.get_current_head() == "e14c8b7d2a65"
+    assert scripts.get_revision("e14c8b7d2a65").down_revision == "a6e31b7d4c92"
     assert scripts.get_revision("a6e31b7d4c92").down_revision == "e7a52f0b3d19"

@@ -205,6 +205,8 @@ it.each([
   { variant: "search_terms_generation", label: "Frazy wyszukiwania", system: null, user: "{{ title }}: {{ text }}" },
   { variant: "timeline_event_extraction", label: "Wydarzenia na osi czasu", system: null, user: "{{ fragment }}" },
   { variant: "time_period_classification", label: "Okresy historyczne", system: null, user: "{{ fragment }}" },
+  { variant: "tone_classification", label: "Analiza tonu", system: null, user: "{{ emotions }} {{ fragment }}" },
+  { variant: "tone_span_detection", label: "Wyróżnione fragmenty", system: null, user: "{{ outlier_labels }} {{ fragment }}" },
 ])("edits and previews $variant with the correct message roles", async ({ variant, label, system, user }) => {
   const listing = {
     templates: [],

@@ -60,6 +60,7 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
     monkeypatch.setattr(combined.geo, "analysis_input", lambda *_: (doc.text, ["polska", "czechy"]))
     template = combined.prompt_templates.builtin(combined.prompt_templates.TASK_GEOPOLITICS, combined.geo.VARIANT)
     monkeypatch.setattr(combined.prompt_templates, "get_active", lambda *_: template)
+    monkeypatch.setattr(combined.prompt_templates, "load_active_prompt", lambda *_: pytest.fail("standalone lookup"))
     raw_event = {"date_text": "2020", "description": "Polska wysłała pomoc", "quote": doc.text}
     payload = {
         "tone": {"emocja": "neutralny", "nacechowanie": "neutralne", "intensywnosc": "niska"},
@@ -77,7 +78,7 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
         return store
 
     monkeypatch.setattr(time_periods, "store_document_periods", store_unversioned("periods"))
-    monkeypatch.setattr(tones, "store_document_tones", lambda *a, **k: actions.append("tone"))
+    monkeypatch.setattr(tones, "store_document_tones", store_unversioned("tones"))
     monkeypatch.setattr(timeline_events, "store_document_events", store_unversioned("events"))
     monkeypatch.setattr(combined.geo, "store_fragment_candidates", lambda *a, **k: actions.append("geopolitics"))
     monkeypatch.setattr(combined.office_mentions_service, "detect", lambda *a, **k: actions.append("offices") or [])
@@ -101,7 +102,7 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
     assert set(schema["required"]) == {"tone", "periods", "events", "geopolitics"}
     assert doc.analysis_progress_marks["combined_checks"]["events"] == {"0": valid_events}
     assert actions == [
-        "tone", "periods", *(["events"] if valid_events else []), "geopolitics", "offices", "office check",
+        "tones", "periods", *(["events"] if valid_events else []), "geopolitics", "offices", "office check",
     ]
     session.commit.assert_called_once()
 

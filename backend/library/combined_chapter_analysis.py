@@ -69,7 +69,7 @@ _RESPONSE_FORMAT = {
 
 
 def _prompt(fragment, hints, publication, reference, countries, template):
-    # Combined analysis keeps its built-in timeline and period rules until batch 5.
+    # Combined tone, timeline and period instructions stay independent of the standalone templates until batch 5.
     periods = time_periods._reference_date_rules(publication) if publication else ""
     reference_text = reference.isoformat() if reference else "nieznana"
     date_hints = ", ".join(hint["raw_text"] for hint in hints) or "brak"

@@ -2713,6 +2713,7 @@ def document_tones(doc_id: int):
                 "evidence": row.evidence,
                 # tone without the outlier passages (POST .../core_tone); null until asked
                 "core_tone": row.core_tone,
+                "prompt_version": row.prompt_version,
             }
             for row in rows
         ],
