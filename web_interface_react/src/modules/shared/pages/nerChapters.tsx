@@ -678,6 +678,8 @@ const NerChapters = () => {
     if (kind === "tone" || kind === "combined") setToneVersion((current) => current + 1);
     if (kind === "period" || kind === "combined") setPeriodVersion((current) => current + 1);
     if (kind === "offices" || kind === "combined") setOfficeVersion((current) => current + 1);
+    // The combined run includes NER: the panel reloads its entities and polls the enrichment job it queued.
+    if (kind === "combined") setPanelKey((current) => current + 1);
   });
   // Merging or retyping chapters renumbers them, so it waits until a run over the chapters is over.
   const analysing = analyses.running !== null;

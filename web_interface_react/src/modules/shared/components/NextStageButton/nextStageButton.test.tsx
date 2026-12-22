@@ -33,7 +33,7 @@ it("skips a blocked stage", () => {
   expect(nextStage(blocked, "chapters")?.key).toBe("spellcheck");
 });
 
-const renderButton = (page: "chapters" | "formatting" | "chunks") => render(
+const renderButton = (page: "editor" | "chapters" | "formatting" | "chunks") => render(
   <MemoryRouter>
     <Routes>
       <Route path="/" element={<NextStageButton apiUrl="http://api" apiKey="k" docId="5" page={page} />} />
@@ -56,6 +56,16 @@ it("marks the chapter review as done when leaving the chapters page", async () =
   fireEvent.click(await screen.findByRole("button", { name: "Dalej: etap formatting →" }));
   await screen.findByText("next page");
   expect(axios.put).toHaveBeenCalledWith("http://api/document/5/analysis_progress/chapter_review", { done: true },
+    { headers: { "x-api-key": "k" } });
+});
+
+it("marks the metadata as done when leaving the editor", async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: { stages: [{ key: "metadata", label: "Metadane" }, ...stages] } });
+  vi.mocked(axios.put).mockResolvedValue({ data: {} });
+  renderButton("editor");
+  fireEvent.click(await screen.findByRole("button", { name: "Dalej: etap chapter_list →" }));
+  await screen.findByText("next page");
+  expect(axios.put).toHaveBeenCalledWith("http://api/document/5/analysis_progress/metadata", { done: true },
     { headers: { "x-api-key": "k" } });
 });
 

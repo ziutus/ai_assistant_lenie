@@ -84,10 +84,13 @@ organization under the same heading and check which actions each review status e
 `components/ChapterAnalyses` (`useChapterAnalyses`) runs events, tone, historical period and office detection from the
 chapter bar (one chapter) and from the entities panel's header row (every non-empty content
 chapter, one request at a time, after a confirmation; "Przerwij po tym rozdziale"; stops after two failures in a row).
-"Uruchom wszystkie analizy" (`combined`) first detects countries ONCE for the whole document
-(`POST /document/:id/countries/detect` with `{trigger: "combined_analysis"}`; the server reads the NER text, so advertisement
-and noise chapters are skipped), then loops over the chapters. A failed detection only adds a warning and the loop goes on;
-"Ponów problematyczne" does not detect countries again.
+"Uruchom wszystkie analizy" (`combined`) runs in this order: historical period of every content chapter
+(`detect_time_period`; NER uses the periods for historical texts), countries ONCE for the whole document
+(`POST /document/:id/countries/detect` with `{trigger: "combined_analysis"}`), NER once (`POST /website_entities`), then
+`analyse_all` per chapter (which stores periods again from the shared query). Countries and NER read the NER text, so
+advertisement and noise chapters are skipped. A failed preparatory step only adds a warning and the run goes on;
+"Ponów problematyczne" repeats only the chapter loop. Afterwards the page bumps the panel key, so the new entities and
+highlights appear without a reload.
 It deliberately loops over the per-chapter endpoints (editor numbering) instead of `POST /document/:id/enrich`, which
 numbers chapters like the reader. The chapter's events button still goes through `ChapterEventsPanel` (model picker,
 "Analogie historyczne"); tone and period from these buttons use the default model. While a run is going, merge, split,
@@ -126,15 +129,16 @@ page's only element; elsewhere the panel stays a collapsible section) were moved
 per chapter on `/chapters/:id`). `/formatting`, `/chapters` and `/spellcheck` share `components/TranscriptPageShell` (title,
 links to the editor / reader — deliberately NO link to `/ner/:id` (nor in `ChapterBoundariesPanel`): the flow goes through the stage bar —, the stage bar, "only for YouTube and movies" notice) and `useTranscriptDoc`
 (`GET /website_get`, `reload()` after a change). The shell also ends with `components/NextStageButton` ("Dalej: <stage> →"
-a plain link, never marks anything): `nextStage()` (`utils/analysisProgress.ts`; skips a stage with `blocked_reason`, which the bar draws disabled with the reason as tooltip — a hard prerequisite of the text, decided by the backend) takes the first stage after the last stage of the
+a plain link unless leaving the page marks its stage: `metadata` from the editor, `chapter_review` from `/chapters`): `nextStage()` (`utils/analysisProgress.ts`; skips a stage with `blocked_reason`, which the bar draws disabled with the reason as tooltip — a hard prerequisite of the text, decided by the backend) takes the first stage after the last stage of the
 current page that belongs to another page, in the order `GET .../analysis_progress` lists them, so reordering the stages in
-the backend needs no frontend change; none on the page holding the last stage. These three pages use the plain link (`/ner` and
+the backend needs no frontend change; none on the page holding the last stage. Of these three, `/formatting` and `/spellcheck` use the plain link (`/ner` and
 `/chunks` hold several stages each). Tests: `nextStageButton.test.tsx`, `analysisProgressBar.test.tsx`, `formatting.test.tsx`,
 `chapters.test.tsx`, `spellcheck.test.tsx`.
 
 Document editors keep metadata at `/<type>/:id` and open text at `/<type>/:id/content` for webpages, YouTube,
 movies, plain text, email and social posts. Saving in either editor sends only changed fields from that screen.
-The metadata stage comes first and is marked by hand after review. Marking it saves pending metadata edits first.
+The metadata stage comes first. On documents with a stage bar, “Dalej” / “Zapisz i dalej” on the metadata screen marks it
+as done (after a successful save); it can also be marked by hand on the bar, which saves pending edits first.
 At the top of the metadata screen, “Dalej” opens the next step from the progress bar order. Pending edits change the
 action to “Zapisz i dalej”; it opens the next screen after saving successfully. Document types without a stage bar
 use the same action labels to open their content screen directly. The same control is repeated at the bottom of the

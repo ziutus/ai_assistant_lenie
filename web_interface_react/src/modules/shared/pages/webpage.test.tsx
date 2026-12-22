@@ -51,23 +51,23 @@ function mount(content = false) {
   </Routes></MemoryRouter>);
 }
 
-it("continues from the metadata header without writing when the form is unchanged", async () => {
+it("marks metadata as done, without saving, when the unchanged form continues from the header", async () => {
   mount();
   await screen.findByRole("heading", { name: "Metadane · Artykuł" });
-  const links = await screen.findAllByRole("link", { name: "Dalej: Czyszczenie tekstu →" });
-  expect(links).toHaveLength(2);
-  fireEvent.click(links[0]);
+  const buttons = await screen.findAllByRole("button", { name: "Dalej: Czyszczenie tekstu →" });
+  expect(buttons).toHaveLength(2);
+  fireEvent.click(buttons[0]);
 
   await screen.findByLabelText("Markdown");
   expect(axios.post).not.toHaveBeenCalled();
-  expect(axios.put).not.toHaveBeenCalled();
+  expect(axios.put).toHaveBeenCalledWith("/document/11336/analysis_progress/metadata", { done: true }, expect.anything());
 });
 
 it("offers the next step again at the bottom of the metadata screen, next to the save button", async () => {
   mount();
   await screen.findByRole("heading", { name: "Metadane · Artykuł" });
   const save = screen.getByRole("button", { name: "Zapisz metadane" });
-  const bottom = (await screen.findAllByRole("link", { name: "Dalej: Czyszczenie tekstu →" }))[1];
+  const bottom = (await screen.findAllByRole("button", { name: "Dalej: Czyszczenie tekstu →" }))[1];
   expect(save.closest("form")).toBe(bottom.closest("form"));
   expect(save.compareDocumentPosition(bottom) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(bottom);

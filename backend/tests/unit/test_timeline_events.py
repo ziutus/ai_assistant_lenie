@@ -773,3 +773,42 @@ def test_reference_source_follows_published_on():
         "x", None, datetime.date(2026, 12, 21), False, timeline_events.REFERENCE_INGESTED,
     )
     assert "data dodania dokumentu do bazy" in prompt
+
+
+@pytest.mark.parametrize("date_text, anchor, precision, start, end", [
+    ("Miesiąc później", "grudniu 2012 r.", "month", datetime.date(2013, 1, 1), datetime.date(2013, 1, 31)),
+    ("dwa lata wcześniej", "2016 r.", "year", datetime.date(2014, 1, 1), datetime.date(2014, 12, 31)),
+    ("rok później", "14 lutego 2012 r.", "month", datetime.date(2013, 2, 1), datetime.date(2013, 2, 28)),
+    ("Tydzień później", "28 grudnia 2012 r.", "day", datetime.date(2013, 1, 4), datetime.date(2013, 1, 4)),
+])
+def test_offset_date_is_counted_from_the_anchor(date_text, anchor, precision, start, end):
+    quote = f"{date_text} wróciła."
+    result = timeline_events.resolve_offset_date(date_text, anchor, quote, f"Było to: {anchor} {quote}")
+    assert (result["date_precision"], result["event_date"], result["event_date_end"]) == (precision, start, end)
+
+
+@pytest.mark.parametrize("date_text, anchor, fragment", [
+    ("Dwa dni później", "grudniu 2012 r.", "W grudniu 2012 r. przyjechał. Dwa dni później wróciła."),
+    ("Miesiąc później", "2012 r.", "W 2012 r. przyjechał. Miesiąc później wróciła."),
+    ("Kilka miesięcy później", "grudniu 2012 r.", "W grudniu 2012 r. przyjechał. Kilka miesięcy później wróciła."),
+    ("Miesiąc później", "grudniu 2012 r.", "Miesiąc później wróciła. Potem, w grudniu 2012 r., przyjechał."),
+    ("Miesiąc później", "maju 2011 r.", "W grudniu 2012 r. przyjechał. Miesiąc później wróciła."),
+])
+def test_offset_date_that_cannot_be_counted_stays_undated(date_text, anchor, fragment):
+    quote = f"{date_text} wróciła."
+    assert timeline_events.resolve_offset_date(date_text, anchor, quote, fragment) is None
+
+
+def test_offset_event_is_kept_and_says_where_the_date_comes_from():
+    fragment = "W grudniu 2012 r. Epstein [link3] przyjechał. Miesiąc później spędziła cztery dni na Florydzie."
+    events, report = timeline_events.validate_fragment_events([{
+        "type": "event", "date_text": "Miesiąc później", "relative_to": "grudniu 2012 r.",
+        "description": "Spędziła cztery dni na Florydzie.",
+        "quote": "Miesiąc później spędziła cztery dni na Florydzie.",
+    }], fragment, 0, reference_date=datetime.date(2026, 12, 21))
+
+    assert report["rejected_without_date"] == 0
+    assert events[0]["event_date"] == datetime.date(2013, 1, 1)
+    assert events[0]["description"].endswith(
+        "(data wyliczona z tekstu: „Miesiąc później” względem „grudniu 2012 r.”)"
+    )
