@@ -44,6 +44,8 @@ Main document storage. Each row represents a collected web resource (article, vi
 | `tags` | `text` | Comma-separated tags |
 | `discovery_source_id` | `integer` | Discovery source (how the user found the document) — FK → `discovery_sources.id` (stage 11d; wire format keeps the NAME under `source`); unknown names are auto-created by `Document.set_discovery_source()` |
 | `byline` | `text` | Document author(s) display cache (comma-separated); structured links in `document_persons` (role=`author`) |
+| `search_terms` | `text` | Retrieval phrases generated on request or during document analysis and editable by the reader. |
+| `search_terms_prompt_version` | `varchar(64)` | Label of the prompt that produced the current terms (revision `e7a52f0b3d19`). Nullable for legacy and manually edited values. |
 | `byline_method` | `varchar(10)` | How `byline` was set: `manual`, `llm` or `html`; `NULL` for legacy/import-set values. CHECK constraint `ck_documents_byline_method` |
 | `note` | `text` | User notes |
 | `paywall` | `boolean` | Whether content is behind a paywall (default: false) |

@@ -338,6 +338,16 @@ class TestCreateDocument:
 
 
 class TestSaveDocument:
+    @pytest.mark.parametrize("value", [None, "generated", "manual", ""])
+    def test_manual_search_terms_save_clears_provenance_only_for_a_change(self, value):
+        doc = Document(id=42, url="https://example.com", document_type="youtube",
+                       search_terms="generated", search_terms_prompt_version="search_terms_generation-v1")
+        with patch.object(Document, "get_by_id", return_value=doc):
+            DocumentService(_make_session()).save_document(url=doc.url, link_id=42, search_terms=value)
+
+        assert doc.search_terms == ("generated" if value is None else value)
+        assert doc.search_terms_prompt_version == ("search_terms_generation-v1" if value in (None, "generated") else None)
+
     @pytest.mark.parametrize("outline", ["### Temat\n\nOpis tematu.", ""])
     def test_outline_update_preserves_transcript_and_chapters(self, outline):
         session = _make_session()

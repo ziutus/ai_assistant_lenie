@@ -36,6 +36,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship, validates
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.types import UserDefinedType
 
 from library.contact_channels import sync_contact_channels
@@ -783,6 +784,7 @@ class Document(Base):
     # Short LLM-generated retrieval aliases, e.g. "audyt NDA, sprawdzenie umowy".
     # Separate from the controlled thematic taxonomy in ``tags``.
     search_terms: Mapped[str | None] = mapped_column(Text)
+    search_terms_prompt_version: Mapped[str | None] = mapped_column(String(64))
     document_length: Mapped[int | None] = mapped_column(Integer)
     chapter_list: Mapped[str | None] = mapped_column(Text)
     chapter_notes: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
@@ -947,6 +949,14 @@ class Document(Base):
         return value
 
     # --- Domain methods (migrated from stalker_web_document.py) ---
+
+    def set_search_terms(self, terms: str, prompt_version: str | None = None) -> None:
+        self.search_terms = terms
+        self.search_terms_prompt_version = prompt_version
+        # Include both columns in the UPDATE even when only one changed in this session.
+        # A concurrent write may have changed the other one since this row was read.
+        flag_modified(self, "search_terms")
+        flag_modified(self, "search_terms_prompt_version")
 
     def set_document_type(self, document_type: str) -> None:
         mapped_type = DOCUMENT_TYPE_LOOKUP.get(document_type)
