@@ -71,7 +71,9 @@ export interface UnaccountableSentence {
 }
 
 export const unaccountableSentences = (text: string): UnaccountableSentence[] => {
-  const sentences = text.split(/(?<=[.!?…])\s+|\n+/).map((sentence) => sentence.trim()).filter(Boolean);
+  // Bold markers and link / image placeholders of the stored Markdown are not part of the quote.
+  const plain = text.replace(/\*\*|\s*\[(?:link|img)\d+\]/g, "");
+  const sentences = plain.split(/(?<=[.!?…])\s+|\n+/).map((sentence) => sentence.trim()).filter(Boolean);
   return [...new Set(sentences)]
     .map((sentence) => ({ sentence, reasons: reasonsOf(sentence) }))
     .filter((entry) => entry.reasons.length > 0);

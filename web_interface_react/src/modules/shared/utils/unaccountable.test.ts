@@ -14,6 +14,10 @@ describe("unaccountableSentences", () => {
     expect(unaccountableSentences(sentence)).toEqual([{ sentence, reasons: [reason] }]);
   });
 
+  it("drops Markdown bold and link placeholders from the quote", () => {
+    expect(unaccountableSentences("**Sprawa się przedawniła [link0].**")[0].sentence).toBe("Sprawa się przedawniła.");
+  });
+
   it.each([
     "Ta zbrodnia nie uległa przedawnieniu.",
     "Sprawa się jeszcze nie przedawniła.",
