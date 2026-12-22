@@ -73,6 +73,15 @@ KNOWN_ORGANIZATION_SOURCES = {
     "kcna": {"canonical_name": "KCNA", "source_type": "agency", "domain": "kcna.kp"},
 }
 
+# "Jak ustaliła NRK", "według ustaleń stacji NRK": the outlet takes the finding on itself without saying what it
+# rests on. That is original reporting, not an anonymous source. Only descriptive words written in lower case may
+# stand between the phrase and the name ("norweska telewizja publiczna").
+OWN_FINDINGS_PREFIX = re.compile(
+    r"\b(?:jak\s+(?:nieoficjalnie\s+)?ustali(?:ł[ao]?|li|ły)|(?:według|wg|z)\s+(?:nieoficjalnych\s+)?ustaleń)"
+    r"\s+(?:(?-i:[a-ząćęłńóśźż-]+)\s+){0,4}$",
+    re.IGNORECASE,
+)
+
 SPEAKER_ATTRIBUTION = re.compile(
     r"^\s+(?:powiedział|stwierdził|oświadczył|przyznał|wyjaśnił)a?"
     r"(?:\s+(?:stacji|telewizji|agencji|dziennikowi|gazecie|portalowi)\s+[^:,.!?\n]{1,100})?"
@@ -111,6 +120,16 @@ def extract_known_reporting_sources(text: str) -> list[dict]:
     return result
 
 
+def _own_findings(sentences: list[str], variants: list[str]) -> tuple[str, str] | None:
+    """The first ``(sentence, mention)`` that presents the named organization's own findings."""
+    for sentence in sentences:
+        for variant in variants:
+            for match in re.finditer(rf"(?<!\w){re.escape(variant)}(?!\w)", sentence, re.IGNORECASE):
+                if OWN_FINDINGS_PREFIX.search(sentence[:match.start()]):
+                    return sentence, match.group(0)
+    return None
+
+
 def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) -> list[dict]:
     """Classify NER organizations as cited sources using grounded attribution phrases."""
     sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text) if part.strip()]
@@ -132,7 +151,8 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
         if organization_id is None and is_generic_group(canonical_name, variants):
             # "trybunał" alone is no source: it would become a global alias of whichever tribunal came first.
             continue
-        for sentence in sentences:
+        findings = _own_findings(sentences, variants)
+        for sentence in [findings[0]] if findings else sentences:
             match = next((
                 match
                 for variant in variants
@@ -154,7 +174,8 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
                 not SOURCE_ATTRIBUTION_END.search(prefix_clause[cue.end():])
                 for cue in SOURCE_PREFIX.finditer(prefix_clause)
             )
-            if not (prefix_attribution
+            if not (findings
+                    or prefix_attribution
                     or re.search(
                         r"\b(?:donosi(?:ła?)?|informowała?|podawała?|pisała?)\s+"
                         r"(?:\w+\s+){0,2}(?:portal|serwis|dziennik|gazeta|agencja|telewizja|stacja|tygodnik)\s+$",
@@ -175,8 +196,8 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
             seen.add(key)
             result.append({
                 "canonical_name": normalized_name,
-                "raw_mention": match.group(0),
-                "role": "cited",
+                "raw_mention": findings[1] if findings else match.group(0),
+                "role": "original_reporting" if findings else "cited",
                 "source_type": known.get("source_type", "organization"),
                 "domain": known.get("domain"),
                 "evidence_excerpt": sentence[:1000],
@@ -598,7 +619,7 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
     for item in candidates:
         source = _get_or_create_source(session, item)
         key = (source.id, item["role"])
-        if key in seen:
+        if key in seen or (item["role"] == "cited" and (source.id, "original_reporting") in seen):
             continue
         seen.add(key)
         session.add(DocumentInformationSource(
@@ -687,14 +708,14 @@ def refresh_ner_cited_sources(
         existing = session.scalar(select(DocumentInformationSource).where(
             DocumentInformationSource.document_id == doc.id,
             DocumentInformationSource.source_id == source.id,
-            DocumentInformationSource.role == "cited",
+            DocumentInformationSource.role.in_(("cited", "original_reporting")),
         ))
         if existing is not None:
             continue
         session.add(DocumentInformationSource(
             document_id=doc.id,
             source_id=source.id,
-            role="cited",
+            role=item["role"],
             raw_mention=item["raw_mention"],
             source_url=None,
             evidence_excerpt=item["evidence_excerpt"],

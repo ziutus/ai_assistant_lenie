@@ -5,6 +5,7 @@ import { describeRequestError, type RequestErrorInfo } from "../../utils/request
 import { SOURCE_ROLES, SOURCE_TYPES, sourceRoleLabel, sourceTypeLabel } from "./sourceOptions";
 import { attributionBadge, type AttributionCounts } from "../../utils/sourceAttribution";
 import { anonymousSourceSentences } from "../../utils/anonymousSources";
+import { unaccountableSentences } from "../../utils/unaccountable";
 
 /** One link between the document and an information source (`GET /document/:id/information_sources`). */
 export interface DocumentSourceEntry {
@@ -114,7 +115,8 @@ const EditForm = ({ entry, busy, onSave, onCancel }: EditFormProps) => {
  * A source can be approved or rejected (`PATCH /document/:id/information_sources/:linkId`).
  * Organizations retain their entity menus. A rejected source is
  * remembered, so a new detection does not propose it again. "Anonimowe źródła" lists the sentences that lean on an
- * unnamed informant (read from the chapter text, nothing stored). Nothing is drawn when the chapter has neither.
+ * unnamed informant and "Bez rozliczenia" the ones saying nobody can be held to account (both read from the chapter
+ * text, nothing stored). Nothing is drawn when the chapter has none of these.
  */
 const ChapterSourcesPanel = ({
   apiUrl, apiKey, docId, chapterText, editMode = false, organizationSourceIds, renderOrganization, refreshKey = 0,
@@ -157,12 +159,14 @@ const ChapterSourcesPanel = ({
   };
 
   const shown = sourcesOfChapter(entries, chapterText, organizationSourceIds);
-  const citedSources = shown.filter((entry) => entry.role === "cited");
-  const otherSources = shown.filter((entry) => entry.role !== "cited");
+  const isCited = (entry: DocumentSourceEntry) => entry.role === "cited" || entry.role === "original_reporting";
+  const citedSources = shown.filter(isCited);
+  const otherSources = shown.filter((entry) => !isCited(entry));
   const sourceHeading = citedSources.length > 0 && otherSources.length === 0 ? "Źródła cytowane" : "Źródła informacji";
   const anonymous = anonymousSourceSentences(chapterText);
   const showSources = shown.length > 0 || note !== "";
-  if (!showSources && anonymous.length === 0) return null;
+  const unaccountable = unaccountableSentences(chapterText);
+  if (!showSources && anonymous.length === 0 && unaccountable.length === 0) return null;
 
   return (
     <div aria-label="Źródła informacji rozdziału" style={{ marginTop: 6 }}>
@@ -173,6 +177,18 @@ const ChapterSourcesPanel = ({
           </strong>
           <ul style={{ margin: "4px 0", paddingLeft: 18, color: "#64748b", fontSize: "0.85em" }}>
             {anonymous.map((sentence) => <li key={sentence}>„{sentence}”</li>)}
+          </ul>
+        </div>
+      )}
+      {unaccountable.length > 0 && (
+        <div aria-label="Bez rozliczenia w rozdziale" style={{ marginBottom: 6 }}>
+          <strong title="Zdania o tym, że sprawy nie da się lub nie dało się rozliczyć (wykrywane regułami); nie przesądzają o winie">
+            ⚖ Bez rozliczenia ({unaccountable.length}):
+          </strong>
+          <ul style={{ margin: "4px 0", paddingLeft: 18, color: "#64748b", fontSize: "0.85em" }}>
+            {unaccountable.map(({ sentence, reasons }) => (
+              <li key={sentence}><strong>{reasons.join(", ")}:</strong> „{sentence}”</li>
+            ))}
           </ul>
         </div>
       )}
@@ -206,7 +222,9 @@ const ChapterSourcesPanel = ({
                 {" "}({sourceTypeLabel(entry.source_type)}, {sourceRoleLabel(entry.role)})
               </small>
               {(() => {
-                const badge = attributionBadge(entry.attribution, entry.attribution_counts, entry.attribution_method);
+                const badge = attributionBadge(
+                  entry.attribution, entry.attribution_counts, entry.attribution_method, entry.role,
+                );
                 return badge && (
                   <span title={badge.title} data-testid="source-attribution"
                     style={{ marginLeft: 6, padding: "0 6px", borderRadius: 3, fontSize: "0.85em",
