@@ -4,12 +4,41 @@ import { Link, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
 
-// Products and systems ("Starlink", "Starshield") that a reviewer marked in document texts on /ner/:id
-// (document_entities, entity_type productName), grouped by name across documents. Each row links to the
-// product's own page (/products/:name).
+interface ProductRow {
+  name: string;
+  description: string | null;
+  mentions: number;
+  document_count: number;
+  product_id: number | null;
+  children: ProductRow[];
+}
 
-interface ProductDocument { id: number; title: string | null; mentions: number; entity_id: number }
-interface ProductRow { name: string; description: string | null; mentions: number; document_count: number; documents: ProductDocument[] }
+const ProductEntry = ({ row, expanded }: { row: ProductRow; expanded: boolean }) => {
+  const label = (
+    <>
+      <Link to={`/products/${encodeURIComponent(row.name)}`} style={{ fontWeight: 600 }}>{row.name}</Link>{" "}
+      <span style={{ color: "#64748b", fontSize: "0.85em" }}>{row.document_count} dok. · {row.mentions} wzmianek</span>
+    </>
+  );
+  return (
+    <li style={{ padding: "8px 10px", marginBottom: 8, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
+      {row.children?.length ? (
+        <details open={expanded}>
+          <summary>{label}</summary>
+          {row.description && <p style={{ margin: "4px 0" }}>{row.description}</p>}
+          <ul aria-label={`Modele produktu ${row.name}`} style={{ listStyle: "none", paddingLeft: 16, marginTop: 8 }}>
+            {row.children.map((child) => <ProductEntry key={child.product_id ?? child.name} row={child} expanded={expanded} />)}
+          </ul>
+        </details>
+      ) : (
+        <>
+          {label}
+          {row.description && <p style={{ margin: "4px 0" }}>{row.description}</p>}
+        </>
+      )}
+    </li>
+  );
+};
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -56,10 +85,6 @@ const Products = () => {
   return (
     <div>
       <h2 style={{ marginBottom: 6 }}>Produkty i systemy</h2>
-      <p style={{ color: "#667", marginBottom: 10 }}>
-        Produkty, usługi i systemy (np. Starlink, Starshield), które oznaczyłeś w tekstach dokumentów prawym klawiszem
-        na stronie NER. Kliknij nazwę, żeby zobaczyć stronę produktu.
-      </p>
       <form onSubmit={(event) => { event.preventDefault(); update({ q: queryText.trim() || null, page: null }); }}
         style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 8 }}>
         <input type="search" aria-label="Szukaj produktu" placeholder="Szukaj w nazwie i opisie…" value={queryText}
@@ -69,15 +94,9 @@ const Products = () => {
       </form>
       {error && <p role="alert" style={{ color: "#a33" }}>{error}</p>}
       {!isLoading && !error && rows.length === 0 && <p style={{ color: "#667" }}>Brak produktów.</p>}
-      <ul aria-label="Produkty" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+      <ul key={q} aria-label="Produkty" style={{ listStyle: "none", padding: 0, margin: 0 }}>
         {rows.map((row) => (
-          <li key={row.name.toLowerCase()} style={{ padding: "8px 10px", marginBottom: 8, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
-            <Link to={`/products/${encodeURIComponent(row.name)}`} style={{ fontWeight: 600 }}>🛰️ {row.name}</Link>{" "}
-            <span style={{ color: "#64748b", fontSize: "0.85em" }}>{row.document_count} dok. · {row.mentions} wzmianek</span>
-            <div style={{ margin: "4px 0", color: row.description ? undefined : "#94a3b8" }}>
-              {row.description || "Brak opisu — dodaj go na stronie produktu."}
-            </div>
-          </li>
+          <ProductEntry key={row.product_id ?? row.name} row={row} expanded={Boolean(q)} />
         ))}
       </ul>
       <Pagination page={page} pageSize={pageSize} total={total} isLoading={isLoading} label="produktów"

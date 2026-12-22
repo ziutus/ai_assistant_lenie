@@ -5355,6 +5355,73 @@ class ConceptMentionLink(Base):
     decided_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
 
+class Product(Base):
+    """A product or system ("Aster 30"): the canonical registry entry that ``productName`` mentions are linked to
+    (``ProductMentionLink``). ``parent_id`` builds a product family, e.g. Aster -> Aster 30 -> Block 1NT."""
+
+    __tablename__ = "products"
+    __table_args__ = (CheckConstraint("trim(name) <> ''", name="ck_products_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+    aliases: Mapped[list["ProductAlias"]] = relationship(
+        back_populates="product", cascade="all, delete-orphan", order_by="ProductAlias.id"
+    )
+
+
+class ProductAlias(Base):
+    """A name a product is known by. ``name_key`` is the identity (NFC, spaces, casefold); ``search_key`` folds
+    accents and punctuation for trigram search and carries no identity."""
+
+    __tablename__ = "product_aliases"
+    __table_args__ = (
+        UniqueConstraint("name_key", name="uq_product_aliases"),
+        CheckConstraint("name_key <> ''", name="ck_product_aliases_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    alias: Mapped[str] = mapped_column(Text, nullable=False)
+    name_key: Mapped[str] = mapped_column(Text, nullable=False)
+    search_key: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+    product: Mapped["Product"] = relationship(back_populates="aliases")
+
+
+class ProductMentionLink(Base):
+    """The reader's decision that a ``productName`` mention of a document means a registry product.
+
+    ``document_entities`` rows are rebuilt on every NER refresh, so the decision is keyed by (document,
+    normalized name), not by the row. ``rejected`` is remembered so the same suggestion is not made again.
+    """
+
+    __tablename__ = "product_mention_links"
+    __table_args__ = (
+        UniqueConstraint("document_id", "name_key", "product_id", name="uq_product_mention_links"),
+        CheckConstraint("status IN ('confirmed', 'rejected')", name="ck_product_mention_links_status"),
+        Index("idx_product_mention_links_product", "product_id", "status"),
+        Index("idx_product_mention_links_name", "name_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    name_key: Mapped[str] = mapped_column(Text, nullable=False)
+    surface: Mapped[str] = mapped_column(Text, nullable=False)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="confirmed")
+    decided_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
 class EntityRelation(Base):
     """Global, human-reviewed relation; ownership of a projection is explicit."""
 
