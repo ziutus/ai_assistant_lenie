@@ -1663,3 +1663,15 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** tylko dane. Dodano organizację 2977 „Spesialenheten for politisaker” z obiema frazami (`POST /document/11355/entities/add_mention`) i usunięto globalne aliasy utworzone z tych fraz, bo „policyjna kontrola wewnętrzna” w innym kraju oznacza inną instytucję. Jednostka nie należy do policji ([regjeringen.no](https://www.regjeringen.no/no/dep/jd/org/tilknyttede/spesialenheten-for-politisaker/id426362/)), więc nie dodano relacji „jest częścią”, tylko „powiązanie z” do „Policja (Norwegia)” (relacja 21, notatka „bada sprawy przeciwko pracownikom policji”, `POST /entity_relations`).
 - **Test regresyjny:** brak — poprawka dotyczy wyłącznie danych dokumentu.
 - **Status:** wpisane na NAS 2026-12-22. Po ponownym otwarciu dokumentu do edycji odtworzenie ręcznej encji utworzy aliasy od nowa i trzeba je ponownie usunąć.
+
+### E129 — „norweska telewizja publiczna” bez powiązania z NRK (dok. #11355, PR n/d, 2026-12-22)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** opisowe określenie organizacji niewykrywane przez NER.
+- **Zdanie źródłowe:** „Jak podaje norweska telewizja publiczna NRK…” oraz „W marcowej rozmowie z norweską telewizją publiczną przyznała…”.
+- **Objaw:** podświetlona była tylko nazwa „NRK”.
+- **Przyczyna źródłowa:** fraza składa się z rzeczownika pospolitego i przymiotników, więc spaCy nie tworzy z niej encji, a rejestr nie ma takiego aliasu.
+- **Poprawka:** kod. `public_broadcasters.py` przypisuje „przymiotnik kraju + telewizja publiczna” do organizacji nazwanej tuż za frazą w tym samym rozdziale, a gdy go brak, do jedynej tak nazwanej w dokumencie. Fraza z nazwą jest jedną wzmianką, sama fraza trafia do `scoped_mentions`. Bez globalnego aliasu; samo „telewizja” nie jest przypisywane.
+- **Test regresyjny:** `backend/tests/unit/test_public_broadcasters.py`.
+- **Status:** implemented, not deployed
+
