@@ -1652,3 +1652,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_country_institutions.py::test_royal_family_mentions_in_document_11355` sprawdza cytaty przypisane rodzinie i odrębny wpis dworu. Pozostałe testy sprawdzają brak rozstrzygnięcia, kwalifikatory miejsca oraz zastąpienie grupy `orgName` z NER.
 - **Status:** implemented, not deployed
 
+
+### E128 — opisowa nazwa norweskiej jednostki nadzoru nad policją (dok. #11355, 2026-12-22)
+
+- **Typ encji:** `orgName`.
+- **Kategoria:** T21 — wzmianka, której spaCy nie zgłasza.
+- **Zdanie źródłowe:** „Sprawę bada policyjna kontrola wewnętrzna, ale ewentualna odpowiedzialność karna uległa przedawnieniu.” oraz „Sprawą rejestrów z 2016 r. zajęła się jednostka kontroli wewnętrznej norweskiej policji.”
+- **Objaw:** brak organizacji; z drugiej frazy liczone było tylko „norweskiej policji” w „Policja (Norwegia)”. Zgłoszone razem „komendant policji” to stanowisko, a „Policyjni prawnicy” to grupa osób z przymiotnikiem, więc nie są organizacjami.
+- **Przyczyna źródłowa:** artykuł opisuje Spesialenheten for politisaker słowami i nie podaje nazwy własnej. Żaden mechanizm nie łączy opisu z instytucją.
+- **Poprawka:** tylko dane. Dodano organizację 2977 „Spesialenheten for politisaker” z obiema frazami (`POST /document/11355/entities/add_mention`) i usunięto globalne aliasy utworzone z tych fraz, bo „policyjna kontrola wewnętrzna” w innym kraju oznacza inną instytucję. Jednostka nie należy do policji ([regjeringen.no](https://www.regjeringen.no/no/dep/jd/org/tilknyttede/spesialenheten-for-politisaker/id426362/)), więc nie dodano relacji „jest częścią”.
+- **Test regresyjny:** brak — poprawka dotyczy wyłącznie danych dokumentu.
+- **Status:** wpisane na NAS 2026-12-22. Po ponownym otwarciu dokumentu do edycji odtworzenie ręcznej encji utworzy aliasy od nowa i trzeba je ponownie usunąć.
