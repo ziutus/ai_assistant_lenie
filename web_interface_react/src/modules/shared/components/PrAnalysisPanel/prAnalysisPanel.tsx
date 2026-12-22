@@ -1,6 +1,7 @@
 import React from "react";
 import axios from "axios";
 import ChapterModelPicker, { useChapterModel } from "../ChapterModelPicker/chapterModelPicker";
+import CollapsibleSection from "../CollapsibleSection/collapsibleSection";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import { isModelUnavailable } from "../../utils/modelDetails";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
@@ -125,6 +126,7 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
   const [loaded, setLoaded] = React.useState(false);
   const [showRejected, setShowRejected] = React.useState(false);
   const [choosing, setChoosing] = React.useState(false);
+  const [open, setOpen] = React.useState(false);
   const descriptionId = React.useId();
 
   React.useEffect(() => {
@@ -152,6 +154,7 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
     try {
       const { data } = await axios.post<Result>(url, { model: selected.id }, { headers });
       setResult(data);
+      setOpen(true);
     } catch (cause) {
       setError(describeRequestError(cause, "Analiza działań PR", { startedAt }));
     } finally {
@@ -182,8 +185,8 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
     <section aria-label="Wyniki analizy działań PR">
       {busy && <p role="status">Trwa operacja analizy działań PR…</p>}
       {error && <div role="alert">{error.summary}<RequestErrorDetails details={error.details} /></div>}
-      {latest && <>
-        <h3>Wyniki analizy działań PR</h3>
+      {latest && <CollapsibleSection open={open} onToggle={(event) => setOpen(event.currentTarget.open)}
+        title={`Analiza działań PR (${signals.length - rejectedCount})`} style={{ marginTop: 12, marginBottom: 0 }}>
         <p>
           {new Date(latest.created_at).toLocaleString("pl-PL")} · {latest.model}
           <br />Data odniesienia: {latest.reference_date} ({referenceLabels[latest.reference_date_source]})
@@ -210,7 +213,7 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
               <button type="button" disabled={busy} onClick={() => void review(signal.id, "rejected")}>Odrzuć</button>}
           </li>
         ))}</ul>
-      </>}
+      </CollapsibleSection>}
     </section>
   );
   if (!enabled) return <>{children(null, null, null)}</>;

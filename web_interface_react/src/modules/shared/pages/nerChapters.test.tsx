@@ -1135,6 +1135,9 @@ it("asks for the model only after the PR button is clicked and posts on the expl
   const result = within(await screen.findByRole("region", { name: "Wyniki analizy działań PR" }));
   expect(result.getByText(/nic nie znaleziono/)).toBeTruthy();
   expect(result.getByText("Tekst skrócono do 30 000 znaków.")).toBeTruthy();
+  // A fresh run opens the section; it can be folded away like the other panels of the column.
+  const section = result.getByText("Analiza działań PR (0)").closest("details")!;
+  expect(section.open).toBe(true);
   expect(result.getByText(/Koszt: 0\.0125 USD \(szacunek\) · tokeny: 2000/)).toBeTruthy();
 });
 
