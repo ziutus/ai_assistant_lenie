@@ -416,6 +416,8 @@ def resolve_document_persons(
 
     with document_usage_context(doc.id):
         from library.wikidata_client import search_persons
+        from library.person_life_dates import fill_life_dates
+        from library.wikidata_life_dates import life_dates_for_qid
 
         entities = (
             session.query(DocumentEntity)
@@ -552,9 +554,12 @@ def resolve_document_persons(
                             wikipedia_url=chosen.get("wikipedia_url"),
                             description=chosen["description"] or None,
                         )
+                        fill_life_dates(person, life_dates_for_qid(qid))
                         session.add(person)
                         session.flush()
                     else:
+                        if not person.birth_date:
+                            fill_life_dates(person, life_dates_for_qid(qid))
                         if person.wikidata_qid is None:
                             person.wikidata_qid = qid
                         if not person.wikipedia_url and chosen.get("wikipedia_url"):

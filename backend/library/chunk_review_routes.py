@@ -37,6 +37,7 @@ from datetime import date, datetime
 
 from flask import Blueprint, jsonify, request, abort
 from sqlalchemy import func, or_, select, text as sa_text, update as sa_update
+from sqlalchemy.exc import InvalidRequestError
 
 from library.db.engine import get_scoped_session
 from library.db.models import (
@@ -432,6 +433,7 @@ def _chunk_to_dict(
         "topic": c.topic,
         "original_text": None if lite else c.original_text,
         "corrected_text": None if lite else c.corrected_text,
+        "prompt_versions": c.prompt_versions,
         "text_length": len(text),
         "text_preview": text[:TEXT_PREVIEW_CHARS] if lite else None,
         "summary": c.summary,
@@ -2424,6 +2426,7 @@ def _event_to_dict(row) -> dict:
         "ignored": getattr(row, "ignored_at", None) is not None,
         "review_requested": getattr(row, "review_requested_at", None) is not None,
         "review_comment": getattr(row, "review_comment", None),
+        "prompt_version": getattr(row, "prompt_version", None),
     }
 
 
@@ -2671,6 +2674,7 @@ def document_time_periods(doc_id: int):
                 "subject_period_end_year": row.subject_period_end_year,
                 "confidence": row.confidence,
                 "evidence": row.evidence,
+                "prompt_version": getattr(row, "prompt_version", None),
             }
             for row in rows
         ],
@@ -2711,6 +2715,7 @@ def document_tones(doc_id: int):
                 "evidence": row.evidence,
                 # tone without the outlier passages (POST .../core_tone); null until asked
                 "core_tone": row.core_tone,
+                "prompt_version": row.prompt_version,
             }
             for row in rows
         ],
@@ -2746,6 +2751,7 @@ def document_control_questions(doc_id: int):
                 "tags": row.tags,
                 "answer_summary": row.answer_summary,
                 "evidence": row.evidence,
+                "prompt_version": row.prompt_version,
             }
             for row in rows
         ],
@@ -3394,6 +3400,7 @@ def get_run_chunks(run_id: int):
             "status": run.status,
             "scope": run.scope,
             "synthesis": run.synthesis,
+            "prompt_versions": run.prompt_versions,
             "speakers": run.speakers or [],
             "created_at": run.created_at.isoformat(),
             "workflow_stage": (
@@ -3439,6 +3446,7 @@ def get_run_chunks(run_id: int):
                 "type": ts.type,
                 "title": ts.title,
                 "summary": ts.summary,
+                "prompt_versions": ts.prompt_versions,
                 "chunk_positions": ts.chunk_positions,
                 **_section_stats(ts),
             }
@@ -3467,7 +3475,12 @@ def update_topic_section(section_id: int):
         title = data["title"]
         if not isinstance(title, str) or not title.strip():
             return jsonify({"status": "error", "message": "title must be a non-empty string"}), 400
-        section.title = title.strip()[:500]
+        title = title.strip()[:500]
+        if section.title != title:
+            versions = dict(section.prompt_versions or {})
+            versions.pop("title", None)
+            section.prompt_versions = versions or None
+        section.title = title
         section.updated_at = datetime.utcnow()
         try:
             session.commit()
@@ -3484,6 +3497,7 @@ def update_topic_section(section_id: int):
             "type": section.type,
             "title": section.title,
             "summary": section.summary,
+            "prompt_versions": section.prompt_versions,
             "chunk_positions": section.chunk_positions,
         },
     })
@@ -4365,6 +4379,14 @@ def update_chunk(chunk_id: int):
 
     data = request.get_json() or {}
     changed = False
+    if "type" in data or "topic" in data:
+        # Clear labels against the latest state if a reanalysis just finished.
+        try:
+            session.refresh(chunk, with_for_update=True)
+        except InvalidRequestError:
+            session.rollback()
+            abort(404, f"Chunk {chunk_id} not found")
+    versions = dict(chunk.prompt_versions or {})
 
     if "status" in data:
         if data["status"] not in ALLOWED_STATUSES:
@@ -4375,11 +4397,16 @@ def update_chunk(chunk_id: int):
     if "type" in data:
         if data["type"] not in ALLOWED_TYPES:
             return jsonify({"status": "error", "message": f"Invalid type: {data['type']}"}), 400
+        if chunk.type != data["type"]:
+            versions.pop("type", None)
         chunk.type = data["type"]
         changed = True
 
     if "topic" in data:
-        chunk.topic = data["topic"] or None
+        topic = data["topic"] or None
+        if chunk.topic != topic:
+            versions.pop("topic", None)
+        chunk.topic = topic
         changed = True
 
     if "obsidian_note_not_needed" in data:
@@ -4446,6 +4473,7 @@ def update_chunk(chunk_id: int):
         changed = True
 
     if changed:
+        chunk.prompt_versions = versions or None
         chunk.updated_at = datetime.utcnow()
         try:
             session.commit()
@@ -4816,6 +4844,7 @@ def merge_with_next(chunk_id: int):
         chunk.topic = None
         chunk.summary = None
         chunk.rewrite_ratio = None
+        chunk.prompt_versions = None
         chunk.status = "needs_reanalysis"
         merged_paths = list(chunk.obsidian_note_paths or [])
         for p in next_chunk.obsidian_note_paths or []:
@@ -5070,7 +5099,9 @@ def reanalyze_chunk(chunk_id: int):
     model = run.model
 
     speakers = run.speakers or []
+    analyzed_state = (chunk.updated_at, chunk.original_text, chunk.corrected_text)
 
+    semantic_only = run.mode != "article" and mode == "semantic" and bool((chunk.corrected_text or "").strip())
     try:
         if run.mode == "article":
             # Article runs have no rewrite step — always re-run classify+summarize
@@ -5086,7 +5117,7 @@ def reanalyze_chunk(chunk_id: int):
             with llm_usage_context(document_id=run.document_id, analysis_run_id=run.id):
                 result = analyze_article_chunk(text_to_analyze, model,
                                                position=chunk.position, total=total)
-        elif mode == "semantic" and chunk.corrected_text and chunk.corrected_text.strip():
+        elif semantic_only:
             from library.chunk_llm_analysis import analyze_chunk_semantic
             from library.llm_usage.context import llm_usage_context
             with llm_usage_context(document_id=run.document_id, analysis_run_id=run.id):
@@ -5109,11 +5140,28 @@ def reanalyze_chunk(chunk_id: int):
         logger.exception("LLM call failed for chunk %d (mode=%s)", chunk_id, mode)
         return jsonify({"status": "error", "message": "LLM call failed"}), 500
 
+    # Do not publish a result for a chunk that changed while the model ran.
+    try:
+        session.refresh(chunk, with_for_update=True)
+    except InvalidRequestError:
+        session.rollback()
+        abort(404, f"Chunk {chunk_id} not found")
+    if analyzed_state != (chunk.updated_at, chunk.original_text, chunk.corrected_text):
+        session.rollback()
+        return jsonify({"status": "error", "message": "Fragment zmienił się w czasie analizy."}), 409
+
+    versions = dict(result.get("prompt_versions") or {})
+    if semantic_only:
+        corrected_version = (chunk.prompt_versions or {}).get("corrected_text")
+        if corrected_version:
+            versions["corrected_text"] = corrected_version
+    else:
+        chunk.corrected_text = result["corrected_text"] or None
     chunk.type = result["type"]
     chunk.topic = result["topic"] or None
-    chunk.corrected_text = result["corrected_text"] or None
     chunk.summary = result["summary"] or None
     chunk.rewrite_ratio = result["rewrite_ratio"]
+    chunk.prompt_versions = versions or None
     chunk.status = "pending"
     chunk.updated_at = datetime.utcnow()
 

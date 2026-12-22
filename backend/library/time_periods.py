@@ -7,6 +7,7 @@ import re
 
 from sqlalchemy import delete
 
+from library import prompt_templates
 from library.ai import ai_ask
 from library.chapter_fragments import chapter_fragments, merge_fragment_reports
 from library.config_loader import load_config
@@ -28,41 +29,13 @@ MAX_YEAR = 2_100
 _CONFIDENCE_LEVELS = {"high", "medium", "low"}
 
 
-def _reference_date_rules(reference_date: datetime.date) -> str:
-    year = reference_date.year
-    return f"""
-Data publikacji tekstu: {reference_date.isoformat()}.
-Ta data to wyłącznie punkt odniesienia dla słów takich jak „dziś”, „teraz”, „w tym tygodniu”, „w ubiegłym roku”.
-- Okres wynika z TREŚCI. Jeśli tekst opowiada o przeszłości, podaj lata tej przeszłości, nawet bardzo odległe od daty publikacji.
-- Dla bieżących wydarzeń użyj nazwy "współczesność" i wąskiego przedziału lat, w których te wydarzenia się dzieją
-  (zwykle {year}, ewentualnie {year - 1}-{year}), a nie całej epoki: nie zaczynaj od 1989 ani 1990 tylko dlatego,
-  że to czasy współczesne.
-- Krótką wzmiankę o dawnych wydarzeniach (dygresja, porównanie) podaj jako osobny okres z jej własnymi latami.
-- Rok końcowy bieżących wydarzeń to {year}, nie null.
-"""
-
-
-def _time_period_prompt(fragment: str, reference_date: datetime.date | None = None) -> str:
-    rules = _reference_date_rules(reference_date) if reference_date else ""
-    end_hint = "dla bieżących wydarzeń rok publikacji" if reference_date else "dla współczesności użyj bieżącego roku"
-    return f"""Przeanalizuj poniższy tekst i określ, jakiego okresu czasowego dotyczy jego treść
-(o jakim czasie opowiada tekst, a nie kiedy został napisany).
-
-Zwróć WYŁĄCZNIE poprawny JSON: listę od 1 do {MAX_PERIODS_PER_CHAPTER} okresów, główny okres jako pierwszy:
-[
-  {{"subject_period_label": "krótka nazwa okresu po polsku, np. 'współczesność', 'zimna wojna', 'starożytny Egipt', 'II wojna światowa', 'średniowiecze'",
-    "subject_period_start_year": <rok początkowy jako liczba całkowita; lata p.n.e. zapisuj jako liczby ujemne, np. panowanie Ramzesa II zaczęło się w -1279; null tylko gdy nie da się oszacować>,
-    "subject_period_end_year": <rok końcowy jako liczba całkowita (p.n.e. ujemnie); {end_hint}; null tylko gdy nie da się oszacować>,
-    "confidence": "high|medium|low",
-    "evidence": "jedno zdanie: na jakiej podstawie z tekstu to określono"}}
-]
-
-Podawaj przybliżone lata także dla epok dawnych (np. Nowe Państwo w Egipcie: -1550 do -1070, średniowiecze: 476 do 1492).
-Jeśli tekst nie opowiada o żadnym okresie (np. poradnik techniczny, tekst ponadczasowy), zwróć [].
-{rules}
-TEKST:
-{fragment}
-"""
+def prompt_variables(fragment: str, reference_date: datetime.date | None = None) -> dict:
+    return {
+        "fragment": fragment,
+        "reference_date": reference_date.isoformat() if reference_date else "",
+        "reference_year": reference_date.year if reference_date else None,
+        "max_periods": MAX_PERIODS_PER_CHAPTER,
+    }
 
 
 def _parse_periods_response(raw_response: str) -> tuple[list[dict], bool]:
@@ -121,15 +94,24 @@ def normalize_period(candidate: dict) -> dict | None:
 
 def classify_fragment(
     fragment: str, model: str, *, document_id: int | None = None, reference_date: datetime.date | None = None,
+    prompt: prompt_templates.ResolvedTemplate | None = None,
 ) -> tuple[list[dict], dict]:
     """Make one LLM call and retain valid, de-duplicated periods (main period first)."""
+    task = prompt_templates.TASK_TIME_PERIODS
+    if prompt is None:
+        prompt, = prompt_templates.render_chapter_prompts(
+            task, prompt_templates.load_active_prompt(task, task), [prompt_variables(fragment, reference_date)],
+        )
     response = ai_ask(
-        _time_period_prompt(fragment, reference_date), model=model, temperature=0.1, max_token_count=800,
-        operation="time_period_classification",
+        prompt.user, model=model, temperature=0.1, max_token_count=800,
+        operation=task,
         document_id=document_id,
+        prompt_version=prompt.label,
     )
     candidates, invalid_json = _parse_periods_response(response.response_text)
     periods, rejected = normalize_periods(candidates)
+    for period in periods:
+        period["prompt_version"] = prompt.label
     return periods, {
         "rejected_invalid": rejected,
         "invalid_json": int(invalid_json),
@@ -189,17 +171,24 @@ def merge_periods(weighted: list[tuple[list[dict], int]]) -> list[dict]:
 
 def classify_chapter(
     text: str, model: str, *, document_id: int | None = None, reference_date: datetime.date | None = None,
+    template: prompt_templates.ResolvedTemplate | None = None,
 ) -> tuple[list[dict], dict]:
     """Classify the periods of a WHOLE chapter: one model call per fragment, merged by ``merge_periods``."""
     fragments, skipped = chapter_fragments(text, MAX_FRAGMENT_CHARS)
     weighted: list[tuple[list[dict], int]] = []
     reports: list[dict] = []
-    for fragment in fragments:
-        extracted, report = classify_fragment(
-            fragment, model, document_id=document_id, reference_date=reference_date,
+    if fragments:
+        task = prompt_templates.TASK_TIME_PERIODS
+        prompts = prompt_templates.render_chapter_prompts(
+            task, template or prompt_templates.load_active_prompt(task, task),
+            [prompt_variables(fragment, reference_date) for fragment in fragments],
         )
-        reports.append(report)
-        weighted.append((extracted, len(fragment)))
+        for fragment, prompt in zip(fragments, prompts):
+            extracted, report = classify_fragment(
+                fragment, model, document_id=document_id, reference_date=reference_date, prompt=prompt,
+            )
+            reports.append(report)
+            weighted.append((extracted, len(fragment)))
     merged_report = merge_fragment_reports(
         reports, counters=("rejected_invalid", "invalid_json"), fragments=len(fragments), skipped=skipped,
     )
@@ -233,12 +222,14 @@ def extract_document_periods(
     chapter_reports: list[dict] = []
     # A chapter the user asks for by number is always classified; a whole-document run skips non-content chapters.
     excluded = _excluded_chapter_titles(doc) if chapter_position is None else set()
+    task = prompt_templates.TASK_TIME_PERIODS
+    template = prompt_templates.load_active_prompt(task, task)
     for chapter in _chapters_for_document(doc, chapter_position, editor_numbering=editor_numbering):
         if chapter["title"] in excluded:
             continue
         extracted, report = classify_chapter(
             chapter["text"], selected_model, document_id=getattr(doc, "id", None),
-            reference_date=getattr(doc, "published_on", None),
+            reference_date=getattr(doc, "published_on", None), template=template,
         )
         for position, period in enumerate(extracted):
             periods.append({

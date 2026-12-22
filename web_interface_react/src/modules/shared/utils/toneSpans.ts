@@ -13,6 +13,7 @@ export interface ToneSpan {
   importance: number | null;
   status: "proposed" | "confirmed" | "rejected";
   model: string | null;
+  prompt_version?: string | null;
 }
 
 export const STANCE_OUTLIER = "tone_outlier";

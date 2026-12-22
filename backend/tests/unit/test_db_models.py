@@ -186,11 +186,12 @@ class TestWebDocumentColumns:
         "text_extracted", "transcript_needed", "reviewed_at",
         "obsidian_note_paths", "video_description", "ner_unavailable_at",
         "quality", "canonical_url", "enrichment_run_at", "entities_checked_at",
-        "email_sender", "search_terms", "obsidian_source_hash", "is_private",
+        "email_sender", "search_terms", "search_terms_prompt_version", "chunk_prompt_versions",
+        "obsidian_source_hash", "is_private",
     }
 
     def test_column_count(self):
-        assert len(_column_names(Document)) == 50
+        assert len(_column_names(Document)) == 52
 
     def test_all_column_names(self):
         assert _column_names(Document) == self.EXPECTED_COLUMNS

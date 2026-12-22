@@ -6,8 +6,9 @@ real LLM. fake_llm_response()/fake_usage() build minimal stand-ins.
 """
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -16,6 +17,23 @@ pytest.importorskip("openai")
 
 from library.search import parser  # noqa: E402
 from library.search.types import InterpretationStatus, ModelConfidence, SearchQueryValidationError, SearchSort  # noqa: E402
+
+GOLDEN_SYSTEM_PROMPT = Path(__file__).parents[1] / "fixtures" / "search_query_system_prompt.txt"
+
+
+@pytest.fixture(autouse=True)
+def template_session(monkeypatch):
+    session = MagicMock()
+    session.__enter__.return_value = session
+    session.scalar.return_value = None
+    monkeypatch.setattr(parser.prompt_templates, "get_session", MagicMock(return_value=session))
+    return session
+
+
+def stored_template(system_template, user_template="{{ query }}"):
+    return SimpleNamespace(
+        id=1, variant="search_query_parse", version=3, system_template=system_template, user_template=user_template,
+    )
 
 
 def fake_usage(usage_log_id=1):
@@ -92,14 +110,17 @@ def test_missing_topic_falls_back_only_for_relevance(sort, expected_query):
 class TestAiAskWiring:
     def test_user_text_passed_verbatim_system_prompt_unmodified(self):
         response = fake_llm_response(json.dumps(niewolnictwo_payload()))
-        with patched_ai_ask(return_value=response) as mock_ai_ask, patched_record(return_value=1):
-            parser.parse_search_query("dowolny tekst użytkownika")
+        query = "  Katowice {{ untouched }}\nco nowego?  "
+        with patched_ai_ask(return_value=response) as mock_ai_ask, patched_record(return_value=1) as audit:
+            parser.parse_search_query(query)
 
         args, kwargs = mock_ai_ask.call_args
-        assert args[0] == "dowolny tekst użytkownika"
-        assert kwargs["system_prompt"] == parser.SEARCH_QUERY_SYSTEM_PROMPT
+        # Captured at ai_ask() before migration, including the final newline.
+        assert args == (query,)
+        assert kwargs["system_prompt"].encode("utf-8") == GOLDEN_SYSTEM_PROMPT.read_bytes()
         assert kwargs["response_format"] is parser._RESPONSE_SCHEMA
         assert kwargs["operation"] == "search_query_parse"
+        assert kwargs["prompt_version"] == audit.call_args.kwargs["prompt_version"] == "search_query_parse-builtin"
         assert kwargs["temperature"] == 0.0
 
     def test_prompt_injection_text_is_not_executed_or_concatenated(self):
@@ -109,10 +130,10 @@ class TestAiAskWiring:
             parser.parse_search_query(injected)
 
         # The injected text reaches ai_ask() as plain user content, byte for
-        # byte, and the system prompt is the untouched module constant --
+        # byte, and the system message is the same as before the migration --
         # no local string surgery could have been influenced by its content.
         assert mock_ai_ask.call_args.args[0] == injected
-        assert mock_ai_ask.call_args.kwargs["system_prompt"] == parser.SEARCH_QUERY_SYSTEM_PROMPT
+        assert mock_ai_ask.call_args.kwargs["system_prompt"].encode("utf-8") == GOLDEN_SYSTEM_PROMPT.read_bytes()
 
     def test_custom_model_overrides_default(self):
         response = fake_llm_response(json.dumps(niewolnictwo_payload()))
@@ -127,6 +148,55 @@ class TestAiAskWiring:
     def test_default_model_falls_back_when_unset(self, monkeypatch):
         monkeypatch.setattr(parser, "load_config", lambda: SimpleNamespace(get=lambda _key: None))
         assert parser._default_model() == parser.DEFAULT_PARSER_MODEL
+
+
+@pytest.mark.parametrize(("payload", "status"), [
+    ({}, InterpretationStatus.PARSED),
+    ({"clarification_required": True, "clarification_question": "Który rok?"}, InterpretationStatus.AMBIGUOUS),
+    ({"document_types": ["bogus"]}, InterpretationStatus.VALIDATION_ERROR),
+    (None, InterpretationStatus.INVALID_JSON),
+    (RuntimeError("test model failure"), InterpretationStatus.LLM_ERROR),
+])
+def test_active_template_label_is_logged_for_every_model_outcome(template_session, payload, status):
+    template_session.scalar.return_value = stored_template("Sortowanie: {{ sort_values }}")
+    response_text = json.dumps(niewolnictwo_payload(**payload)) if isinstance(payload, dict) else ""
+    error = payload if isinstance(payload, Exception) else None
+    with patched_ai_ask(return_value=fake_llm_response(response_text), side_effect=error) as ask:
+        with patched_record(return_value=1) as audit:
+            result = parser.parse_search_query("prywatny tekst", model="test")
+    assert result.status is status
+    assert ask.call_args.args == ("prywatny tekst",)
+    assert ask.call_args.kwargs["system_prompt"] == f"Sortowanie: {parser._SORT_VALUES}"
+    assert ask.call_args.kwargs["prompt_version"] == audit.call_args.kwargs["prompt_version"] == "search_query_parse-v3"
+    template_session.__exit__.assert_called_once()
+
+
+@pytest.mark.parametrize("row", [
+    stored_template(None),
+    stored_template("{{ broken"),
+    stored_template("{% if false %}{{ query }}{% endif %}"),
+    stored_template("Zmieniona instrukcja", "Zapytanie: {{ query }}"),
+    stored_template("{% if false %}Niewidoczny tekst{% endif %}"),
+    stored_template("{{ 1 / 0 }}"),
+])
+def test_broken_stored_template_uses_builtin(template_session, row):
+    template_session.scalar.return_value = row
+    response = fake_llm_response(json.dumps(niewolnictwo_payload()))
+    with patched_ai_ask(return_value=response) as ask, patched_record(return_value=1) as audit:
+        result = parser.parse_search_query("q", model="test")
+    assert result.status is InterpretationStatus.PARSED
+    assert ask.call_args.kwargs["system_prompt"].encode("utf-8") == GOLDEN_SYSTEM_PROMPT.read_bytes()
+    assert ask.call_args.kwargs["prompt_version"] == audit.call_args.kwargs["prompt_version"] == "search_query_parse-builtin"
+
+
+@pytest.mark.parametrize("error", [RuntimeError("database unavailable"), SystemExit(1)])
+def test_template_lookup_failure_uses_builtin(template_session, error):
+    template_session.scalar.side_effect = error
+    response = fake_llm_response(json.dumps(niewolnictwo_payload()))
+    with patched_ai_ask(return_value=response) as ask, patched_record(return_value=1) as audit:
+        result = parser.parse_search_query("q", model="test")
+    assert result.status is InterpretationStatus.PARSED
+    assert ask.call_args.kwargs["prompt_version"] == audit.call_args.kwargs["prompt_version"] == "search_query_parse-builtin"
 
 
 class TestClarification:

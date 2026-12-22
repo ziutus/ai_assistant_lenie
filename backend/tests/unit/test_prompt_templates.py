@@ -13,7 +13,7 @@ pytest.importorskip("jinja2")
 from flask import Flask, g
 
 from library import content_group_suggestion_service as svc, prompt_template_routes as routes, prompt_templates as pt
-from library.db.models import ContentGroupSuggestionRun, FeedItem, Job, PromptTemplate
+from library.db.models import ContentGroupSuggestionRun, Document, FeedItem, Job, PromptTemplate
 
 TASK = pt.TASK_CONTENT_GROUPS
 CATALOG = [{"id": 1, "name": "AI"}]
@@ -250,6 +250,79 @@ def test_preview_renders_without_calling_a_model(client):
     assert client.post("/prompt_templates/preview", json={"variant": "feed_item", "user_template": "{{ x }}"}).status_code == 400
 
 
+def test_pr_preview_keeps_the_fixed_suffix_and_supports_sample_and_document(client):
+    task = {"task": pt.TASK_PR_ANALYSIS, "variant": pt.PR_VARIANT, "user_template": "Instrukcja: {{ title }}."}
+    session = routes.get_scoped_session()
+    session.get.return_value = Document(id=42, title="Próba", document_type="webpage", is_private=False,
+                                        text_md="Pierwszy tekst. " + "x" * 30_000 + "OBCIĘTE")
+    response = client.post("/prompt_templates/preview", json=task)
+    assert response.status_code == 200 and response.json["document_id"] is None
+    assert response.json["user"].startswith("Instrukcja: Przykładowy artykuł.")
+    session.get.assert_not_called()
+
+    response = client.post("/prompt_templates/preview", json={**task, "document_id": 42})
+    assert response.status_code == 200 and response.json["document_id"] == 42
+    assert response.json["system"] is None
+    assert response.json["user"].startswith("Instrukcja: Próba.\n\nKody technik:")
+    assert "Zwróć wyłącznie JSON:" in response.json["user"]
+    assert "Tytuł: Próba\nTekst:\nPierwszy tekst." in response.json["user"]
+    assert "OBCIĘTE" not in response.json["user"]
+
+    session.get.return_value.is_private = True
+    assert client.post("/prompt_templates/preview", json={**task, "document_id": 42}).status_code == 409
+
+
+@pytest.mark.parametrize("changes", [
+    {"system_template": "Other instructions"},
+    {"user_template": "{% if false %}{{ techniques }}{% endif %}"},
+    {"user_template": "{{ catalog }}"},
+])
+def test_pr_template_rejects_system_text_and_variables_outside_the_closed_set(client, changes):
+    draft = {"task": pt.TASK_PR_ANALYSIS, "variant": pt.PR_VARIANT, "user_template": "Instructions", **changes}
+    assert client.post("/prompt_templates", json=draft).status_code == 400
+
+
+SEARCH_PROMPT_DRAFT = {
+    "task": pt.TASK_SEARCH_QUERY_PARSE, "variant": pt.SEARCH_QUERY_VARIANT,
+    "system_template": "Sortowanie: {{ sort_values }}", "user_template": "{{ query }}",
+}
+
+
+def test_search_query_template_is_listed_and_previewed_with_sample_query(client):
+    session = routes.get_scoped_session()
+    session.scalars.return_value.all.return_value = []
+    listing = client.get("/prompt_templates", query_string={"task": pt.TASK_SEARCH_QUERY_PARSE})
+    assert listing.status_code == 200
+    assert listing.json["variants"] == [pt.SEARCH_QUERY_VARIANT]
+    assert listing.json["builtin"][pt.SEARCH_QUERY_VARIANT]["user_template"] == "{{ query }}"
+    assert set(listing.json["variables"]) == {
+        "temporal_relations", "document_types", "sort_values", "confidence_values", "query",
+    }
+
+    routes.get_scoped_session.reset_mock()
+    response = client.post("/prompt_templates/preview", json={**SEARCH_PROMPT_DRAFT, "query": "prywatny tekst"})
+    assert response.status_code == 200
+    assert response.json == {
+        "system": "Sortowanie: ['relevance', 'published_desc', 'published_asc', 'ingested_desc']",
+        "user": "Co wiemy o porozumieniu z Oslo?",
+    }
+    routes.get_scoped_session.assert_not_called()
+
+
+@pytest.mark.parametrize("changes", [
+    {"system_template": None},
+    {"system_template": "{{ query }}"},
+    {"system_template": "{% if false %}{{ unknown }}{% endif %}"},
+    {"system_template": "{{ unclosed"},
+    {"user_template": "Zapytanie: {{ query }}"},
+    {"user_template": "{{ document_types }}"},
+])
+def test_search_query_template_rejects_invalid_edits(client, changes):
+    draft = {**SEARCH_PROMPT_DRAFT, **changes}
+    for path in ("/prompt_templates", "/prompt_templates/preview"):
+        assert client.post(path, json=draft).status_code == 400
+
+
 def test_activate_unknown_template_is_404(client, monkeypatch):
     monkeypatch.setattr(pt, "activate", MagicMock(side_effect=LookupError))
     assert client.post("/prompt_templates/99/activate").status_code == 404
@@ -260,3 +333,124 @@ def test_requests_without_a_key_are_refused(monkeypatch):
     app.register_blueprint(routes.bp)
     monkeypatch.setattr(routes, "get_scoped_session", MagicMock())
     assert app.test_client().get("/prompt_templates").status_code == 403
+
+
+@pytest.mark.parametrize(("task", "variables"), [
+    (pt.TASK_SEARCH_ANSWER, {"material"}),
+    (pt.TASK_SEARCH_TERMS, {"title", "text"}),
+])
+def test_search_answer_and_terms_list_and_preview_without_using_documents(client, task, variables):
+    session = routes.get_scoped_session()
+    session.scalars.return_value.all.return_value = []
+    listing = client.get("/prompt_templates", query_string={"task": task})
+    assert listing.status_code == 200 and listing.json["variants"] == [task]
+    assert set(listing.json["variables"]) == variables
+    routes.get_scoped_session.reset_mock()
+
+    draft = {"task": task, "variant": task, **listing.json["builtin"][task], "document_id": 42}
+    preview = client.post("/prompt_templates/preview", json=draft)
+    assert preview.status_code == 200
+    if task == pt.TASK_SEARCH_ANSWER:
+        assert json.loads(preview.json["user"]) == {
+            "question": "Kiedy otwarto bibliotekę?",
+            "sources": [{"id": 1, "title": "Kronika miasta", "text": "Bibliotekę otwarto w 1998 roku."}],
+        }
+        assert preview.json["system"] == draft["system_template"]
+    else:
+        assert preview.json["system"] is None
+        assert preview.json["user"].endswith("TYTUŁ: Audyt umów\n\nTREŚĆ:\nProgram pomaga sprawdzać umowy.")
+    routes.get_scoped_session.assert_not_called()
+
+
+@pytest.mark.parametrize(("task", "changes"), [
+    (pt.TASK_SEARCH_ANSWER, {"system_template": "{{ material }}"}),
+    (pt.TASK_SEARCH_ANSWER, {"system_template": None}),
+    (pt.TASK_SEARCH_ANSWER, {"user_template": "{% if false %}{{ unknown }}{% endif %}ok"}),
+    (pt.TASK_SEARCH_TERMS, {"system_template": "Instrukcja"}),
+    (pt.TASK_SEARCH_TERMS, {"user_template": "{{ unclosed"}),
+    (pt.TASK_SEARCH_TERMS, {"user_template": "{% if title %}{{ text }}{% endif %}"}),
+])
+def test_search_answer_and_terms_reject_invalid_templates(client, task, changes):
+    default = pt.builtin(task, task)
+    draft = {"task": task, "variant": task, "system_template": default.system, "user_template": default.user, **changes}
+    for path in ("/prompt_templates", "/prompt_templates/preview"):
+        assert client.post(path, json=draft).status_code == 400
+
+
+@pytest.mark.parametrize("task", pt.CHAPTER_TASKS)
+def test_chapter_prompt_editor_lists_and_previews_user_templates(client, task):
+    session = routes.get_scoped_session()
+    session.scalars.return_value.all.return_value = []
+    listing = client.get("/prompt_templates", query_string={"task": task})
+    assert listing.json["variants"] == [task]
+    assert set(listing.json["variables"]) == pt.VARIABLES[task].keys()
+    assert listing.json["builtin"][task]["system_template"] is None
+    routes.get_scoped_session.reset_mock()
+
+    draft = {"task": task, "variant": task, "user_template": "Fragment: {{ fragment }}"}
+    preview = client.post("/prompt_templates/preview", json=draft)
+    sample = pt._samples(task)[0]
+    assert preview.json == {"system": None, "user": f"Fragment: {sample['fragment']}"}
+    routes.get_scoped_session.assert_not_called()
+
+
+def test_control_question_builtin_preview_uses_numbered_sample_questions(client):
+    task = pt.TASK_CONTROL_QUESTION_SELECTION
+    response = client.post("/prompt_templates/preview", json={
+        "task": task, "variant": task, "user_template": pt.builtin(task, task).user,
+    })
+
+    assert response.status_code == 200
+    assert response.json["system"] is None
+    assert "0. Kto podpisał umowę?\n1. Kiedy podpisano umowę?" in response.json["user"]
+    routes.get_scoped_session.assert_not_called()
+
+
+@pytest.mark.parametrize("task", pt.TRANSCRIPT_TASKS)
+def test_transcript_builtin_preview_is_synthetic_and_respects_message_roles(client, task):
+    builtin = pt.builtin(task, task)
+    response = client.post("/prompt_templates/preview", json={
+        "task": task, "variant": task, "system_template": builtin.system, "user_template": builtin.user,
+    })
+    assert response.status_code == 200
+    assert "W marcu podpisano umowę." in response.json["user"]
+    assert response.json["system"] == builtin.system
+    routes.get_scoped_session.assert_not_called()
+
+
+def test_transcript_validation_exercises_the_absent_context_branch(client):
+    response = client.post("/prompt_templates/preview", json={
+        "task": pt.TASK_CHUNK_REWRITE, "variant": pt.TASK_CHUNK_REWRITE,
+        "user_template": "{% if prev_context %}{{ text }}{% else %}{{ 1 / 0 }}{% endif %}",
+    })
+    assert response.status_code == 400
+
+
+def test_combined_builtin_preview_includes_sample_geopolitics_and_schema(client):
+    task = pt.TASK_COMBINED_CHAPTER_ANALYSIS
+    builtin = pt.builtin(task, task)
+    response = client.post("/prompt_templates/preview", json={
+        "task": task, "variant": task, "user_template": builtin.user,
+    })
+
+    assert response.status_code == 200
+    assert response.json["system"] is None
+    user = response.json["user"]
+    assert "polska, niemcy" in user
+    assert "Data publikacji tekstu: 2026-03-10." in user
+    schema, fragment = user.split("Schemat całej odpowiedzi:\n", 1)[1].split("\n\nWSPÓLNY FRAGMENT:\n")
+    assert json.loads(schema)["required"] == ["tone", "periods", "events", "geopolitics"]
+    assert fragment == "W marcu Polska i Niemcy podpisały umowę."
+    routes.get_scoped_session.assert_not_called()
+
+
+@pytest.mark.parametrize("task", pt.CHAPTER_TASKS)
+@pytest.mark.parametrize("changes", [
+    {"system_template": "Instrukcja"},
+    {"user_template": "{% if false %}{{ unknown }}{% endif %}ok"},
+    {"user_template": "{% if reference_date %}{{ fragment }}{% endif %}"},
+])
+def test_chapter_prompt_templates_validate_all_reference_date_branches(client, task, changes):
+    draft = {"task": task, "variant": task, "user_template": "{{ fragment }}", **changes}
+    for path in ("/prompt_templates", "/prompt_templates/preview"):
+        assert client.post(path, json=draft).status_code == 400

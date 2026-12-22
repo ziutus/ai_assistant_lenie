@@ -450,10 +450,14 @@ class DocumentService:
         if processing_status is not None:
             doc.set_processing_status(processing_status)
 
-        for attr in ("title", "language", "tags", "search_terms", "summary", "outline_md", "byline", "note"):
+        for attr in ("title", "language", "tags", "summary", "outline_md", "byline", "note"):
             value = attrs.get(attr)
             if value is not None:
                 setattr(doc, attr, value)
+
+        terms = attrs.get("search_terms")
+        if terms is not None and terms != doc.search_terms:
+            doc.set_search_terms(terms)
 
         if "outline_anchors" in attrs:
             doc.outline_anchors = attrs["outline_anchors"]

@@ -31,11 +31,13 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     func,
+    inspect,
     select,
     text as sa_text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship, validates
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.types import UserDefinedType
 
 from library.contact_channels import sync_contact_channels
@@ -783,6 +785,8 @@ class Document(Base):
     # Short LLM-generated retrieval aliases, e.g. "audyt NDA, sprawdzenie umowy".
     # Separate from the controlled thematic taxonomy in ``tags``.
     search_terms: Mapped[str | None] = mapped_column(Text)
+    search_terms_prompt_version: Mapped[str | None] = mapped_column(String(64))
+    chunk_prompt_versions: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     document_length: Mapped[int | None] = mapped_column(Integer)
     chapter_list: Mapped[str | None] = mapped_column(Text)
     chapter_notes: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
@@ -947,6 +951,20 @@ class Document(Base):
         return value
 
     # --- Domain methods (migrated from stalker_web_document.py) ---
+
+    def set_search_terms(self, terms: str, prompt_version: str | None = None, *,
+                         chunk_versions: list[str] | None = None) -> None:
+        self.search_terms = terms
+        self.search_terms_prompt_version = prompt_version
+        versions = dict(self.chunk_prompt_versions or {})
+        versions.pop("search_terms", None)
+        if chunk_versions:
+            versions["search_terms"] = chunk_versions
+        self.chunk_prompt_versions = versions or None
+        # Include both columns in the UPDATE even when only one changed in this session.
+        # A concurrent write may have changed the other one since this row was read.
+        flag_modified(self, "search_terms")
+        flag_modified(self, "search_terms_prompt_version")
 
     def set_document_type(self, document_type: str) -> None:
         mapped_type = DOCUMENT_TYPE_LOOKUP.get(document_type)
@@ -1272,6 +1290,20 @@ class ImportLog(Base):
 # ---------------------------------------------------------------------------
 
 
+@event.listens_for(Document, "before_update")
+def _prune_chunk_tag_prompt_versions(_mapper, _connection, row: Document) -> None:
+    if not inspect(row).attrs.tags.history.has_changes():
+        return
+    versions = dict(row.chunk_prompt_versions or {})
+    if "tags" not in versions:
+        return
+    tags = {tag.strip() for tag in (row.tags or "").split(",")}
+    remaining = {tag: labels for tag, labels in versions.pop("tags").items() if tag in tags}
+    if remaining:
+        versions["tags"] = remaining
+    row.chunk_prompt_versions = versions or None
+
+
 class DocumentAnalysisRun(Base):
     __tablename__ = "document_analysis_runs"
 
@@ -1282,6 +1314,7 @@ class DocumentAnalysisRun(Base):
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     chunk_size: Mapped[int] = mapped_column(Integer, nullable=False, server_default=sa_text("5000"))
     synthesis: Mapped[str | None] = mapped_column(Text)
+    prompt_versions: Mapped[dict[str, list[str]] | None] = mapped_column(JSONB(none_as_null=True))
     speakers: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'"))
     # mode: transcript (YouTube STT — rewrite + speakers) | article (clean markdown — no rewrite)
     mode: Mapped[str] = mapped_column(
@@ -1331,6 +1364,7 @@ class DocumentChunk(Base):
     original_text: Mapped[str] = mapped_column(Text, nullable=False)
     corrected_text: Mapped[str | None] = mapped_column(Text)
     summary: Mapped[str | None] = mapped_column(Text)
+    prompt_versions: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
     seg_start: Mapped[int | None] = mapped_column(Integer)
     seg_end: Mapped[int | None] = mapped_column(Integer)
     rewrite_ratio: Mapped[int | None] = mapped_column(SmallInteger)
@@ -1411,6 +1445,7 @@ class DocumentTopicSection(Base):
     type: Mapped[str] = mapped_column(String(20), nullable=False)         # TEMAT | ZRODLA | REKLAMA | SZUM
     title: Mapped[str | None] = mapped_column(String(500))
     summary: Mapped[str | None] = mapped_column(Text)
+    prompt_versions: Mapped[dict[str, list[str]] | None] = mapped_column(JSONB(none_as_null=True))
     chunk_positions: Mapped[list[int]] = mapped_column(ARRAY(Integer), nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
@@ -1836,6 +1871,7 @@ class DocumentEvent(Base):
     sort_year: Mapped[int | None] = mapped_column(Integer)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     anchor_quote: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     # Set when the reader dismissed the proposal ("not an event"): hidden from the list and kept so that a new
     # detection does not bring the same passage back.
     ignored_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
@@ -1880,6 +1916,7 @@ class DocumentTimePeriod(Base):
     subject_period_end_year: Mapped[int | None] = mapped_column(Integer)
     confidence: Mapped[str] = mapped_column(String(10), nullable=False, default="low", server_default="low")
     evidence: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -1922,6 +1959,7 @@ class DocumentTone(Base):
     evidence: Mapped[str | None] = mapped_column(Text)
     # Tone of the chapter recomputed without its outlier passages (tone_spans.recompute_core_tone); NULL until asked.
     core_tone: Mapped[dict | None] = mapped_column(JSONB)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -1958,6 +1996,7 @@ class DocumentToneSpan(Base):
     importance: Mapped[int | None] = mapped_column(SmallInteger)
     status: Mapped[str] = mapped_column(String(10), nullable=False, server_default="proposed")
     model: Mapped[str | None] = mapped_column(String(120))
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -1971,13 +2010,65 @@ class DocumentToneSpan(Base):
         )
 
 
-class ControlQuestion(Base):
-    """Geopolitical control question, imported from the Obsidian question bank.
+@event.listens_for(DocumentTone, "before_update")
+def _clear_edited_tone_prompt_version(_mapper, _connection, row: DocumentTone) -> None:
+    attrs = inspect(row).attrs
+    fields = ("emotion", "secondary_emotions", "sentiment", "intensity", "registers", "evidence")
+    if any(attrs[field].history.has_changes() for field in fields):
+        row.prompt_version = None
 
-    Lookup/reference table (replace-semantics per source_file re-import) — see
-    imports/import_control_questions.py. Backend has no runtime access to the
-    Obsidian vault (local to the user's machine), so this table is the only
-    copy available to a document running on the NAS.
+
+@event.listens_for(DocumentToneSpan, "before_update")
+def _clear_edited_tone_span_prompt_version(_mapper, _connection, row: DocumentToneSpan) -> None:
+    attrs = inspect(row).attrs
+    if any(attrs[field].history.has_changes() for field in ("role", "label", "quote", "note", "importance")):
+        row.prompt_version = None
+
+
+class DocumentPrAnalysis(Base):
+    """One completed on-request analysis of a public document."""
+
+    __tablename__ = "document_pr_analyses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    model: Mapped[str] = mapped_column(String(120))
+    prompt_version: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reference_date: Mapped[datetime.date] = mapped_column(Date)
+    reference_date_source: Mapped[str] = mapped_column(String(20))
+    text_sha256: Mapped[str] = mapped_column(String(64))
+    truncated: Mapped[bool] = mapped_column(Boolean)
+    rejected_count: Mapped[int] = mapped_column(Integer)
+    usage_log_id: Mapped[int | None] = mapped_column(Integer)
+
+
+class DocumentPrSignal(Base):
+    """A grounded signal and a reviewer's decision, linked to the analysis that produced it."""
+
+    __tablename__ = "document_pr_signals"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('version_conflict', 'technique', 'absent_actor')", name="ck_document_pr_signals_kind",
+        ),
+        CheckConstraint("status IN ('proposed', 'confirmed', 'rejected')", name="ck_document_pr_signals_status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("document_pr_analyses.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    code: Mapped[str | None] = mapped_column(String(40))
+    quote: Mapped[str] = mapped_column(Text)
+    details: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(10), server_default="proposed")
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ControlQuestion(Base):
+    """Control question managed in the database, optionally seeded from Obsidian.
+
+    The category is stored as source_file. Imports skip existing categories by default.
     """
 
     __tablename__ = "control_questions"
@@ -2029,6 +2120,7 @@ class DocumentControlAnswer(Base):
     tags: Mapped[str | None] = mapped_column(String(255))
     answer_summary: Mapped[str] = mapped_column(Text, nullable=False)
     evidence: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -2518,6 +2610,9 @@ class Person(Base):
     wikidata_qid: Mapped[str | None] = mapped_column(String(20), unique=True)
     # Wikipedia article about the person (https://<lang>.wikipedia.org/wiki/...); filled from the Wikidata sitelinks.
     wikipedia_url: Mapped[str | None] = mapped_column(Text)
+    # "1946", "1946-06" or "1946-06-14" ("-0100" = BCE), see library/person_life_dates.py; NULL = unknown / alive
+    birth_date: Mapped[str | None] = mapped_column(String(12))
+    death_date: Mapped[str | None] = mapped_column(String(12))
     # short description: tooltip on every mention in the reader
     description: Mapped[str | None] = mapped_column(Text)
     # long description: shown only on the person page (/persons/:id)
@@ -2666,6 +2761,7 @@ class DocumentInformationSource(Base):
     evidence_excerpt: Mapped[str | None] = mapped_column(Text)
     confidence: Mapped[int | None] = mapped_column(Integer)
     extraction_method: Mapped[str] = mapped_column(String(30), nullable=False)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     review_status: Mapped[str] = mapped_column(
         String(30), nullable=False, server_default="auto_accepted",
     )
@@ -3456,6 +3552,7 @@ class LlmUsageLog(Base):
         ForeignKey("document_analysis_runs.id", ondelete="SET NULL"),
     )
     operation: Mapped[str] = mapped_column(String(50), nullable=False)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     endpoint: Mapped[str | None] = mapped_column(String(200))
@@ -3633,6 +3730,7 @@ class LlmModel(Base):
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     external: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     verified: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+    special_tasks: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
     status: Mapped[str] = mapped_column(String(12), nullable=False, server_default=sa_text("'active'"))
     retires_on: Mapped[datetime.date | None] = mapped_column(Date)
     # History shown on /llm-models: when Lenie got the model and when it stopped offering it.

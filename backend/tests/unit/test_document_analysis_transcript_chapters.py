@@ -15,7 +15,7 @@ import pytest
 
 import library.chunk_llm_analysis as llm
 import library.document_analysis_service as das
-from library.db.models import DocumentChunk
+from library.db.models import DocumentChunk, DocumentTopicSection
 from library.document_analysis_service import DocumentAnalysisService, _chapter_chunks_from_text
 
 
@@ -148,7 +148,12 @@ def session():
 def transcript_env(monkeypatch, session):
     monkeypatch.setattr(das.Document, "get_by_id", staticmethod(lambda _s, _id: FakeYoutubeDoc()))
 
-    def fake_transcript(text, model, position=1, total=1, speakers=None, prev_context="", next_context=""):
+    from library import prompt_templates
+
+    monkeypatch.setattr(prompt_templates, "load_active_prompt", prompt_templates.builtin)
+
+    def fake_transcript(text, model, position=1, total=1, speakers=None, prev_context="", next_context="", *,
+                        templates=None):
         return {
             "type": "TEMAT", "topic": f"temat {position}",
             "corrected_text": None, "summary": f"streszczenie {position}",
@@ -158,7 +163,7 @@ def transcript_env(monkeypatch, session):
     monkeypatch.setattr(llm, "analyze_chunk", fake_transcript)
     monkeypatch.setattr(das, "_merge_topics", lambda sections, model, mode="transcript": [])
     monkeypatch.setattr(das, "_synthesize", lambda sections, title, model, mode="transcript": "")
-    monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title: [])
+    monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title: ([], "search_terms_generation-builtin"))
     monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda text, title: [])
     monkeypatch.setattr("library.article_tagging.extract_countries_hybrid", lambda text, title, audit=None: [])
     monkeypatch.setattr("library.entity_service.refresh_document_entities", lambda session, doc_id, text: [])
@@ -303,6 +308,49 @@ def test_h2_type_count_mismatch_defaults_to_temat(transcript_env, monkeypatch):
     chunks = [o for o in transcript_env.added if isinstance(o, DocumentChunk)]
     assert len(chunks) == 2
     assert all(c.type == "TEMAT" and c.status == "pending" for c in chunks)
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_run_keeps_versions_on_chunks_sections_synthesis_and_document(transcript_env, monkeypatch, grouped):
+    doc = FakeYoutubeDoc()
+    doc.chunk_prompt_versions = None
+    doc.tags = "ręczny"
+    doc.set_search_terms = MagicMock()
+    monkeypatch.setattr(das.Document, "get_by_id", staticmethod(lambda _s, _id: doc))
+
+    def analyze(_text, _model, *, position, templates, **_kwargs):
+        assert templates["chunk_rewrite"].label == "chunk_rewrite-builtin"
+        version = f"chunk_rewrite-v{position}"
+        return {
+            "type": "TEMAT", "topic": "Temat", "corrected_text": "Korekta.", "summary": "Streszczenie.",
+            "rewrite_ratio": 100,
+            "prompt_versions": {"type": version, "topic": version, "corrected_text": version,
+                                "rewrite_ratio": version, "summary": "chunk_summary-v5"},
+        }
+
+    monkeypatch.setattr(llm, "analyze_chunk", analyze)
+    if grouped:
+        monkeypatch.setattr(das, "_merge_topics", lambda *_a, **_kw: [{"title": "Grupa", "chunks": [1, 2]}])
+    monkeypatch.setattr(das, "_synthesize", lambda *_a, **_kw: "Synteza")
+    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda *_a: ["ręczny", "nowy"])
+    monkeypatch.setattr("library.search_terms.generate_search_terms", lambda *_a: (["fraza"], "search_terms-v3"))
+    run = DocumentAnalysisService(transcript_env).create_run(9216, "test-model")
+
+    inputs = ["chunk_rewrite-v1", "chunk_rewrite-v2", "chunk_rewrite-v3", "chunk_summary-v5"]
+    chunks = [obj for obj in transcript_env.added if isinstance(obj, DocumentChunk)]
+    sections = [obj for obj in transcript_env.added if isinstance(obj, DocumentTopicSection)]
+    assert [chunk.prompt_versions["corrected_text"] for chunk in chunks] == inputs[:3]
+    assert run.prompt_versions == {"synthesis": inputs}
+    section_versions = {
+        "type": inputs[:3] if grouped else inputs[:1],
+        "title": inputs[:3] if grouped else inputs[:1],
+        "summary": [*inputs[:2 if grouped else 1], "chunk_summary-v5"],
+    }
+    if grouped:
+        section_versions["chunk_positions"] = inputs[:3]
+    assert sections[0].prompt_versions == section_versions
+    assert doc.chunk_prompt_versions == {"tags": {"nowy": inputs}}
+    doc.set_search_terms.assert_called_once_with("fraza", "search_terms-v3", chunk_versions=inputs)
 
 
 def test_no_h2_ignores_chapter_types(transcript_env, monkeypatch):

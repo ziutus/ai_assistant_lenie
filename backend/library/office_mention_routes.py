@@ -11,6 +11,8 @@ from library.analysis_progress import record_offices_check
 from library.db.engine import get_scoped_session
 from library.db.models import Document, DocumentOfficeMention, Person
 from library.office_vocabulary import VOCABULARY
+from library.person_life_dates import fill_life_dates
+from library.wikidata_life_dates import life_dates_for_qid
 
 bp = Blueprint("office_mentions", __name__)
 logger = logging.getLogger(__name__)
@@ -150,6 +152,8 @@ def add_person(identifier):
         person = session.get(Person, existing) if existing else None
     if person is None:
         person = Person(canonical_name=row.person_name, wikidata_qid=row.wikidata_qid)
+        if row.wikidata_qid:
+            fill_life_dates(person, life_dates_for_qid(row.wikidata_qid))
         session.add(person)
         session.flush()
     row.person_id = person.id

@@ -10,6 +10,7 @@ import { describeRequestError, type RequestErrorInfo } from "../utils/requestErr
 
 type CostRow = { currency: string | null; calls: number; tokens: number; cost: string | null; unknown_calls?: number };
 type OperationRow = CostRow & { operation: string; model: string };
+type PromptVersionRow = CostRow & { operation: string; prompt_version: string | null; failed_calls: number };
 type ProviderRow = CostRow & { provider: string; failed_calls: number };
 type DailyRow = CostRow & { day: string };
 type AnalysisRow = CostRow & { job_id: string; run_id: number | null; started_at: string | null };
@@ -17,10 +18,14 @@ type DocumentRow = CostRow & { document_id: number | null; title: string | null 
 type CallRow = { id: number; document_id: number | null; job_id: string | null; run_id: number | null; called_at: string;
   operation: string; provider: string; model: string; prompt_tokens: number | null; completion_tokens: number | null;
   tokens: number | null; cost: string | null; currency: string | null; cost_status: string; success: boolean; error_code: string | null; has_payload?: boolean };
-type Report = { totals: CostRow[]; providers?: ProviderRow[]; documents: DocumentRow[]; daily: DailyRow[]; operations: OperationRow[]; analyses: AnalysisRow[]; calls: CallRow[] };
+type Report = { totals: CostRow[]; providers?: ProviderRow[]; documents: DocumentRow[]; daily: DailyRow[];
+  operations: OperationRow[]; prompt_versions?: PromptVersionRow[]; analyses: AnalysisRow[]; calls: CallRow[] };
 
 const OPERATION_LABELS: Record<string, string> = {
+  combined_chapter_analysis: "Łączna analiza rozdziału",
+  pr_analysis: "Analiza działań PR",
   transcript_paragraphization: "Podział transkrypcji na akapity",
+  chunk_combined_analysis: "Łączna analiza fragmentu transkrypcji",
   chunk_rewrite: "Korekta transkrypcji STT",
   chunk_summary: "Streszczenia fragmentów",
   chunk_semantic_analysis: "Klasyfikacja i streszczenia fragmentów",
@@ -31,6 +36,7 @@ const OPERATION_LABELS: Record<string, string> = {
   timeline_event_extraction: "Ekstrakcja wydarzeń na osi czasu",
   time_period_classification: "Rozpoznawanie okresów historycznych",
   tone_classification: "Analiza tonu",
+  tone_span_detection: "Wyróżnione fragmenty",
   control_question_selection: "Odpowiedzi na pytania kontrolne",
   place_candidate_selection: "Wybór kandydatów na miejsca",
   place_relevance: "Ocena istotności miejsc",
@@ -174,6 +180,20 @@ const LlmCosts = () => {
       <table style={tableStyle}><thead><tr><th style={th}>Operacja</th><th style={th}>Model</th><th style={th}>Koszt</th><th style={th}>Wywołania</th><th style={th}>Tokeny</th></tr></thead><tbody>
         {report.operations.map((r, i) => <tr key={`${r.operation}-${r.model}-${r.currency}-${i}`}><td style={td}>{documentId ? operationLabel(r.operation) : r.operation}{documentId && <div style={{ color: "#64748b", fontSize: "0.8em" }}>{r.operation}</div>}</td><td style={td}>{r.model}</td><td style={td}>{money(r.cost, r.currency)}</td><td style={td}>{r.calls}</td><td style={td}>{r.tokens.toLocaleString("pl")}</td></tr>)}
       </tbody></table>
+      {!!report.prompt_versions?.length && <>
+        <h3>Operacje i wersje promptów</h3>
+        <table style={tableStyle} aria-label="Operacje i wersje promptów">
+          <thead><tr><th style={th}>Operacja</th><th style={th}>Wersja promptu</th><th style={th}>Koszt</th>
+            <th style={th}>Wywołania</th><th style={th}>Tokeny</th><th style={th}>Błędy</th></tr></thead>
+          <tbody>{report.prompt_versions.map(row => (
+            <tr key={JSON.stringify([row.operation, row.prompt_version, row.currency])}>
+              <td style={td}>{operationLabel(row.operation)}</td><td style={td}>{row.prompt_version ?? "Bez wersji"}</td>
+              <td style={td}>{money(row.cost, row.currency)}</td><td style={td}>{row.calls}</td>
+              <td style={td}>{row.tokens.toLocaleString("pl")}</td><td style={td}>{row.failed_calls}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </>}
       {documentId && <><h3>Analizy dokumentu</h3><p style={{ color: "#64748b" }}>Powiązanie obejmuje wywołania wykonane po wdrożeniu tej funkcji.</p>
         <table style={tableStyle}><thead><tr><th style={th}>Data</th><th style={th}>Job / run</th><th style={th}>Koszt</th><th style={th}>Wywołania</th><th style={th}>Tokeny</th></tr></thead><tbody>
           {report.analyses.map((r, i) => <tr key={`${r.job_id}-${r.currency}-${i}`}><td style={td}>{r.started_at?.replace("T", " ").slice(0, 19)}</td><td style={td}>{r.job_id.slice(0, 8)} / {r.run_id ?? "—"}</td><td style={td}>{money(r.cost, r.currency)}</td><td style={td}>{r.calls}</td><td style={td}>{r.tokens.toLocaleString("pl")}</td></tr>)}

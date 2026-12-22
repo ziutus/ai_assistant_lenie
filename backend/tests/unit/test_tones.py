@@ -190,6 +190,7 @@ def test_document_tone_orm_model():
         "registers",
         "evidence",
         "core_tone",
+        "prompt_version",
         "created_at",
     }
     assert isinstance(columns["chapter_position"].type, Integer)
@@ -211,6 +212,7 @@ def test_document_tones_endpoint(monkeypatch):
         intensity="wysoka",
         registers="obraźliwy",
         evidence="Liczne obelgi.",
+        prompt_version="tone_classification-v2",
     )
     query = MagicMock()
     query.filter.return_value.order_by.return_value.all.return_value = [row]
@@ -234,5 +236,6 @@ def test_document_tones_endpoint(monkeypatch):
             "registers": "obraźliwy",
             "evidence": "Liczne obelgi.",
             "core_tone": None,
+            "prompt_version": "tone_classification-v2",
         }
     ]

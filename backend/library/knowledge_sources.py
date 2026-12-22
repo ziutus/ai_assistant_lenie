@@ -16,6 +16,7 @@ import unicodedata
 from sqlalchemy import func, select
 
 from library.db.models import DiscoverySource, Document, Person, PersonAlias, SourcePerson, Tool, ToolSource
+from library.person_life_dates import check_order, normalize_life_date
 
 PERSON_KINDS = ("public",)
 PERSON_SOURCE_ROLES = ("author", "host", "instructor", "guest", "other")
@@ -260,7 +261,8 @@ def link_note_sources(session, tool: Tool, entries: list[dict]) -> dict:
 
 
 def validate_person_fields(data: dict) -> dict:
-    """The public-person fields present in ``data`` (``kind``, ``role``, ``obsidian_note_path``), cleaned.
+    """The optional person fields present in ``data`` (``kind``, ``role``, ``obsidian_note_path``,
+    ``birth_date``, ``death_date``), cleaned.
 
     Same convention as ``validate_fields``: absent = unchanged, empty / null clears. Raises ``ValueError``.
     """
@@ -276,6 +278,10 @@ def validate_person_fields(data: dict) -> dict:
     present, path = _optional_text(data, "obsidian_note_path")
     if present:
         cleaned["obsidian_note_path"] = path
+    for field in ("birth_date", "death_date"):
+        if field in data:
+            cleaned[field] = normalize_life_date(data[field])
+    check_order(cleaned.get("birth_date"), cleaned.get("death_date"))
     return cleaned
 
 
@@ -287,7 +293,8 @@ def link_count(session, source_id: int) -> int:
 
 
 def person_fields(person: Person) -> dict:
-    return {"kind": person.kind, "role": person.role, "obsidian_note_path": person.obsidian_note_path}
+    return {"kind": person.kind, "role": person.role, "obsidian_note_path": person.obsidian_note_path,
+            "birth_date": person.birth_date, "death_date": person.death_date}
 
 
 def find_person(session, name: str) -> Person | None:

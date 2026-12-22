@@ -123,11 +123,13 @@ def _link(session, document_id=1, name="Badanie Towers", role="cited", status="n
 
 def test_a_source_used_only_here_is_renamed_in_place_and_approved(session):  # noqa: F811
     link = _link(session)
+    link.prompt_version = "timeline_event_extraction-v3"
 
     entry = review.update_document_source_link(session, 1, link.id, {"name": "Towers i in. (2015)"})
     session.commit()
 
     assert entry["canonical_name"] == "Towers i in. (2015)" and entry["review_status"] == "approved"
+    assert entry["prompt_version"] is None
     assert len(session.scalars(select(InformationSource)).all()) == 1
 
 
@@ -142,6 +144,15 @@ def test_the_reviewer_sets_how_the_source_is_attributed_and_it_stays_manual(sess
     with pytest.raises(GeopoliticsError):
         review.update_document_source_link(session, 1, link.id, {"attribution": "secret"})
     assert session.get(DocumentInformationSource, link.id).attribution == "anonymous"
+
+
+def test_approving_a_publication_proposal_preserves_prompt_version(session):  # noqa: F811
+    link = _link(session)
+    link.prompt_version = "timeline_event_extraction-v3"
+
+    entry = review.update_document_source_link(session, 1, link.id, {"review_status": "approved"})
+
+    assert entry["prompt_version"] == "timeline_event_extraction-v3"
 
 
 def test_a_shared_source_is_not_renamed_under_the_other_document(session):  # noqa: F811

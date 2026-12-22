@@ -15,6 +15,7 @@ import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
 import OfficesPanel, { useOffices, officeTitle, OfficeError } from "../components/OfficesPanel/officesPanel";
 import TonePanel from "../components/TonePanel/tonePanel";
 import ToneSpansPanel, { useToneSpans } from "../components/ToneSpansPanel/toneSpansPanel";
+import PrAnalysisPanel from "../components/PrAnalysisPanel/prAnalysisPanel";
 import { type GlossaryInfo, glossaryHint, glossarySwaps, GLOSSARY_UNDERLINE } from "../utils/channelGlossary";
 import type { RegionDictionaryInfo } from "../utils/regionDictionary";
 import SelectionEntityMenu, { selectedFragment } from "../components/SelectionEntityMenu/selectionEntityMenu";
@@ -233,7 +234,9 @@ const NerChapters = () => {
   const [loadError, setLoadError] = React.useState("");
   // Without plain text there is nothing to show per chapter; the panel then lists the whole document's entities.
   const [noText, setNoText] = React.useState(false);
-  const [doc, setDoc] = React.useState<{ title?: string; document_type?: string; byline?: string } | null>(null);
+  const [doc, setDoc] = React.useState<{
+    title?: string; document_type?: string; byline?: string; is_private?: boolean; loadedFor?: string;
+  } | null>(null);
   const [version, setVersion] = React.useState(0);
   const [kinds, setKinds] = React.useState<Set<HighlightKind>>(new Set(KINDS));
   const [onlyWithEntities, setOnlyWithEntities] = React.useState(false);
@@ -277,7 +280,7 @@ const NerChapters = () => {
     if (!id) return;
     let cancelled = false;
     axios.get(`${apiUrl}/website_get`, { headers, params: { id } })
-      .then((response) => { if (!cancelled) setDoc(response.data); })
+      .then((response) => { if (!cancelled) setDoc({ ...response.data, loadedFor: id }); })
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [id, apiUrl, headers]);
@@ -837,6 +840,8 @@ const NerChapters = () => {
   // An article without `##` headings is one section: the chapter list, scope switch and chapter links say nothing then.
   const headless = sections.length === 1 && sections[0].position === 0;
   const chaptered = !headless && !noText;
+  const prEnabled = Boolean(doc && doc.loadedFor === id && !doc.is_private && !noText &&
+    ["webpage", "link", "youtube", "movie"].includes(doc.document_type ?? ""));
   // With a filter active only content chapters that still have matching entities stay listed;
   // without one every chapter is shown, skipped (ad/noise/source) chapters included.
   const loadingEntities = entityData === null && !entityError;
@@ -1015,7 +1020,8 @@ const NerChapters = () => {
               })}
               onAdded={(message) => { setSelectionMenu(null); setAddedMessage(message); setPanelKey((current) => current + 1); setVersion((current) => current + 1); }} />
           )}
-          <EntitiesPanel
+          <PrAnalysisPanel key={id} apiUrl={apiUrl} apiKey={apiKey} docId={id} enabled={prEnabled} disabled={analysing}>
+          {(prAction, prPicker, prResults) => <EntitiesPanel
             docId={id}
             hideCountriesRow={chapterMode}
             headerExtra={chaptered ? scopeSwitch : null}
@@ -1034,7 +1040,8 @@ const NerChapters = () => {
                 {paragraphizing === "all" ? "⏳ Dzielę cały tekst na akapity…" : "¶ Podziel cały tekst na akapity"}
               </button>
               ),
-              status: <DocumentAnalysisStatus analyses={analyses} />,
+              last: prAction,
+              status: <><DocumentAnalysisStatus analyses={analyses} />{prPicker}</>,
             }}
             refreshKey={panelKey}
             onShowInText={showInText}
@@ -1189,6 +1196,8 @@ const NerChapters = () => {
                               <ToneSpansPanel docId={id} currentChapter={section.position} compact={false}
                                 spans={toneSpans} onSpansChange={setToneSpans}
                                 onToneChanged={() => setToneVersion((current) => current + 1)} />
+                              {/* Results of a whole-document analysis, shown once: in the first content chapter's column. */}
+                              {section.position === visible.find((item) => item.type === "TEMAT")?.section.position && prResults}
                             </div>
                           )}
                           {(countries.length > 0 || groups.length > 0) && (
@@ -1228,7 +1237,8 @@ const NerChapters = () => {
                 )}
               </div>
             )}
-          />
+          />}
+          </PrAnalysisPanel>
         </main>
       </div>
     </div>

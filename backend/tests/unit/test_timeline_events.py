@@ -8,9 +8,14 @@ import pytest
 from sqlalchemy import Date, Integer, String, Text, inspect
 
 from imports import extract_events
-from library import chunk_review_routes, timeline_events
+from library import chunk_review_routes, prompt_templates, timeline_events
 from library.db.models import DocumentEvent
 from library.timeline_events import resolve_month_adjective_date, validate_fragment_events
+
+
+def _timeline_prompt(*args, **kwargs):
+    task = prompt_templates.TASK_TIMELINE_EVENTS
+    return prompt_templates.render(prompt_templates.builtin(task, task).user, **timeline_events.prompt_variables(*args, **kwargs))
 
 
 def fake_usage(usage_log_id=1, total_tokens=1):
@@ -41,7 +46,7 @@ def test_valid_json_response_is_parsed_without_changes():
 
 
 def test_timeline_prompt_includes_ner_hints_without_treating_them_as_events():
-    prompt = timeline_events._timeline_prompt(
+    prompt = _timeline_prompt(
         "Spotkanie odbyło się 17 września 1939.",
         [{"entity_type": "date", "raw_text": "17 września 1939"}],
     )
@@ -512,6 +517,7 @@ def test_document_event_orm_model():
         "sort_year",
         "description",
         "anchor_quote",
+        "prompt_version",
         "ignored_at",
         "review_requested_at",
         "review_comment",
@@ -536,6 +542,7 @@ def test_document_events_endpoint(monkeypatch):
         sort_year=1997,
         description="Wydarzenie.",
         anchor_quote="W 1997 wydarzenie.",
+        prompt_version="timeline_event_extraction-v3",
     )
     query = MagicMock()
     # document filter, then the filter that hides dismissed proposals
@@ -567,6 +574,7 @@ def test_document_events_endpoint(monkeypatch):
             "ignored": False,
             "review_requested": False,
             "review_comment": None,
+            "prompt_version": "timeline_event_extraction-v3",
             "context": "",
         }
     ]
@@ -596,17 +604,17 @@ def _munich(**extra):
 
 
 def test_default_prompt_forbids_outside_knowledge_and_has_no_year_field():
-    prompt = timeline_events._timeline_prompt("Tekst.")
+    prompt = _timeline_prompt("Tekst.")
 
     assert "Nie dodawaj wiedzy zewnętrznej ani nie zgaduj dat." in prompt
     assert '"year"' not in prompt
-    assert timeline_events.KNOWLEDGE_RULE not in prompt
+    assert prompt_templates.KNOWLEDGE_RULE not in prompt
 
 
 def test_knowledge_prompt_allows_the_year_from_the_model_and_asks_for_the_field():
-    prompt = timeline_events._timeline_prompt("Tekst.", knowledge=True)
+    prompt = _timeline_prompt("Tekst.", knowledge=True)
 
-    assert timeline_events.KNOWLEDGE_RULE in prompt
+    assert prompt_templates.KNOWLEDGE_RULE in prompt
     assert '"year": 1938 lub null' in prompt
     assert "Nie dodawaj wiedzy zewnętrznej ani nie zgaduj dat." not in prompt
     assert "Poza ustalaniem roku" in prompt
@@ -626,7 +634,7 @@ def test_knowledge_mode_takes_the_year_from_the_model_and_says_so(monkeypatch):
 
     events, report = timeline_events.extract_fragment_events(MUNICH_FRAGMENT, 1, "model", knowledge=True)
 
-    assert timeline_events.KNOWLEDGE_RULE in prompts[0]
+    assert prompt_templates.KNOWLEDGE_RULE in prompts[0]
     assert len(events) == 1
     event = events[0]
     assert event["sort_year"] == 1938 and event["date_precision"] == "year"
@@ -713,15 +721,15 @@ def test_is_comparison_date(date_text, quote, expected):
 
 
 def test_timeline_prompt_states_the_comparison_rule():
-    assert timeline_events.COMPARISON_RULE in timeline_events._timeline_prompt("Tekst.")
+    assert prompt_templates.COMPARISON_RULE in _timeline_prompt("Tekst.")
 
 
 def test_timeline_prompt_states_the_future_target_rule():
     # Doc 11351: "zamknąć jej drogę do prezydentury w wyborach w 2028 roku" dated the Senate verdict to 2028.
-    rule = timeline_events.FUTURE_TARGET_RULE
+    rule = prompt_templates.FUTURE_TARGET_RULE
     assert "do wyborów w 2028 roku" in rule
-    assert rule in timeline_events._timeline_prompt("Tekst.")
-    assert rule in timeline_events._timeline_prompt("Tekst.", knowledge=True)
+    assert rule in _timeline_prompt("Tekst.")
+    assert rule in _timeline_prompt("Tekst.", knowledge=True)
 
 
 def test_fraction_taken_from_another_sentence_is_not_a_date():
@@ -770,7 +778,7 @@ def test_reference_source_follows_published_on():
 
     assert timeline_events.event_reference_source(SimpleNamespace(published_on=datetime.date(2026, 12, 20))) == "published"
     assert timeline_events.event_reference_source(SimpleNamespace(published_on=None)) == "ingested"
-    prompt = timeline_events._timeline_prompt(
+    prompt = _timeline_prompt(
         "x", None, datetime.date(2026, 12, 21), False, timeline_events.REFERENCE_INGESTED,
     )
     assert "data dodania dokumentu do bazy" in prompt

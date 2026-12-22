@@ -113,7 +113,7 @@ def book_env(monkeypatch, session):
     )
     monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda text, title: [])
     monkeypatch.setattr("library.article_tagging.extract_countries_hybrid", lambda text, title, audit=None: [])
-    monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title: [])
+    monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title: ([], "search_terms_generation-builtin"))
     return analyzed
 
 
@@ -241,6 +241,7 @@ def run_with_sections():
     run.status = "created"
     run.scope = None
     run.synthesis = None
+    run.prompt_versions = None
     run.speakers = []
     run.created_at = datetime.datetime(2026, 7, 5, 12, 0)
     run.chunks = [
@@ -253,9 +254,11 @@ def run_with_sections():
     s1 = MagicMock(spec=DocumentTopicSection)
     s1.id, s1.position, s1.type, s1.title, s1.summary = 11, 1, "TEMAT", "Sekcja A", None
     s1.chunk_positions = [1, 2]
+    s1.prompt_versions = None
     s2 = MagicMock(spec=DocumentTopicSection)
     s2.id, s2.position, s2.type, s2.title, s2.summary = 12, 2, "TEMAT", "Sekcja B", None
     s2.chunk_positions = [3, 4, 5]
+    s2.prompt_versions = None
     return run, [s1, s2]
 
 

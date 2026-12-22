@@ -47,6 +47,7 @@ import ContactCategories from "./modules/shared/pages/contactCategories";
 import ProjectCards from "./modules/shared/pages/projectCards";
 import ProjectCard from "./modules/shared/pages/projectCard";
 import Recipes from "./modules/shared/pages/recipes";
+import ControlQuestions from "./modules/shared/pages/controlQuestions";
 import Recipe from "./modules/shared/pages/recipe";
 import ContactGroups from "./modules/shared/pages/contactGroups";
 import ContactGroupDetail from "./modules/shared/pages/contactGroupDetail";
@@ -56,6 +57,7 @@ import ContactBirthdays from "./modules/shared/pages/contactBirthdays";
 import InformationSources from "./modules/shared/pages/informationSources";
 import LlmModels from "./modules/shared/pages/llmModels";
 import LlmCosts from "./modules/shared/pages/llmCosts";
+import PrAnalyses from "./modules/shared/pages/prAnalyses";
 import ServiceStatus from "./modules/shared/pages/serviceStatus";
 import Stats from "./modules/shared/pages/stats";
 import Feeds from "./modules/shared/pages/feeds";
@@ -155,12 +157,14 @@ function App() {
                   <Route path="/project-cards" element={<ProjectCards />} />
                   <Route path="/project-cards/:id" element={<ProjectCard />} />
                   <Route path="/recipes" element={<Recipes />} />
+                  <Route path="/control-questions" element={<ControlQuestions />} />
                   <Route path="/recipes/:id" element={<Recipe />} />
                   <Route path="/contact-groups" element={<ContactGroups />} />
                   <Route path="/contact_groups/:id" element={<ContactGroupDetail />} />
                   <Route path="/information-sources" element={<InformationSources />} />
                   <Route path="/llm-models" element={<LlmModels />} />
                   <Route path="/llm-costs" element={<LlmCosts />} />
+                  <Route path="/pr-analyses" element={<PrAnalyses />} />
                   <Route path="/service-status" element={<ServiceStatus />} />
                   <Route path="/stats" element={<Stats />} />
                   <Route path="/feeds" element={<Feeds />} />

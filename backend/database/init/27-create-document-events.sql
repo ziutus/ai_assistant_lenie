@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS public.document_events (
     sort_year        INTEGER,
     description      TEXT NOT NULL,
     anchor_quote     TEXT,
+    prompt_version   VARCHAR(64),
     created_at       TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
