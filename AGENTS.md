@@ -61,6 +61,21 @@ przed wzięciem lub dodaniem zadania.
 - Branie: najpierw przenieś plik z `todo\` do `doing\`, potem pracuj.
 - Plik zadania **nie jest zgodą** użytkownika na wdrożenie, zmianę danych ani usuwanie.
 
+## Dziennik oczekiwań
+
+Gdy musisz na coś czekać, zapisz to, żeby dało się ocenić, co w procesie usprawnić:
+`bash ./infra/docker/agent-log.sh blocked --reason=<przyczyna> --detail="..."`, a po
+odblokowaniu `... resumed --reason=<ta sama przyczyna>` (PowerShell: `agent-log.ps1`).
+
+- Ręcznie zapisuj: `ci` (sprawdzenia PR), `user_approval` (zgoda lub odpowiedź
+  użytkownika), `not_home` (wdrożenie czeka na powrót do domu), `other`.
+- `deploy_lock`, `overwrite_conflict`, `preflight` i `user_test` zapisuje `nas-deploy.sh`;
+  nie dubluj ich.
+- Czekając na użytkownika, zapisz `blocked` przed oddaniem tury; `resumed` po odpowiedzi.
+- Bez sekretów i danych osobowych w `--detail`.
+- Raport: `bash ./infra/docker/agent-log.sh --report [--days=7]`.
+  Dziennik leży w `agent-tasks\logs\waits.jsonl`.
+
 ## Początek pracy: najnowszy remote
 
 Na początku każdej pracy (przed pierwszą zmianą w kodzie, zakładaniem brancha
@@ -159,7 +174,7 @@ poprawkę kodu i drugie wdrożenie; wcześniejszy PR oszczędza ten drugi obieg.
 ## Skrypty bash i PowerShell mają te same funkcje
 
 Każdy skrypt operacyjny w `infra/docker/` (`nas-deploy`, `nas-health`) ma wersję
-`.sh` i `.ps1`, a funkcje obu wersji muszą być **identyczne**. Gwarantuje to
+`.sh` i `.ps1` (tak samo `agent-log`), a funkcje obu wersji muszą być **identyczne**. Gwarantuje to
 jedna zasada: **logika jest tylko w `.sh`, `.ps1` jest cienkim opakowaniem** —
 znajduje Git Bash przez `nas-common.ps1` (`Invoke-NasBashScript`), zamienia
 parametry na flagi i oddaje kod wyjścia. W `.ps1` nie wolno pisać własnej logiki
