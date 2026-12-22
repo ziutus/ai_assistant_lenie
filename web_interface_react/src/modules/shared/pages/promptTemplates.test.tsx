@@ -157,3 +157,44 @@ it("edits only the PR instructions and previews the complete prompt for a docume
   expect((await screen.findByRole("status")).textContent).toContain("pr_analysis-v1");
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/comparison"))).toBe(false);
 });
+
+it("edits the search system prompt and previews a sample query with the user template fixed", async () => {
+  const searchListing = {
+    templates: [],
+    variables: { sort_values: "obsługiwane sposoby sortowania", query: "oryginalne zapytanie" },
+    builtin: { search_query_parse: { system_template: "Sortowanie: {{ sort_values }}", user_template: "{{ query }}" } },
+  };
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    if (url.endsWith("/prompt_templates/preview")) {
+      return Promise.resolve(json({ system: "Sortowanie: relevance", user: "Co wiemy o porozumieniu z Oslo?" }));
+    }
+    if (url.endsWith("/prompt_templates") && init?.method === "POST") {
+      return Promise.resolve(json({ template: { id: 12, label: "search_query_parse-v1" } }, 201));
+    }
+    if (url.includes("task=search_query_parse&variant=search_query_parse")) return Promise.resolve(json(searchListing));
+    return Promise.reject(new TypeError("Unexpected request"));
+  }));
+  render(<MemoryRouter initialEntries={["/prompt-templates?variant=search_query_parse"]}><PromptTemplates /></MemoryRouter>);
+
+  const editor = await screen.findByDisplayValue("Sortowanie: {{ sort_values }}");
+  expect(screen.getByRole("tab", { name: "Interpretacja zapytań" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByDisplayValue("{{ query }}").hasAttribute("readonly")).toBe(true);
+  expect(screen.queryByLabelText(/na (wpisie|dokumencie) nr/)).toBeNull();
+  fireEvent.change(editor, { target: { value: "Wybierz sortowanie: {{ sort_values }}" } });
+  fireEvent.click(screen.getByRole("button", { name: /Podgląd/ }));
+  expect(await screen.findByText("Co wiemy o porozumieniu z Oslo?")).toBeTruthy();
+  expect(screen.getByText("Sortowanie: relevance")).toBeTruthy();
+  const draft = {
+    task: "search_query_parse", variant: "search_query_parse",
+    system_template: "Wybierz sortowanie: {{ sort_values }}", user_template: "{{ query }}",
+  };
+  const preview = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/preview"));
+  expect(JSON.parse(String(preview?.[1]?.body))).toEqual(draft);
+
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz jako nową wersję i aktywuj" }));
+  expect((await screen.findByRole("status")).textContent).toContain("search_query_parse-v1");
+  const save = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith("/prompt_templates") && init?.method === "POST");
+  expect(JSON.parse(String(save?.[1]?.body))).toEqual({ ...draft, note: "", activate: true });
+  expect(screen.queryByRole("region", { name: "Porównanie" })).toBeNull();
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/comparison"))).toBe(false);
+});

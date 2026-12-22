@@ -2,7 +2,7 @@ import React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 
-type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis";
+type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "search_query_parse";
 type Template = {
   id: number; variant: Variant; version: number; label: string; system_template: string | null; user_template: string;
   note: string | null; is_active: boolean; created_at: string | null;
@@ -16,9 +16,16 @@ type ComparisonRow = {
   accept_rate: number | null; no_match_runs: number; last_run_at: string | null;
 };
 
-const VARIANT_LABELS: Record<Variant, string> = { feed_item: "Kuracja feedów", document: "Dokumenty (Tematy)", event_extraction: "Geopolityka (wydarzenia)", pr_analysis: "Analiza działań PR" };
+const VARIANT_LABELS: Record<Variant, string> = {
+  feed_item: "Kuracja feedów", document: "Dokumenty (Tematy)", event_extraction: "Geopolityka (wydarzenia)",
+  pr_analysis: "Analiza działań PR", search_query_parse: "Interpretacja zapytań",
+};
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
-const TASK_OF: Record<Variant, string> = { feed_item: "content_group_suggestion", document: "content_group_suggestion", event_extraction: "geopolitics_events", pr_analysis: "pr_analysis" };
+const TASK_OF: Record<Variant, string> = {
+  feed_item: "content_group_suggestion", document: "content_group_suggestion", event_extraction: "geopolitics_events",
+  pr_analysis: "pr_analysis", search_query_parse: "search_query_parse",
+};
+const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
 const DAY_OPTIONS = [{ value: 30, label: "30 dni" }, { value: 90, label: "90 dni" }, { value: 365, label: "rok" }, { value: 0, label: "całość" }];
 const TIMEOUT_MS = 20_000;
 const mono: React.CSSProperties = { fontFamily: "ui-monospace, Menlo, Consolas, monospace", fontSize: ".85rem", width: "100%", boxSizing: "border-box" };
@@ -47,13 +54,13 @@ export default function PromptTemplates() {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const [searchParams, setSearchParams] = useSearchParams();
   const variantParam = searchParams.get("variant");
-  const variant: Variant = variantParam === "document" || variantParam === "event_extraction" || variantParam === "pr_analysis"
-    ? variantParam : "feed_item";
+  const variant = VARIANTS.find(value => value === variantParam) ?? "feed_item";
   const task = TASK_OF[variant];
   const isGeopolitics = variant === "event_extraction";
   const isPrAnalysis = variant === "pr_analysis";
+  const isSearchQuery = variant === "search_query_parse";
   const documentPreview = isGeopolitics || isPrAnalysis;
-  const showComparison = !documentPreview;
+  const showComparison = task === "content_group_suggestion";
   const headers = React.useMemo(() => ({ "x-api-key": apiKey || "", "Content-Type": "application/json" }), [apiKey]);
 
   const [templates, setTemplates] = React.useState<Template[]>([]);
@@ -139,7 +146,7 @@ export default function PromptTemplates() {
   });
 
   const showPreview = () => run(async () => {
-    const id = feedItemId.trim() ? Number(feedItemId) : undefined;
+    const id = !isSearchQuery && feedItemId.trim() ? Number(feedItemId) : undefined;
     if (id !== undefined && !Number.isInteger(id)) throw new Error(documentPreview ? "Numer dokumentu musi być liczbą całkowitą" : "Numer wpisu musi być liczbą całkowitą");
     const data = await request(`${apiUrl}/prompt_templates/preview`, {
       method: "POST", headers, body: JSON.stringify({
@@ -162,7 +169,7 @@ export default function PromptTemplates() {
   return <div style={{ padding: "0 16px 32px", maxWidth: 1100 }}>
     <h1>Prompty LLM</h1>
     <p style={{ color: "#475569" }}>
-      Możesz edytować prompty podpowiadania tematów, analizy geopolitycznej i analizy działań PR. Zapis tworzy <strong>nową wersję</strong> (stare zostają, każdy przebieg pamięta wersję i model),
+      Możesz edytować prompty podpowiadania tematów, analizy geopolitycznej, analizy działań PR i interpretacji zapytań. Zapis tworzy <strong>nową wersję</strong> (stare zostają, każdy przebieg pamięta wersję i model),
       więc zmiana działa bez wdrażania aplikacji. Dla tematów poniżej porównasz modele i brzmienia; wersję można też wybrać ręcznie w <Link to="/feed-review">Kuracji feedów</Link>.
       Wersja promptu geopolitycznego zapisuje się przy każdym wydarzeniu i propozycji na <Link to="/geopolitics?tab=events">stronie Geopolityka</Link>.
     </p>
@@ -189,18 +196,21 @@ export default function PromptTemplates() {
       </div>
 
       {!isPrAnalysis && <>
-        <label htmlFor="pt-system"><strong>Prompt systemowy</strong> <small style={{ color: "#64748b" }}>(opcjonalny; wysyłany jako osobna wiadomość)</small></label>
-        <textarea id="pt-system" style={mono} rows={3} value={system} onChange={event => setSystem(event.target.value)} />
+        <label htmlFor="pt-system"><strong>Prompt systemowy</strong> <small style={{ color: "#64748b" }}>{isSearchQuery ? "(wymagany)" : "(opcjonalny; wysyłany jako osobna wiadomość)"}</small></label>
+        <textarea id="pt-system" style={mono} rows={isSearchQuery ? 20 : 3} value={system} onChange={event => setSystem(event.target.value)} />
       </>}
 
       <label htmlFor="pt-user" style={{ display: "block", marginTop: 8 }}><strong>{isPrAnalysis ? "Instrukcje analizy" : "Prompt użytkownika"}</strong></label>
-      <textarea id="pt-user" style={mono} rows={20} value={user} onChange={event => setUser(event.target.value)} />
+      <textarea id="pt-user" style={mono} rows={isSearchQuery ? 2 : 20} value={user} readOnly={isSearchQuery}
+        onChange={event => setUser(event.target.value)} />
 
       <details style={{ margin: "8px 0", color: "#475569" }}>
         <summary>Składnia szablonu i zmienne</summary>
         <p>Szablon Jinja2 (tryb bezpieczny): <code>{"{{ zmienna }}"}</code>. Nieznana zmienna blokuje zapis.</p>
         <ul>{Object.entries(variables).map(([name, description]) => <li key={name}><code>{`{{ ${name} }}`}</code> — {description}</li>)}</ul>
-        {isPrAnalysis
+        {isSearchQuery
+          ? <p>Zapytanie trafia w oryginalnej postaci jako osobna wiadomość użytkownika. Schemat JSON odpowiedzi dołącza aplikacja.</p>
+          : isPrAnalysis
           ? <p>Tytuł, tekst, kody technik i format odpowiedzi są dołączane automatycznie. Cytaty są sprawdzane względem tekstu dokumentu.</p>
           : <p>{showComparison && <>Dla modeli bez trybu strukturalnego schemat JSON trafia do <code>schema</code>; dla pozostałych <code>schema</code> jest pusty, a schemat idzie osobno jako <code>response_format</code>. </>}
           {isGeopolitics
@@ -220,14 +230,14 @@ export default function PromptTemplates() {
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
         <button type="button" disabled={busy || !user.trim()} onClick={() => void showPreview()}>Podgląd (bez wywołania modelu)</button>
-        {variant !== "document" && <>
+        {variant !== "document" && !isSearchQuery && <>
           <label htmlFor="pt-feed-item">{documentPreview ? "na dokumencie nr" : "na wpisie nr"}</label>
           <input id="pt-feed-item" inputMode="numeric" size={8} placeholder={documentPreview ? "np. 11205" : "np. 12382"} value={feedItemId} onChange={event => setFeedItemId(event.target.value)} />
         </>}
       </div>
       {preview && <div aria-label="Podgląd">
         {preview.system && <><h3>System</h3><pre style={{ ...mono, whiteSpace: "pre-wrap", background: "#f1f5f9", padding: 8 }}>{preview.system}</pre></>}
-        <h3>Użytkownik{preview.feed_item_id ? ` (wpis ${preview.feed_item_id})` : preview.document_id ? ` (dokument ${preview.document_id})` : " (przykładowy materiał)"}</h3>
+        <h3>Użytkownik{preview.feed_item_id ? ` (wpis ${preview.feed_item_id})` : preview.document_id ? ` (dokument ${preview.document_id})` : isSearchQuery ? " (przykładowe zapytanie)" : " (przykładowy materiał)"}</h3>
         <pre style={{ ...mono, whiteSpace: "pre-wrap", background: "#f1f5f9", padding: 8 }}>{preview.user}</pre>
       </div>}
     </section>
