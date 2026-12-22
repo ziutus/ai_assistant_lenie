@@ -678,3 +678,11 @@ The global authentication guard blocks all POST/PUT requests for read-only API k
 - `relation_extraction.py` — read-only, injected-call Polish relation extraction and optional batch verification; strict quote checks, canonical names, evidence-preserving deduplication and usage reports. See `docs/relation-extraction-model-comparison.md`.
 
 - **`coordinated_geo_features.py`** — deterministyczne rozwinięcie wspólnego członu nazw („Morza Bałtyckiego i Czarnego”), tylko nazwy z gazetteera. Dalsze przymiotniki trafiają wyłącznie do `scoped_mentions` miejsca z cytatem ±30 znaków w rozdziale; nowe wiersze mają licznik 0 i puste warianty. Dalsze przymiotniki muszą mieć zgodną klasę końcówki z pierwszym; następne słowo wielką literą zatrzymuje łańcuch. Refresh zastępuje dowody przed odtworzeniem decyzji człowieka; pusty wynik NER pozostawia wiersze bez zmian. Odczyt i progi weryfikacji/rejestru uwzględniają scoped mentions; scalenia miejsc je zachowują. Testy: `test_coordinated_geo_features.py`.
+
+## Versioned analysis and segmentation prompts
+
+Article chunk analysis, topic grouping, synthesis, paragraphization, chapter suggestion and outline
+boundaries render from `prompt_templates` (`prompt_templates.DOCUMENT_ANALYSIS_TASKS`), with the built-in
+text as fallback. `documents.segmentation_prompt_versions` (`paragraphs` / `chapters` / `outline`) records
+which prompts shaped `Document.text`; a `before_update` listener clears it when the text changes without
+`set_segmentation_prompt_versions()` in the same change, so any new writer of model-shaped text must call it.

@@ -787,6 +787,8 @@ class Document(Base):
     search_terms: Mapped[str | None] = mapped_column(Text)
     search_terms_prompt_version: Mapped[str | None] = mapped_column(String(64))
     chunk_prompt_versions: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    # Which segmentation prompt shaped the current text (paragraphs / chapters / outline); cleared by other edits.
+    segmentation_prompt_versions: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     document_length: Mapped[int | None] = mapped_column(Integer)
     chapter_list: Mapped[str | None] = mapped_column(Text)
     chapter_notes: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
@@ -951,6 +953,11 @@ class Document(Base):
         return value
 
     # --- Domain methods (migrated from stalker_web_document.py) ---
+
+    def set_segmentation_prompt_versions(self, versions: dict | None) -> None:
+        """Record the prompts behind the text written in the same change (kept even when the labels repeat)."""
+        self.segmentation_prompt_versions = versions or None
+        flag_modified(self, "segmentation_prompt_versions")
 
     def set_search_terms(self, terms: str, prompt_version: str | None = None, *,
                          chunk_versions: list[str] | None = None) -> None:
@@ -1302,6 +1309,14 @@ def _prune_chunk_tag_prompt_versions(_mapper, _connection, row: Document) -> Non
     if remaining:
         versions["tags"] = remaining
     row.chunk_prompt_versions = versions or None
+
+
+@event.listens_for(Document, "before_update")
+def _clear_segmentation_prompt_versions(_mapper, _connection, row: Document) -> None:
+    """A text written without saying which prompt shaped it (a human edit, a cleanup) loses the attribution."""
+    attrs = inspect(row).attrs
+    if attrs.text.history.has_changes() and not attrs.segmentation_prompt_versions.history.has_changes():
+        row.segmentation_prompt_versions = None
 
 
 class DocumentAnalysisRun(Base):

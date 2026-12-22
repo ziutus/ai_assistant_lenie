@@ -431,49 +431,42 @@ def analyze_chunk_semantic(corrected_text: str, model: str,
 
 
 def analyze_article_chunk(original_text: str, model: str,
-                          position: int = 1, total: int = 1) -> dict:
+                          position: int = 1, total: int = 1, *,
+                          template: prompt_templates.ResolvedTemplate | None = None) -> dict:
     """Analyze a chunk of a clean article/document — no verbatim rewrite.
 
     Article text is already clean (no STT artifacts), so a single LLM call
     classifies the chunk and summarizes it. Returns the same dict shape as
     analyze_chunk(), with corrected_text=None and rewrite_ratio=None.
     """
-    prompt = f"""Fragment {position}/{total} artykułu lub dokumentu.
-
-Sklasyfikuj poniższy fragment i jeśli to TEMAT — napisz streszczenie.
-
-W PIERWSZEJ LINII wpisz etykietę (tylko jedną z czterech opcji):
-   ### TEMAT: <temat>        (merytoryczna treść dokumentu)
-   ### ZRODLA: <opis>        (bibliografia lub lista cytowanych źródeł dotyczących dokumentu)
-   ### REKLAMA: <opis>       (treść reklamowa lub sponsorska)
-   ### SZUM: <opis>          (szum techniczny strony: nawigacja portalu, menu, stopka,
-                              cookie/zgody, listy linków "przeczytaj też", przyciski udostępniania,
-                              podpisy zdjęć i credity fotografów, np. "zdjęcie ilustracyjne")
-W miejsce <temat>/<opis> wpisz KONKRETNY temat tego fragmentu w 3-5 słowach —
-nie przepisuj dosłownie tekstu "<temat>" ani nazwy etykiety.
-Jeśli fragment miesza szum z treścią merytoryczną — wybierz TEMAT.
-
-Jeśli TEMAT: w kolejnych liniach napisz streszczenie w 2-3 zdaniach po polsku,
-skupiając się na głównych tezach i wnioskach.
-Jeśli ZRODLA, REKLAMA lub SZUM: nie dodawaj nic więcej.
-
---- TEKST ---
-{original_text}
---- KONIEC ---"""
-
+    task = prompt_templates.TASK_ARTICLE_CHUNK
+    active = template or prompt_templates.load_active_prompt(task, task)
+    prompt = prompt_templates.render_with_fallback(
+        task, task, active,
+        lambda selected: prompt_templates.render_document_analysis_prompt(
+            task, selected, position=position, total=total, text=original_text,
+        ),
+    )
     logger.info("article analysis chunk %d/%d, len=%d", position, total, len(original_text))
-    raw, tokens = call_model(prompt, model, SUMMARY_MAX_TOKENS, operation="article_chunk_analysis")
+    raw, tokens = call_model(prompt.user, model, SUMMARY_MAX_TOKENS, operation=task, prompt_version=prompt.label)
     logger.info("article analysis done: %d tokens", tokens)
 
     section_type, topic, summary_text = parse_rewritten_chunk(raw)
     # Bielik tends to prefix the summary with a literal "Streszczenie:" label
     summary_text = re.sub(r'^\s*Streszczenie:?\s*', '', summary_text, flags=re.IGNORECASE)
+    summary = summary_text.strip() if section_type == "TEMAT" else ""
+    versions = {"type": prompt.label}
+    if topic:
+        versions["topic"] = prompt.label
+    if summary:
+        versions["summary"] = prompt.label
     return {
         "type": section_type,
         "topic": topic,
         "corrected_text": None,
-        "summary": summary_text.strip() if section_type == "TEMAT" and summary_text.strip() else None,
+        "summary": summary or None,
         "rewrite_ratio": None,
+        "prompt_versions": versions,
     }
 
 

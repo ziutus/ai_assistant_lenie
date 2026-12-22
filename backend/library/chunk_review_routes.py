@@ -673,7 +673,9 @@ def document_ai_chapters(doc_id: int):
             return jsonify(status="error", message=str(exc)), 400
         count = sum(bool(section.heading) for section in parse_sections(updated))
         stale_runs = _chapter_boundary_run_count(session, doc_id)
+        applied = suggester.applied_prompt_versions(doc.text, body["chapters"], body.get("prompt_version"))
         doc.text = updated
+        doc.set_segmentation_prompt_versions({"chapters": applied} if applied else None)
         doc.chapter_types = ["TEMAT"] * count
         doc.chapter_notes = [""] * count
         session.commit()
@@ -707,7 +709,7 @@ def paragraphize_document_transcript(doc_id: int):
     ``Document.text`` and retains the original H1/H2 chapter headings.
     """
     from library.document_editing import document_has_embeddings
-    from library.transcript_paragraphs import paragraphize_chapter, paragraphize_transcript
+    from library.transcript_paragraphs import apply_paragraphization, paragraphize_chapter, paragraphize_transcript
 
     # Optional {"position": N} limits the work to one "##" chapter (the /ner/:id page).
     body = request.get_json(silent=True) or {}
@@ -747,7 +749,7 @@ def paragraphize_document_transcript(doc_id: int):
                 )
             else:
                 result = paragraphize_chapter(doc.text, position, document_id=doc_id)
-            doc.text = result.text
+            apply_paragraphization(doc, result)
             session.commit()
     except DocumentBusy as busy:
         body, status = busy_response(busy)
@@ -817,7 +819,9 @@ def apply_outline_chapters(doc_id: int):
         return jsonify({"status": "error", "message": str(exc)}), 400
     stale_runs = _chapter_boundary_run_count(session, doc_id)
     if not dry_run:
+        anchor_version = doc.outline_anchors.get("prompt_version")
         doc.text = marked
+        doc.set_segmentation_prompt_versions({"outline": anchor_version} if anchor_version else None)
         session.commit()
     return jsonify({
         "status": "success", "doc_id": doc_id, "dry_run": dry_run,
@@ -5157,6 +5161,10 @@ def reanalyze_chunk(chunk_id: int):
             versions["corrected_text"] = corrected_version
     else:
         chunk.corrected_text = result["corrected_text"] or None
+    if semantic_only:
+        paragraph_version = (chunk.prompt_versions or {}).get("paragraphization")
+        if paragraph_version:
+            versions["paragraphization"] = paragraph_version
     chunk.type = result["type"]
     chunk.topic = result["topic"] or None
     chunk.summary = result["summary"] or None
