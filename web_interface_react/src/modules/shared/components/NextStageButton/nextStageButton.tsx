@@ -21,8 +21,8 @@ interface Props {
 /**
  * "Dalej: <next stage> →" opens the page of the stage that follows the
  * work of this one, in the order the server lists them. An editor can save before navigating.
- * Leaving the chapter boundaries page this way also marks the chapter review as done: that stage leaves no
- * trace in the data, so it would otherwise need a separate click on the stage bar.
+ * Leaving the metadata (editor) or chapter boundaries page this way also marks that stage as done: neither
+ * leaves a trace in the data, so it would otherwise need separate clicks on the stage bar.
  */
 export default function NextStageButton({ apiUrl, apiKey, docId, page, refreshKey, editorPath, saveBeforeContinue, disabled, continueLabel }: Props) {
   const navigate = useNavigate();
@@ -46,26 +46,28 @@ export default function NextStageButton({ apiUrl, apiKey, docId, page, refreshKe
   const path = analysisPagePath(STAGE_PAGE[next.key], docId, editorPath);
   const label = `${saveBeforeContinue ? (continueLabel ?? "Zapisz i dalej") : "Dalej"}: ${next.label} →`;
   // A blocked stage means the text has no chapters yet, so there is nothing that could have been reviewed.
-  const marksReview = page === "chapters" && stages.some((stage) => stage.key === "chapter_review")
-    && !stages.some((stage) => stage.blocked_reason);
-  const markReview = async () => {
+  const reviewable = page === "chapters" && !stages.some((stage) => stage.blocked_reason);
+  const leaving = page === "editor" ? "metadata" : reviewable ? "chapter_review" : null;
+  const stageToMark = stages.some((stage) => stage.key === leaving) ? leaving : null;
+  const markStage = async () => {
     try {
-      await axios.put(`${apiUrl}/document/${docId}/analysis_progress/chapter_review`, { done: true },
+      await axios.put(`${apiUrl}/document/${docId}/analysis_progress/${stageToMark}`, { done: true },
         { headers: { "x-api-key": apiKey ?? "" } });
+      window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
       return true;
     } catch {
       setError("Nie udało się zapisać oznaczenia etapu.");
       return false;
     }
   };
-  if (disabled || saveBeforeContinue || marksReview) {
+  if (disabled || saveBeforeContinue || stageToMark) {
     return <>
       <button type="button" className="button" disabled={disabled || saving} onClick={async () => {
         setSaving(true);
         setError("");
         try {
           if (saveBeforeContinue && !await saveBeforeContinue()) return;
-          if (marksReview && !await markReview()) return;
+          if (stageToMark && !await markStage()) return;
           navigate(path);
         } finally {
           setSaving(false);
