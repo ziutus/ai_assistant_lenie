@@ -59,7 +59,7 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
     doc = Document(id=5, text=f"{event_quote} {source_quote}")
     session.get.side_effect = None
     session.get.return_value = doc
-    monkeypatch.setattr(cam, "default_model", lambda _: "bielik")
+    monkeypatch.setattr(cam, "default_model", lambda *_: "bielik")
     monkeypatch.setattr(llm_model_registry, "model_details", lambda *_: {"supports_structured_outputs": True})
     monkeypatch.setattr(combined.geo, "analysis_input", lambda *_: (doc.text, ["polska", "czechy"]))
     pt = combined.prompt_templates
@@ -130,8 +130,9 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
     session.commit.assert_called_once()
 
 
+@pytest.mark.parametrize("tone_model", ["bielik", "tone-model"])
 @pytest.mark.parametrize("second_has_events", [True, False])
-def test_rejected_events_of_one_fragment_keep_those_of_the_others(monkeypatch, second_has_events):
+def test_rejected_events_of_one_fragment_keep_those_of_the_others(monkeypatch, second_has_events, tone_model):
     """Doc 11342: one fragment with only relative dates used to discard the whole chapter's events."""
     from library import combined_chapter_analysis as combined
     from library import timeline_events
@@ -162,7 +163,15 @@ def test_rejected_events_of_one_fragment_keep_those_of_the_others(monkeypatch, s
     monkeypatch.setattr(combined.office_mentions_service, "detect", lambda *a, **k: [])
     monkeypatch.setattr(combined, "record_offices_check", lambda *_: None)
 
+    monkeypatch.setattr(cam, "default_model", lambda *_: tone_model)
+    separate_tone = MagicMock(return_value={})
+    monkeypatch.setattr(tones, "refresh_document_tones", separate_tone)
+
     result = combined.analyse_chapter(MagicMock(), doc, 0, "bielik")
+
+    # A tone model of its own is asked separately; the common answer's tone is then ignored.
+    assert separate_tone.called is (tone_model != "bielik")
+    assert ("tone" in result["incomplete"]) is (tone_model == "bielik")
 
     assert ("events" in result["incomplete"]) is not second_has_events
     assert len(stored) == int(second_has_events)
@@ -171,6 +180,8 @@ def test_rejected_events_of_one_fragment_keep_those_of_the_others(monkeypatch, s
     assert all(row["prompt_version"] == f"{task}-builtin" for row in stored)
     rejected = [item for item in result["issues"] if item["section"] == "events"]
     assert [item["rejected"][0]["date_text"] for item in rejected] == ([] if second_has_events else ["ostatnio"])
+    warning = "Rozdział 0. Odrzucone wydarzenia: 1 (nierozpoznana data: „ostatnio”)."
+    assert result["warnings"] == ([warning] if second_has_events else [])
 
 
 def test_default_is_the_saved_choice_while_allowed(monkeypatch):
@@ -272,7 +283,7 @@ def test_an_article_without_headings_is_analysed_as_one_whole_document_row(
     sess = MagicMock()
     sess.get.side_effect = lambda model, pk: Document(id=5, text_md="Zwykły artykuł bez nagłówków.")
     monkeypatch.setattr(crr, "get_scoped_session", lambda: sess)
-    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: "m")
     seen = {}
     monkeypatch.setattr(
         module, func,
@@ -295,7 +306,7 @@ def test_numbering_editor_keeps_the_position_and_asks_for_editor_numbering(clien
     # Headings only in text_md: reader numbering would start at 1 and refuse chapter 0.
     sess.get.side_effect = lambda model, pk: Document(id=5, text="Cały tekst.", text_md=TEXT_MD_WITH_HEADING)
     monkeypatch.setattr(crr, "get_scoped_session", lambda: sess)
-    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: "m")
     seen = {}
     monkeypatch.setattr(
         module, func,
@@ -317,7 +328,7 @@ def test_reader_numbering_stays_the_default(client, monkeypatch, path, module, f
     sess = MagicMock()
     sess.get.side_effect = lambda model, pk: Document(id=5, text_md=TEXT_MD_WITH_HEADING)
     monkeypatch.setattr(crr, "get_scoped_session", lambda: sess)
-    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: "m")
     seen = {}
     monkeypatch.setattr(
         module, func,
@@ -355,7 +366,7 @@ def test_editor_chapter_zero_is_the_whole_text_when_only_text_md_has_headings(mo
 
 def test_detect_tone_without_a_model_uses_the_household_default(client, session, monkeypatch):
     seen = {}
-    monkeypatch.setattr(cam, "default_model", lambda s: "household")
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: "household")
     monkeypatch.setattr(
         tones, "refresh_document_tones",
         lambda sess, doc, model=None, **kw: seen.update(model=model) or {"model": model, "tones": [], "chapters": []},
@@ -402,7 +413,7 @@ def test_model_must_be_a_string(client, session, path):
     ("detect_time_period", time_periods, "refresh_document_periods"),
 ])
 def test_unknown_chapter_is_a_400_and_rolls_back(client, session, monkeypatch, path, module, func):
-    monkeypatch.setattr(cam, "default_model", lambda s: None)
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: None)
 
     def boom(*args, **kwargs):
         raise ValueError("chapter 9 not found")
@@ -443,7 +454,7 @@ def test_unreachable_llm_provider_answers_502_not_a_generic_500(client, session,
     import httpx
     from openai import APIConnectionError
 
-    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: "m")
 
     def boom(*a, **kw):
         raise APIConnectionError(request=httpx.Request("POST", "https://example.invalid/chat/completions"))
@@ -455,3 +466,12 @@ def test_unreachable_llm_provider_answers_502_not_a_generic_500(client, session,
     assert r.status_code == 502
     assert "unreachable" in r.get_json()["message"]
     session.rollback.assert_called()
+
+
+def test_the_tone_has_a_choice_of_its_own(monkeypatch):
+    stored = {cam.SETTING_KEY: "gemma"}
+    monkeypatch.setattr(app_settings, "get_setting", lambda session, key: stored.get(key))
+    monkeypatch.setattr(llm_model_registry, "is_selectable", lambda *_: True)
+
+    assert cam.default_model(MagicMock()) == "gemma"
+    assert cam.default_model(MagicMock(), "tone") == cam.DEFAULT_MODEL

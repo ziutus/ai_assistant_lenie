@@ -1,6 +1,7 @@
 """Run the four LLM analyses of a NER chapter with one request per text fragment."""
 
 import json
+import logging
 
 from library import geopolitics_detect as geo
 from library import chapter_analysis_model, llm_model_registry
@@ -10,6 +11,8 @@ from library.analysis_progress import record_combined_checks, record_offices_che
 from library.chapter_fragments import chapter_fragments
 from library.geopolitics_service import normalize_text
 from library.transcript_chapter_boundaries import resolve_chapter_types
+
+logger = logging.getLogger(__name__)
 
 _SHARED_TEXT = "(wspólny fragment zamieszczony na końcu)"
 _STAGES = {"tone": "tones", "periods": "time_periods", "events": "events", "geopolitics": "geopolitics"}
@@ -138,6 +141,7 @@ def analyse_chapter(session, doc, position: int, model: str, *, user_id: int | N
     reference = timeline_events.event_reference_date(doc)
     reference_source = timeline_events.event_reference_source(doc)
     template = prompt_templates.load_active_prompt(_TASK, _TASK)
+    tone_model = chapter_analysis_model.default_model(session, "tone") or model
     geo_template = (
         prompt_templates.load_active_prompt(prompt_templates.TASK_GEOPOLITICS, geo.VARIANT)
         if countries and fragments else None
@@ -232,7 +236,25 @@ def analyse_chapter(session, doc, position: int, model: str, *, user_id: int | N
         reason = f"pominięte fragmenty tekstu: {skipped}" if skipped else "rozdział bez tekstu do analizy"
         issues.extend(issue(section, reason, None, None) for section in _STAGES)
         incomplete.update(("tone", "periods", "events", "geopolitics"))
-    if "tone" not in incomplete:
+    tone_calls = 0
+    if tone_model != model:
+        # The tone has a model of its own: the answer of the common request is dropped and the tone asked again.
+        incomplete.discard("tone")
+        issues = [item for item in issues if item["section"] != "tone"]
+        try:
+            tone_result = tones.refresh_document_tones(
+                session, doc, tone_model, chapter_position=position, keep_previous_on_failure=True,
+                editor_numbering=True,
+            )
+            failed = bool(tone_result.get("kept_previous"))
+            tone_calls = len(fragments)
+        except Exception:
+            logger.exception("tone of document %s chapter %s failed with %s", doc.id, position, tone_model)
+            failed = True
+        if failed:
+            incomplete.add("tone")
+            issues.append(issue("tone", f"model tonu ({tone_model}) nie dał wyniku", None, None))
+    elif "tone" not in incomplete:
         tone = tones.merge_tones(weighted_tones)
         tones.store_document_tones(session, doc, {
             "tones": [{"chapter_position": position, **tone, "prompt_version": label}],
@@ -254,11 +276,16 @@ def analyse_chapter(session, doc, position: int, model: str, *, user_id: int | N
             reference=reference, user_id=user_id, allowed_countries=countries,
         )
     warnings = office_mentions_service.detect(session, doc, position, editor_period=True)
+    # A chapter that failed already lists its rejections in ``issues``; here the others must not disappear silently.
+    dropped = [entry for _, _, rejected in event_rejections for entry in rejected]
+    if dropped and "events" not in incomplete:
+        details = "; ".join(f"{entry['why']}: „{entry['date_text']}”" for entry in dropped[:_MAX_REJECTED_SAMPLES])
+        warnings = [*warnings, f"Rozdział {position}. Odrzucone wydarzenia: {len(dropped)} ({details})."]
     record_offices_check(doc, position)
     record_combined_checks(doc, position, {stage: key not in incomplete for key, stage in _STAGES.items()})
     return {
         "model": model,
-        "llm_calls": len(fragments),
+        "llm_calls": len(fragments) + tone_calls,
         "fragments_skipped": skipped,
         "incomplete": sorted(incomplete),
         "issues": [item for item in issues if item["section"] in incomplete],
