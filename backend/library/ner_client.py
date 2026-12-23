@@ -16,6 +16,7 @@ from collections import Counter
 import requests
 from unidecode import unidecode
 
+from library.country_gazetteer import detect_countries
 from library.city_gazetteer import canonical_city_name
 from library.country_gazetteer import strip_leading_oblique_country
 from library.ethnic_groups import ETHNIC_GROUP_TYPE, annotate_ethnic_groups, is_collective_subject
@@ -214,6 +215,24 @@ def _join_hyphenated_person_spans(
     return joined
 
 
+# spaCy glues the name of a parliament chamber to the person who follows it ("Izby Gmin Nusrat Ghani").
+# The list is closed, so the split needs no second mention of the surname.
+_PARLIAMENT_CHAMBER_RE = re.compile(r"Izb(?:a|y|ie|ę|ą|o) (?:Gmin|Lordów|Reprezentantów) ")
+
+
+def _followed_by_a_person(surface: str) -> bool:
+    """A parliament chamber followed by exactly a first name and a surname."""
+    chamber = _PARLIAMENT_CHAMBER_RE.match(surface)
+    if chamber is None:
+        return False
+    tail = surface[chamber.end():]
+    name = tail.split()
+    return (
+        len(name) == 2 and all(word[0].isupper() and not word.isupper() for word in name)
+        and not detect_countries(tail)  # "Izby Reprezentantów Stanów Zjednoczonych"
+    )
+
+
 def _split_org_person_tail(entities: list[dict], window: str, standalone: list[dict]) -> list[dict]:
     """Split an organization followed by a person whose surname occurs on its own."""
     surnames = {
@@ -223,8 +242,6 @@ def _split_org_person_tail(entities: list[dict], window: str, standalone: list[d
         if value
     }
     surnames.discard("")
-    if not surnames:
-        return entities
 
     def matches_surname(form: str, surname: str) -> bool:
         shorter, longer = sorted((form, surname), key=len)
@@ -255,7 +272,9 @@ def _split_org_person_tail(entities: list[dict], window: str, standalone: list[d
         last_forms = {unidecode(words[-1].group()).casefold()}
         if aligned_lemmas:
             last_forms.add(unidecode(lemmas[-1]).casefold())
-        if not any(matches_surname(form, surname) for form in last_forms for surname in surnames):
+        if not _followed_by_a_person(surface) and not any(
+            matches_surname(form, surname) for form in last_forms for surname in surnames
+        ):
             result.append(entity)
             continue
 
