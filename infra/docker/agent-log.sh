@@ -8,7 +8,8 @@
 #
 # Przyczyny (--reason): deploy_lock, overwrite_conflict, preflight, user_test
 # (te cztery zapisuje nas-deploy.sh), queue (celowo czekam na swoja kolej, zeby
-# nie mieszac pracy agentow), ci, user_approval, not_home, other.
+# nie mieszac pracy agentow), tests (lokalny przebieg testow), ci,
+# user_approval, not_home, other.
 # Opcje: --detail="..." --task=PLIK --branch=NAZWA --agent=claude|codex|user
 #
 # Zapis: <katalog agent-tasks>/logs/waits.jsonl - wspolny dla wszystkich worktree
