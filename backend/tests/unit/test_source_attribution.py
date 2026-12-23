@@ -127,7 +127,8 @@ def test_compute_uses_the_llm_only_when_a_model_is_given(monkeypatch):
     with_model = sa.compute_attribution(text, PENTAGON, "model")
 
     assert without == {"attribution": sa.UNSPECIFIED, "counts": {}, "method": "rule"}
-    assert with_model == {"attribution": sa.ANONYMOUS, "counts": {sa.ANONYMOUS: 1}, "method": "llm"}
+    assert with_model == {"attribution": sa.ANONYMOUS, "counts": {sa.ANONYMOUS: 1}, "method": "llm",
+                          "prompt_version": "source_attribution-builtin"}
 
 
 class _Session:
@@ -173,3 +174,19 @@ def test_a_reviewers_value_is_never_recomputed():
                              "Anonimowy urzędnik Pentagonu powiedział.")
 
     assert link.attribution == sa.OFFICIAL and link.attribution_method == "manual"
+
+
+def test_attribution_persists_its_producer_and_a_rule_replacement_clears_the_label(monkeypatch):
+    _fake_llm(monkeypatch, '[{"id": 0, "attribution": "anonymous", "confidence": 80}]')
+    link = _link()
+    link.prompt_version = "information_provenance-v2"
+    doc = SimpleNamespace(id=11326)
+    session = _Session([link])
+    text = "Pentagon twierdzi, że operacja jest finansowana."
+
+    apply_source_attribution(session, doc, text, "model")
+    assert link.attribution_prompt_version == "source_attribution-builtin"
+    assert link.prompt_version == "information_provenance-v2"
+    apply_source_attribution(session, doc, text)
+    assert link.attribution_prompt_version is None
+    assert link.prompt_version == "information_provenance-v2"

@@ -203,7 +203,7 @@ def replay_manual_added_entities(session, document_id: int, doc=None) -> dict:
     )).all())
     # An entity the reviewer added and later deleted stays deleted: the newest decision about a name wins.
     deleted_after: dict[tuple[str, str], int] = {}
-    descriptions: dict[str, str | None] = {}
+    descriptions: dict[str, dict] = {}
     for removal in session.scalars(select(EntityReviewDecision).where(
         EntityReviewDecision.document_id == document_id,
         EntityReviewDecision.decision.in_(
@@ -216,7 +216,7 @@ def replay_manual_added_entities(session, document_id: int, doc=None) -> dict:
                 renames[(removal.entity_type, removal.entity_text.casefold())] = new_name
             continue
         if removal.decision == "entity_described":
-            descriptions[removal.entity_text.casefold()] = (removal.details or {}).get("description")
+            descriptions[removal.entity_text.casefold()] = removal.details or {}
             continue
         kind = "placeName" if removal.entity_type in PLACE_TYPES else removal.entity_type
         deleted_after[(kind, removal.entity_text.casefold())] = removal.id or 0
@@ -254,8 +254,10 @@ def replay_manual_added_entities(session, document_id: int, doc=None) -> dict:
                     seen.add(value.casefold())
             row.variants = variants
         if row.entity_type in ("eventName", "productName") and row.description is None:
-            row.description = next((descriptions[value.casefold()] for value in reversed(old_names)
-                                    if value.casefold() in descriptions), None)
+            description = next((descriptions[value.casefold()] for value in reversed(old_names)
+                                if value.casefold() in descriptions), {})
+            row.description = description.get("description")
+            row.review_prompt_versions = description.get("prompt_versions")
     if doc is not None:
         from library.country_gazetteer import canonical_country_name
         from library.place_verification import geocode_single_place

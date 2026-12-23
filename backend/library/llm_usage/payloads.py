@@ -4,11 +4,11 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from library.config_loader import load_config
 from library.db.engine import get_session
-from library.db.models import LlmCallPayload
+from library.db.models import Document, LlmCallPayload
 
 logger = logging.getLogger(__name__)
 MAX_FIELD_CHARS = 200_000
@@ -54,6 +54,10 @@ def build_payload(*, system_prompt, request_text, response_text, error, request_
 def store_payload(session, *, usage_log_id, document_id, operation, provider, model, payload) -> int | None:
     try:
         with session.begin_nested():
+            # Content of a private document is never retained. A failed check stores nothing.
+            if document_id is not None and session.scalar(
+                    select(Document.is_private).where(Document.id == document_id)):
+                return None
             row = LlmCallPayload(usage_log_id=usage_log_id, document_id=document_id, operation=operation,
                                  provider=provider, model=model, **payload)
             session.add(row)

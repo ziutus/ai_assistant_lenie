@@ -168,6 +168,15 @@ def test_detection_closed_names_and_known_payload(session):
     assert result["unresolved"][0]["failed_ends"] == ["subject"]
     assert calls[0]["known_relations"][0]["status"] == "confirmed"
     assert result["usage"]["llm_calls"] == 2
+    row = session.get(EntityRelation, result["relation_ids"][0])
+    evidence = row.evidence[0]
+    assert evidence.prompt_version == "relation_extraction-builtin"
+    assert evidence.verification_prompt_version == "relation_verification-builtin"
+    assert evidence.verified is False
+    svc.decide_relation(session, row, "confirmed")
+    assert evidence.prompt_version == "relation_extraction-builtin"
+    svc.edit_relation(session, row, title="Reviewed title")
+    assert evidence.prompt_version is None and evidence.verification_prompt_version is None
 
 
 def claim(qid, **extra):
@@ -284,7 +293,7 @@ def test_failed_chunk_does_not_abort_and_chunks_are_capped(session):
 
 
 def test_pipeline_kinship_country_and_known_filter():
-    from library.relation_extraction import extract_relations, PROMPT_VERSION
+    from library.relation_extraction import extract_relations
     payloads = []
     fragment = "Iwo Dąb jest zięciem Ady Brzask. Ada Brzask jest obywatelką Polski."
 
@@ -300,7 +309,7 @@ def test_pipeline_kinship_country_and_known_filter():
         dict(subject="Ada Brzask", object="Polska", relation="obywatel", title=None, status="rejected"),
         dict(subject="Nieobecny", object="Polska", relation="obywatel", title=None, status="confirmed"),
     ])
-    assert len(result["relations"]) == 2 and PROMPT_VERSION == "relations-pl-v3"
+    assert len(result["relations"]) == 2 and result["prompt_version"] == "relation_extraction-builtin"
     assert payloads[0]["known_relations"] == [
         dict(subject="Ada Brzask", object="Polska", relation="obywatel", title=None, status="rejected")]
     assert result["relations"][0]["title"] == "zięć"

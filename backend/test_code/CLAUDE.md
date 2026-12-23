@@ -82,7 +82,6 @@ These scripts directly import and test production `library/` modules:
 - **`library.ai`** — LLM provider abstraction (used by `embeddings_search.py`, Bielik scripts)
 - **`library.embedding`** — Vector embedding generation
 - **`library.stalker_web_documents_db_postgresql`** — PostgreSQL + pgvector queries
-- **`library.stalker_cache`** — Query result caching
 - **`library.text_detect_language`** — Language detection
 
 Code proven here is progressively promoted into the main `server.py` endpoints or `backend/library/` modules.
@@ -94,6 +93,11 @@ Code proven here is progressively promoted into the main `server.py` endpoints o
 - **Dry run**: Several scripts support `--dry-run` or `dry_run=True` for safe preview
 - **CLI**: `argparse` used for configurable scripts (`embeddings_search.py`, `google_calendar_to_obsidian.py`)
 - **Error handling**: Retry logic with auto re-authentication on token expiry (`gcloud_firestore.py`)
+
+The Bedrock image demo, OpenRouter smoke probe, model identity benchmark and legacy RAG script resolve
+editable prompts through the backend template store. Direct SDK calls record prompt versions without
+payloads. Benchmark exports record the actual question and identify overrides. The RAG cache is disabled
+by default and uses the rendered request and prompt dependencies as its identity.
 
 ## Running Scripts
 

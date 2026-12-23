@@ -179,6 +179,8 @@ def add_candidate_to_radar(candidate_id):
             source_document_id=document.id,
             source_candidate_id=candidate.id,
             status="watchlist",
+            review_prompt_versions={"description": candidate.prompt_version}
+            if candidate.context_snippet and candidate.prompt_version else None,
         )
         session.add(recommendation)
         session.flush()
@@ -188,7 +190,7 @@ def add_candidate_to_radar(candidate_id):
         catalog_url=document.url,
         catalog_label=document.title,
         context=candidate.context_snippet,
-        recommender_document_id=document.id,
+        recommender_document_id=document.id, prompt_version=candidate.prompt_version,
     ))
     candidate.status = "accepted"
     candidate.reviewed_at = datetime.datetime.now(datetime.timezone.utc)

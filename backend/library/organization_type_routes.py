@@ -13,7 +13,8 @@ Standard application authentication applies (a ``read_only`` key cannot write). 
 import logging
 
 from flask import Blueprint, jsonify, request
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
+from sqlalchemy.orm import load_only
 
 from library.db.engine import get_scoped_session
 from library.db.models import Organization, OrganizationType
@@ -157,9 +158,15 @@ def organization_type_merge(code):
     if session.get(OrganizationType, target) is None:
         return _error("Nie znaleziono typu docelowego", 404)
     try:
-        moved = session.execute(
-            update(Organization).where(Organization.organization_type == code).values(organization_type=target)
-        ).rowcount
+        organizations = session.scalars(
+            select(Organization).where(Organization.organization_type == code)
+            .options(load_only(Organization.organization_type, Organization.review_prompt_versions))
+            .with_for_update()
+        ).all()
+        for organization in organizations:
+            organization.organization_type = target
+        moved = len(organizations)
+        session.flush()
         session.delete(session.get(OrganizationType, code))
         session.commit()
     except Exception:

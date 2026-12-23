@@ -21,29 +21,7 @@ PUBLIC_TYPES = {"webpage", "link", "youtube", "movie"}
 STATUSES = ("proposed", "confirmed", "rejected")
 KINDS = ("version_conflict", "technique", "absent_actor")
 MAX_TEXT_CHARS = 30_000
-TECHNIQUES = {
-    "no_denial": "odpowiedź nie zaprzecza zarzutowi, tylko dodaje inne okoliczności",
-    "reframing": "zmiana ramy: mowa o innej, szlachetniejszej sprawie niż ta, której dotyczy zarzut",
-    "refusal_to_answer": "odmowa odpowiedzi albo brak odpowiedzi na konkretne pytanie",
-    "memory_gap": "zasłanianie się niepamięcią",
-    "anonymous_attribution": "wersja oparta na niewymienionym z nazwiska źródle",
-    "agentless_wording": "sformułowanie bez sprawcy (np. 'podjęto decyzję', 'doszło do')",
-}
-
-_PROMPT_TAIL = '''
-
-Kody technik:
-{techniques}
-
-Zwróć wyłącznie JSON:
-{{"conflicts": [{{"act": "czyn, którego dotyczy spór",
-  "versions": [{{"actor": "kto według tej wersji", "actor_person": null, "told_by": "kto podaje tę wersję",
-                "speaker_interest": null, "response_to_other": "does_not_address", "quote": "..."}}]}}],
- "techniques": [{{"code": "no_denial", "who": "kto jej używa", "quote": "...", "explanation": "jedno zdanie"}}]}}
-
-Tytuł: {title}
-Tekst:
-{text}'''
+TECHNIQUES = prompt_templates.PR_TECHNIQUES
 
 
 def _object(properties: dict) -> dict:
@@ -69,8 +47,8 @@ RESPONSE_FORMAT = {
 
 def render_prompt(instructions: str, *, title: str, text: str) -> str:
     text = text[:MAX_TEXT_CHARS]
-    return prompt_templates.render(instructions, title=title, text=text) + _PROMPT_TAIL.format(
-        techniques="\n".join(f"- {code}: {label}" for code, label in TECHNIQUES.items()),
+    return prompt_templates.render(
+        prompt_templates.pr_full_template(instructions),
         title=title,
         text=text,
     )
@@ -214,6 +192,7 @@ def analyze(document: dict, model: str, ask, lookup=wikidata_lookup, *,
     result = parse_answer(ask(prompt, model), text)
     date, date_field = reference_date(document)
     result["absent_actor"] = absent_actor_signals(result["conflicts"], date, lookup)
+    result["prompt_version"] = template.label
     result["reference_date"] = date
     result["reference_date_field"] = date_field
     result["text_sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()

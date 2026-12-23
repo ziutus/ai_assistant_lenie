@@ -28,6 +28,9 @@ import boto3
 from dotenv import load_dotenv
 from openai import OpenAI
 
+from library import prompt_templates
+from library.ai import observe_direct_generation
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -101,9 +104,7 @@ def _load_config_with_vault_fallback(start_dir: Path) -> None:
         print(f"UWAGA: Vault niedostępny ({exc}) — używam .env jako fallback.")
 
 
-_load_config_with_vault_fallback(script_dir)
-
-QUESTION = "jak się nazywasz i kto Cię stworzył? Odpowiedz jednym zdaniem"
+OPERATION = "model_identity_comparison"
 DEFAULT_ITERATIONS = 100
 DELAY_BETWEEN_CALLS = 0.3  # sekundy między wywołaniami (ostrożność rate-limit)
 MAX_TOKENS = 400
@@ -317,6 +318,8 @@ def test_model(
     clients: dict,
     iterations: int,
     delay: float,
+    question: str,
+    prompt_version: str,
 ) -> dict:
     """Testuje jeden model iterations razy i zwraca zebrane odpowiedzi."""
     provider = model_config["provider"]
@@ -334,12 +337,14 @@ def test_model(
 
     for i in range(1, iterations + 1):
         try:
-            if provider in ("openrouter", "openai", "cloudferro"):
-                answer = ask_openai_compatible(clients[provider], model_id, QUESTION)
-            elif provider == "bedrock":
-                answer = ask_bedrock(clients["bedrock"], model_id, QUESTION)
-            else:
-                raise ValueError(f"Nieznany provider: {provider}")
+            usage_provider = "aws-bedrock" if provider == "bedrock" else provider
+            with observe_direct_generation(OPERATION, usage_provider, model_id, prompt_version):
+                if provider in ("openrouter", "openai", "cloudferro"):
+                    answer = ask_openai_compatible(clients[provider], model_id, question)
+                elif provider == "bedrock":
+                    answer = ask_bedrock(clients["bedrock"], model_id, question)
+                else:
+                    raise ValueError(f"Nieznany provider: {provider}")
 
             responses.append(answer)
 
@@ -375,11 +380,11 @@ def test_model(
 # Analiza wyników
 # ---------------------------------------------------------------------------
 
-def analyze_results(all_results: list[dict]) -> None:
+def analyze_results(all_results: list[dict], question: str) -> None:
     """Wyświetla podsumowanie wyników dla wszystkich modeli."""
     print(f"\n{'#'*65}")
     print("  PODSUMOWANIE PORÓWNANIA MODELI")
-    print(f"  Pytanie: \"{QUESTION}\"")
+    print(f"  Pytanie: \"{question}\"")
     print(f"{'#'*65}")
 
     for result in all_results:
@@ -419,7 +424,7 @@ def analyze_results(all_results: list[dict]) -> None:
 # Zapis wyników
 # ---------------------------------------------------------------------------
 
-def save_results(all_results: list[dict], output_dir: Path) -> None:
+def save_results(all_results: list[dict], output_dir: Path, question: str, prompt_version: str, override: bool) -> None:
     """Zapisuje wyniki do pliku JSON i CSV."""
     output_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -427,14 +432,18 @@ def save_results(all_results: list[dict], output_dir: Path) -> None:
     # --- JSON (pełne odpowiedzi) ---
     json_path = output_dir / f"model_comparison_{timestamp}.json"
     with open(json_path, "w", encoding="utf-8") as f:
-        json.dump(all_results, f, ensure_ascii=False, indent=2)
+        json.dump({"question": question, "prompt_version": prompt_version, "question_override": override,
+                   "results": all_results}, f, ensure_ascii=False, indent=2)
     print(f"\n  Pełne wyniki (JSON): {json_path}")
 
     # --- CSV (każda odpowiedź jako wiersz) ---
     csv_path = output_dir / f"model_comparison_{timestamp}.csv"
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["model_display", "provider", "model_id", "iteration", "response", "error"])
+        writer.writerow(["model_display", "provider", "model_id", "iteration", "response", "error",
+                         "prompt_version", "question_override", "question"])
+        if not any(result["responses"] or result["errors"] for result in all_results):
+            writer.writerow(["", "", "", "", "", "", prompt_version, override, question])
         for result in all_results:
             config = result["model_config"]
             for idx, response in enumerate(result["responses"], 1):
@@ -444,7 +453,7 @@ def save_results(all_results: list[dict], output_dir: Path) -> None:
                     config["model_id"],
                     idx,
                     response,
-                    "",
+                    "", prompt_version, override, question,
                 ])
             for err in result["errors"]:
                 writer.writerow([
@@ -453,7 +462,7 @@ def save_results(all_results: list[dict], output_dir: Path) -> None:
                     config["model_id"],
                     err["iteration"],
                     "",
-                    err["error"],
+                    err["error"], prompt_version, override, question,
                 ])
     print(f"  Wyniki wiersz-po-wierszu (CSV): {csv_path}")
 
@@ -461,7 +470,7 @@ def save_results(all_results: list[dict], output_dir: Path) -> None:
     summary_path = output_dir / f"model_comparison_{timestamp}_summary.txt"
     with open(summary_path, "w", encoding="utf-8") as f:
         f.write("Porównanie modeli AI — pytanie o tożsamość\n")
-        f.write(f"Pytanie: {QUESTION}\n")
+        f.write(f"Pytanie: {question}\nPrompt: {prompt_version} (własne pytanie: {override})\n")
         f.write(f"Data: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
         for result in all_results:
             config = result["model_config"]
@@ -518,8 +527,7 @@ def parse_args():
     parser.add_argument(
         "--question", "-q",
         type=str,
-        default=QUESTION,
-        help=f"Pytanie do zadania modelom (domyślnie: \"{QUESTION}\")",
+        help="Pytanie do zadania modelom (domyślnie z szablonu porównania modeli)",
     )
     return parser.parse_args()
 
@@ -530,8 +538,6 @@ def parse_args():
 
 def main():
     args = parse_args()
-
-    question = args.question
 
     # Wyświetl listę modeli i zakończ
     if args.list_models:
@@ -554,9 +560,19 @@ def main():
             print(f"Brak modeli pasujących do filtru: {args.only}")
             sys.exit(1)
 
+    _load_config_with_vault_fallback(script_dir)
+    override = args.question is not None
+    if override:
+        question = args.question
+        prompt_version = prompt_templates.override_label(OPERATION, question)
+    else:
+        prompt = prompt_templates.resolve_document_analysis_prompt(OPERATION)
+        question, prompt_version = prompt.user, prompt.label
+
     print(f"\n{'='*65}")
     print("  Model Identity Comparison")
     print(f"  Pytanie : \"{question}\"")
+    print(f"  Prompt  : {prompt_version}")
     print(f"  Iteracje: {args.iterations} per model")
     print(f"  Modeli  : {len(models)}")
     print(f"  Opóźnienie: {args.delay}s")
@@ -584,7 +600,7 @@ def main():
 
     for model_config in runnable:
         start = time.time()
-        result = test_model(model_config, clients, args.iterations, args.delay)
+        result = test_model(model_config, clients, args.iterations, args.delay, question, prompt_version)
         elapsed = time.time() - start
         print(f"  Czas: {elapsed:.1f}s")
         all_results.append(result)
@@ -593,11 +609,11 @@ def main():
     print(f"\n  Łączny czas wykonania: {total_elapsed:.1f}s")
 
     # Pokaż podsumowanie
-    analyze_results(all_results)
+    analyze_results(all_results, question)
 
     # Zapisz wyniki
     output_dir = script_dir / "tmp"
-    save_results(all_results, output_dir)
+    save_results(all_results, output_dir, question, prompt_version, override)
 
 
 if __name__ == "__main__":

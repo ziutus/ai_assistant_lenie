@@ -1,6 +1,11 @@
 # Tests — CLAUDE.md
 
+`test_prompt_batches_20_25.py` compares captured old request bytes and checks exact proposal attribution.
+
 Pytest test suite for the backend. Split into **unit tests** (41 files, ~690 tests — pure functions, ORM models with no DB connection, Flask endpoints with mocked sessions) and **integration tests** (6 files — REST API endpoints via Flask test client, require a running PostgreSQL database).
+
+\`test_prompt_batches_26_32.py\` checks captured legacy request bytes for private workflows, imports
+and provider probes, and verifies the migration head.
 
 ## Two Test Environments
 
@@ -71,6 +76,7 @@ Configuration in `backend/pyproject.toml` under `[tool.pytest.ini_options]`. The
 | `test_search_audit_models.py` | ORM metadata for `search_interpretation_logs`/`llm_pricing`/`llm_usage_logs` pinned to the stage-2 migrations |
 | Person and geographic prompt templates | `test_entity_prompt_versions.py` compares rendered system and user bytes against requests captured before migration, including all person QID selector context branches. |
 | Organization verification prompts | `test_organization_prompt_versions.py` compares the actual gateway messages against captured built-ins, including optional alias context, and checks retry and typed fallback provenance. |
+| Sense, entity relation and source prompts | `test_provenance_prompt_versions.py` compares legacy requests with the live builders, including typed decisions and the relation transport variants. It also checks decision byte limits and unchanged source proposal attribution. |
 | Search prompt templates | `test_search_query_parser.py` compares the built-in system message with a pre-migration byte fixture and checks template fallback and matching audit/usage labels across model outcomes. `test_search_answer.py` and `test_search_terms.py` check pre-migration message bytes, active templates and fallback. `test_prompt_templates.py` covers closed variables, message roles and synthetic previews. |
 | Transcript chunk prompt templates | `test_transcript_chunk_prompt_versions.py` verifies pre-migration message bytes for the four passes, usage labels on retry and fallback, and provenance after review and single-chunk reanalysis. `test_document_analysis_transcript_chapters.py` covers persistence for chunks, sections, synthesis and document fields. |
 | Chapter prompt templates | `test_chapter_prompt_versions.py` and `test_tone_prompt_versions.py` check request bytes against pre-migration goldens for timeline, subject periods, tone, highlighted passages and combined analysis. They also verify standalone template selection, fallback and provenance, the separate core tone label and the Alembic head. `test_chapter_analysis_routes.py` checks combined template selection, chapter-wide fallback and the labels on stored results. `test_prompt_templates.py` covers the synthetic preview. |
