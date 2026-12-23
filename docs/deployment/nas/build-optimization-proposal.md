@@ -82,5 +82,7 @@ bo nie wymaga usuwania Docker Desktop.
 
 ## Zalecana kolejność
 
-1 (mały koszt), potem próba z punktu 2. Jeśli lokalne budowanie ma zostać podstawowym
-sposobem: próba z punktu 4, a punkt 3 dopiero, gdy `wslc` nie wystarczy.
+1 (mały koszt), potem próba z punktu 2. Po próbie z punktu 4 zostajemy na razie przy Docker
+Desktop: `wslc` działa, ale w szczycie builda bierze około 3,7 GB. Warto do niego wrócić,
+jeśli lokalne budowanie zostanie podstawowym sposobem; punkt 3 dopiero, gdy `wslc` nie
+wystarczy.
