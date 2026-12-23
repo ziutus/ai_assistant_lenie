@@ -67,7 +67,8 @@ Gdy musisz na coś czekać, zapisz to, żeby dało się ocenić, co w procesie u
 `bash ./infra/docker/agent-log.sh blocked --reason=<przyczyna> --detail="..."`, a po
 odblokowaniu `... resumed --reason=<ta sama przyczyna>` (PowerShell: `agent-log.ps1`).
 
-- Ręcznie zapisuj: `ci` (sprawdzenia PR), `user_approval` (zgoda lub odpowiedź
+- Ręcznie zapisuj: `queue` (celowo czekasz na swoją kolej, bo na NAS jest cudza,
+  nieprzetestowana zmiana albo użytkownik każe nie mieszać prac agentów), `ci` (sprawdzenia PR), `user_approval` (zgoda lub odpowiedź
   użytkownika), `not_home` (wdrożenie czeka na powrót do domu), `other`.
 - `deploy_lock`, `overwrite_conflict`, `preflight` i `user_test` zapisuje `nas-deploy.sh`;
   nie dubluj ich.

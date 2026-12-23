@@ -7,7 +7,8 @@
 #   agent-log.sh --report [--days=7]                             # podsumowanie
 #
 # Przyczyny (--reason): deploy_lock, overwrite_conflict, preflight, user_test
-# (te cztery zapisuje nas-deploy.sh), ci, user_approval, not_home, other.
+# (te cztery zapisuje nas-deploy.sh), queue (celowo czekam na swoja kolej, zeby
+# nie mieszac pracy agentow), ci, user_approval, not_home, other.
 # Opcje: --detail="..." --task=PLIK --branch=NAZWA --agent=claude|codex|user
 #
 # Zapis: <katalog agent-tasks>/logs/waits.jsonl - wspolny dla wszystkich worktree
@@ -51,7 +52,7 @@ report() {
     echo "Dziennik: $file$([ "$days" -gt 0 ] && echo " (ostatnie ${days} dni)")"
     # Czekanie trwa od pierwszego `blocked` (branch + przyczyna) do zamkniecia:
     # `resumed` z ta przyczyna, `acquired` (deploy_lock, preflight) albo
-    # `deploy_start` (overwrite_conflict). Kolejne `blocked` to nieudane proby.
+    # `deploy_start` (overwrite_conflict, queue). Kolejne `blocked` to nieudane proby.
     awk -v since="$since" -v now="$(date +%s)" '
     function field(name,   re) {
         re = "\"" name "\":\"[^\"]*\""
@@ -84,7 +85,7 @@ report() {
         }
         else if (e == "resumed") finish(b, r)
         else if (e == "acquired") { finish(b, "deploy_lock"); finish(b, "preflight") }
-        else if (e == "deploy_start") { finish(b, "overwrite_conflict"); dstart[b] = t }
+        else if (e == "deploy_start") { finish(b, "overwrite_conflict"); finish(b, "queue"); dstart[b] = t }
         else if (e == "deploy_end" && (b in dstart)) {
             if (dstart[b] >= since) add("(wdrozenie " r ")", t - dstart[b], b)
             delete dstart[b]
