@@ -7,6 +7,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from library import organization_registry
+from library.city_gazetteer import canonical_city_name
+from library.country_gazetteer import canonical_country_name, count_country_mentions
 from library.country_institutions import detect_institutions, extract_institutions
 from library.entity_service import filter_entities_to_text
 from library.media_heads import add_media_head_variants
@@ -221,3 +223,46 @@ def test_generic_word_not_referring_to_the_name_is_left_out(sentence):
     groups = {("orgName", "CNN"): {"count": 1, "variants": []}}
     add_media_head_variants(groups, sentence)
     assert groups["orgName", "CNN"]["variants"] == []
+
+
+@pytest.mark.parametrize("surface,city", [("Londynie", "Londyn"), ("Londynem", "Londyn"), ("Belgradzie", "Belgrad")])
+def test_inflected_capitals_resolve_from_the_gazetteer(surface, city):
+    assert canonical_city_name(surface) == city
+
+
+@pytest.mark.parametrize("surface", ["Londyńska", "Londyńczyk", "Belgradzki", "London"])
+def test_words_derived_from_capitals_are_not_the_city(surface):
+    assert canonical_city_name(surface) is None
+
+
+@pytest.mark.parametrize("name", [
+    "Chińskiej Republiki Ludowej", "Chińska Republika Ludowa", "Chińskiej Republice Ludowej",
+    "Republiki Ludowej Chin", "ChRL",
+])
+def test_full_name_of_china(name):
+    assert canonical_country_name(name) == "Chiny"
+
+
+def test_republic_of_china_is_not_the_full_name_and_mentions_count_once():
+    assert canonical_country_name("Republika Chińska") is None
+    assert [(entry.name_pl, count) for entry, count in count_country_mentions("Chińskiej Republiki Ludowej")] \
+        == [("Chiny", 1)]
+
+
+def _place(surface, lemma, morph):
+    return {"text": surface, "lemma": lemma, "label": "placeName", "morph": morph, "pos": "PROPN"}
+
+
+def test_masculine_locative_keeps_the_whole_lemma():
+    groups = aggregate_entities_detailed([_place("Durhamie", "Durham", "Case=Loc|Gender=Masc")])
+    assert list(groups) == [("placeName", "Durham")]
+
+
+@pytest.mark.parametrize("surface,lemma,morph", [
+    ("Wilnie", "Wiln", "Case=Loc|Gender=Masc"),
+    ("Gnieźnie", "Gnieźn", "Case=Loc|Gender=Masc"),
+    ("Brnem", "Brn", "Case=Ins|Gender=Neut"),
+    ("Durhamie", "Durham", "Case=Loc|Gender=Neut"),
+])
+def test_cut_lemmas_are_still_replaced_by_the_surface(surface, lemma, morph):
+    assert list(aggregate_entities_detailed([_place(surface, lemma, morph)])) == [("placeName", surface)]

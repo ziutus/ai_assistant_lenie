@@ -762,6 +762,17 @@ def _deduplicated_spellings(spellings: Counter[str], order: list[str]) -> list[s
     return [_preferred_spelling(buckets[key], spelling_order[key]) for key in bucket_order]
 
 
+def _is_masculine_locative(surface: str, lemma: str, morph: str) -> bool:
+    """"Londynie" -> "Londyn" is a whole lemma, not a cut one (doc #11365).
+
+    A vowel before the final consonant keeps the neuter cuts out ("Wilnie" -> "Wiln", "Brnie" -> "Brn").
+    """
+    return (
+        "Case=Loc" in morph and "Gender=Masc" in morph and len(lemma) >= 5
+        and surface.casefold() == lemma.casefold() + "ie" and lemma[-2].casefold() in "aeiouyóąę"
+    )
+
+
 def _is_truncated_lemma(base: str, variants: list[str]) -> bool:
     """Detect spaCy lemmas such as Brn/Wiln/Wegr cut from every full surface."""
     base_key = base.casefold()
@@ -1010,6 +1021,8 @@ def aggregate_entities_detailed(
             },
         )
         group["count"] += 1
+        if label in PLACE_TYPES and _is_masculine_locative(surface, lemma, ent.get("morph") or ""):
+            group.setdefault("whole_lemma_surfaces", set()).add(surface.casefold())
         if label == "persName" and "Gender=Fem" in (ent.get("morph") or ""):
             group["has_feminine_mention"] = True
         is_demonym = False
@@ -1110,7 +1123,8 @@ def aggregate_entities_detailed(
             # 3. Legacy path: lemma-derived base, with the truncated-lemma
             #    fallback (single-word cut-off lemmas like "Brn" -> "Brnem").
             base = _preferred_spelling(group["base_spellings"], group["base_order"])
-            if _is_truncated_lemma(base, variants):
+            whole = group.get("whole_lemma_surfaces", set())
+            if _is_truncated_lemma(base, variants) and not all(value.casefold() in whole for value in variants):
                 base = _preferred_spelling(group["surface_spellings"], group["surface_order"])
         normalized_groups.append({
             "label": label, "base": base, "identity_key": _base_key, "variants": variants, **group,
