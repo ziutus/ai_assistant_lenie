@@ -50,6 +50,16 @@ export function sentenceIndexesForQuote(sentences: string[], quote: string): num
   return found;
 }
 
+/**
+ * "Belgrad - Serbia": a verified place with the country it lies in, the last part of the geocoder's display name.
+ * A country, or a place without such a name (a sea, an unverified one), stays as it is.
+ */
+export function placeWithCountry(name: string, item: { is_country?: boolean; display_name?: string }): string {
+  const parts = item.is_country ? [] : (item.display_name ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+  const country = parts.length > 1 ? parts[parts.length - 1] : "";
+  return country && country.toLowerCase() !== name.toLowerCase() ? `${name} - ${country}` : name;
+}
+
 // The stored description of an entity, whichever registry it comes from (used by mention tooltips).
 export function entityDescription(item: {
   description?: string | null; person_description?: string | null;
@@ -65,6 +75,8 @@ export interface HighlightEntry {
   variants: string[];
   kind: HighlightKind;
   label: string;
+  // Name shown in the tooltip when it differs from the label that identifies the entity ("Belgrad - Serbia").
+  shownLabel?: string;
   // Extra tooltip line, e.g. the member countries of a group of states.
   hint?: string;
   // Text shown instead of the matched wording (channel glossary: "Rzymianie" is displayed as "Żydzi").
@@ -75,6 +87,7 @@ export interface HighlightSegment {
   text: string;
   kind?: HighlightKind;
   label?: string;
+  shownLabel?: string;
   hint?: string;
   substitute?: string;
 }
@@ -124,7 +137,7 @@ export function splitByEntities(text: string, entries: HighlightEntry[]): Highli
     if (needleIsCapitalised && !mentionIsCapitalised) continue;
     const start = match.index ?? 0;
     if (start > last) segments.push({ text: text.slice(last, start) });
-    segments.push({ text: match[0], kind: found.entry.kind, label: found.entry.label, hint: found.entry.hint, substitute: found.entry.substitute });
+    segments.push({ text: match[0], kind: found.entry.kind, label: found.entry.label, shownLabel: found.entry.shownLabel, hint: found.entry.hint, substitute: found.entry.substitute });
     last = start + match[0].length;
   }
   if (last < text.length) segments.push({ text: text.slice(last) });

@@ -777,6 +777,35 @@ def _drop_persons_named_like_places(groups: dict, session=None) -> list[str]:
     return dropped
 
 
+def _fold_registry_places_into_orgs(session, groups: dict) -> None:
+    """A multi-word "place" that the registry knows as an organization of this text belongs to that group."""
+    from library.organization_registry import resolve_alias
+
+    if not any(key[0] == "orgName" for key in groups):
+        return
+    known = []
+    for key in [key for key in groups if key[0] in ("geogName", "placeName") and len(key[1].split()) > 1]:
+        forms = identity_variants(groups[key]) or [key[1]]
+        matches = [resolve_alias(session, form) for form in dict.fromkeys([key[1], *forms])]
+        ids = {match.id for match in matches if match is not None}
+        if ids:
+            known.append((key, forms, ids))
+    if not known:
+        return
+    organizations: dict[int, tuple] = {}
+    for key in [key for key in groups if key[0] == "orgName"]:
+        organization = resolve_alias(session, key[1])
+        if organization is not None:
+            organizations.setdefault(organization.id, key)
+    for key, forms, ids in known:
+        target_key = next((organizations[i] for i in ids if i in organizations), None)
+        if target_key is None:
+            continue
+        place, target = groups.pop(key), groups[target_key]
+        target["count"] += place["count"]
+        target["variants"] = list(dict.fromkeys([*target.get("variants", []), *forms]))
+
+
 def _institution_rows(
     session, document_id: int, institutions: dict, rows: list, manual_names: set[str], exclusions: list,
     author: str | None, organization_confidence: dict,
@@ -945,6 +974,8 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         merged_orgs = merge_compound_org_names(
             strip_content_markers(strip_markdown_emphasis(text)), groups,
         )
+        # "Azjatyckiego Forum Współpracy Gospodarczej (APEC)": the model reads the full name as a place.
+        _fold_registry_places_into_orgs(session, groups)
         _apply_org_short_names(groups, text, getattr(doc, "title", None) or "", document_id)
         _apply_org_descriptors(groups, text, getattr(doc, "title", None) or "", document_id)
         _apply_common_word_media(groups, text, getattr(doc, "title", None) or "", document_id)

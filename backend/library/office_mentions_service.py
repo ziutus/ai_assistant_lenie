@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 from library.country_gazetteer import slug_to_name
 from library.db.models import DocumentOfficeMention, DocumentTimePeriod, Person, PersonAlias
 from library.office_holders import OfficeLookupError, holders
-from library.office_vocabulary import VOCABULARY, detect_mentions, sentence_at
+from library.office_vocabulary import OPTIONAL_COUNTRY, VOCABULARY, detect_mentions, sentence_at
 from library.relation_extraction import normalized
 from library.text_functions import detect_chapters
 from library.timeline_events import _editor_chapter
@@ -108,7 +108,7 @@ def resolve(session, doc, row, *, editor_period=False):
     row.reference_date = start if basis == "publication_date" else None
     row.person_id = row.person_name = row.wikidata_qid = None
     row.candidates = []
-    if start is None:
+    if start is None or row.office_code in OPTIONAL_COUNTRY:  # functions have no holder lookup
         return None
     try:
         candidates = holders(row.office_code, slug_to_name(row.country_slug) if row.country_slug else None,
@@ -142,7 +142,10 @@ def create(session, doc, data, *, editor_period=False):
         raise OfficeInputError("country")
     if code == "kanclerz" and country not in ("niemcy", "austria"):
         raise OfficeInputError("chancellor")
-    if not VOCABULARY[code][1]:
+    if code in OPTIONAL_COUNTRY:
+        if country is not None and (not isinstance(country, str) or not slug_to_name(country)):
+            raise OfficeInputError("country")
+    elif not VOCABULARY[code][1]:
         country = None
     quote = data.get("anchor_quote")
     if quote is None or quote == phrase:

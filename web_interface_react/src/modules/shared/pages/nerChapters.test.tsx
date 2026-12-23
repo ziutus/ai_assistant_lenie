@@ -462,6 +462,23 @@ it("opens the chip's action menu when a highlighted mention in the text is click
   expect(screen.getByTestId("mention-menu").textContent).toBe("place:Kijów:2");
 });
 
+it("names the country of a verified place in its tooltip, also when the place is highlighted", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  const [first, ...rest] = entities.sections;
+  mockApi({ "/website_get": { title: "Film testowy", document_type: "youtube" } });
+  const located = { ...first, entities: { ...first.entities, geogName: [
+    { ...first.entities.geogName[0], display_name: "Kijów, Ukraina" },
+  ] } };
+  const base = vi.mocked(axios.get).getMockImplementation()!;
+  vi.mocked(axios.get).mockImplementation(async (url, config) => url.endsWith("/chapter_entities")
+    ? { data: { ...entities, sections: [located, ...rest] } } : base(url, config));
+  await open();
+  const title = () => [...document.querySelectorAll("mark")].find((mark) => mark.textContent === "Kijowie")?.getAttribute("title");
+  expect(title()).toBe("Kijów - Ukraina (Miejsca)");
+  fireEvent.click(screen.getByRole("button", { name: "pokaż Kijów" }));
+  expect(title()).toBe("Kijów - Ukraina (Miejsca)");
+});
+
 it("marks one entity's mentions strongly after \"Podświetl w tekście\", even when its kind is filtered out", async () => {
   Element.prototype.scrollIntoView = vi.fn();
   await open();
