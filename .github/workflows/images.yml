@@ -1,0 +1,61 @@
+name: "Images (GHCR trial)"
+
+# Trial: publish backend and frontend images to GHCR to measure build times.
+# Deployments do not use these images yet (docs/deployment/nas/build-optimization-proposal.md).
+
+on:
+  push:
+    branches: [main]
+    paths: ['backend/**', 'web_interface_react/**', '.github/workflows/images.yml']
+  pull_request:
+    branches: [main]
+    paths: ['backend/**', 'web_interface_react/**', '.github/workflows/images.yml']
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Image (${{ matrix.name }})
+    # A pull request from a fork gets a read-only token and cannot push
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: backend
+            image: lenie-ai-server
+            dockerfile: backend/Dockerfile
+          - name: frontend
+            image: lenie-ai-frontend
+            dockerfile: web_interface_react/Dockerfile
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          # "latest" only from main, so a pull request never replaces it
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ github.event.pull_request.head.sha || github.sha }}
+            ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'latest' }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
