@@ -1153,6 +1153,24 @@ class TestGetDocumentEntities:
         assert events[0]["related_organizations"] == [expected]
         assert "related_organizations" not in events[1]
 
+    def test_organization_carries_its_type_and_headquarters_country(self):
+        org = self._event_row("MI5")
+        org.entity_type, org.id = "orgName", 78
+        session = self._event_session([org], [])
+        link = MagicMock(document_entity_id=78, organization_id=1100)
+        link.organization.links = []
+        link.organization.organization_type = "intelligence_service"
+        seat = MagicMock(organization_id=1100, country_slug="wielka-brytania")
+        session.scalars.side_effect = lambda statement: MagicMock(**{
+            "all.return_value": [link] if "document_organizations" in str(statement)
+            else [seat] if "organization_countries" in str(statement) else [],
+        })
+
+        item = get_document_entities(session, 42)["orgName"][0]
+
+        assert item["organization_type"] == "intelligence_service"
+        assert item["organization_countries"] == [{"slug": "wielka-brytania", "name_pl": "Wielka Brytania"}]
+
     def test_needs_review_exposes_proposal_without_accepted_coordinates(self):
         from library.db.models import DocumentEntity, GeocodeCache
         row = DocumentEntity(id=7, entity_type="placeName", entity_text="Huty", mention_count=4,

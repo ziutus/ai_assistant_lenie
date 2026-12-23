@@ -20,6 +20,9 @@ import EntityResearchDialog from "./entityResearchDialog";
 import { emptySearchCriteria, explicitSearchParams } from "../../utils/searchCriteria";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import OrganizationMergePreview, { type MergePreviewData } from "./organizationMergePreview";
+import OrganizationCountryForm from "./organizationCountryForm";
+import OrganizationGroups from "./organizationGroups";
+import type { OrganizationSeat } from "../../utils/organizationCountry";
 import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
 
 type CountryMode = "none" | "local" | "remote";
@@ -167,6 +170,9 @@ export interface EntityItem {
   // Short explanation shown as a tooltip (e.g. "EDF — francuski operator
   // energetyczny") — Organization.description, edited via PATCH /organizations/<id>.
   organization_description?: string | null;
+  // Registry type and "based_in" countries of the organization — drive the grouping by country.
+  organization_type?: string | null;
+  organization_countries?: OrganizationSeat[];
   // External pages of the registry organization ({url, label}); the first *.wikipedia.org one is also
   // exposed as wikipedia_url so the chip shows the same 📖 link a place has.
   organization_links?: { url: string; label: string }[];
@@ -313,9 +319,14 @@ export const EntityChips = ({
   highlightMode,
   onHighlight,
   menuActions,
+  nameOf,
+  noteOf,
 }: {
   label?: string;
   items: EntityItem[];
+  // Display-only overrides: the name shown on the chip and a short muted note after it.
+  nameOf?: (item: EntityItem, name: string) => string;
+  noteOf?: (item: EntityItem) => string;
   // Resolved persons (person_id) become links to /persons/:id — used by the reader view.
   linkPersons?: boolean;
   linkInformationSources?: boolean;
@@ -384,12 +395,14 @@ export const EntityChips = ({
   if (!items.length) {
     return null;
   }
-  const alphabeticalItems = [...items].sort((a, b) => entityLabel(a).localeCompare(entityLabel(b), "pl"));
+  const labelOf = (item: EntityItem) => nameOf ? nameOf(item, entityLabel(item)) : entityLabel(item);
+  const alphabeticalItems = [...items].sort((a, b) => labelOf(a).localeCompare(labelOf(b), "pl"));
   return (
     <div style={{ marginTop: "6px" }}>
       {label && <><strong>{label}:</strong>{" "}</>}
       {alphabeticalItems.map((item) => {
-        const displayLabel = entityLabel(item);
+        const displayLabel = labelOf(item);
+        const note = noteOf?.(item);
         const key = `${item.entity_type ?? ""}:${item.id ?? item.text}`;
         const entries = menuActions
           ? [...baseMenuEntries(displayLabel), ...menuActions(item)]
@@ -419,6 +432,7 @@ export const EntityChips = ({
                 {displayLabel}
               </button>
             ) : displayLabel}
+            {note && <span style={{ color: "#667" }}> · {note}</span>}
             {item.wikipedia_url && (
               <a href={item.wikipedia_url} target="_blank" rel="noopener noreferrer" title="Artykuł w Wikipedii"
                 aria-label={`Wikipedia: ${displayLabel}`} style={{ textDecoration: "none" }}> 📖</a>
@@ -765,6 +779,8 @@ const EntitiesPanel = ({
   // "Dodaj alias" flow
   const [aliasFor, setAliasFor] = React.useState<EntityItem | null>(null);
   const [aliasText, setAliasText] = React.useState("");
+  // "Kraj siedziby…" flow (orgName)
+  const [countryFor, setCountryFor] = React.useState<EntityItem | null>(null);
   // "Opis" flow (orgName): chip whose Organization.description is being edited
   const [orgDescriptionFor, setOrgDescriptionFor] = React.useState<EntityItem | null>(null);
   const [orgProposalTokens, setOrgProposalTokens] = React.useState<Record<string, string>>();
@@ -933,6 +949,7 @@ const EntitiesPanel = ({
     setPlaceMergeFor(null);
     setAliasFor(null);
     setOrgDescriptionFor(null);
+    setCountryFor(null);
     setExcludeFor(null);
     setDeleteFor(null);
     setRenameFor(null);
@@ -1866,6 +1883,7 @@ const EntitiesPanel = ({
     setPlaceMergeFor(null);
     setAliasFor(null);
     setOrgDescriptionFor(null);
+    setCountryFor(null);
     setSourceDetailsFor(null);
     setSplitFor(null);
     setMergePreview(null);
@@ -1919,6 +1937,9 @@ const EntitiesPanel = ({
       } });
     }
     if (item.organization_id != null) {
+      if (item.information_source_id == null) {
+        entries.push({ label: "Kraj siedziby…", action: () => { resetFlows(); setCountryFor(item); } });
+      }
       entries.push({ label: "Połącz z inną organizacją", action: () => {
         resetFlows();
         setOrgMergeFor(item);
@@ -2283,9 +2304,10 @@ const EntitiesPanel = ({
         ) : <EntityChips label={"Źródła cytowane"} items={citedOrganizations}
           linkInformationSources menuActions={withDebugData((item) => organizationMenuActions(item, storedText), "Źródła cytowane", "orgName", storedText)}
           actions={editMode ? editActions("orgName") : undefined} />}
-        <EntityChips label={"Organizacje"} items={scopedOrganizations.filter((item) => item.information_source_id == null)}
-          linkOrganizations menuActions={withDebugData((item) => organizationMenuActions(item, storedText), "Organizacje", "orgName", storedText)}
-          actions={editMode ? editActions("orgName") : undefined} />
+        <OrganizationGroups items={scopedOrganizations.filter((item) => item.information_source_id == null)}
+          renderChips={(variant) => <EntityChips {...variant} linkOrganizations
+            menuActions={withDebugData((item) => organizationMenuActions(item, storedText), "Organizacje", "orgName", storedText)}
+            actions={editMode ? editActions("orgName") : undefined} />} />
         <EntityChips label={"Miejsca"} items={scopedPlaces} menuActions={withDebugData(placeMenuActions, "Miejsca", undefined, storedText)}
           actions={(item) => <>
             {item.place_verification_status === "needs_review" && item.proposed_geocode_id != null
@@ -2490,13 +2512,10 @@ const EntitiesPanel = ({
         menuActions={withDebugData(organizationMenuActions, "Źródła cytowane", "orgName")}
         actions={editMode ? editActions("orgName") : undefined}
       />
-      <EntityChips
-        label={"Organizacje"}
-        items={otherOrganizations}
-        linkOrganizations
-        menuActions={withDebugData(organizationMenuActions, "Organizacje", "orgName")}
-        actions={editMode ? editActions("orgName") : undefined}
-      />
+      <OrganizationGroups items={otherOrganizations}
+        renderChips={(variant) => <EntityChips {...variant} linkOrganizations
+          menuActions={withDebugData(organizationMenuActions, "Organizacje", "orgName")}
+          actions={editMode ? editActions("orgName") : undefined} />} />
       <EntityChips label={"Miejsca"} items={places} menuActions={withDebugData(placeMenuActions, "Miejsca")}
         actions={(item) => <>
           {item.place_verification_status === "needs_review" && item.proposed_geocode_id != null
@@ -2963,6 +2982,12 @@ const EntitiesPanel = ({
           <button className={"button"} type="button" style={{ marginTop: 6 }} disabled={isSavingSource}
             onClick={() => void handleSourceDetailsSubmit()}>Zapisz</button>
         </div>
+      )}
+
+      {countryFor?.organization_id != null && (
+        <OrganizationCountryForm key={countryFor.organization_id} apiUrl={apiUrl} apiKey={apiKey ?? ""}
+          organizationId={countryFor.organization_id} name={countryFor.text}
+          onClose={() => setCountryFor(null)} onSaved={() => { setCountryFor(null); fetchEntities(); }} />
       )}
 
       {orgDescriptionFor && (
