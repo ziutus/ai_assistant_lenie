@@ -305,7 +305,8 @@ def get_or_create(session, canonical_name: str, variants: list[str] | None = Non
     return organization
 
 
-def resolve_or_create(session, canonical_name: str, variants: list[str] | None = None) -> tuple[Organization, str]:
+def resolve_or_create(session, canonical_name: str, variants: list[str] | None = None, *,
+                      nominative=None) -> tuple[Organization, str]:
     """Like get_or_create(), but also reports how the match was made.
 
     Returns (organization, confidence) where confidence is
@@ -316,6 +317,10 @@ def resolve_or_create(session, canonical_name: str, variants: list[str] | None =
     ner_observed aliases (audit/removable); a genuinely new name creates a
     fresh Organization with no aliases beyond what's passed in — canonical_name
     itself needs no alias row (resolve_alias() checks canonical_name directly).
+
+    ``nominative(name)`` is asked only when nothing matched: it may return the
+    nominative of an inflected multiword name (library/org_nominative.py), which
+    is then looked up again or becomes the new row's name, the surface its alias.
     """
     variants = [value for value in (variants or []) if not _is_document_only_variant(value)]
     names_to_try = [canonical_name, *variants]
@@ -350,12 +355,16 @@ def resolve_or_create(session, canonical_name: str, variants: list[str] | None =
             confidence = CONFIDENCE_ALIAS_MATCHED
 
     if organization is None:
-        organization = Organization(canonical_name=canonical_name)
-        session.add(organization)
-        session.flush()
-        for variant in variants:
-            _observe_variant(session, organization, variant)
-        return organization, CONFIDENCE_CANONICAL_MATCHED
+        proposed = nominative(canonical_name) if nominative is not None else None
+        if proposed:
+            organization = resolve_alias(session, proposed)
+        if organization is None:
+            organization = Organization(canonical_name=proposed or canonical_name)
+            session.add(organization)
+            session.flush()
+            for variant in names_to_try:
+                _observe_variant(session, organization, variant)
+            return organization, CONFIDENCE_CANONICAL_MATCHED
 
     for name in names_to_try:
         _observe_variant(session, organization, name)
@@ -633,6 +642,8 @@ def merge_ner_groups(org_groups: dict[str, dict]) -> dict[str, dict]:
         canonical_key = canonical_member.casefold()
         variant_set.pop(canonical_key, None)
         merged[canonical_member] = {"count": total_count, "variants": list(variant_set.values())}
+        if all(org_groups[m].get("inflected_only") for m in members):
+            merged[canonical_member]["inflected_only"] = True
         descriptors = list(dict.fromkeys(
             value for member in members for value in org_groups[member].get("descriptor_variants", [])
         ))

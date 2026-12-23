@@ -308,15 +308,34 @@ def country_slug(country):
     return next((entry.slug for entry in detect_countries(country) if entry.name_pl == country), None)
 
 
-def detect_institutions(text, *, resolve_unknown=None):
+def _inside_longer_name(body, mention, longer_names):
+    """A mention lying inside a longer organization name ("MBP w Pekinie") belongs to that name."""
+    start, end = mention["start"], mention["end"]
+    for name in longer_names:
+        if len(name) <= end - start:
+            continue
+        index = body.find(name, max(0, end - len(name)))
+        if 0 <= index <= start:
+            return True
+    return False
+
+
+def detect_institutions(text, *, resolve_unknown=None, organization_names=()):
     """{entity name: {institution, country, mentions: [{form, quote}], explicit_forms}} for the whole text."""
     entities = {}
+    # Only names that are not an institution mention themselves and hold a single one ("MSZ i MON" holds two).
+    longer_names = [
+        name for name in dict.fromkeys(organization_names)
+        if parse_name(name) is None and len(find_mentions(name)) == 1
+    ]
     for section in parse_sections(text):
         body = section.body
         latest = {}
         resolved = []
         common_noun_candidates = 0
         for mention in find_mentions(body):
+            if _inside_longer_name(body, mention, longer_names):
+                continue
             institution, country = mention["institution"], mention["country"]
             position = mention["head"][0]
             if mention["blocked"]:
@@ -376,7 +395,11 @@ def extract_institutions(groups, text, *, document_id=None, document_type=None, 
         resolve_unknown = partial(
             classify_institution_countries, document_id=document_id, get_template=cache(partial(load_active_prompt, TASK, TASK)),
         )
-    entities = detect_institutions(text, resolve_unknown=resolve_unknown)
+    organization_names = [
+        form for key, group in groups.items() if key[0] == "orgName"
+        for form in (identity_variants(group) or [key[1]])
+    ]
+    entities = detect_institutions(text, resolve_unknown=resolve_unknown, organization_names=organization_names)
     detected = {entry["institution"].key for entry in entities.values()}
     for key, group in list(groups.items()):
         if key[0] != "orgName" or group.get("manual"):

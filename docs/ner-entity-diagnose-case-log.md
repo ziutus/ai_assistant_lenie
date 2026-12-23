@@ -1693,3 +1693,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_country_state_mentions.py::test_document_11365` oraz `backend/tests/unit/test_entity_service.py::test_refresh_includes_country_state_mentions`.
 - **Status:** deployed and verified
 
+### E132 — nazwy organizacji w przypadkach zależnych i pominięte wzmianki (dok. #11365, 2026-12-23)
+
+- **Typ encji:** `orgName`, `placeName`, `eventName`.
+- **Kategoria:** nazwa bez mianownika w tekście; wzmianka niezgłaszana przez spaCy; błędna klasyfikacja miejsce/organizacja.
+- **Zdania źródłowe:** „zwrócono się do Koronnej Służby Prokuratorskiej”, „w sprawy krajów zachodnich”, „przed Biblioteką Ronalda Reagana”, „DBAJCIE NAJPIERW O AMERYKĘ”, „Londyńska policja antyterrorystyczna”, „ds. regionu Indo-Pacyfiku”, „z Ministerstwem Bezpieczeństwa Państwowego w Pekinie”, „na szczycie … (APEC)”, „Gazecie "The Telegraph"”.
+- **Objaw:** organizacje nazwane formą odmienioną, brak wzmianek o Państwach Zachodu, Ukrainie, USA i szczycie, „Biblioteką” i osoba osobno, przymiotnik i region jako organizacje, instytucja liczona podwójnie, słowo „gazeta” poza podświetleniem.
+- **Przyczyna źródłowa:** rejestr nazywał nową organizację powierzchnią z tekstu; spaCy pomija frazy małą literą i hasła wersalikami oraz dzieli nazwę z patronem; prompt klasyfikatora miejsc nie obejmował przymiotnika od miejsca i regionu w nazwie stanowiska.
+- **Poprawka:** kod (mechanizmy opisane w `backend/library/CLAUDE.md`: `org_nominative.py`, dodatki po dok. #11365, `named_event_detector.py`); istniejące wiersze wymagają naprawy danych i odświeżenia NER.
+- **Test regresyjny:** `backend/tests/unit/test_ner_doc11365.py`; ewaluacja miejsc w `tests/fixtures/place_context_cases.json`.
+- **Status:** implemented

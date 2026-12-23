@@ -433,7 +433,7 @@ def _set_place_context_evidence(entity: DocumentEntity, result: dict) -> None:
     entity.prompt_evidence = evidence or None
 
 
-def _reclassify_as_organization(session, doc, ent: DocumentEntity) -> None:
+def _reclassify_as_organization(session, doc, ent: DocumentEntity, text: str = "") -> None:
     """Retype a place entity used metonymically for the institution housed
     there (doc #9345's "Na Kremlu rozumieją, że..." — Russia's leadership,
     not the building; doc #9394's "Biały Dom" in a different sentence would
@@ -451,6 +451,7 @@ def _reclassify_as_organization(session, doc, ent: DocumentEntity) -> None:
     unique constraint.
     """
     from library.entity_service import merge_document_entities
+    from library.org_nominative import propose_nominative
     from library.organization_registry import resolve_or_create
 
     existing_org_row = (
@@ -467,7 +468,15 @@ def _reclassify_as_organization(session, doc, ent: DocumentEntity) -> None:
         session.delete(ent)
         return
 
-    organization, confidence = resolve_or_create(session, ent.entity_text, ent.variants or [])
+    evidence: dict = {}
+    organization, confidence = resolve_or_create(
+        session, ent.entity_text, ent.variants or [],
+        nominative=lambda name: propose_nominative(
+            name, text, doc.title or "", document_id=doc.id, evidence=evidence,
+        ),
+    )
+    if evidence:
+        ent.prompt_evidence = [*(ent.prompt_evidence or []), {**evidence, "organization_id": organization.id}]
     # The registry may map this spelling onto an organization the document is
     # already linked to under another spelling ("MSZU" place vs "mSZU" orgName,
     # doc #11137); a second link would violate (document_id, organization_id).
@@ -488,6 +497,30 @@ def _reclassify_as_organization(session, doc, ent: DocumentEntity) -> None:
             merge_document_entities(ent, linked_row, target_source=linked_row.source)
         session.delete(ent)
         return
+
+    # Like every other orgName row, a multiword one carries the registry name ("Białym Domu" -> "Biały Dom").
+    surface, name = ent.entity_text, organization.canonical_name
+    if len(surface.split()) >= 2 and name != surface:
+        named_row = (
+            session.query(DocumentEntity)
+            .filter(
+                DocumentEntity.document_id == doc.id,
+                DocumentEntity.entity_type == "orgName",
+                DocumentEntity.entity_text == name,
+            )
+            .one_or_none()
+        )
+        if named_row is None:
+            ent.entity_text = name
+            ent.variants = [value for value in dict.fromkeys([surface, *(ent.variants or [])]) if value != name]
+        else:
+            merge_document_entities(ent, named_row, target_source=named_row.source)
+            session.delete(ent)
+            session.add(DocumentOrganization(
+                document_id=doc.id, organization_id=organization.id,
+                document_entity_id=named_row.id, confidence=confidence,
+            ))
+            return
 
     ent.entity_type = "orgName"
     ent.geocode = None
@@ -733,7 +766,7 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
                         continue
                     if ent is not None:
                         _set_place_context_evidence(ent, result)
-                        _reclassify_as_organization(session, doc, ent)
+                        _reclassify_as_organization(session, doc, ent, text)
 
             confirmed = [name for name, g in groups.items() if g["mentions"] >= AUTO_CONFIRM_MENTIONS]
             # The LLM searches the text for mention snippets, so it gets the surface
@@ -805,7 +838,7 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
                     ent = unresolved_by_text.get(result["key"])
                     if ent is not None:
                         _set_place_context_evidence(ent, result)
-                        _reclassify_as_organization(session, doc, ent)
+                        _reclassify_as_organization(session, doc, ent, text)
                 if organizations:
                     logger.info(
                         "Context verification reclassified %d unresolved place(s) as organizations for doc %s: %s",

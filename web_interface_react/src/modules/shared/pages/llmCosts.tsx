@@ -80,6 +80,7 @@ const OPERATION_LABELS: Record<string, string> = {
   ner_org_descriptor_verification: "Weryfikacja opisowych określeń organizacji",
   ner_org_person_verification: "Rozróżnianie organizacji i osób",
   ner_org_short_name_verification: "Weryfikacja skróconych nazw organizacji",
+  ner_org_nominative: "Mianownik nazwy organizacji",
   organization_alias_context_resolution: "Rozstrzyganie wieloznacznych aliasów organizacji",
   ner_place_context_verification: "Weryfikacja miejsc w kontekście",
   information_provenance: "Analiza źródeł informacji",

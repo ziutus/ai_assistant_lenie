@@ -1715,7 +1715,7 @@ class TestNominativePreferenceForOrganizations:
             ("orgName", "Sił Zbrojnych Sudanu"): {
                 "count": 1,
                 "variants": ["Sił Zbrojnych Sudanu"],
-                "raw_lemmas": ["siła Zbrojny Sudan"],
+                "raw_lemmas": ["siła Zbrojny Sudan"], "inflected_only": True,
             },
         }
 
@@ -1736,7 +1736,7 @@ class TestNominativePreferenceForOrganizations:
             ("orgName", "Europejskiej Rady Spraw Zagranicznych"): {
                 "count": 1,
                 "variants": ["Europejskiej Rady Spraw Zagranicznych"],
-                "raw_lemmas": ["europejski rada sprawa zagraniczny"],
+                "raw_lemmas": ["europejski rada sprawa zagraniczny"], "inflected_only": True,
             },
         }
 

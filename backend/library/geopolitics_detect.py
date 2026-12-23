@@ -3,7 +3,8 @@
 ADR-033. Everything this module writes is ``proposed``: a reader confirms it in the queue.
 The model may answer "no relevant event" and may omit the ``relation`` of any event; a
 relation is only kept when both countries are participants of the same event, the quote is
-found verbatim in the document and the score is in range. One event never yields a
+found verbatim in the document and the score is in range. A report of an event the registry
+already holds (``geo_event_duplicates``) only cites its passage there. One event never yields a
 confidence above ``SINGLE_EVENT_CONFIDENCE_CAP``.
 """
 
@@ -12,11 +13,17 @@ import json
 import logging
 import re
 
-from library import app_settings, prompt_templates
+from library import app_settings, geo_event_duplicates, prompt_templates
 from library.ai import ai_ask
 from library.country_gazetteer import detect_countries
 from library.db.models import Document
 from library.llm_usage.report import combine_usage_reports, usage_report
+from library.timeline_events import (
+    REFERENCE_INGESTED,
+    REFERENCE_PUBLISHED,
+    event_reference_source,
+    normalize_date_text,
+)
 from library.geopolitics_service import (
     AXES,
     ROLES,
@@ -25,6 +32,7 @@ from library.geopolitics_service import (
     propose_assessment,
     normalize_text,
     parse_event_date,
+    parse_optional_date,
 )
 from library.default_models import DEFAULT_LLM_MODEL
 
@@ -37,6 +45,9 @@ VARIANT = "event_extraction"  # (task, variant) of the prompt in library/prompt_
 MAX_FRAGMENT_CHARS = 10_000
 MAX_FRAGMENTS = 4
 MAX_EVENTS_PER_FRAGMENT = 6
+_PRECISION_RANK = {"day": 0, "month": 1, "year": 2}
+_YEAR_IN_DATE_RE = re.compile(r"(?<!\d)\d{4}(?!\d)")
+_ZERO_PARTS_RE = re.compile(r"(\d{4}(?:-(?!00)\d{2})?)(?:-00)+")
 
 
 def default_model(session) -> str | None:
@@ -155,13 +166,18 @@ def detection_summary(doc_id: int, model: str, prompt_version: str) -> dict:
     }
 
 
+def _add_usage(summary: dict, report: dict) -> None:
+    summary["usage"] = combine_usage_reports([summary["usage"], report]) if summary["usage"] else report
+
+
 def store_fragment_candidates(session, candidates, haystack, summary, *, reference, user_id,
-                              allowed_countries=None) -> None:
+                              reference_source=REFERENCE_PUBLISHED, allowed_countries=None) -> None:
     for item in candidates[:MAX_EVENTS_PER_FRAGMENT]:
         summary["candidates"] += 1
         _store_candidate(
             session, summary["document_id"], item, haystack, summary["model"], user_id, summary,
-            reference, summary["prompt_version"], allowed_countries=allowed_countries,
+            reference, summary["prompt_version"], reference_source=reference_source,
+            allowed_countries=allowed_countries,
         )
 
 
@@ -175,7 +191,6 @@ def detect_for_document(session, doc_id: int, *, model: str | None = None, user_
             "Document has no text content to analyse (all chapters are advertisement, noise or sources)"
         )
     model = model or default_model(session) or DEFAULT_MODEL
-    usage_reports: list[dict] = []
     template = prompt_templates.get_active(session, prompt_templates.TASK_GEOPOLITICS, VARIANT)
     haystack = normalize_text(text).casefold()
     reference = _reference_date(doc)
@@ -209,10 +224,10 @@ def detect_for_document(session, doc_id: int, *, model: str | None = None, user_
             document_id=doc_id,
             **extra,
         )
-        usage_reports.append(usage_report(getattr(response, "usage", None)).as_dict())
-        summary["usage"] = combine_usage_reports(usage_reports)
+        _add_usage(summary, usage_report(getattr(response, "usage", None)).as_dict())
         store_fragment_candidates(session, parse_response(response.response_text), haystack, summary,
-                                  reference=reference, user_id=user_id)
+                                  reference=reference, user_id=user_id,
+                                  reference_source=event_reference_source(doc))
     return summary
 
 
@@ -227,27 +242,73 @@ def _reference_date(doc) -> datetime.date | None:
     return None
 
 
-def _resolve_date(item, reference) -> tuple[object, str | None, str | None]:
-    """The model's own date when it parses; else the article date, noted in the description.
+def _text_date(phrase: str, reference) -> tuple[datetime.date | None, str | None, bool]:
+    """``(date, precision, recognised)`` of the text's own wording.
 
-    Returns (date, precision override, note). Without a reference date an unusable date
-    stays unusable (the caller rejects the candidate).
+    ``recognised`` without a date means a period too coarse for an event (a decade, a century, an era).
     """
+    parsed = normalize_date_text(phrase, reference)
+    if parsed is None:
+        return None, None, False
+    precision = "day" if parsed["date_precision"] == "unknown" else parsed["date_precision"]
+    if precision not in _PRECISION_RANK or parsed["event_date"] is None:
+        return None, None, True
+    return parsed["event_date"], precision, True
+
+
+def _resolve_date(item, reference, reference_source=REFERENCE_PUBLISHED) -> tuple[object, str | None, str | None, bool]:
+    """Date of a candidate: the model's, else the one read from the text, else the document's.
+
+    Returns (date, precision override, note, taken from the document). The document's date stands in only when the
+    candidate names no year at all; a year that cannot be read leaves the event undated. Without a reference date
+    an entry with no year stays unusable (the caller rejects it).
+    """
+    raw = str(item.get("date") or "").strip()
+    date_text = normalize_text(str(item.get("date_text") or ""))
     try:
-        parse_event_date(item.get("date"))
-        return item.get("date"), None, None
+        parsed, precision = parse_event_date(item.get("date"))
     except GeopoliticsError:
         pass
+    else:
+        # "2023 r." answered as "2023-01-01" is a year, not the first of January.
+        text_date, text_precision, _ = _text_date(date_text, reference)
+        if text_date == parsed and _PRECISION_RANK[text_precision] > _PRECISION_RANK[precision]:
+            return parsed, text_precision, None, False
+        return item.get("date"), None, None, False
+
+    phrase = date_text or raw
+    anchor = "daty artykułu" if reference_source != REFERENCE_INGESTED else "daty dodania dokumentu (brak daty publikacji)"
+    text_date, text_precision, recognised = _text_date(phrase, reference)
+    if text_date is not None:
+        note = None
+        if not _YEAR_IN_DATE_RE.search(phrase):
+            note = f"Data w tekście: „{phrase}”; przeliczona względem {anchor}."
+        return text_date, text_precision, note, False
+
+    # "2023-00-00": the unknown parts are zeros. The year is trusted only when the quote states it.
+    zeros = _ZERO_PARTS_RE.fullmatch(raw)
+    if zeros and zeros.group(1)[:4] in str(item.get("quote") or ""):
+        try:
+            parse_event_date(zeros.group(1))
+            return zeros.group(1), None, None, False
+        except GeopoliticsError:
+            pass
+
+    if recognised or _YEAR_IN_DATE_RE.search(f"{date_text} {raw}"):
+        return None, None, f"Data w tekście: „{phrase}”; nie udało się jej ustalić.", False
     if reference is None:
         raise GeopoliticsError("event date could not be determined")
-    phrase = normalize_text(str(item.get("date_text") or item.get("date") or ""))
-    note = f"Data w tekście: „{phrase}”; przyjęto datę artykułu." if phrase else "Przyjęto datę artykułu."
-    return reference, "month", note
+    taken = (
+        "przyjęto datę artykułu." if reference_source != REFERENCE_INGESTED
+        else "przyjęto datę dodania dokumentu (brak daty publikacji)."
+    )
+    note = f"Data w tekście: „{phrase}”; {taken}" if phrase else taken.capitalize()
+    return reference, "month", note, True
 
 
 def _store_candidate(
     session, doc_id, item, haystack, model, user_id, summary, reference=None, prompt_version=None, *,
-    allowed_countries=None,
+    reference_source=REFERENCE_PUBLISHED, allowed_countries=None,
 ) -> None:
     rejected = summary["rejected"]
     quote = normalize_text(str(item.get("quote") or ""))
@@ -255,12 +316,13 @@ def _store_candidate(
         rejected["quote_not_found"] += 1
         return
     try:
-        event_date, precision, date_note = _resolve_date(item, reference)
+        event_date, precision, date_note, from_reference = _resolve_date(item, reference, reference_source)
     except GeopoliticsError:
         rejected["bad_date"] += 1
         return
-    if date_note:
+    if from_reference:
         summary["dated_from_reference"] += 1
+    if date_note:
         item = {**item, "description": normalize_text(f"{item.get('description') or ''} {date_note}")}
     participants = []
     entries = item.get("participants")
@@ -277,10 +339,30 @@ def _store_candidate(
     if not participants:
         rejected["bad_participants"] += 1
         return
+    title = normalize_text(str(item.get("title") or ""))
+    if title:
+        parsed_date, parsed_precision = parse_optional_date(event_date)
+        report = geo_event_duplicates.Report(
+            document_id=doc_id,
+            title=title,
+            description=str(item.get("description") or ""),
+            event_date=parsed_date,
+            date_precision=precision if precision and parsed_date else parsed_precision,
+            participants=tuple((country.removeprefix("kraj-"), role) for country, role in participants),
+            quote=quote,
+        )
+        match, usage = geo_event_duplicates.find_duplicate(session, report, model)
+        if usage:
+            _add_usage(summary, usage)
+        if match is not None:
+            event = geo_event_duplicates.attach(session, match, report)
+            summary["event_ids"].append(event.id)
+            summary["events_existing"] += 1
+            return
     try:
         event, created = create_event(
             session,
-            title=str(item.get("title") or ""),
+            title=title,
             description=str(item.get("description") or ""),
             event_date=event_date,
             date_precision=precision,
@@ -302,7 +384,7 @@ def _store_candidate(
     summary["events_created"] += 1
 
     relation = item.get("relation")
-    if not isinstance(relation, dict):
+    if not isinstance(relation, dict) or event_date is None:  # an assessment needs a start date
         return
     in_event = {slug for slug, _ in participants}
     if not all(isinstance(relation.get(key), str) and relation[key] in in_event for key in ("from", "to")):

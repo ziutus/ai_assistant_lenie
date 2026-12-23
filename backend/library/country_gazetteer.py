@@ -94,7 +94,9 @@ _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     ("Watykan", ("watykan*",)),
     ("Luksemburg", ("luksembur*",)),
     # --- Azja ---
-    ("Chiny", ("chin*",)),
+    # The full state name (doc #11365); "Republika Chińska" is Taiwan and does not match it.
+    ("Chiny", ("chin*", "chinsk* republik* ludow*", "chinsk* republice ludow*", "republik* ludow* chin*",
+               "republice ludow* chin*", "chrl")),
     ("Japonia", ("japon*",)),
     ("Korea Południowa", ("kore* poludniow*",)),
     ("Korea Północna", ("kore* polnocn*",)),

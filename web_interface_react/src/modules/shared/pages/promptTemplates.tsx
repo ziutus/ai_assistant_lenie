@@ -25,6 +25,7 @@ type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "
   | "ner_org_descriptor_verification"
   | "ner_org_person_verification"
   | "ner_org_short_name_verification"
+  | "ner_org_nominative"
   | "organization_alias_context_resolution"
   | "ner_person_title"
   | "ner_entity_sense"
@@ -45,6 +46,7 @@ type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "
   | "organization_description"
   | "world_event_participants"
   | "world_event_web_enrich"
+  | "world_event_duplicate_check"
   | "tool_candidate_detect"
   | "tool_tag_suggestion"
   | "tool_profile_suggestion"
@@ -114,6 +116,7 @@ const VARIANT_LABELS: Record<Variant, string> = {
   event_description: "Opis wzmianki o wydarzeniu",
   organization_description: "Opis organizacji z rozdziału",
   world_event_participants: "Uczestnicy wydarzenia",
+  world_event_duplicate_check: "Duplikaty wydarzeń",
   world_event_web_enrich: "Uzupełnianie wydarzenia z internetu",
   tool_candidate_detect: "Wykrywanie narzędzi w newsletterze",
   tool_tag_suggestion: "Propozycje tagów narzędzi",
@@ -168,6 +171,7 @@ const VARIANT_LABELS: Record<Variant, string> = {
   ner_org_descriptor_verification: "Weryfikacja opisowych określeń organizacji",
   ner_org_person_verification: "Rozróżnianie organizacji i osób",
   ner_org_short_name_verification: "Weryfikacja skróconych nazw organizacji",
+  ner_org_nominative: "Mianownik nazwy organizacji",
   organization_alias_context_resolution: "Rozstrzyganie wieloznacznych aliasów organizacji",
   ner_person_title: "Przypisywanie tytułów do osób",
 };
@@ -201,6 +205,7 @@ const TASK_OF: Record<Variant, string> = {
   event_description: "event_description",
   organization_description: "organization_description",
   world_event_participants: "world_event_participants",
+  world_event_duplicate_check: "world_event_duplicate_check",
   world_event_web_enrich: "world_event_web_enrich",
   tool_candidate_detect: "tool_candidate_detect",
   tool_tag_suggestion: "tool_tag_suggestion",
@@ -255,6 +260,7 @@ const TASK_OF: Record<Variant, string> = {
   ner_org_descriptor_verification: "ner_org_descriptor_verification",
   ner_org_person_verification: "ner_org_person_verification",
   ner_org_short_name_verification: "ner_org_short_name_verification",
+  ner_org_nominative: "ner_org_nominative",
   organization_alias_context_resolution: "organization_alias_context_resolution",
   ner_person_title: "ner_person_title",
 };
@@ -269,7 +275,7 @@ const NAMED_GROUPS: readonly (readonly [string, readonly Variant[]])[] = [
     "openrouter_smoke_probe", "model_identity_comparison", "legacy_rag_question", "legacy_rag_context", "legacy_rag_direct"]],
   ["Ocena artykułu i biogram", ["document_quality", "author_biography_extract", "author_biography_merge"]],
   ["Opisy i badanie encji", ["entity_description_batch", "entity_research_name", "entity_research_description", "event_description", "organization_description"]],
-  ["Rejestr wydarzeń", ["world_event_participants", "world_event_web_enrich"]],
+  ["Rejestr wydarzeń", ["world_event_participants", "world_event_web_enrich", "world_event_duplicate_check"]],
   ["Radar narzędzi", ["tool_candidate_detect", "tool_tag_suggestion", "tool_profile_suggestion"]],
   ["Wyszukiwanie", ["search_query_parse", "search_answer", "search_terms_generation"]],
   ["Transkrypcje", [
@@ -296,6 +302,7 @@ const NAMED_GROUPS: readonly (readonly [string, readonly Variant[]])[] = [
     "ner_org_descriptor_verification",
     "ner_org_person_verification",
     "ner_org_short_name_verification",
+    "ner_org_nominative",
     "organization_alias_context_resolution",
     "ner_place_context_verification", "ner_capital_metonymy", "ner_country_abbreviation_verification",
     "ner_institution_country", "ner_generic_geo_head_verification", "ner_state_descriptor_verification",
@@ -346,6 +353,7 @@ const DOCUMENT_VARIANTS: readonly Variant[] = [
   "organization_description",
   "world_event_participants",
   "world_event_web_enrich",
+  "world_event_duplicate_check",
   "tool_candidate_detect",
   "tool_tag_suggestion",
   "tool_profile_suggestion",
@@ -377,6 +385,7 @@ const DOCUMENT_SYSTEM_VARIANTS: readonly Variant[] = [
   "ner_org_descriptor_verification",
   "ner_org_person_verification",
   "ner_org_short_name_verification",
+  "ner_org_nominative",
   "ner_person_title",
 ];
 const DAY_OPTIONS = [{ value: 30, label: "30 dni" }, { value: 90, label: "90 dni" }, { value: 365, label: "rok" }, { value: 0, label: "całość" }];
