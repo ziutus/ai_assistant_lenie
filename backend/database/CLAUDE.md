@@ -492,6 +492,12 @@ Search audit and LLM usage accounting (stage 2 of [docs/search-contract.md](../.
 
 Reader identity and API key tables (`users`, `user_reading_progress`, `user_document_notes`, `api_keys` — init scripts 19-20) are out of scope for this section; see `library/reader_routes.py`, `library/auth.py` and `library/db/models.py` for their definitions.
 
+### Prompt provenance for decisions and source evidence
+
+Revision `c6a9f205d7e4` adds nullable prompt provenance on decision-service events, source attribution and source
+relationship approvals. Relation evidence reuses its extraction version and adds the verification label and outcome.
+Existing evidence keeps its prior label and has no verification status.
+
 ### Tables: `public.publishers`, `public.publisher_domains`
 
 Stage 7A search registry (migration `f5a6b7c8d9e0`). `publishers` stores the publication portal; `publisher_domains.domain` is globally unique and maps a normalized hostname to one publisher. `documents.publisher_id` is nullable (`ON DELETE SET NULL`, indexed). Migration backfills one bootstrap publisher per normalized hostname extracted from `documents.url`; its initial canonical name is the domain. This concept is separate from `sources` (discovery channel) and `information_sources` (claim/reporting provenance).

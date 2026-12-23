@@ -190,6 +190,8 @@ interface SourceRelationshipSuggestion {
   object: string;
   evidence_excerpt: string;
   confidence: number;
+  prompt_version?: string;
+  proposal_token?: string;
 }
 
 const SOURCE_RELATION_LABELS: Record<string, string> = {

@@ -468,3 +468,19 @@ def test_entity_preview_uses_synthetic_candidates(client, task):
     assert response.status_code == 200
     assert response.json == {"system": rendered.system, "user": rendered.user}
     routes.get_scoped_session.assert_not_called()
+
+
+@pytest.mark.parametrize("task", ("ner_entity_sense_decision", "ner_org_ambiguous_word_decision"))
+def test_typed_preview_shows_exact_question_and_rejects_oversized_request(client, task):
+    listing = client.get(f"/prompt_templates?task={task}&variant={task}").json
+    draft = {"task": task, "variant": task, **listing["builtin"][task]}
+    response = client.post("/prompt_templates/preview", json=draft)
+    assert response.status_code == 200
+    question = response.json["questions"]["sense"]
+    assert question["type"] == "choice"
+    assert question["instructions"] == response.json["system"]
+    assert question["criteria"] == json.loads(response.json["user"])
+    assert response.json["state"]["context"] == "Fragment"
+    too_large = {**draft, "system_template": "ą" * 1100}
+    assert client.post("/prompt_templates/preview", json=too_large).status_code == 400
+    assert client.post("/prompt_templates", json=too_large).status_code == 400

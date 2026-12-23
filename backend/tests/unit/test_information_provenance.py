@@ -371,6 +371,7 @@ def test_llm_sources_are_grounded_and_roles_validated():
     assert len(result) == 1
     assert result[0]["canonical_name"] == "The Wall Street Journal"
     assert result[0]["role"] == "original_reporting"
+    assert result[0]["prompt_version"] == "information_provenance-builtin"
 
 
 def test_refresh_always_adds_publisher_and_llm_sources():
@@ -388,6 +389,7 @@ def test_refresh_always_adds_publisher_and_llm_sources():
         "confidence": 95,
     }
 
+    candidate["prompt_version"] = "information_provenance-v3"
     with patch("library.information_provenance._get_or_create_source", side_effect=[publisher, wsj]), \
             patch("library.information_provenance.extract_information_sources", return_value=[candidate]):
         result = refresh_document_information_sources(session, doc, "WSJ ustalił", "model")
@@ -397,6 +399,7 @@ def test_refresh_always_adds_publisher_and_llm_sources():
     assert [(link.source_id, link.role) for link in links] == [
         (1, "publisher"), (2, "original_reporting"),
     ]
+    assert [link.prompt_version for link in links] == [None, "information_provenance-v3"]
     assert result["sources"] == [
         ("money.pl", "publisher"),
         ("The Wall Street Journal", "original_reporting"),
