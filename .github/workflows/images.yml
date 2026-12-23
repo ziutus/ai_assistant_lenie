@@ -1,15 +1,15 @@
-name: "Images (GHCR trial)"
+name: "Images (GHCR)"
 
-# Trial: publish backend and frontend images to GHCR to measure build times.
-# Deployments do not use these images yet (docs/deployment/nas/build-optimization-proposal.md).
+# Publish backend, document-worker and frontend images to GHCR.
+# Used by `nas-deploy.sh --from-ghcr` (docs/CICD/NAS_Deployment.md).
 
 on:
   push:
     branches: [main]
-    paths: ['backend/**', 'web_interface_react/**', '.github/workflows/images.yml']
+    paths: ['backend/**', 'web_interface_react/**', 'shared/**', 'shared_python/**', '.dockerignore', '.github/workflows/images.yml']
   pull_request:
     branches: [main]
-    paths: ['backend/**', 'web_interface_react/**', '.github/workflows/images.yml']
+    paths: ['backend/**', 'web_interface_react/**', 'shared/**', 'shared_python/**', '.dockerignore', '.github/workflows/images.yml']
 
 permissions:
   contents: read
@@ -17,7 +17,8 @@ permissions:
 
 concurrency:
   group: images-${{ github.ref }}
-  cancel-in-progress: true
+  # A main build must finish: a deploy asks for the image of one exact commit
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -43,6 +44,9 @@ jobs:
             dockerfile: web_interface_react/Dockerfile
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Build the commit named in the tag, not the merge with main
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
