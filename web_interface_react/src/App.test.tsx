@@ -68,3 +68,5 @@ describe("App", () => {
     expect(container.querySelector("h2")?.textContent).toBe("Connect to Lenie Backend");
   });
 });
+
+// GHCR timing probe
