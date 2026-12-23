@@ -19,6 +19,7 @@ from werkzeug.utils import secure_filename
 
 from library.address_formatting import ADDRESS_FIELD_LIMITS, addresses_match, format_address, is_specific_address
 from library.partial_dates import format_partial_date, parse_partial_date
+from library import review_prompt_provenance
 from library.address_parsing import ADDRESS_NOTES_MAX_LENGTH, parse_address_text
 from library.address_geocoding import geocode_address
 from library.address_validation import validate_address
@@ -2240,7 +2241,13 @@ def contact_lookup_results_delete(lookup_result_id: int):
 @bp.route("/addresses/parse", methods=["POST", "OPTIONS"])
 def addresses_parse():
     data = request.get_json(silent=True)
-    fields = parse_address_text(data.get("text") if isinstance(data, dict) else None)
+    fields = parse_address_text(data.get("text") if isinstance(data, dict) else None, include_prompt_version=True)
+    label = fields.get("prompt_version")
+    if label:
+        proposed = {key: fields[key] for key in (*ADDRESS_FIELD_LIMITS, "notes") if fields[key] is not None}
+        fields["proposal_tokens"] = review_prompt_provenance.sign_fields(
+            get_scoped_session(), ["address_parse"], proposed, dict.fromkeys(proposed, label),
+        )
     return jsonify({"status": "success", **fields}), 200
 
 
@@ -2306,6 +2313,9 @@ def contact_addresses(contact_id: int):
             fields["country"] = "Polska"
         address = Address(**fields, label=(data.get("label") or "").strip() or None,
                           notes=(data.get("notes") or "").strip() or None)
+        review_prompt_provenance.remember(address, review_prompt_provenance.accepted_versions(
+            session, ["address_parse"], {**fields, "notes": address.notes}, data.get("proposal_tokens"),
+        ))
     valid_from, from_precision = _payload_partial_date(data.get("valid_from"), end=False)
     valid_to, to_precision = _payload_partial_date(data.get("valid_to"), end=True)
     if valid_from and valid_to and valid_to < valid_from:

@@ -112,12 +112,15 @@ def test_update_source_details_clears_fields_and_validates_length():
 def test_rename_with_unique_name_renames_entity_and_source_and_keeps_old_names(fake_rename):
     organization, row = org(), entity()
     source = InformationSource(id=200, canonical_name="telegrapha", organization_id=842)
-    session = FakeSession(scalar=[None, source, None], scalars=[[row]])
+    link = DocumentInformationSource(source_id=source.id, prompt_version="information_provenance-v2",
+                                     attribution_prompt_version="source_attribution-v1")
+    session = FakeSession(scalar=[None, source, None], scalars=[[row], [link]])
 
     result = sync.rename_organization(session, organization, "The Telegraph")
 
     assert (row.entity_text, row.variants) == ("The Telegraph", ["telegrapha"])
     assert source.canonical_name == "The Telegraph"
+    assert link.prompt_version is None and link.attribution_prompt_version is None
     assert [alias.alias for alias in source.aliases] == ["telegrapha"]
     assert result["entities_renamed"] == 1 and result["source"]["action"] == "renamed"
 
@@ -252,7 +255,7 @@ def test_merging_hands_the_only_source_to_the_target_under_the_targets_name(fake
     source_org, target_org, objects = two_orgs()
     lemma = InformationSource(id=200, canonical_name="Emiraty", organization_id=842)
     # bound source of merged, bound source of target (none), then _sync_source_name: bound, duplicate
-    session = FakeSession(scalar=[lemma, None, lemma, None], scalars=[[]], objects=objects)
+    session = FakeSession(scalar=[lemma, None, lemma, None], scalars=[[], []], objects=objects)
 
     result = sync.merge_organizations(session, 842, 281, make_global_alias=False)
 

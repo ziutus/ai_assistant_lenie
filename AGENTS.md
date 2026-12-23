@@ -49,6 +49,18 @@
 - Notatki Obsidian: bez cyrylicy, ze źródłem (UUID Lenie), z wątkiem finansowym,
   pokazane do akceptacji przed zapisem.
 
+## Pamięć komputera deweloperskiego i serwery MCP
+
+Komputer deweloperski ma mało pamięci, a każda sesja agenta uruchamia własne kopie
+lokalnych serwerów MCP (`stdio`).
+
+- Serwer MCP dodawaj jako zdalny (HTTP), jeśli dostawca go udostępnia. Lokalnego
+  `npx`/`stdio` używaj tylko wtedy, gdy nie ma wersji zdalnej.
+- Firecrawl działa przez hostowany serwer `https://mcp.firecrawl.dev/v2/mcp`
+  (zakres `user`, klucz w nagłówku `Authorization`). Nie przywracaj
+  `npx -y firecrawl-mcp`.
+- Nie wypisuj konfiguracji MCP z kluczami (`claude mcp get`, `~/.claude.json`).
+
 ## Zadania między agentami
 
 Agenci przekazują sobie zadania przez katalog `agent-tasks\` obok głównego checkoutu
@@ -67,7 +79,8 @@ Gdy musisz na coś czekać, zapisz to, żeby dało się ocenić, co w procesie u
 `bash ./infra/docker/agent-log.sh blocked --reason=<przyczyna> --detail="..."`, a po
 odblokowaniu `... resumed --reason=<ta sama przyczyna>` (PowerShell: `agent-log.ps1`).
 
-- Ręcznie zapisuj: `ci` (sprawdzenia PR), `user_approval` (zgoda lub odpowiedź
+- Ręcznie zapisuj: `queue` (celowo czekasz na swoją kolej, bo na NAS jest cudza,
+  nieprzetestowana zmiana albo użytkownik każe nie mieszać prac agentów), `ci` (sprawdzenia PR), `user_approval` (zgoda lub odpowiedź
   użytkownika), `not_home` (wdrożenie czeka na powrót do domu), `other`.
 - `deploy_lock`, `overwrite_conflict`, `preflight` i `user_test` zapisuje `nas-deploy.sh`;
   nie dubluj ich.
@@ -170,6 +183,20 @@ poprawkę kodu i drugie wdrożenie; wcześniejszy PR oszczędza ten drugi obieg.
   na adapterze VPN (WireGuard, OpenVPN, TAP, `tun`) = poza domem, nie wdrażaj.
   Gdy użytkownik napisze, że jest w domu, a sprawdzenie temu przeczy, zapytaj,
   zamiast wdrażać. Wynik sprawdzenia zapisz w raporcie jednym zdaniem.
+
+## Obrazy: domyślnie z GHCR, lokalny Docker awaryjnie
+
+`nas-deploy.sh` domyślnie bierze obrazy backendu (także `worker` i `cloud-bridge`),
+`document-worker` i frontendu z GHCR, gdzie buduje je workflow `Images`. Nie buduj
+ich lokalnie.
+
+- Przed wdrożeniem wypchnij commit, miej otwarty PR (draft wystarczy) i poczekaj,
+  aż przejdą sprawdzenia `Image (...)` (`gh pr checks <nr> --watch`).
+- W przypadku problemów (GitHub Actions lub GHCR nie działa, build w CI pada z przyczyn
+  niezależnych od kodu, pilna poprawka lub branch bez PR) użyj starej metody z lokalnym
+  Dockerem: `--local-build` (PowerShell `-LocalBuild`). Napisz w raporcie, że jej użyłeś
+  i dlaczego. Błąd w kodzie napraw, zamiast go tak obchodzić.
+- Pozostałe usługi (`db`, `app2`, `ner-service` i inne) skrypt nadal buduje lokalnie.
 
 ## Skrypty bash i PowerShell mają te same funkcje
 

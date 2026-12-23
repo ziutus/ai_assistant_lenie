@@ -15,6 +15,7 @@ from library.db.models import (
     InformationSourceAlias,
 )
 from library.org_generic_nouns import is_generic_group
+from library.prompt_templates import load_active_prompt, resolve_document_analysis_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -283,31 +284,11 @@ def extract_information_sources(text: str, title: str, model: str) -> list[dict]
     """Use the LLM to classify explicitly attributed sources in an article."""
     from library.chunk_llm_analysis import call_model
 
-    prompt = f"""Wykryj źródła informacji jawnie wymienione w artykule.
-Nie wpisuj autora artykułu ani portalu publikującego, jeśli nie jest on źródłem cytowanych ustaleń.
-Rozróżnij role:
-- original_reporting: artykuł przypisuje źródłu pierwotne ustalenia/śledztwo,
-- cited: źródło jest cytowane lub przywołane,
-- republication: tekst jest przedrukiem lub opracowaniem materiału źródła,
-- data_source: raport, urząd, badanie albo baza dostarczająca dane.
-Konkretne badanie, raport lub publikację naukową (np. „badanie Sherry Towers i in.”) wpisz jako źródło
-z source_type "study" (badanie, artykuł naukowy, praca), "report" (raport instytucji lub firmy) albo "book".
-Nazwa takiego źródła to autorzy i/lub tytuł, a nie rok ani nazwa czasopisma.
-
-Ujednolicaj nazwy (np. WSJ -> The Wall Street Journal), ale raw_mention zachowaj tak jak w tekście.
-evidence_excerpt musi być dokładnym, krótkim cytatem z tekstu potwierdzającym relację.
-Zwróć wyłącznie JSON:
-[{{"canonical_name":"...", "raw_mention":"...", "role":"original_reporting|cited|republication|data_source",
-   "source_type":"newspaper|portal|agency|institution|report|study|book|database|other",
-   "domain":null, "evidence_excerpt":"...", "confidence":0}}]
-Pomiń niepewne pozycje poniżej confidence 60. Nie dopowiadaj domen ani URL-i.
-
-Tytuł: {title}
-Tekst:
-{text}"""
+    prompt = resolve_document_analysis_prompt("information_provenance", title=title, text=text)
     # 1200 tokenów nie starczało na artykuły z długą listą źródeł — odpowiedź
     # była ucinana w połowie obiektu JSON.
-    raw, _ = call_model(prompt, model, max_tokens=2400, operation="information_provenance")
+    raw, _ = call_model(prompt.user, model, max_tokens=2400, operation="information_provenance",
+                        prompt_version=prompt.label)
     candidates = _json_array(raw)
     result = []
     for item in candidates:
@@ -331,6 +312,7 @@ Tekst:
             "domain": (str(item.get("domain")).strip() if item.get("domain") else None),
             "evidence_excerpt": evidence,
             "confidence": confidence,
+            "prompt_version": prompt.label,
         })
     return result
 
@@ -381,32 +363,9 @@ def analyze_source_relationships(quote: str, model: str, candidates: list[str]) 
 
     from library.chunk_llm_analysis import call_model
     candidate_list = "\n".join(f"- {candidate}" for candidate in candidates)
-    prompt = f"""Przeanalizuj wyłącznie zaznaczony cytat pod kątem relacji
-pochodzenia informacji. Zwróć relację tylko wtedy, gdy można ją obronić
-dosłownym fragmentem tego cytatu. Nie używaj wiedzy spoza cytatu.
-
-Subject i object mogą być wyłącznie pozycjami z listy znanych podmiotów.
-Nie wpisuj zdarzeń, przedmiotów, miejsc, ani opisów czynności jako subject lub object.
-
-Znane podmioty:
-{candidate_list}
-
-Kierunek relacji:
-- issued_statement: organizacja/osoba wydała komunikat, który medium podaje,
-- reported_by: źródło pierwotne jest relacjonowane przez medium/agencję,
-- cited_by: medium lub źródło jest przywołane przez publikację,
-- data_provided_to: instytucja dostarczyła dane medium.
-
-Zwróć wyłącznie JSON:
-[{{"subject":"...", "predicate":"issued_statement|reported_by|cited_by|data_provided_to",
-   "object":"...", "evidence_excerpt":"...", "confidence":0}}]
-
-subject, object i evidence_excerpt muszą występować dosłownie w cytacie.
-Pomiń relację, jeśli cytat nie wskazuje jej jednoznacznie albo confidence < 60.
-
-Cytat:
-{quote}"""
-    raw, _ = call_model(prompt, model, max_tokens=900, operation="source_relationship_analysis")
+    prompt = resolve_document_analysis_prompt("source_relationship_analysis", candidate_list=candidate_list, quote=quote)
+    raw, _ = call_model(prompt.user, model, max_tokens=900, operation="source_relationship_analysis",
+                        prompt_version=prompt.label)
     result = []
     for item in _json_array(raw):
         subject = str(item.get("subject") or "").strip()
@@ -426,7 +385,7 @@ Cytat:
         result.append({
             "subject": candidates_by_compact[compact(subject)], "predicate": predicate,
             "object": candidates_by_compact[compact(object_name)],
-            "evidence_excerpt": evidence, "confidence": confidence,
+            "evidence_excerpt": evidence, "confidence": confidence, "prompt_version": prompt.label,
         })
     return result
 
@@ -515,6 +474,15 @@ def _source_names(session, doc_id: int, link: DocumentInformationSource) -> list
     return list(dict.fromkeys(name.strip() for name in names if name and name.strip()))
 
 
+def clear_source_prompt_versions(session, source_id):
+    """Clear document link provenance when the shared source identity is edited."""
+    links = session.scalars(select(DocumentInformationSource).where(
+        DocumentInformationSource.source_id == source_id,
+    )).all()
+    for link in links:
+        link.prompt_version = link.attribution_prompt_version = None
+
+
 def apply_source_attribution(session, doc, text: str, model: str | None = None) -> dict:
     """Set how the text attributes each cited source of the document (anonymous / official / leaked / unspecified).
 
@@ -529,14 +497,16 @@ def apply_source_attribution(session, doc, text: str, model: str | None = None) 
         DocumentInformationSource.role.in_(ATTRIBUTABLE_ROLES),
         DocumentInformationSource.review_status != "rejected",
     )).scalars().all()
+    template = load_active_prompt("source_attribution", "source_attribution") if model else None
     updated = []
     for link in links:
         if link.attribution_method == "manual":
             continue
-        result = compute_attribution(text, _source_names(session, doc.id, link), model)
+        result = compute_attribution(text, _source_names(session, doc.id, link), model, template=template)
         link.attribution = result["attribution"]
         link.attribution_counts = result["counts"]
         link.attribution_method = result["method"]
+        link.attribution_prompt_version = result.get("prompt_version")
         updated.append({"source": link.source.canonical_name, **result})
     return {"updated": updated}
 
@@ -631,6 +601,7 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
             evidence_excerpt=item["evidence_excerpt"],
             confidence=item["confidence"],
             extraction_method=item.get("extraction_method", "llm"),
+            prompt_version=item.get("prompt_version"),
             review_status="auto_accepted" if item["confidence"] >= 80 else "needs_review",
         ))
         created.append((source.canonical_name, item["role"]))

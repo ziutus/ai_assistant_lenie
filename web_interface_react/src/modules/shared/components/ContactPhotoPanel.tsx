@@ -24,6 +24,7 @@ export default function ContactPhotoPanel({ photoId, contactId, apiUrl, apiKey, 
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [suggested, setSuggested] = React.useState(false);
+  const [proposalToken, setProposalToken] = React.useState<string>();
   const dialog = React.useRef<HTMLDialogElement>(null);
   const base = `${apiUrl}/contact_photos/${photoId}`;
   const headers = { "x-api-key": apiKey };
@@ -32,6 +33,8 @@ export default function ContactPhotoPanel({ photoId, contactId, apiUrl, apiKey, 
     const data = response.data;
     setPhoto(data);
     if (initialize) {
+      setSuggested(false);
+      setProposalToken(undefined);
       setKind(data.subject_kind ?? "unknown");
       setCount(data.people_count == null ? "" : String(data.people_count));
       const value = data.contacts.find((c) => String(c.contact_id) === contactId)?.depicts_contact;
@@ -87,14 +90,16 @@ export default function ContactPhotoPanel({ photoId, contactId, apiUrl, apiKey, 
         setKind(response.data.subject_kind);
         setCount(response.data.people_count == null ? "" : String(response.data.people_count));
         setSuggested(true);
+        setProposalToken(response.data.proposal_token ?? undefined);
       })}>Zaproponuj klasyfikację (AI)</button>
       {suggested && <p role="status">Propozycja AI jest w formularzu. Sprawdź ją i kliknij Zapisz klasyfikację.</p>}
       <button type="button" disabled={busy} onClick={() => void run(async () => {
         const response = await axios.patch(`${base}/classification`, {
           subject_kind: kind, people_count: kind === "no_people" || count === "" ? null : Number(count),
           classification_revision: photo.classification_revision,
+          ...(proposalToken ? { proposal_token: proposalToken } : {}),
         }, { headers });
-        changed(response.data.photo); setSuggested(false);
+        changed(response.data.photo); setSuggested(false); setProposalToken(undefined);
       })}>Zapisz klasyfikację</button>
       {link && <section>
         <label>Zdjęcie przedstawia tę osobę <select value={depicts} onChange={(e) => setDepicts(e.target.value)}>

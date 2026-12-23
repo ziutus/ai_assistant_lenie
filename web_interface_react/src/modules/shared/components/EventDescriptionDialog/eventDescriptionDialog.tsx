@@ -16,6 +16,7 @@ interface Props {
 // stores it (PUT /website_entities/:id/description).
 const EventDescriptionDialog = ({ entityId, name, description, apiUrl, headers, onClose, onSaved }: Props) => {
   const [text, setText] = React.useState(description ?? "");
+  const [proposalTokens, setProposalTokens] = React.useState<Record<string, string>>();
   const [sentences, setSentences] = React.useState<string[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [notice, setNotice] = React.useState("");
@@ -28,6 +29,7 @@ const EventDescriptionDialog = ({ entityId, name, description, apiUrl, headers, 
     try {
       const response = await axios.post(`${apiUrl}/website_entities/${entityId}/describe`, {}, { headers });
       setSentences(response.data.sentences ?? []);
+      setProposalTokens(response.data.proposal_tokens);
       if (response.data.description) setText(response.data.description);
       else setNotice("Model uznał, że zdania z tekstu nie wystarczają do opisu — wpisz go ręcznie.");
     } catch (failure) {
@@ -53,7 +55,7 @@ const EventDescriptionDialog = ({ entityId, name, description, apiUrl, headers, 
     setBusy(true);
     setError("");
     try {
-      await axios.put(`${apiUrl}/website_entities/${entityId}/description`, { description: text }, { headers });
+      await axios.put(`${apiUrl}/website_entities/${entityId}/description`, { description: text, ...(proposalTokens && { proposal_tokens: proposalTokens }) }, { headers });
       onSaved();
     } catch {
       setError("Nie udało się zapisać opisu.");

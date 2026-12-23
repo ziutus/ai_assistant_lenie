@@ -214,6 +214,8 @@ it.each([
   { variant: "chunk_summary", label: "Streszczenia fragmentów", system: null, user: "{{ text }}" },
   { variant: "chunk_semantic_analysis", label: "Klasyfikacja i streszczenia fragmentów", system: null, user: "{{ text }}" },
   { variant: "ner_org_context_verification", label: "Weryfikacja organizacji w kontekście", system: "System", user: "{{ items }}" },
+  { variant: "relation_verification", label: "Weryfikacja relacji między encjami", system: "System", user: "{{ payload }}" },
+  { variant: "source_attribution", label: "Klasyfikacja sposobu cytowania źródła", system: null, user: "{{ listing }}" },
   { variant: "organization_alias_context_resolution", label: "Rozstrzyganie wieloznacznych aliasów organizacji", system: null, user: "{{ alias }}" },
 ])("edits and previews $variant with the correct message roles", async ({ variant, label, system, user }) => {
   const listing = {
@@ -267,8 +269,65 @@ it("picks a prompt from a grouped list that holds every variant once", async () 
     "ner_person_context_verification", "ner_place_context_verification", "ner_common_word_media_verification",
     "ner_org_ambiguous_word_verification", "ner_org_bare_head_verification", "ner_org_context_verification",
     "ner_org_descriptor_verification", "ner_org_person_verification", "ner_org_short_name_verification",
-    "organization_alias_context_resolution",
+    "organization_alias_context_resolution", "ner_org_ambiguous_word_decision", "ner_entity_sense_decision",
   ]));
+  const sources = picker.querySelector<HTMLOptGroupElement>('optgroup[label="Relacje i źródła informacji"]');
+  expect(Array.from(sources?.querySelectorAll("option") ?? [], option => option.value)).toEqual([
+    "relation_extraction", "relation_verification", "information_provenance", "source_attribution", "source_relationship_analysis",
+  ]);
   fireEvent.change(picker, { target: { value: "outline_boundaries" } });
   expect(picker.value).toBe("outline_boundaries");
+});
+
+it("previews the state and typed question for entity sense", async () => {
+  const variant = "ner_entity_sense_decision";
+  const criteria = { kraj: "Państwo", osoba: "Osoba", miasto: "Miasto", inne: "Inne" };
+  const draft = { system_template: "Wybierz znaczenie", user_template: JSON.stringify(criteria) };
+  vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (url.endsWith("/prompt_templates/preview")) {
+      return Promise.resolve(json({
+        system: draft.system_template, user: draft.user_template,
+        state: { candidate: "Salwador" },
+        questions: { sense: { type: "choice", instructions: draft.system_template, criteria } },
+      }));
+    }
+    return Promise.resolve(json({ templates: [], variables: {}, builtin: { [variant]: draft } }));
+  }));
+  render(<MemoryRouter initialEntries={[`/prompt-templates?variant=${variant}`]}><PromptTemplates /></MemoryRouter>);
+  expect(await screen.findByDisplayValue(draft.user_template)).toBeTruthy();
+  expect(screen.getByLabelText("Instrukcja decyzji", { exact: false })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Podgląd/ }));
+  const preview = await screen.findByLabelText("Podgląd");
+  expect(preview.textContent).toContain('"candidate": "Salwador"');
+  expect(preview.textContent).toContain('"kraj": "Państwo"');
+});
+
+it("groups contact, decision, and provider templates and previews only synthetic attachment metadata", async () => {
+  const visionListing = {
+    templates: [], variables: {},
+    builtin: { contact_photo_description: { system_template: "Demo system", user_template: "Demo prompt" } },
+  };
+  vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (url.endsWith("/prompt_templates/preview")) {
+      return Promise.resolve(json({
+        system: "Demo system", user: "Demo prompt", attachment: { role: "user", media_types: ["image/jpeg"] },
+      }));
+    }
+    return Promise.resolve(json(visionListing));
+  }));
+  render(<MemoryRouter initialEntries={["/prompt-templates?variant=contact_photo_description"]}>
+    <PromptTemplates />
+  </MemoryRouter>);
+
+  expect(await screen.findByDisplayValue("Demo prompt")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Kontakty i WhatsApp" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "Ocena zgodności tekstu z narracją" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "Instrukcja Bedrock Titan" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Podgląd/ }));
+  expect(await screen.findByText(/Załącznik.*image\/jpeg/)).toBeTruthy();
+  const previewCall = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/preview"));
+  expect(JSON.parse(String(previewCall?.[1]?.body))).toEqual({
+    task: "contact_photo_description", variant: "contact_photo_description",
+    system_template: "Demo system", user_template: "Demo prompt",
+  });
 });

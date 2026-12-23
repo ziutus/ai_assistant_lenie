@@ -143,7 +143,8 @@ def _parse_answers(raw: str) -> list[dict]:
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
 
 
-def classify_undecided_with_llm(source_name: str, undecided: list[tuple[int, str]], model: str) -> dict[str, int]:
+def classify_undecided_with_llm(source_name: str, undecided: list[tuple[int, str]], model: str,
+                                 *, template=None, provenance: dict | None = None) -> dict[str, int]:
     """One LLM call for the sentences the rules could not decide; returns extra counts by label.
 
     Only ``anonymous`` / ``official`` / ``leaked_document`` with confidence >= 60 count; ``not_a_source`` and
@@ -155,21 +156,12 @@ def classify_undecided_with_llm(source_name: str, undecided: list[tuple[int, str
     from library.chunk_llm_analysis import call_model
 
     listing = "\n".join(f"[{number}] {context}" for number, (_, context) in enumerate(items))
-    prompt = f"""Ocena wypowiedzi źródła „{source_name}” w tekście. Dla każdego numerowanego fragmentu rozstrzygnij,
-czy informacja pochodzi od:
-- anonymous: anonimowego, nieujawnionego urzędnika, przedstawiciela lub źródła (także „nieoficjalnie”),
-- official: jawnej, oficjalnej wypowiedzi, komunikatu, oświadczenia lub rzecznika,
-- leaked_document: przecieku lub zdobytego dokumentu,
-- unspecified: fragment nie pozwala tego ustalić,
-- not_a_source: „{source_name}” nie jest tu źródłem informacji.
-Opieraj się wyłącznie na treści fragmentu, nie na własnej wiedzy. Przy wątpliwości wybierz unspecified.
-Zwróć wyłącznie JSON: [{{"id": 0, "attribution": "anonymous|official|leaked_document|unspecified|not_a_source",
-"confidence": 0}}]
+    from library.prompt_templates import resolve_document_analysis_prompt
 
-Fragmenty:
-{listing}"""
+    prompt = resolve_document_analysis_prompt("source_attribution", template, source_name=source_name, listing=listing)
     try:
-        raw, _ = call_model(prompt, model, max_tokens=1200, operation="source_attribution")
+        raw, _ = call_model(prompt.user, model, max_tokens=1200, operation="source_attribution",
+                            prompt_version=prompt.label)
     except Exception:
         logger.exception("source attribution LLM call failed for %s", source_name)
         return {}
@@ -188,18 +180,22 @@ Fragmenty:
             continue
         answered.add(number)
         counts[label] = counts.get(label, 0) + 1
+    if counts and provenance is not None:
+        provenance["prompt_version"] = prompt.label
     return counts
 
 
-def compute_attribution(text: str, names, model: str | None = None) -> dict:
+def compute_attribution(text: str, names, model: str | None = None, *, template=None) -> dict:
     """``{"attribution", "counts", "method"}`` for one source; ``model`` enables the LLM pass for undecided ones."""
     analysis = analyze_mentions(text, names)
     counts = dict(analysis["counts"])
     method = "rule"
+    provenance = {}
     if model and analysis["undecided"]:
-        extra = classify_undecided_with_llm(next(iter(names), ""), analysis["undecided"], model)
+        extra = classify_undecided_with_llm(next(iter(names), ""), analysis["undecided"], model,
+                                            template=template, provenance=provenance)
         for label, number in extra.items():
             counts[label] = counts.get(label, 0) + number
         if extra:
             method = "llm"
-    return {"attribution": dominant(counts), "counts": counts, "method": method}
+    return {"attribution": dominant(counts), "counts": counts, "method": method, **provenance}

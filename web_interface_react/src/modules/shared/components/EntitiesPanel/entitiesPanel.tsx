@@ -767,6 +767,7 @@ const EntitiesPanel = ({
   const [aliasText, setAliasText] = React.useState("");
   // "Opis" flow (orgName): chip whose Organization.description is being edited
   const [orgDescriptionFor, setOrgDescriptionFor] = React.useState<EntityItem | null>(null);
+  const [orgProposalTokens, setOrgProposalTokens] = React.useState<Record<string, string>>();
   const [orgDescriptionText, setOrgDescriptionText] = React.useState("");
   const [orgDescriptionBusy, setOrgDescriptionBusy] = React.useState(false);
   const [orgPromptOpen, setOrgPromptOpen] = React.useState(false);
@@ -777,6 +778,7 @@ const EntitiesPanel = ({
   const [arenaModels, setArenaModels] = React.useState<string[]>([]);
   const [arenaResults, setArenaResults] = React.useState<{
     model: string; label: string; result_status: string; description: string | null; latency_ms: number;
+    proposal_tokens?: Record<string, string>;
     tokens: number | null; cost: string | null; currency: string | null; error_code: string | null;
   }[]>([]);
   const [orgModel, setOrgModel] = React.useState("");
@@ -1472,7 +1474,7 @@ const EntitiesPanel = ({
     try {
       await axios.patch(
         `${apiUrl}/organizations/${orgDescriptionFor.organization_id}`,
-        { description: orgDescriptionText.trim() },
+        { description: orgDescriptionText.trim(), ...(orgProposalTokens && { proposal_tokens: orgProposalTokens }) },
         { headers: jsonHeaders },
       );
       setOrgDescriptionFor(null);
@@ -1534,6 +1536,7 @@ const EntitiesPanel = ({
       const data = response.data;
       if (data.result_status === "ok" && data.description) {
         setOrgDescriptionText(data.description);
+        setOrgProposalTokens(data.proposal_tokens);
         setOrgDescriptionInfo(`Propozycja: ${data.model}, ${data.latency_ms} ms`);
       } else if (data.result_status === "error") {
         setOrgDescriptionInfo("");
@@ -1909,6 +1912,7 @@ const EntitiesPanel = ({
       entries.push({ label: "Opis organizacji", action: () => {
         resetFlows();
         setOrgDescriptionFor(item);
+        setOrgProposalTokens(undefined);
         setOrgDescriptionText(item.organization_description ?? "");
         setOrgPromptOpen(false);
         setOrgDescriptionInfo("");
@@ -2172,6 +2176,7 @@ const EntitiesPanel = ({
           title="Dodaj/edytuj krótki opis (widoczny jako podpowiedź w czytniku)"
           onClick={() => {
             setRenameFor(null); setOrgDescriptionFor(item);
+            setOrgProposalTokens(undefined);
             setOrgDescriptionText(item.organization_description ?? "");
             setDeleteFor(null);
             setExcludeFor(null);
@@ -3040,6 +3045,7 @@ const EntitiesPanel = ({
                             {result.result_status === "ok" && result.description && (
                               <button type="button" onClick={() => {
                                 setOrgDescriptionText(result.description ?? "");
+                                setOrgProposalTokens(result.proposal_tokens);
                                 setOrgDescriptionInfo(`Propozycja: ${result.label}`);
                                 setArenaOpen(false);
                                 setArenaResults([]);

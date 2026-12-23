@@ -972,8 +972,18 @@ def document_chapter_describe_entities(doc_id: int, position: int):
                                                section.body, doc_title)}), 200
     from library.llm_usage.context import document_usage_context
 
+    from library.review_prompt_provenance import sign_fields
+
     with document_usage_context(doc_id):
-        return jsonify({**summary, **describe_candidates(candidates, chapter_title, section.body, doc_title, model)}), 200
+        result = describe_candidates(candidates, chapter_title, section.body, doc_title, model)
+    for proposal in result["proposals"]:
+        if not proposal["description"]:
+            continue
+        proposal["proposal_tokens"] = sign_fields(
+            session, [proposal["kind"], proposal["registry_id"]], {"description": proposal["description"]},
+            {"description": proposal.get("prompt_version")},
+        )
+    return jsonify({**summary, **result}), 200
 
 
 def _chapter_boundary_run_count(session, doc_id: int) -> int:
@@ -4997,6 +5007,7 @@ def analyze_chunk_source_relationships(chunk_id: int):
 
     try:
         from library.information_provenance import analyze_source_relationships
+        from library.source_relationship_provenance import sign_proposals
         from library.llm_usage.context import llm_usage_context
         from library.db.models import DocumentInformationSource, DocumentOrganization, Organization
         source_names = session.scalars(select(DocumentInformationSource).where(
@@ -5039,6 +5050,7 @@ def analyze_chunk_source_relationships(chunk_id: int):
             }), 400
         with llm_usage_context(document_id=run.document_id, analysis_run_id=run.id):
             relations = analyze_source_relationships(quote, run.model, candidates)
+        sign_proposals(session, chunk.id, relations)
     except Exception:
         logger.exception("source relationship analysis failed for chunk %d", chunk_id)
         return jsonify({"status": "error", "message": "Source relationship analysis failed"}), 500
@@ -5052,13 +5064,13 @@ def analyze_chunk_source_relationships(chunk_id: int):
 def decide_chunk_source_relationship(chunk_id: int):
     """Persist a reviewer approval or rejection of one displayed proposal."""
     from library.db.models import DocumentSourceRelationship
+    from library.source_relationship_provenance import FIELDS, applied_version
 
     data = request.get_json(silent=True) or {}
     relation, decision = data.get("relation"), data.get("decision")
     if decision not in {"approved", "rejected"} or not isinstance(relation, dict):
         return jsonify({"status": "error", "message": "Invalid relationship decision"}), 400
-    required = ("subject", "predicate", "object", "evidence_excerpt", "confidence")
-    if any(not relation.get(key) for key in required):
+    if any(not relation.get(key) for key in FIELDS):
         return jsonify({"status": "error", "message": "Incomplete relationship"}), 400
     chunk = get_scoped_session().get(DocumentChunk, chunk_id)
     if chunk is None:
@@ -5076,13 +5088,17 @@ def decide_chunk_source_relationship(chunk_id: int):
         DocumentSourceRelationship.object_name == str(relation["object"]).strip(),
         DocumentSourceRelationship.evidence_excerpt == evidence,
     ))
+    version = applied_version(session, chunk.id, relation) if decision == "approved" else None
     if row is None:
         row = DocumentSourceRelationship(document_id=run.document_id, chunk_id=chunk.id,
             subject_name=str(relation["subject"]).strip(), predicate=str(relation["predicate"]).strip(),
             object_name=str(relation["object"]).strip(), evidence_excerpt=evidence,
-            confidence=max(0, min(100, int(relation["confidence"]))), status=decision, decided_at=datetime.now())
+            confidence=max(0, min(100, int(relation["confidence"]))), prompt_version=version,
+            status=decision, decided_at=datetime.now())
         session.add(row)
     else:
+        if version is None or relation["confidence"] != row.confidence:
+            row.prompt_version = None
         row.status, row.decided_at = decision, datetime.now()
     session.commit()
     return jsonify({"status": "success", "id": row.id, "decision": row.status})

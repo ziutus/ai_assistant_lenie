@@ -15,7 +15,7 @@ from library.entity_text import document_ner_text
 from library.llm_parallel import map_llm_calls
 from library.llm_usage.context import document_usage_context
 from library.llm_usage.report import combine_usage_reports
-from library.relation_extraction import PROMPT_VERSION, chunk_text, extract_relations, normalized
+from library.relation_extraction import EXTRACTION_TASK, chunk_text, extract_relations, load_relation_prompts, normalized
 
 TASK = "relation_extraction"
 SETTING_KEY = "relation_extraction_model"
@@ -129,19 +129,24 @@ def detect_for_document(session, document_id, *, model=None, ask=None):
              for r in relations_for_document(session, document_id, True) if r["status"] in ("confirmed", "rejected")]
     # Bound even a transcript consisting of a single long sentence.
     chunks = [part[i:i + 6000] for part in chunk_text(text, 6000) for i in range(0, len(part), 6000)]
-    summary = dict(document_id=document_id, model=model, prompt_version=PROMPT_VERSION, chunks=min(10, len(chunks)),
+    summary = dict(document_id=document_id, model=model, prompt_version=None, chunks=min(10, len(chunks)),
                    skipped_chunks=max(0, len(chunks) - 10), created=0, evidence_added=0, skipped_rejected=0,
                    unresolved=[], rejected={}, failed_calls=0, relation_ids=[], usage=None)
 
+    templates = load_relation_prompts(verify=True)
+
     def run(chunk):
         return extract_relations(chunk, entries, model, ask=ask, chunk_chars=6000,
-                                 document_id=document_id, known_relations=known, **options)
+                                 document_id=document_id, known_relations=known, templates=templates, **options)
 
     with document_usage_context(document_id):
         results = map_llm_calls(run, chunks[:10])
     rejected = Counter()
     summary["usage"] = combine_usage_reports([r["report"] for r in results])
+    versions = {task: set() for task in templates}
     for result in results:
+        for task, labels in result["prompt_versions"].items():
+            versions[task].update(labels)
         rejected.update(result["report"]["rejected"])
         summary["failed_calls"] += result["report"]["failed_calls"]
         for candidate in result["relations"]:
@@ -158,7 +163,9 @@ def detect_for_document(session, document_id, *, model=None, ask=None):
                         session, ends["subject"], candidate["relation"], ends["object"], title=candidate.get("title"),
                         valid_from=candidate.get("valid_from"), valid_to=candidate.get("valid_to"),
                         evidence=dict(document_id=document_id, quote=evidence["quote"], claim=evidence["claim"],
-                                      model=model, prompt_version=PROMPT_VERSION))
+                                      model=model, prompt_version=evidence["prompt_version"],
+                                      verification_prompt_version=evidence["verification_prompt_version"],
+                                      verified=not evidence["unverified"]))
                 except RelationError:
                     rejected["invalid_relation"] += 1
                     continue
@@ -167,5 +174,9 @@ def detect_for_document(session, document_id, *, model=None, ask=None):
                 summary["skipped_rejected"] += int(row.status == "rejected")
                 if row.id not in summary["relation_ids"]:
                     summary["relation_ids"].append(row.id)
+    summary["prompt_versions"] = {task: sorted(labels) for task, labels in versions.items()}
+    extraction_labels = summary["prompt_versions"][EXTRACTION_TASK]
+    if len(extraction_labels) == 1:
+        summary["prompt_version"] = extraction_labels[0]
     summary["rejected"] = dict(rejected)
     return summary

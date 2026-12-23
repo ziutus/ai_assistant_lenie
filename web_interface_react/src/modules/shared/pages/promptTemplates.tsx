@@ -26,10 +26,55 @@ type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "
   | "ner_org_person_verification"
   | "ner_org_short_name_verification"
   | "organization_alias_context_resolution"
-  | "ner_person_title";
+  | "ner_person_title"
+  | "ner_entity_sense"
+  | "ner_entity_sense_decision"
+  | "ner_org_ambiguous_word_decision"
+  | "relation_extraction"
+  | "relation_verification"
+  | "information_provenance"
+  | "source_attribution"
+  | "source_relationship_analysis"
+  | "document_quality"
+  | "author_biography_extract"
+  | "author_biography_merge"
+  | "entity_description_batch"
+  | "entity_research_name"
+  | "entity_research_description"
+  | "event_description"
+  | "organization_description"
+  | "world_event_participants"
+  | "world_event_web_enrich"
+  | "tool_candidate_detect"
+  | "tool_tag_suggestion"
+  | "tool_profile_suggestion"
+  | "address_parse"
+  | "contact_photo_description"
+  | "contact_photo_classification"
+  | "whatsapp_profile_extract"
+  | "whatsapp_profile_suggestions"
+  | "organization_description_backfill"
+  | "organization_type_backfill"
+  | "recipe_photo_match"
+  | "footnote_marker_locate"
+  | "intent_parsing"
+  | "narrative_trial"
+  | "bedrock_titan_wrapper"
+  | "bedrock_image_description"
+  | "bedrock_image_demo"
+  | "openrouter_smoke_probe"
+  | "model_identity_comparison"
+  | "legacy_rag_question"
+  | "legacy_rag_context"
+  | "legacy_rag_direct";
 type Template = {
   id: number; variant: Variant; version: number; label: string; system_template: string | null; user_template: string;
   note: string | null; is_active: boolean; created_at: string | null;
+};
+type Preview = {
+  attachment?: { role: string; media_types: string[] };
+  system: string | null; user: string; feed_item_id?: number | null; document_id?: number | null;
+  state?: Record<string, unknown>; questions?: Record<string, unknown>;
 };
 type Builtin = Record<string, { system_template: string | null; user_template: string }>;
 type CostSummary = { total: string; per_run: string; runs_with_cost: number; per_accepted: string | null };
@@ -41,6 +86,46 @@ type ComparisonRow = {
 };
 
 const VARIANT_LABELS: Record<Variant, string> = {
+  address_parse: "Podział tekstu adresu",
+  contact_photo_description: "Opis zdjęcia kontaktu",
+  contact_photo_classification: "Klasyfikacja zdjęcia kontaktu",
+  whatsapp_profile_extract: "Aktualizacja profilu z WhatsAppa",
+  whatsapp_profile_suggestions: "Pomysły na rozmowę z profilu WhatsApp",
+  organization_description_backfill: "Uzupełnianie opisów organizacji",
+  organization_type_backfill: "Uzupełnianie typów organizacji",
+  recipe_photo_match: "Dopasowanie zdjęcia do przepisu",
+  footnote_marker_locate: "Lokalizacja znacznika przypisu",
+  intent_parsing: "Rozpoznawanie polecenia użytkownika",
+  narrative_trial: "Ocena zgodności tekstu z narracją",
+  bedrock_titan_wrapper: "Instrukcja Bedrock Titan",
+  bedrock_image_description: "Opis obrazu w Bedrock",
+  bedrock_image_demo: "Próba opisu zdjęcia w Bedrock",
+  openrouter_smoke_probe: "Próba połączenia z OpenRouterem",
+  model_identity_comparison: "Porównanie tożsamości modeli",
+  legacy_rag_question: "Przykładowe pytanie CLI RAG",
+  legacy_rag_context: "Odpowiedź CLI RAG z kontekstem",
+  legacy_rag_direct: "Odpowiedź CLI RAG bez kontekstu",
+  document_quality: "Ocena jakości artykułu",
+  author_biography_extract: "Biogram autora",
+  author_biography_merge: "Porównanie biogramów autora",
+  entity_description_batch: "Opisy encji w rozdziale",
+  entity_research_name: "Pełne nazwisko osoby",
+  entity_research_description: "Opis encji na podstawie źródeł",
+  event_description: "Opis wzmianki o wydarzeniu",
+  organization_description: "Opis organizacji z rozdziału",
+  world_event_participants: "Uczestnicy wydarzenia",
+  world_event_web_enrich: "Uzupełnianie wydarzenia z internetu",
+  tool_candidate_detect: "Wykrywanie narzędzi w newsletterze",
+  tool_tag_suggestion: "Propozycje tagów narzędzi",
+  tool_profile_suggestion: "Propozycje profilu narzędzia",
+  ner_entity_sense: "Rozpoznawanie znaczenia wzmianki (model czatowy)",
+  ner_entity_sense_decision: "Rozpoznawanie znaczenia wzmianki (decyzja typowana)",
+  ner_org_ambiguous_word_decision: "Wieloznaczne nazwy organizacji (decyzja typowana)",
+  relation_extraction: "Wydobywanie relacji między encjami",
+  relation_verification: "Weryfikacja relacji między encjami",
+  information_provenance: "Wykrywanie źródeł informacji",
+  source_attribution: "Klasyfikacja sposobu cytowania źródła",
+  source_relationship_analysis: "Relacje źródeł w cytacie",
   feed_item: "Kuracja feedów", document: "Dokumenty (Tematy)", event_extraction: "Geopolityka (wydarzenia)",
   pr_analysis: "Analiza działań PR", search_query_parse: "Interpretacja zapytań",
   search_answer: "Odpowiedź ze źródeł", search_terms_generation: "Frazy wyszukiwania",
@@ -88,6 +173,46 @@ const VARIANT_LABELS: Record<Variant, string> = {
 };
 // Every variant belongs to one task; the task decides the allowed variables and the preview.
 const TASK_OF: Record<Variant, string> = {
+  address_parse: "address_parse",
+  contact_photo_description: "contact_photo_description",
+  contact_photo_classification: "contact_photo_classification",
+  whatsapp_profile_extract: "whatsapp_profile_extract",
+  whatsapp_profile_suggestions: "whatsapp_profile_suggestions",
+  organization_description_backfill: "organization_description_backfill",
+  organization_type_backfill: "organization_type_backfill",
+  recipe_photo_match: "recipe_photo_match",
+  footnote_marker_locate: "footnote_marker_locate",
+  intent_parsing: "intent_parsing",
+  narrative_trial: "narrative_trial",
+  bedrock_titan_wrapper: "bedrock_titan_wrapper",
+  bedrock_image_description: "bedrock_image_description",
+  bedrock_image_demo: "bedrock_image_demo",
+  openrouter_smoke_probe: "openrouter_smoke_probe",
+  model_identity_comparison: "model_identity_comparison",
+  legacy_rag_question: "legacy_rag_question",
+  legacy_rag_context: "legacy_rag_context",
+  legacy_rag_direct: "legacy_rag_direct",
+  document_quality: "document_quality",
+  author_biography_extract: "author_biography_extract",
+  author_biography_merge: "author_biography_merge",
+  entity_description_batch: "entity_description_batch",
+  entity_research_name: "entity_research_name",
+  entity_research_description: "entity_research_description",
+  event_description: "event_description",
+  organization_description: "organization_description",
+  world_event_participants: "world_event_participants",
+  world_event_web_enrich: "world_event_web_enrich",
+  tool_candidate_detect: "tool_candidate_detect",
+  tool_tag_suggestion: "tool_tag_suggestion",
+  tool_profile_suggestion: "tool_profile_suggestion",
+  ner_entity_sense: "ner_entity_sense",
+  ner_entity_sense_decision: "ner_entity_sense_decision",
+  ner_org_ambiguous_word_decision: "ner_org_ambiguous_word_decision",
+  relation_extraction: "relation_extraction",
+  relation_verification: "relation_verification",
+  information_provenance: "information_provenance",
+  source_attribution: "source_attribution",
+  source_relationship_analysis: "source_relationship_analysis",
   feed_item: "content_group_suggestion", document: "content_group_suggestion", event_extraction: "geopolitics_events",
   pr_analysis: "pr_analysis", search_query_parse: "search_query_parse",
   search_answer: "search_answer", search_terms_generation: "search_terms_generation",
@@ -136,6 +261,16 @@ const TASK_OF: Record<Variant, string> = {
 const VARIANTS = Object.keys(VARIANT_LABELS) as Variant[];
 // Order of the prompt picker. A variant missing here still shows up, under "Inne".
 const NAMED_GROUPS: readonly (readonly [string, readonly Variant[]])[] = [
+  ["Kontakty i WhatsApp", ["address_parse", "contact_photo_description", "contact_photo_classification",
+    "whatsapp_profile_extract", "whatsapp_profile_suggestions"]],
+  ["Importy i analizy", ["organization_description_backfill", "organization_type_backfill",
+    "recipe_photo_match", "footnote_marker_locate", "intent_parsing", "narrative_trial"]],
+  ["Dostawcy i narzędzia CLI", ["bedrock_titan_wrapper", "bedrock_image_description", "bedrock_image_demo",
+    "openrouter_smoke_probe", "model_identity_comparison", "legacy_rag_question", "legacy_rag_context", "legacy_rag_direct"]],
+  ["Ocena artykułu i biogram", ["document_quality", "author_biography_extract", "author_biography_merge"]],
+  ["Opisy i badanie encji", ["entity_description_batch", "entity_research_name", "entity_research_description", "event_description", "organization_description"]],
+  ["Rejestr wydarzeń", ["world_event_participants", "world_event_web_enrich"]],
+  ["Radar narzędzi", ["tool_candidate_detect", "tool_tag_suggestion", "tool_profile_suggestion"]],
   ["Wyszukiwanie", ["search_query_parse", "search_answer", "search_terms_generation"]],
   ["Transkrypcje", [
     "chunk_combined_analysis", "chunk_rewrite", "chunk_summary", "chunk_semantic_analysis",
@@ -152,6 +287,7 @@ const NAMED_GROUPS: readonly (readonly [string, readonly Variant[]])[] = [
   ]],
   ["Tagowanie", ["thematic_tagging", "country_tagging", "place_relevance", "infrastructure_relevance"]],
   ["Encje (NER)", [
+    "ner_entity_sense", "ner_entity_sense_decision", "ner_org_ambiguous_word_decision",
     "place_candidate_selection", "ner_person_context_verification", "ner_person_title",
     "ner_common_word_media_verification",
     "ner_org_ambiguous_word_verification",
@@ -164,6 +300,10 @@ const NAMED_GROUPS: readonly (readonly [string, readonly Variant[]])[] = [
     "ner_place_context_verification", "ner_capital_metonymy", "ner_country_abbreviation_verification",
     "ner_institution_country", "ner_generic_geo_head_verification", "ner_state_descriptor_verification",
   ]],
+  ["Relacje i źródła informacji", [
+    "relation_extraction", "relation_verification", "information_provenance", "source_attribution",
+    "source_relationship_analysis",
+  ]],
   ["Tematy, feedy i geopolityka", ["feed_item", "document", "event_extraction"]],
 ];
 const UNGROUPED = VARIANTS.filter(value => !NAMED_GROUPS.some(([, items]) => items.includes(value)));
@@ -175,7 +315,41 @@ const CHAPTER_VARIANTS: readonly Variant[] = [
 const TRANSCRIPT_VARIANTS: readonly Variant[] = [
   "chunk_combined_analysis", "chunk_rewrite", "chunk_summary", "chunk_semantic_analysis",
 ];
+const DECISION_VARIANTS: readonly Variant[] = ["ner_entity_sense_decision", "ner_org_ambiguous_word_decision"];
 const DOCUMENT_VARIANTS: readonly Variant[] = [
+  "address_parse",
+  "contact_photo_description",
+  "contact_photo_classification",
+  "whatsapp_profile_extract",
+  "whatsapp_profile_suggestions",
+  "organization_description_backfill",
+  "organization_type_backfill",
+  "recipe_photo_match",
+  "footnote_marker_locate",
+  "intent_parsing",
+  "narrative_trial",
+  "bedrock_titan_wrapper",
+  "bedrock_image_description",
+  "bedrock_image_demo",
+  "openrouter_smoke_probe",
+  "model_identity_comparison",
+  "legacy_rag_question",
+  "legacy_rag_context",
+  "legacy_rag_direct",
+  "document_quality",
+  "author_biography_extract",
+  "author_biography_merge",
+  "entity_description_batch",
+  "entity_research_name",
+  "entity_research_description",
+  "event_description",
+  "organization_description",
+  "world_event_participants",
+  "world_event_web_enrich",
+  "tool_candidate_detect",
+  "tool_tag_suggestion",
+  "tool_profile_suggestion",
+  "information_provenance", "source_attribution", "source_relationship_analysis",
   "article_chunk_analysis", "topic_grouping", "document_synthesis", "speaker_extraction", "author_extraction",
   "publication_date_extraction", "thematic_tagging", "country_tagging", "place_relevance", "infrastructure_relevance",
   "place_candidate_selection", "organization_alias_context_resolution",
@@ -184,6 +358,10 @@ const SEGMENTATION_VARIANTS: readonly Variant[] = [
   "transcript_paragraphization", "transcript_chapter_suggestion", "outline_boundaries",
 ];
 const DOCUMENT_SYSTEM_VARIANTS: readonly Variant[] = [
+  "address_parse", "contact_photo_description", "contact_photo_classification",
+  "whatsapp_profile_extract", "whatsapp_profile_suggestions", "organization_type_backfill",
+  "tool_candidate_detect",
+  ...DECISION_VARIANTS, "ner_entity_sense", "relation_extraction", "relation_verification",
   ...SEGMENTATION_VARIANTS, "transcript_spellcheck", "transcript_spellcheck_reanalysis", "article_extraction",
   "ner_capital_metonymy",
   "ner_country_abbreviation_verification",
@@ -240,6 +418,7 @@ export default function PromptTemplates() {
   const isChapterAnalysis = CHAPTER_VARIANTS.includes(variant);
   const isTranscript = TRANSCRIPT_VARIANTS.includes(variant);
   const isCombinedTranscript = variant === "chunk_combined_analysis";
+  const isDecision = DECISION_VARIANTS.includes(variant);
   const documentSystemPrompt = DOCUMENT_SYSTEM_VARIANTS.includes(variant);
   const isDocumentAnalysis = DOCUMENT_VARIANTS.includes(variant) || documentSystemPrompt;
   const syntheticPreview = isSearchQuery || isSearchAnswer || isSearchTerms || isChapterAnalysis || isTranscript || isDocumentAnalysis;
@@ -258,7 +437,7 @@ export default function PromptTemplates() {
   const [user, setUser] = React.useState("");
   const [note, setNote] = React.useState("");
   const [feedItemId, setFeedItemId] = React.useState("");
-  const [preview, setPreview] = React.useState<{ system: string | null; user: string; feed_item_id?: number | null; document_id?: number | null } | null>(null);
+  const [preview, setPreview] = React.useState<Preview | null>(null);
   const [days, setDays] = React.useState(90);
   const [rows, setRows] = React.useState<ComparisonRow[]>([]);
   const [runsConsidered, setRunsConsidered] = React.useState(0);
@@ -341,7 +520,7 @@ export default function PromptTemplates() {
         ...(documentPreview ? { document_id: id } : { feed_item_id: id }),
       }),
     });
-    setPreview(data as { system: string | null; user: string; feed_item_id?: number | null; document_id?: number | null });
+    setPreview(data as Preview);
   });
 
   const money = (row: ComparisonRow) => Object.entries(row.cost).map(([currency, cost]) => (
@@ -392,11 +571,11 @@ export default function PromptTemplates() {
       </div>
 
       {hasSystemPrompt && <>
-        <label htmlFor="pt-system"><strong>Prompt systemowy</strong> <small style={{ color: "#64748b" }}>{requiresSystemPrompt ? "(wymagany)" : "(opcjonalny; wysyłany jako osobna wiadomość)"}</small></label>
+        <label htmlFor="pt-system"><strong>{isDecision ? "Instrukcja decyzji" : "Prompt systemowy"}</strong> <small style={{ color: "#64748b" }}>{requiresSystemPrompt ? "(wymagany)" : "(opcjonalny; wysyłany jako osobna wiadomość)"}</small></label>
         <textarea id="pt-system" style={mono} rows={requiresSystemPrompt ? 20 : 3} value={system} onChange={event => setSystem(event.target.value)} />
       </>}
 
-      <label htmlFor="pt-user" style={{ display: "block", marginTop: 8 }}><strong>{isPrAnalysis ? "Instrukcje analizy" : "Prompt użytkownika"}</strong></label>
+      <label htmlFor="pt-user" style={{ display: "block", marginTop: 8 }}><strong>{isDecision ? "Opisy opcji (JSON)" : variant === "narrative_trial" ? "Instrukcja decyzji" : isPrAnalysis ? "Instrukcje analizy" : "Prompt użytkownika"}</strong></label>
       <textarea id="pt-user" style={mono} rows={isSearchQuery || isSearchAnswer ? 2 : 20} value={user} readOnly={isSearchQuery}
         onChange={event => setUser(event.target.value)} />
 
@@ -404,7 +583,9 @@ export default function PromptTemplates() {
         <summary>Składnia szablonu i zmienne</summary>
         <p>Szablon Jinja2 (tryb bezpieczny): <code>{"{{ zmienna }}"}</code>. Nieznana zmienna blokuje zapis.</p>
         <ul>{Object.entries(variables).map(([name, description]) => <li key={name}><code>{`{{ ${name} }}`}</code> — {description}</li>)}</ul>
-        {isSearchQuery
+        {isDecision
+          ? <p>Każdy klucz w JSON musi mieć niepusty opis opcji. Klucze są stałe.</p>
+          : isSearchQuery
           ? <p>Zapytanie trafia w oryginalnej postaci jako osobna wiadomość użytkownika. Schemat JSON odpowiedzi dołącza aplikacja.</p>
           : isSearchAnswer
           ? <p>W odpowiedzi kod sprawdza listę <code>paragraphs</code> i odsyłacze <code>source_ids</code> do wybranych źródeł.</p>
@@ -443,7 +624,14 @@ export default function PromptTemplates() {
           <input id="pt-feed-item" inputMode="numeric" size={8} placeholder={documentPreview ? "np. 11205" : "np. 12382"} value={feedItemId} onChange={event => setFeedItemId(event.target.value)} />
         </>}
       </div>
-      {preview && <div aria-label="Podgląd">
+      {preview && (isDecision || variant === "narrative_trial") && <div aria-label="Podgląd">
+        <h3>Przykładowe żądanie decyzji</h3>
+        <pre style={{ ...mono, whiteSpace: "pre-wrap", background: "#f1f5f9", padding: 8 }}>
+          {JSON.stringify({ state: preview.state, questions: preview.questions }, null, 2)}
+        </pre>
+      </div>}
+      {preview && !isDecision && variant !== "narrative_trial" && <div aria-label="Podgląd">
+        {preview.attachment && <p>Załącznik ({preview.attachment.role}): {preview.attachment.media_types.join(", ")}</p>}
         {preview.system && <><h3>System</h3><pre style={{ ...mono, whiteSpace: "pre-wrap", background: "#f1f5f9", padding: 8 }}>{preview.system}</pre></>}
         <h3>Użytkownik{preview.feed_item_id ? ` (wpis ${preview.feed_item_id})` : preview.document_id ? ` (dokument ${preview.document_id})` : isSearchQuery ? " (przykładowe zapytanie)" : " (przykładowy materiał)"}</h3>
         <pre style={{ ...mono, whiteSpace: "pre-wrap", background: "#f1f5f9", padding: 8 }}>{preview.user}</pre>

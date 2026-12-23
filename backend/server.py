@@ -1156,7 +1156,11 @@ def person_update(person_id: int):
             person.canonical_name = name.strip()
             person_registry.add_person_alias(session, person, old_name)
         if description is not None:
+            from library.review_prompt_provenance import accepted_versions, remember
+
             person.description = description.strip() or None
+            remember(person, accepted_versions(session, ["person", person_id], {"description": person.description},
+                                               data.get("proposal_tokens")))
         if long_description is not None:
             person.long_description = long_description.strip() or None
         if links is not None:
@@ -2705,28 +2709,45 @@ def website_entities_research_description(entity_id: int):
         from library.llm_usage.context import document_usage_context
 
         proposed_name = None
+        prompt_versions = {}
         with document_usage_context(entity.document_id):
             if is_person and person is None and not name:
                 try:
-                    proposed_name = research.draft_person_name(entity.entity_text, source.strip(), model=model)
+                    proposed_name = research.draft_person_name(
+                        entity.entity_text, source.strip(), model=model, provenance=prompt_versions)
                 except Exception as exc:
                     logging.error("Research name failed for entity %s: %s", entity_id, type(exc).__name__)
                 name = proposed_name or entity.entity_text
             try:
-                description = research.draft_description(entity.entity_type, name, source.strip(), model=model)
+                description = research.draft_description(
+                    entity.entity_type, name, source.strip(), model=model, provenance=prompt_versions)
             except Exception as exc:
                 logging.error("Research draft failed for entity %s: %s", entity_id, type(exc).__name__)
                 return jsonify(status="error", message="Model nie przygotował propozycji. Spróbuj ponownie."), 502
         if description and len(description) > research.MAX_DESCRIPTION_CHARS:
             return jsonify(status="error", message="Model zwrócił zbyt długi opis. Skróć materiał i ponów próbę."), 502
-        return jsonify(status="success", description=description, name=proposed_name)
+        from library.review_prompt_provenance import sign_fields
+
+        scope = ["research", entity_id, person_id if is_person else getattr(organization, "id", None)]
+        field = "long_description" if is_person else ("description" if organization is not None else "note")
+        versions = {field: prompt_versions.get("description"), "canonical_name": prompt_versions.get("name")}
+        tokens = sign_fields(session, scope, {field: [name, description] if description else None,
+                                            "canonical_name": proposed_name}, versions)
+        return jsonify(status="success", description=description, name=proposed_name,
+                       prompt_versions=prompt_versions, proposal_tokens=tokens)
 
     description = data.get("description")
     if not isinstance(description, str) or not 1 <= len(description.strip()) <= research.MAX_DESCRIPTION_CHARS:
         return jsonify(status="error", message="Podaj opis do zapisania (do 4 000 znaków)."), 400
+    from library.review_prompt_provenance import accepted_versions, remember
+
+    scope = ["research", entity_id, person_id if is_person else getattr(organization, "id", None)]
+    field = "long_description" if is_person else ("description" if organization is not None else "note")
+    versions = accepted_versions(session, scope, {field: [name, description.strip()], "canonical_name": name},
+                                 data.get("proposal_tokens"))
     try:
         if is_person:
-            person_id = research.append_person_description(session, entity, person, name, description.strip())
+            person_id = research.append_person_description(session, entity, person, name, description.strip(), versions)
         elif organization is not None:
             from library.organization_source_sync import set_description
 
@@ -2734,9 +2755,15 @@ def website_entities_research_description(entity_id: int):
                 InformationSource.organization_id == organization.id,
             ).with_for_update())
             current = organization.description or (linked_source.description if linked_source is not None else None)
-            set_description(organization, linked_source, research.append_description(current, description.strip()))
+            updated = research.append_description(current, description.strip())
+            if updated != current:
+                previous = (organization.review_prompt_versions or {}).get("description")
+                labels = previous if isinstance(previous, list) else ([previous] if previous else [])
+                set_description(organization, linked_source, updated)
+                if labels or versions.get("description"):
+                    remember(organization, {"description": [*labels, versions.get("description")]})
         else:
-            research.append_place_note(session, name, description.strip())
+            research.append_place_note(session, name, description.strip(), versions)
         session.commit()
     except IntegrityError:
         session.rollback()
@@ -2779,7 +2806,7 @@ def website_entities_describe(entity_id: int):
     doc_title = getattr(document, "title", "") or ""
     if entity.entity_type == "orgName":
         from library.event_description import (
-            MAX_CUSTOM_PROMPT_CHARS, build_organization_prompt, run_organization_description,
+            MAX_CUSTOM_PROMPT_CHARS, resolve_organization_prompt, run_organization_description,
         )
         from library.llm_model_registry import is_selectable
 
@@ -2796,23 +2823,46 @@ def website_entities_describe(entity_id: int):
         chapter = best_chapter(text, forms)
         if chapter is None:
             return jsonify(status="error", message="Nie znaleziono w tekście rozdziału z tą organizacją."), 404
-        prompt = custom_prompt if custom_prompt is not None else build_organization_prompt(
-            entity.entity_text, chapter[0], chapter[1], doc_title)
+        default = resolve_organization_prompt(entity.entity_text, chapter[0], chapter[1], doc_title)
+        prompt = custom_prompt if custom_prompt is not None else default.user
+        version = default.label if prompt == default.user else None
         from library.llm_usage.context import document_usage_context
 
         with document_usage_context(entity.document_id):
-            result = run_organization_description(prompt, model)
+            result = run_organization_description(prompt, model, prompt_version=version)
         return jsonify(status="success", result_status=result["status"], description=result["description"],
                        model=result["model"], latency_ms=result["latency_ms"],
-                       error_code=result.get("error_code"), chapter_title=chapter[0]), 200
+                       error_code=result.get("error_code"), chapter_title=chapter[0],
+                       **_organization_description_provenance(session, entity, result)), 200
     sentences = context_sentences(text, forms)
     if not sentences:
         return jsonify(status="error", message="Nie znaleziono w tekście zdań z tym wydarzeniem."), 404
     from library.llm_usage.context import document_usage_context
 
+    from library.review_prompt_provenance import sign_fields
+
+    versions = {}
     with document_usage_context(entity.document_id):
-        description = describe_event(entity.entity_text, sentences, doc_title)
-    return jsonify(status="success", description=description, sentences=sentences), 200
+        description = describe_event(entity.entity_text, sentences, doc_title, provenance=versions)
+    tokens = sign_fields(session, ["event-entity", entity_id], {"description": description}, versions)
+    return jsonify(status="success", description=description, sentences=sentences,
+                   prompt_version=versions.get("description"), proposal_tokens=tokens), 200
+
+
+def _organization_description_provenance(session, entity, result):
+    from library.db.models import DocumentOrganization
+    from library.review_prompt_provenance import sign_fields
+
+    label = result.get("prompt_version")
+    if not label or not result.get("description"):
+        return {}
+    organization_id = session.scalar(select(DocumentOrganization.organization_id).where(
+        DocumentOrganization.document_entity_id == entity.id,
+        DocumentOrganization.document_id == entity.document_id,
+    ))
+    tokens = sign_fields(session, ["organization", organization_id], {"description": result["description"]},
+                         {"description": label}) if type(organization_id) is int else {}
+    return {"prompt_version": label, "proposal_tokens": tokens}
 
 
 @app.route('/website_entities/<int:entity_id>/describe/preview', methods=['POST'])
@@ -2852,7 +2902,7 @@ def website_entities_describe_arena(entity_id: int):
 
     from library.db.models import DocumentEntity
     from library.event_description import (
-        MAX_CUSTOM_PROMPT_CHARS, best_chapter, build_organization_prompt, run_organization_description,
+        MAX_CUSTOM_PROMPT_CHARS, best_chapter, resolve_organization_prompt, run_organization_description,
     )
     from library.llm_model_registry import selectable_models
 
@@ -2883,8 +2933,10 @@ def website_entities_describe_arena(entity_id: int):
     chapter = best_chapter(text, [entity.entity_text, *(entity.variants or [])])
     if chapter is None:
         return jsonify(status="error", message="Nie znaleziono w tekście rozdziału z tą organizacją."), 404
-    prompt = custom_prompt if custom_prompt is not None else build_organization_prompt(
-        entity.entity_text, chapter[0], chapter[1], getattr(document, "title", "") or "")
+    default = resolve_organization_prompt(entity.entity_text, chapter[0], chapter[1],
+                                          getattr(document, "title", "") or "")
+    prompt = custom_prompt if custom_prompt is not None else default.user
+    version = default.label if prompt == default.user else None
 
     # The DB session is not shared with the workers: they only call the model with the finished prompt.
     pool = ThreadPoolExecutor(max_workers=len(models))
@@ -2893,7 +2945,7 @@ def website_entities_describe_arena(entity_id: int):
     from library.llm_usage.context import document_usage_context
 
     with document_usage_context(entity.document_id):
-        futures = {model: pool.submit(copy_context().run, run_organization_description, prompt, model)
+        futures = {model: pool.submit(copy_context().run, run_organization_description, prompt, model, prompt_version=version)
                    for model in models}
     wait(futures.values(), timeout=ARENA_DEADLINE_SECONDS)
     results = []
@@ -2908,6 +2960,7 @@ def website_entities_describe_arena(entity_id: int):
             "description": result["description"], "latency_ms": result["latency_ms"],
             "tokens": result.get("tokens"), "cost": result.get("cost"), "currency": result.get("currency"),
             "error_code": result.get("error_code"),
+            **_organization_description_provenance(session, entity, result),
         })
     pool.shutdown(wait=False, cancel_futures=True)
     return jsonify(status="success", results=results, chapter_title=chapter[0]), 200
@@ -2931,11 +2984,17 @@ def website_entities_set_description(entity_id: int):
     from library.entity_review_audit import record_entity_decision
 
     try:
+        from library.review_prompt_provenance import accepted_versions, remember
+
         entity.description = description.strip() or None
+        versions = accepted_versions(session, ["event-entity", entity_id], {"description": entity.description},
+                                     data.get("proposal_tokens"))
+        remember(entity, versions)
         # Audited so the text survives a reopen for editing (replay_manual_added_entities).
         record_entity_decision(
             session, document_id=entity.document_id, document_entity_id=entity.id, entity_type="eventName",
-            entity_text=entity.entity_text, decision="entity_described", details={"description": entity.description},
+            entity_text=entity.entity_text, decision="entity_described", details={"description": entity.description,
+                                                                 "prompt_versions": entity.review_prompt_versions},
         )
         session.commit()
     except Exception:
@@ -3696,7 +3755,12 @@ def organization_update(organization_id: int):
         # One description for the organization and the information source bound to it.
         linked_source = session.scalar(sa_select(InformationSource).where(
             InformationSource.organization_id == organization.id))
+        from library.review_prompt_provenance import accepted_versions, remember
+
         set_description(organization, linked_source, (data.get('description') or "").strip() or None)
+        remember(organization, accepted_versions(session, ["organization", organization_id],
+                                                 {"description": organization.description},
+                                                 data.get("proposal_tokens")))
     if 'organization_type' in data:
         organization.organization_type = organization_type
     for field in ('website', 'obsidian_note_path'):
