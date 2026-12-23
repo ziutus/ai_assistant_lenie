@@ -764,7 +764,7 @@ it("an organization that is not a source gets 'Opis organizacji' and the registr
   await openOrgMenu("ONZ");
 
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-    "Kopiuj nazwę", "Szukaj w Google", "Otwórz w rejestrze organizacji", "Popraw nazwę", "Opis organizacji",
+    "Kopiuj nazwę", "Szukaj w Google", "Otwórz w rejestrze organizacji", "Popraw nazwę", "Opis organizacji", "Kraj siedziby…",
     "Połącz z inną organizacją", "Dodaj stronę Wikipedii", "Podziel na kilka organizacji…", "To błąd transkrypcji…", "Zmień na… ▸",
     "× Usuń encję", "🚫 Usuń i nie wykrywaj więcej", "Dane do debug",
   ]);

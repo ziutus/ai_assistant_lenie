@@ -1602,8 +1602,14 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
     separate, LLM-vetted kraj-* tag pipeline (article_tagging.extract_countries_hybrid),
     not this NER-derived list.
     """
-    from library.country_gazetteer import canonical_country_name
-    from library.db.models import DocumentFacility, DocumentInformationSource, DocumentOrganization, InfraGeometry
+    from library.country_gazetteer import canonical_country_name, slug_to_name
+    from library.db.models import (
+        DocumentFacility,
+        DocumentInformationSource,
+        DocumentOrganization,
+        InfraGeometry,
+        OrganizationCountry,
+    )
     from library.person_registry import get_document_persons, person_link_for_mention
 
     rows = (
@@ -1633,6 +1639,16 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
     facilities = session.scalars(select(DocumentFacility).where(
         DocumentFacility.document_id == document_id,
     )).all()
+    # Countries the linked organizations are based in (the "grupuj po kraju" view of the organization chips).
+    seats_by_organization: dict[int, list[dict]] = {}
+    organization_ids = {link.organization_id for link in organization_links_by_entity.values()}
+    if organization_ids:
+        for seat in session.scalars(select(OrganizationCountry).where(
+            OrganizationCountry.organization_id.in_(organization_ids),
+            OrganizationCountry.relation == "based_in",
+        ).order_by(OrganizationCountry.id)).all():
+            seats_by_organization.setdefault(seat.organization_id, []).append(
+                {"slug": seat.country_slug, "name_pl": slug_to_name(seat.country_slug) or seat.country_slug})
 
     from library.place_registry import name_key, profile_index
 
@@ -1776,6 +1792,8 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
                 item["organization_link_id"] = organization_link.id
                 item["organization_review_status"] = organization_link.review_status
                 item["organization_description"] = organization_link.organization.description
+                item["organization_type"] = organization_link.organization.organization_type
+                item["organization_countries"] = seats_by_organization.get(organization_link.organization_id, [])
                 links = organization_link.organization.links or []
                 item["organization_links"] = links
                 wikipedia = organization_link.organization.wikipedia_url or _wikipedia_url_from_links(links)

@@ -89,6 +89,16 @@ The same panel lists, computed from the chapter text and never stored, "Anonimow
 and "Bez rozliczenia" (`utils/unaccountable.ts`: time limitation, immunity, pardon or amnesty, discontinued case,
 destroyed records — closed rules, negations skipped; it never states guilt).
 
+### Organizations grouped by country
+
+In `EntitiesPanel` (reader and `/ner/:id`) the "Organizacje" block is `OrganizationGroups`: with more than 5 organizations
+it shows one row per headquarters country (`organization_countries` = `based_in` ties from `GET /website_entities` /
+`chapter_entities`), then "Międzynarodowe" (registry type `international_org`), "Bloki państw"
+(type `state_bloc`) — both from the type, never guessed from the name — and "Kraj nieznany". The "grupuj po kraju" checkbox is remembered in localStorage; the plain list shows a short country
+next to each name. A "(Chiny)"-style suffix naming the organization's own country is hidden for display only
+(`utils/organizationCountry.ts`). The chip menu "Kraj siedziby…" replaces the `based_in` country. Cited sources stay
+in their own list.
+
 ### Analyses of a chapter and of the whole document (`/ner/:id`)
 
 - Always exclude actions that use expensive paid models from **Uruchom wszystkie analizy** and say so in the action's
