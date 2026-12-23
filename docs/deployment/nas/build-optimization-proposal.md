@@ -51,6 +51,19 @@ maszyna wirtualna WSL zostaje. Do sprawdzenia przed przejściem:
 - Docker Desktop i silnik w dystrybucji WSL mogą się gryźć, więc Desktop trzeba usunąć;
   lokalne obrazy i wolumeny (w tym baza) wymagają wcześniejszego eksportu.
 
+### 4. `wslc` — kontenery wbudowane w WSL
+
+[WSL containers](https://learn.microsoft.com/en-us/windows/wsl/wsl-container) (`wslc.exe`)
+buduje i uruchamia kontenery linuksowe bez Docker Desktop. Wymaga WSL 2.9.3+; na komputerze
+jest 3.0.5 i `wslc.exe` już jest. Nadal działa na maszynie wirtualnej WSL, więc oszczędza
+narzut Docker Desktop, nie samą maszynę. Ustawienia `.wslconfig` go nie dotyczą
+([osobna konfiguracja](https://learn.microsoft.com/en-us/windows/wsl/wsl-container-settings)).
+
+Do sprawdzenia przed przejściem: czy buduje nasze Dockerfile, czy potrafi wypchnąć obraz do
+rejestru NAS po HTTP, zużycie pamięci przy buildzie oraz zmiany w `nas-deploy.sh`
+(dziś woła `docker`). Przy lokalnym budowaniu to lepszy kandydat do próby niż punkt 3,
+bo nie wymaga usuwania Docker Desktop.
+
 ### Odrzucone albo mało przydatne
 
 - **Budowanie na NAS** (Celeron J3455, 7,6 GB RAM widziane przez system, działa produkcja).
@@ -59,5 +72,5 @@ maszyna wirtualna WSL zostaje. Do sprawdzenia przed przejściem:
 
 ## Zalecana kolejność
 
-1 (mały koszt), potem próba z punktu 2. Punkt 3 tylko, jeśli lokalne budowanie ma zostać
-podstawowym sposobem.
+1 (mały koszt), potem próba z punktu 2. Jeśli lokalne budowanie ma zostać podstawowym
+sposobem: próba z punktu 4, a punkt 3 dopiero, gdy `wslc` nie wystarczy.
