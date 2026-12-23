@@ -133,6 +133,7 @@ REVIEW_AND_CATALOG_TASKS = (
     "tool_profile_suggestion",
     "tool_candidate_detect",
     "world_event_web_enrich",
+    "world_event_duplicate_check",
 )
 
 # Detached importers and private workflows use synthetic samples in the editor.
@@ -278,6 +279,10 @@ VARIABLES = {
     'tool_profile_suggestion': {'name': 'name', 'homepage': 'homepage', 'links': 'links', 'category': 'category', 'description': 'description', 'github': 'github', 'tags': 'tags', 'vocabulary': 'vocabulary', 'categories': 'categories', 'max_description': 'max_description', 'max_suggestions': 'max_suggestions'},
     'tool_candidate_detect': {'text': 'text'},
     'world_event_web_enrich': {'data': 'data'},
+    'world_event_duplicate_check': {
+        'report': 'JSON nowej propozycji wydarzenia',
+        'candidates': 'JSON wydarzeń z rejestru, które mogą być tym samym',
+    },
     **{task: {"payload": "dane żądania JSON"} for task in ("ner_entity_sense", *RELATION_TASKS)},
     "ner_entity_sense_decision": {"candidate": "nazwa wzmianki", "country": "nazwa państwa lub tekst zastępczy"},
     "ner_org_ambiguous_word_decision": {},
@@ -1389,6 +1394,28 @@ TYTUŁ ROZDZIAŁU: {{ chapter_title }}
 ROZDZIAŁ:
 {{ text }}""",
     },
+    ('world_event_duplicate_check', 'world_event_duplicate_check'): {
+        "system": None,
+        "user": """Pilnujesz rejestru wydarzeń. Rozstrzygnij, czy NOWA PROPOZYCJA opisuje to samo zdarzenie co jedno z wydarzeń na liście KANDYDACI. Odpowiedz wyłącznie obiektem JSON.
+
+To samo zdarzenie to to samo konkretne zajście: ten sam czyn lub fakt, tych samych sprawców i ten sam czas. Inny tytuł, inny język, inaczej wypisane państwa, grubsza data lub dodatkowe szczegóły go nie zmieniają. Tytuł, który łączy to zajście z jego skutkiem lub poprzedzającym epizodem („zatrzymanie i ucieczka”), dotyczy tego samego, gdy opis i cytat mówią o tym samym zajściu.
+
+To NIE jest to samo zdarzenie, gdy to inny czyn, choćby tych samych osób, w tym samym czasie i w tym samym zdaniu (np. aresztowanie i ucieczka opisane osobno, przesłanie listy celów i planowanie ataku, demonstracja i wywiad, spotkanie i podpisanie umowy), inna z kolejnych tur, rat lub dostaw, albo pojedynczy epizod wobec całej kampanii lub trwającego procesu.
+
+Porównuj to, co się stało według tytułu i opisu. Wspólny cytat niczego nie przesądza: jedno zdanie bywa podstawą dwóch różnych zdarzeń.
+
+Przykłady: „Ucieczka X i Y z aresztu” oraz „Ucieczka agentów do kraju Z”, gdy opis i cytat mówią o tych samych osobach i tym samym dniu, to to samo zdarzenie. „Przesłanie listy celów” oraz „Kampania inwigilacji i manipulacji mediami” to dwa różne zdarzenia.
+
+W razie wątpliwości odpowiedz null.
+
+NOWA PROPOZYCJA:
+{{ report }}
+
+KANDYDACI:
+{{ candidates }}
+
+Format: {"same_as": <id kandydata albo null>, "reason": "<jedno krótkie zdanie>"}""",
+    },
     ('world_event_participants', 'world_event_participants'): {
         "system": None,
         "user": """Wypełniasz formularz rejestru wydarzeń na podstawie jednego wpisu z dokumentu. Odpowiedz wyłącznie obiektem JSON.
@@ -2176,6 +2203,9 @@ _REVIEW_AND_CATALOG_SAMPLES = {
     'world_event_participants': [
         {'description': 'Kongres w Polsce', 'quote': 'Kongres', 'context': 'Dokument o kongresie', 'countries': '- polska: Polska', 'roles': '- location: miejsce', 'kinds': '- other: Inne'},
         {'description': 'Kongres w Polsce', 'quote': 'Kongres', 'context': 'Dokument o kongresie', 'countries': '', 'roles': '- location: miejsce', 'kinds': '- other: Inne'},
+    ],
+    'world_event_duplicate_check': [
+        {'report': '{"title": "Ucieczka A do Pekinu"}', 'candidates': '[{"id": 1, "title": "Ucieczka agentów"}]'},
     ],
     'tool_tag_suggestion': [
         {'name': 'Example', 'homepage': 'https://example.org', 'category': 'Utilities', 'description': 'Example tool', 'github': 'GitHub description: Tool\nGitHub topics: cli\n', 'tags': 'cli', 'vocabulary': 'python', 'max_suggestions': 8},

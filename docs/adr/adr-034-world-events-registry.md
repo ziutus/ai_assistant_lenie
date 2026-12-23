@@ -48,6 +48,16 @@ the WHO declaring a pandemic (an organization, not a state), Log4Shell.
   Renaming keeps the old title as an alias. `dedup_key` stays the identity of a *report* (same title, date and
   participants — countries-only dated events keep the ADR-033 formula) and is now UNIQUE; a lost race is resolved
   inside a savepoint to the winner instead of failing the request.
+- **A repeated report cites, it does not add.** `dedup_key` misses a repeat whose title, date or countries differ,
+  so an LLM proposal is first compared with the registry (`library/geo_event_duplicates.py`). Candidates: events
+  the same document already cites for an overlapping passage, or events sharing a country whose date does not
+  contradict it (also from other documents), of every status. Two rules need no model: the same name with a
+  matching date or passage; the same quote, date and country roles with a similar title. Otherwise the model of the
+  analysis picks one candidate or none (prompt `world_event_duplicate_check`; a failed or unusable answer means
+  none). A match gets the passage as a source and the new wording as an alias; its status, title, date and
+  participants stay, and no relation is proposed, so a rejected event stays rejected. The prompt version of a
+  model-made match is kept in `geo_events.review_prompt_versions` as `source:<id>:duplicate_match`.
+  Manual creation and timeline promotion are not compared.
 - **A name only suggests.** Mentions are linked by `geo_event_mention_links`, keyed by `(document, name_key)`
   because the `document_entities` row is rebuilt: `confirmed` links an event, `rejected` is remembered so the
   suggestion is not repeated. Suggestions come from an exact alias, then (PostgreSQL) trigram similarity.

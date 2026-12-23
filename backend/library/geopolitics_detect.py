@@ -3,7 +3,8 @@
 ADR-033. Everything this module writes is ``proposed``: a reader confirms it in the queue.
 The model may answer "no relevant event" and may omit the ``relation`` of any event; a
 relation is only kept when both countries are participants of the same event, the quote is
-found verbatim in the document and the score is in range. One event never yields a
+found verbatim in the document and the score is in range. A report of an event the registry
+already holds (``geo_event_duplicates``) only cites its passage there. One event never yields a
 confidence above ``SINGLE_EVENT_CONFIDENCE_CAP``.
 """
 
@@ -12,7 +13,7 @@ import json
 import logging
 import re
 
-from library import app_settings, prompt_templates
+from library import app_settings, geo_event_duplicates, prompt_templates
 from library.ai import ai_ask
 from library.country_gazetteer import detect_countries
 from library.db.models import Document
@@ -31,6 +32,7 @@ from library.geopolitics_service import (
     propose_assessment,
     normalize_text,
     parse_event_date,
+    parse_optional_date,
 )
 from library.default_models import DEFAULT_LLM_MODEL
 
@@ -164,6 +166,10 @@ def detection_summary(doc_id: int, model: str, prompt_version: str) -> dict:
     }
 
 
+def _add_usage(summary: dict, report: dict) -> None:
+    summary["usage"] = combine_usage_reports([summary["usage"], report]) if summary["usage"] else report
+
+
 def store_fragment_candidates(session, candidates, haystack, summary, *, reference, user_id,
                               reference_source=REFERENCE_PUBLISHED, allowed_countries=None) -> None:
     for item in candidates[:MAX_EVENTS_PER_FRAGMENT]:
@@ -185,7 +191,6 @@ def detect_for_document(session, doc_id: int, *, model: str | None = None, user_
             "Document has no text content to analyse (all chapters are advertisement, noise or sources)"
         )
     model = model or default_model(session) or DEFAULT_MODEL
-    usage_reports: list[dict] = []
     template = prompt_templates.get_active(session, prompt_templates.TASK_GEOPOLITICS, VARIANT)
     haystack = normalize_text(text).casefold()
     reference = _reference_date(doc)
@@ -219,8 +224,7 @@ def detect_for_document(session, doc_id: int, *, model: str | None = None, user_
             document_id=doc_id,
             **extra,
         )
-        usage_reports.append(usage_report(getattr(response, "usage", None)).as_dict())
-        summary["usage"] = combine_usage_reports(usage_reports)
+        _add_usage(summary, usage_report(getattr(response, "usage", None)).as_dict())
         store_fragment_candidates(session, parse_response(response.response_text), haystack, summary,
                                   reference=reference, user_id=user_id,
                                   reference_source=event_reference_source(doc))
@@ -335,10 +339,30 @@ def _store_candidate(
     if not participants:
         rejected["bad_participants"] += 1
         return
+    title = normalize_text(str(item.get("title") or ""))
+    if title:
+        parsed_date, parsed_precision = parse_optional_date(event_date)
+        report = geo_event_duplicates.Report(
+            document_id=doc_id,
+            title=title,
+            description=str(item.get("description") or ""),
+            event_date=parsed_date,
+            date_precision=precision if precision and parsed_date else parsed_precision,
+            participants=tuple((country.removeprefix("kraj-"), role) for country, role in participants),
+            quote=quote,
+        )
+        match, usage = geo_event_duplicates.find_duplicate(session, report, model)
+        if usage:
+            _add_usage(summary, usage)
+        if match is not None:
+            event = geo_event_duplicates.attach(session, match, report)
+            summary["event_ids"].append(event.id)
+            summary["events_existing"] += 1
+            return
     try:
         event, created = create_event(
             session,
-            title=str(item.get("title") or ""),
+            title=title,
             description=str(item.get("description") or ""),
             event_date=event_date,
             date_precision=precision,
