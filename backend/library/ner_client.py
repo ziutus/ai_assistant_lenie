@@ -16,9 +16,8 @@ from collections import Counter
 import requests
 from unidecode import unidecode
 
-from library.country_gazetteer import detect_countries
 from library.city_gazetteer import canonical_city_name
-from library.country_gazetteer import strip_leading_oblique_country
+from library.country_gazetteer import canonical_country_name, strip_leading_oblique_country
 from library.ethnic_groups import ETHNIC_GROUP_TYPE, annotate_ethnic_groups, is_collective_subject
 from library.geo_feature_gazetteer import canonical_geo_feature_name
 from library.geopolitical_region_gazetteer import canonical_geopolitical_region_name
@@ -229,7 +228,7 @@ def _followed_by_a_person(surface: str) -> bool:
     name = tail.split()
     return (
         len(name) == 2 and all(word[0].isupper() and not word.isupper() for word in name)
-        and not detect_countries(tail)  # "Izby Reprezentantów Stanów Zjednoczonych"
+        and not canonical_country_name(tail)  # "Izby Reprezentantów Stanów Zjednoczonych"
     )
 
 
