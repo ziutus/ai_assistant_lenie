@@ -221,9 +221,10 @@ def _join_patron_names(entities: list[dict], window: str) -> list[dict]:
 # The model often ends an organization at the abbreviation ("Sojuszu ds. Chin" -> "Sojuszu ds.", doc #11365).
 _DS_END = re.compile(r"(?<![\w-])(?:ds\.|do[ \u00a0]+spraw)$")
 # The object of "ds.": capitalized words ("Chin", "Praw Człowieka") or a genitive noun with its adjectives.
+# Single separators only: repeated quantifiers over spaces would backtrack on a hostile text.
 _DS_TAIL = re.compile(
-    r"[ \u00a0]+(?:[A-ZĄĆĘŁŃÓŚŹŻ][\w-]*(?:(?:[ \u00a0]+i)?[ \u00a0]+[A-ZĄĆĘŁŃÓŚŹŻ][\w-]*)*"
-    r"|[a-ząćęłńóśźż][\w-]+(?:[ \u00a0]+[a-ząćęłńóśźż]+(?:ego|ej|ych))*)"
+    r"[ \u00a0](?:[A-ZĄĆĘŁŃÓŚŹŻ][\w-]*(?:[ \u00a0](?:i[ \u00a0])?[A-ZĄĆĘŁŃÓŚŹŻ][\w-]*)*"
+    r"|[a-ząćęłńóśźż][\w-]*(?:[ \u00a0][a-ząćęłńóśźż]+(?:ego|ej|ych))*)"
 )
 
 
