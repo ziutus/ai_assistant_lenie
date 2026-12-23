@@ -1,0 +1,63 @@
+# Budowanie obrazów Docker — propozycje optymalizacji
+
+Status: **propozycja**, nic z tego nie jest wdrożone. Dane i pomiary z 2026-12-23.
+
+## Problem
+
+- Komputer deweloperski: 16 GB RAM, i7-5500U (2 rdzenie, 4 wątki), pracuje na nim kilku agentów.
+- Budujemy często: 8 udanych wdrożeń w ciągu 13 godzin; pełne trwa zwykle 2,5–3 min,
+  najdłuższe około 5 min, sam frontend około 1 min.
+- Docker Desktop bez działających aplikacji: około 1,3 GB zmierzonego working set
+  (`vmmem` 0,8 GB, procesy Docker Desktop 0,55 GB). Zarezerwowane (private) około 5 GB.
+- WSL ma domyślny limit, czyli połowę RAM (7,7 GB). Jedyna dystrybucja to `docker-desktop`.
+
+## Propozycje
+
+### 1. Limit pamięci WSL
+
+`%UserProfile%\.wslconfig`:
+
+```ini
+[wsl2]
+memory=5GB
+```
+
+Wymaga `wsl --shutdown` i restartu Dockera (przerywa trwające buildy). Ogranicza szczyty,
+nie zużycie w bezczynności. Przy zbyt niskim limicie build może zostać zabity; wtedy 6 GB.
+
+### 2. Budowanie w GitHub Actions i GHCR
+
+Repozytorium jest publiczne. Workflow buduje obrazy i wypycha je do GHCR, NAS tylko je pobiera.
+
+Szacunki (niezmierzone): 2–4 min od pusha przy cache, 5–10 min po zmianie zależności,
+poniżej 1 min, gdy obraz jest już zbudowany. Obraz backendu ma 808 MB, z czego 613 MB
+to warstwa, która nie zmienia się przy zmianie samego kodu.
+
+Wady: zależność od GitHuba i internetu, wdrożyć można tylko wypchnięty kod. Lokalny build
+zostaje jako wyjście awaryjne.
+
+Próba: sam workflow publikujący backend i frontend, bez zmiany sposobu wdrażania, żeby
+zmierzyć czasy. Dopiero potem zmiany w `nas-deploy.sh` i `compose.nas.yaml`.
+
+### 3. Docker Engine w WSL zamiast Docker Desktop
+
+Ubuntu w WSL z samym `dockerd`. Oszczędza procesy Docker Desktop (do około 0,55 GB);
+maszyna wirtualna WSL zostaje. Do sprawdzenia przed przejściem:
+
+- `nas-deploy.sh` woła `docker` z Git Bash, więc potrzebny jest klient Windows z kontekstem
+  wskazującym silnik w WSL albo uruchamianie buildów wewnątrz WSL;
+- `insecure-registries` dla rejestru NAS trzeba przenieść do `daemon.json` w WSL;
+- lokalny `docker compose` i montowanie katalogów z dysku Windows;
+- Docker Desktop i silnik w dystrybucji WSL mogą się gryźć, więc Desktop trzeba usunąć;
+  lokalne obrazy i wolumeny (w tym baza) wymagają wcześniejszego eksportu.
+
+### Odrzucone albo mało przydatne
+
+- **Budowanie na NAS** (Celeron J3455, 7,6 GB RAM widziane przez system, działa produkcja).
+- **Podman, Rancher Desktop** — też wymagają maszyny WSL2, więc nie spodziewam się dużej
+  oszczędności względem punktu 3 (niezmierzone).
+
+## Zalecana kolejność
+
+1 (mały koszt), potem próba z punktu 2. Punkt 3 tylko, jeśli lokalne budowanie ma zostać
+podstawowym sposobem.
