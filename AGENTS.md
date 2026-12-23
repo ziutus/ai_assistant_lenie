@@ -184,6 +184,20 @@ poprawkę kodu i drugie wdrożenie; wcześniejszy PR oszczędza ten drugi obieg.
   Gdy użytkownik napisze, że jest w domu, a sprawdzenie temu przeczy, zapytaj,
   zamiast wdrażać. Wynik sprawdzenia zapisz w raporcie jednym zdaniem.
 
+## Obrazy: domyślnie z GHCR, lokalny Docker awaryjnie
+
+`nas-deploy.sh` domyślnie bierze obrazy backendu (także `worker` i `cloud-bridge`),
+`document-worker` i frontendu z GHCR, gdzie buduje je workflow `Images`. Nie buduj
+ich lokalnie.
+
+- Przed wdrożeniem wypchnij commit, miej otwarty PR (draft wystarczy) i poczekaj,
+  aż przejdą sprawdzenia `Image (...)` (`gh pr checks <nr> --watch`).
+- W przypadku problemów (GitHub Actions lub GHCR nie działa, build w CI pada z przyczyn
+  niezależnych od kodu, pilna poprawka lub branch bez PR) użyj starej metody z lokalnym
+  Dockerem: `--local-build` (PowerShell `-LocalBuild`). Napisz w raporcie, że jej użyłeś
+  i dlaczego. Błąd w kodzie napraw, zamiast go tak obchodzić.
+- Pozostałe usługi (`db`, `app2`, `ner-service` i inne) skrypt nadal buduje lokalnie.
+
 ## Skrypty bash i PowerShell mają te same funkcje
 
 Każdy skrypt operacyjny w `infra/docker/` (`nas-deploy`, `nas-health`) ma wersję
