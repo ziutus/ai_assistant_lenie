@@ -273,7 +273,7 @@ def analyse_chapter(session, doc, position: int, model: str, *, user_id: int | N
     for fragment, candidates in geopolitical_fragments:
         geo.store_fragment_candidates(
             session, candidates, normalize_text(fragment).casefold(), geography,
-            reference=reference, user_id=user_id, allowed_countries=countries,
+            reference=reference, user_id=user_id, reference_source=reference_source, allowed_countries=countries,
         )
     warnings = office_mentions_service.detect(session, doc, position, editor_period=True)
     # A chapter that failed already lists its rejections in ``issues``; here the others must not disappear silently.
