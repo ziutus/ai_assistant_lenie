@@ -972,8 +972,18 @@ def document_chapter_describe_entities(doc_id: int, position: int):
                                                section.body, doc_title)}), 200
     from library.llm_usage.context import document_usage_context
 
+    from library.review_prompt_provenance import sign_fields
+
     with document_usage_context(doc_id):
-        return jsonify({**summary, **describe_candidates(candidates, chapter_title, section.body, doc_title, model)}), 200
+        result = describe_candidates(candidates, chapter_title, section.body, doc_title, model)
+    for proposal in result["proposals"]:
+        if not proposal["description"]:
+            continue
+        proposal["proposal_tokens"] = sign_fields(
+            session, [proposal["kind"], proposal["registry_id"]], {"description": proposal["description"]},
+            {"description": proposal.get("prompt_version")},
+        )
+    return jsonify({**summary, **result}), 200
 
 
 def _chapter_boundary_run_count(session, doc_id: int) -> int:

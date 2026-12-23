@@ -454,8 +454,8 @@ Unchanged approvals preserve the validated label.
 
 - **`pr_analysis.py` / `pr_analysis_routes.py`** — on-demand public-document analysis with special-task models,
   grounded quotes, Wikidata death-date checks, and review decisions preserved across reruns. The `pr_analysis`
-  prompt template edits the instructions. Code appends the technique codes, JSON example and source material,
-  supplies the structured schema, and validates quotes. Runs and their usage logs record the same prompt label
+  prompt template holds the complete request with technique definitions, the JSON example, title and text.
+  The gateway supplies the structured schema and the parser validates quotes. Runs and their usage logs record the same prompt label
   (migration `c6f3a8e1d902`). `GET /pr_analyses` uses current signals across runs, applies both filters to the
   same signal, and reports filtered counts before pagination. Latest-run costs use the linked usage row.
   `GET /llm_costs` reports `prompt_versions` grouped by operation, prompt version and currency with failed call counts.
@@ -682,7 +682,7 @@ Headerless YouTube/movie transcripts support AI chapter proposals through POST /
 
 `whatsapp_groups_service.py` diffs complete bridge snapshots with LID-to-phone identity continuity and a PostgreSQL transaction advisory lock. Empty group lists cannot erase active groups; incomplete and >50% departures in groups over ten members are skipped. `ContactIndex` resolves full phone numbers and message JIDs in bounded queries, never names or phone suffixes. `whatsapp_groups_routes.py` implements authenticated lists, filters, independent active-member summaries, event intervals, sync enqueue and savepoint-isolated bulk contact creation. Shared provenance/photo handling lives in `chat_contact_service.enrich_whatsapp_contact`. Tests: `test_whatsapp_groups_service.py`, `test_whatsapp_groups_routes.py`.
 
-**World event web enrichment.** `wikipedia_client.py` finds a matching intro (Polish then English) and optional Wikidata facts, with a generic User-Agent and 15-second timeouts. Wikipedia is the default step with zero paid search credits; a miss returns `suggest_web` without calling the LLM. Only explicit `step: "web"` spends Serper/Firecrawl credits; `with_wikipedia: true` adds Wikipedia context. `web_search_client.py` wraps Serper search/account and Firecrawl v2 scrape/credits with 20-second timeouts. `world_event_web_enrich.py` estimates token costs without paid requests, builds one research prompt, validates kinds/dates/countries and verbatim source quotations, and returns an unsaved proposal. The `world_event_web_enrich` task and `world_event_web_enrich_model` setting select the model; actual LLM cost comes from response usage. Scrape failures are counted and skipped. Prompt text remains a module constant: prompt_templates integration is intentionally out of scope. Human approval uses existing registry writes; web source URLs go into the selected description footer, without schema changes. Successful scraped pages count as credits used; failed provider requests may have provider-dependent billing.
+**World event web enrichment.** `wikipedia_client.py` finds a matching intro (Polish then English) and optional Wikidata facts, with a generic User-Agent and 15-second timeouts. Wikipedia is the default step with zero paid search credits; a miss returns `suggest_web` without calling the LLM. Only explicit `step: "web"` spends Serper/Firecrawl credits; `with_wikipedia: true` adds Wikipedia context. `web_search_client.py` wraps Serper search/account and Firecrawl v2 scrape/credits with 20-second timeouts. `world_event_web_enrich.py` estimates token costs without paid requests, builds one research prompt, validates kinds/dates/countries and verbatim source quotations, and returns an unsaved proposal. The `world_event_web_enrich` task and `world_event_web_enrich_model` setting select the model; actual LLM cost comes from response usage. Scrape failures are counted and skipped. The versioned prompt labels each generated proposal. The existing registry writes verify signed field and participant proposals; web source URLs go into the selected description footer. Successful scraped pages count as credits used; failed provider requests may have provider-dependent billing.
 
 The global authentication guard blocks all POST/PUT requests for read-only API keys, including research, estimates and model-default updates. Event PATCH and participant approval also require a write-capable key.
 
@@ -693,6 +693,17 @@ label, and per-quote evidence records extraction, attempted verification and whe
 Manual edits and rejection clear model attribution. Unchanged confirmation preserves it.
 
 - **`coordinated_geo_features.py`** — deterministyczne rozwinięcie wspólnego członu nazw („Morza Bałtyckiego i Czarnego”), tylko nazwy z gazetteera. Dalsze przymiotniki trafiają wyłącznie do `scoped_mentions` miejsca z cytatem ±30 znaków w rozdziale; nowe wiersze mają licznik 0 i puste warianty. Dalsze przymiotniki muszą mieć zgodną klasę końcówki z pierwszym; następne słowo wielką literą zatrzymuje łańcuch. Refresh zastępuje dowody przed odtworzeniem decyzji człowieka; pusty wynik NER pozostawia wiersze bez zmian. Odczyt i progi weryfikacji/rejestru uwzględniają scoped mentions; scalenia miejsc je zachowują. Testy: `test_coordinated_geo_features.py`.
+
+## Review and catalog prompts
+
+The article quality rubric and source-backed author biography evaluations retain their prompt versions.
+Description, entity research, world-event and tool radar drafts return signed field tokens. Saves verify
+the exact values and target before recording provenance in `review_prompt_versions`. A changed value
+clears its previous attribution. Accepted tags are tracked individually. Biography approval copies the
+evaluation label onto the accepted description. Chapter description retries retain their producing labels
+per answer. Organization arena overrides use a fingerprint of the evaluated request and omit payload
+capture. Tool detection labels each new candidate and its evidence. PR analysis versions the full
+response contract and preserves the rendering of earlier instruction-only rows.
 
 ## Versioned analysis and segmentation prompts
 
@@ -728,3 +739,11 @@ a newly added tag retains the version of the decision that actually added it.
 ### Organization verification prompts
 
 The organization chat verifiers and contextual registry alias selector load one active template per document. NER context audit rows store the first verdict and any confirmation. Accepted bare heads and ambiguous-word occurrences carry the producing label in each `scoped_mentions` entry. The optional typed word decision leaves its own label unknown. Media occurrences, accepted descriptors and short forms, person retypes, and registry alias choices use `DocumentEntity.prompt_evidence`. An alias choice identifies the selected organization through the entity backing the document link. Manual edits and approvals clear the affected evidence.
+
+### Private workflows and import prompts
+
+Contact address parsing and photo classification return signed provenance for the exact accepted fields.
+Photo descriptions store a prompt label per model. The address, photo and WhatsApp calls disable payload
+capture. WhatsApp profiles keep successful merge stages and the separate suggestions version.
+The Bedrock gateway records the Titan wrapper alongside a caller's prompt version and leaves Nova's
+user message untouched. Direct SDK probes emit measurement metadata without payloads.

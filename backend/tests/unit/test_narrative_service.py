@@ -50,14 +50,16 @@ def test_score_text_keeps_best_piece_per_narrative():
     narratives = _narratives(count=2)
     text = "\n".join(["a" * 1500, "b" * 1500])  # two pieces
 
-    def fake_decide(piece, questions, model=None):
+    def fake_decide(piece, questions, model=None, *, prompt_version):
+        assert prompt_version == "narrative_trial-builtin"
         high = 0.9 if piece.startswith("b") else 0.2
         return {"answers": {code: {"noul": high, "confidence": high} for code in questions}}
 
     with patch.object(ns.fabryka_client, "decide", side_effect=fake_decide):
         scores = ns.score_text(text, narratives, max_pieces=4)
 
-    assert scores["RU-01"] == {"probability": 0.9, "confidence": 0.9, "piece": 1}
+    assert scores["RU-01"] == {"probability": 0.9, "confidence": 0.9, "piece": 1,
+                               "prompt_version": "narrative_trial-builtin"}
 
 
 def test_score_piece_raises_on_missing_probability():

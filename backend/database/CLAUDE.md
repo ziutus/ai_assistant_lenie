@@ -4,9 +4,16 @@ PostgreSQL database schema for Project Lenie. Init scripts are executed automati
 
 ## How Init Scripts Are Used
 
+Revision `bf20a6c379d1` adds nullable review prompt provenance for entity descriptions, world events and tool recommendations, and prompt labels for tool candidates and evidence. The bootstrap counterpart is `init/43-add-review-and-catalog-prompt-versions.sql`.
+
+
 The scripts in `init/` are copied into `/docker-entrypoint-initdb.d` inside the PostgreSQL container (see `infra/docker/Postgresql/Dockerfile`). PostgreSQL's official Docker image executes all `.sql` files in that directory **once** — only when the data directory is empty (first run). Re-running the container with an existing volume will **not** re-execute the scripts.
 
 To re-initialize the database, delete the named volume (`lenie-ai-db-data-3`) and restart the container.
+
+Revision \`d3914f78ab25\` adds nullable address review provenance, accepted contact photo classifications,
+recipe image labels, footnote marker decisions, and composed prompt dependencies in usage logs.
+The bootstrap counterpart is \`init/44-add-import-and-probe-prompt-versions.sql\`.
 
 ## Database: `lenie-ai`
 

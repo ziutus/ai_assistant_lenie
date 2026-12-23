@@ -171,7 +171,7 @@ def client(monkeypatch):
     doc = MagicMock(spec=Document)
     doc.text, doc.chapter_types, doc.title = TEXT, ["TEMAT", "REKLAMA"], "Dokument"
     session = MagicMock()
-    session.get.return_value = doc
+    session.get.side_effect = lambda model, _key: doc if model is Document else None
     monkeypatch.setattr(cr, "get_scoped_session", lambda: session)
     grouped = {
         "orgName": [{"id": 1, "text": "Bank Światowy", "count": 1, "variants": [], "organization_id": 10,

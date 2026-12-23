@@ -847,8 +847,8 @@ records the chat verdict and confirmation labels per occurrence. Typed compariso
 
 Read-only: finds two versions of who is responsible for one act, communication techniques (closed list, verbatim
 quotes) and, by code from Wikidata P570, a blamed person who was already dead on the publication date. Sends the
-text of public documents to the chosen model (`--model`, repeatable) using the built-in PR instructions;
-no database writes, no usage records.
+text of public documents to the chosen model (`--model`, repeatable) using the active PR analysis template.
+Each result includes its prompt label. The CLI works with read-only database access.
 Input: document ids (`GET /website_get`, `LENIE_API_KEY`) or `--file` with a saved document JSON.
 Tried on 2026-12-22 on six articles: `openrouter/anthropic/claude-sonnet-5.5` gave usable results;
 `Bielik-11B-v3.2-Instruct` repeated conflicts and tagged explicit denials as `no_denial`. No labelled set yet.
@@ -857,3 +857,11 @@ Tried on 2026-12-22 on six articles: `openrouter/anthropic/claude-sonnet-5.5` ga
 cd backend
 PYTHONPATH=. python -X utf8 imports/detect_version_conflicts.py 11355 --model openrouter/anthropic/claude-sonnet-5.5
 ```
+
+### Import prompt provenance
+
+Organization backfills retain independent provenance for descriptions and types. Recipe photo reports
+sign each model mapping against the selected book and page. Applying a reviewed mapping preserves
+the label only when the mapped values match the proposal. The footnote importer records successfully
+applied marker decisions on the cleaned document. The narrative trial records the seed slug and digest,
+decision template labels and the producing label for each score.

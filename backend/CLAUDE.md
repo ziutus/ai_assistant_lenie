@@ -4,9 +4,17 @@ Flask REST API backend for Project Lenie. Provides document management, AI/LLM o
 
 ## Versioned prompts
 
+Article quality, biography review, entity descriptions and research, world-event proposals, PR analysis
+and tool radar suggestions use editable templates. The editor renders synthetic samples for the review
+and radar tasks.
+
 The prompt template editor also covers transcript spellcheck and reanalysis, document metadata,
 article boundaries, thematic and geographic tagging, and contextual person, geographic and organization entity resolution. Usage and saved model results retain the
 producing version. Transcript spellcheck verifies the proposal on both apply and channel-memory writes.
+
+The prompt editor also covers address parsing and contact vision, WhatsApp profiles and conversation
+suggestions, organization and book backfills, command classification, the narrative trial, Titan wording
+and developer probes. Private prompts use synthetic previews and disable payload capture.
 
 ## YouTube outlines
 

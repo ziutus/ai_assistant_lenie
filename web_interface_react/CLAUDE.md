@@ -1,5 +1,7 @@
 # Frontend (React) — CLAUDE.md
 
+The prompt picker groups article evaluation, entity research, world-event and tool-radar templates. Review actions pass the signed proposal fields returned by the API when saving.
+
 React 18 single-page application for managing documents and running AI operations (text correction, embedding, similarity search). Built with **Vite** and **TypeScript**.
 
 The frontend displays the version from `package.json`.
@@ -551,3 +553,9 @@ Note: The Dockerfile expects the build context to be the repository root (set in
 ## i18n
 
 `react-i18next` and `i18next` are installed as dependencies but not yet configured. UI strings are currently hardcoded in Polish.
+
+### Contact and import prompt templates
+
+The prompt editor groups contact/WhatsApp templates, import and decision templates, and provider/CLI
+templates. Contact previews use synthetic samples with attachment metadata where applicable. The address
+and photo forms forward signed proposals so unchanged values can keep their generating version.

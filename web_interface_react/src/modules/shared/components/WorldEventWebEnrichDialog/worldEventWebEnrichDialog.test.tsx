@@ -40,14 +40,18 @@ it("shows the estimate and tolerates one unavailable credit provider without run
 it("applies only checked fields and participants with the loaded version", async () => {
   open();
   await screen.findByText(/Szacunek:/);
+  const proposalTokens = { kind: "kind-token", "country:polska": "country-token" };
+  vi.mocked(axios.post).mockResolvedValueOnce({ data: { ...result, proposal_tokens: proposalTokens } });
   fireEvent.click(screen.getByRole("button", { name: "Szukaj w Wikipedii" }));
   await screen.findByRole("group", { name: "Proponowane zmiany" });
   expect(axios.patch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("checkbox", { name: /^Rodzaj:/ }));
   fireEvent.click(screen.getByRole("checkbox", { name: /^Kraj:/ }));
   fireEvent.click(screen.getByRole("button", { name: "Zastosuj zaznaczone" }));
-  await waitFor(() => expect(axios.patch).toHaveBeenCalledWith("/geo_events/1", { kind: "election", expected_version: 4 }, { headers: { "x-api-key": "test" } }));
-  await waitFor(() => expect(axios.post).toHaveBeenCalledWith("/geo_events/1/participants", { type: "country", ref: "polska", role: "subject" }, { headers: { "x-api-key": "test" } }));
+  await waitFor(() => expect(axios.patch).toHaveBeenCalledWith("/geo_events/1",
+    { kind: "election", expected_version: 4, proposal_tokens: proposalTokens }, { headers: { "x-api-key": "test" } }));
+  await waitFor(() => expect(axios.post).toHaveBeenCalledWith("/geo_events/1/participants",
+    { type: "country", ref: "polska", role: "subject", proposal_tokens: proposalTokens }, { headers: { "x-api-key": "test" } }));
   expect(axios.get).toHaveBeenCalledTimes(3);
   expect(screen.getByText(/Zużycie:/).textContent).toContain("$0,004");
 });

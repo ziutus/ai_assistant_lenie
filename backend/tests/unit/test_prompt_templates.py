@@ -250,6 +250,20 @@ def test_preview_renders_without_calling_a_model(client):
     assert client.post("/prompt_templates/preview", json={"variant": "feed_item", "user_template": "{{ x }}"}).status_code == 400
 
 
+@pytest.mark.parametrize("task", pt.REVIEW_AND_CATALOG_TASKS)
+def test_review_and_catalog_previews_use_synthetic_inputs(client, task):
+    template = pt.builtin(task, task)
+    sample_index = len(pt._samples(task)) - 1
+    response = client.post("/prompt_templates/preview", json={
+        "task": task, "variant": task, "user_template": template.user, "system_template": template.system,
+        "document_id": 42, "sample_index": sample_index,
+    })
+    expected = pt.render_document_analysis_prompt(task, template, **pt._samples(task)[sample_index])
+    assert response.status_code == 200
+    assert response.json == {"system": expected.system, "user": expected.user}
+    routes.get_scoped_session.assert_not_called()
+
+
 def test_pr_preview_keeps_the_fixed_suffix_and_supports_sample_and_document(client):
     task = {"task": pt.TASK_PR_ANALYSIS, "variant": pt.PR_VARIANT, "user_template": "Instrukcja: {{ title }}."}
     session = routes.get_scoped_session()

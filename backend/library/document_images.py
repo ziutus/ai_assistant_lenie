@@ -150,6 +150,7 @@ def replace_storage_images(
             chapter_position=image.get("chapter_position"),
             alt_text=image.get("alt_text"),
             caption_text=image.get("caption_text"),
+            recipe_match_prompt_version=image.get("recipe_match_prompt_version"),
         )
         for image in images
         if image.get("storage_key")

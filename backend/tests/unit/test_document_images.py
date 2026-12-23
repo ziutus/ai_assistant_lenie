@@ -32,7 +32,7 @@ class TestDocumentImageModel:
     EXPECTED_COLUMNS = {
         "id", "document_id", "chunk_id", "position", "url", "storage_key",
         "page_number", "chapter_position", "alt_text",
-        "caption_text", "caption_category", "is_stock_photo", "created_at",
+        "caption_text", "recipe_match_prompt_version", "caption_category", "is_stock_photo", "created_at",
     }
 
     def test_tablename(self):

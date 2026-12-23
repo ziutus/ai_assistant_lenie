@@ -108,7 +108,16 @@ def preview_prompt_template():
             rendered, criteria = prompt_templates.render_decision_prompt(task, draft, state, **samples[sample_index])
             return jsonify(system=rendered.system, user=rendered.user, state=state,
                            questions=_choice_question(rendered.system, criteria))
+        if task == prompt_templates.NARRATIVE_TRIAL:
+            from library.narrative_service import preview_question
+
+            state, questions = preview_question(draft, **samples[sample_index])
+            return jsonify(system=None, user=questions["example"]["instructions"], state=state, questions=questions)
         rendered = prompt_templates.render_document_analysis_prompt(task, draft, **samples[sample_index])
+        attachment_types = prompt_templates.VISION_ATTACHMENTS.get(task)
+        if attachment_types:
+            return jsonify(system=rendered.system, user=rendered.user,
+                           attachment={"role": "user", "media_types": attachment_types})
         return jsonify(system=rendered.system, user=rendered.user)
     if task in prompt_templates.TRANSCRIPT_TASKS:
         draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),
