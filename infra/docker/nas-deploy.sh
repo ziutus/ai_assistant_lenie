@@ -301,6 +301,22 @@ GHCR_OWNER="ziutus"
 GHCR_SOURCE_PATHS=(backend web_interface_react shared shared_python .dockerignore)
 GHCR_TAG=""
 
+# Uslugi z wlasnym obrazem budowanym przez images.yml (worker i cloud-bridge
+# korzystaja z obrazu backendu).
+has_ghcr_image() {
+    case "$1" in backend|document-worker|frontend) return 0 ;; *) return 1 ;; esac
+}
+
+# Czy ktorakolwiek z wdrazanych uslug wymaga lokalnego Dockera.
+needs_local_build() {
+    local svc
+    for svc in $SERVICES; do
+        [ -n "${SVC_DOCKERFILE[$svc]:-}" ] || continue
+        if [ "$FROM_GHCR" != "true" ] || ! has_ghcr_image "$svc"; then return 0; fi
+    done
+    return 1
+}
+
 ghcr_image_ref() {
     local name="${SVC_IMAGE[$1]%:*}"
     echo "ghcr.io/${GHCR_OWNER}/${name}:$2"
@@ -318,25 +334,23 @@ ghcr_image_exists() {
 # Wolane przed polaczeniem z NAS, zeby brak obrazu nie zajmowal blokady.
 resolve_ghcr_tag() {
     local svc dirty sha candidates missing
+    local wanted=""
     for svc in $SERVICES; do
-        case "$svc" in
-            backend|worker|cloud-bridge|document-worker|frontend) ;;
-            *) error "--from-ghcr nie obsluguje uslugi '${svc}' (brak obrazu w GHCR). Wdroz ja osobno bez tej flagi." ;;
-        esac
+        if has_ghcr_image "$svc"; then wanted="${wanted} ${svc}"; fi
     done
+    [ -n "$wanted" ] || return 0
     dirty=$(git -C "$PROJECT_ROOT" status --porcelain -- "${GHCR_SOURCE_PATHS[@]}")
-    [ -z "$dirty" ] || error "--from-ghcr: niezacommitowane zmiany w zrodlach obrazow - nie trafilyby na NAS. Zacommituj i wypchnij albo wdroz bez tej flagi."
+    [ -z "$dirty" ] || error "Niezacommitowane zmiany w zrodlach obrazow nie trafilyby na NAS. Zacommituj i wypchnij albo uzyj --local-build."
     # HEAD (build PR) albo ostatni commit ruszajacy zrodla obrazow (HEAD to same docs).
     candidates="$(git -C "$PROJECT_ROOT" rev-parse HEAD) $(git -C "$PROJECT_ROOT" log -1 --format=%H -- "${GHCR_SOURCE_PATHS[@]}" .github/workflows/images.yml)"
     for sha in $candidates; do
         missing=""
-        for svc in $SERVICES; do
-            [ -n "${SVC_DOCKERFILE[$svc]:-}" ] || continue
+        for svc in $wanted; do
             ghcr_image_exists "$svc" "$sha" || missing="${missing} ${svc}"
         done
         if [ -z "$missing" ]; then GHCR_TAG="$sha"; ok "Obrazy w GHCR: ${sha:0:8}"; return; fi
     done
-    error "--from-ghcr: brak obrazow w GHCR dla:${missing}. Wypchnij branch z otwartym PR i poczekaj na workflow Images (gh pr checks), albo wdroz bez tej flagi."
+    error "Brak obrazow w GHCR dla:${missing}. Wypchnij branch z otwartym PR i poczekaj na workflow Images (gh pr checks). Gdy GitHub/GHCR nie dziala: --local-build."
 }
 
 pull_from_ghcr() {
@@ -488,7 +502,7 @@ deploy_service() {
         return
     fi
 
-    if [ "$FROM_GHCR" = "true" ]; then
+    if [ "$FROM_GHCR" = "true" ] && has_ghcr_image "$svc"; then
         pull_from_ghcr "$svc"
         return
     fi
@@ -519,8 +533,9 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
     echo ""
     echo "Options:"
     echo "  --skip-build      Skip Docker build, push existing local image"
-    echo "  --from-ghcr       Use images built by GitHub Actions for this commit (no local Docker);"
-    echo "                    backend, worker, cloud-bridge, document-worker, frontend only"
+    echo "  --from-ghcr       Default: backend, document-worker and frontend (plus worker and cloud-bridge)"
+    echo "                    use the images GitHub Actions built for this commit; other services build locally"
+    echo "  --local-build     Fallback: build everything with local Docker"
     echo "  --compose-only    Only run compose up on NAS (no build/push)"
     echo "  --sync-compose    Copy compose.nas.yaml to NAS before deploying"
     echo "  --preflight-only  Only run the NAS health preflight (kernel oops, Docker, RAID, data, Vault), then exit"
@@ -552,7 +567,7 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
 
 # --- Main ---
 SKIP_BUILD="false"
-FROM_GHCR="false"
+FROM_GHCR="true"      # domyslnie; --local-build wraca do lokalnego buildu
 COMPOSE_ONLY="false"
 SYNC_COMPOSE="false"
 SKIP_PREFLIGHT="false"
@@ -569,6 +584,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --skip-build)    SKIP_BUILD="true"; shift ;;
         --from-ghcr)     FROM_GHCR="true"; shift ;;
+        --local-build)   FROM_GHCR="false"; shift ;;
         --compose-only)  COMPOSE_ONLY="true"; shift ;;
         --sync-compose)  SYNC_COMPOSE="true"; shift ;;
         --skip-preflight) SKIP_PREFLIGHT="true"; shift ;;
@@ -621,8 +637,9 @@ if [ "$NO_IMPLIED" != "true" ] && [[ " $SERVICES " == *" backend "* ]]; then
     done
 fi
 
-if [ "$FROM_GHCR" = "true" ] && { [ "$SKIP_BUILD" = "true" ] || [ "$COMPOSE_ONLY" = "true" ]; }; then
-    error "--from-ghcr nie laczy sie z --skip-build ani --compose-only"
+# --skip-build i --compose-only dzialaja na lokalnych obrazach, wiec wylaczaja GHCR.
+if [ "$SKIP_BUILD" = "true" ] || [ "$COMPOSE_ONLY" = "true" ]; then
+    FROM_GHCR="false"
 fi
 
 # Log na zywo do pliku (i na ekran) - zawsze, bez potrzeby `| tee` po stronie
@@ -697,7 +714,7 @@ if [ "$COMPOSE_ONLY" = "true" ]; then
     show_status
 else
     # Full workflow: build → push → deploy
-    [ "$FROM_GHCR" = "true" ] || check_docker_local
+    if needs_local_build; then check_docker_local; fi
     check_registry
 
     for svc in $SERVICES; do

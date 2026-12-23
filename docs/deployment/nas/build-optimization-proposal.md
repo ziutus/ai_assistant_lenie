@@ -52,8 +52,8 @@ Zmiana próbna we frontendzie była komentarzem, który znika przy minifikacji, 
 frontendu 2 s nie oddaje realnej zmiany. Obciążenie NAS wzrosło w trakcie pobierania
 z około 0,5 do 4,4. Niezmierzone: czas po zmianie zależności i sam restart kontenerów.
 
-Wdrożenie z tych obrazów: `nas-deploy.sh --from-ghcr`
-([NAS_Deployment.md](../../CICD/NAS_Deployment.md)); domyślnie nadal lokalny build.
+Te obrazy są domyślnym źródłem wdrożeń, lokalny build to `nas-deploy.sh --local-build`
+([NAS_Deployment.md](../../CICD/NAS_Deployment.md)).
 
 Wady: zależność od GitHuba i internetu, wdrożyć można tylko wypchnięty kod. Lokalny build
 zostaje jako wyjście awaryjne.
