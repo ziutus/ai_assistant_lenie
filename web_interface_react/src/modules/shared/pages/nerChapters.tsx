@@ -28,7 +28,7 @@ import ConceptRegistryDialog from "../components/ConceptRegistryDialog/conceptRe
 import RequestErrorDetails from "../components/RequestErrorDetails/requestErrorDetails";
 import { describeRequestError, type RequestErrorInfo } from "../utils/requestError";
 import {
-  entityDescription, KIND_COLORS, KIND_LABELS, officePersonEntries, sentenceIndexesForQuote, splitByEntities, type HighlightEntry, type HighlightKind,
+  entityDescription, placeWithCountry, KIND_COLORS, KIND_LABELS, officePersonEntries, sentenceIndexesForQuote, splitByEntities, type HighlightEntry, type HighlightKind,
 } from "../utils/entityHighlight";
 import { anonymousSourcePhrases } from "../utils/anonymousSources";
 
@@ -82,7 +82,9 @@ function filterEntities(entities: ChapterEntities | undefined, kinds: Set<Highli
 function highlightEntries(entities: ChapterEntities): HighlightEntry[] {
   const entry = (kind: HighlightKind) => (item: EntityItem): HighlightEntry => {
     const hint = entityDescription(item);
+    const shownLabel = kind === "place" ? placeWithCountry(itemName(item), item) : itemName(item);
     return {
+      ...(shownLabel !== itemName(item) ? { shownLabel } : {}),
       kind, label: itemName(item), variants: item.chapter_variants?.length ? item.chapter_variants : [item.text],
       ...(hint ? { hint } : {}),
     };
@@ -104,8 +106,9 @@ function withFocus(
   focus: { kind: HighlightKind; label: string; variants: string[] } | null, entries: HighlightEntry[],
 ): HighlightEntry[] {
   if (!focus) return entries;
-  const hint = entries.find((entry) => entry.kind === focus.kind && entry.label === focus.label)?.hint;
-  return [{ kind: focus.kind, label: focus.label, variants: focus.variants, ...(hint ? { hint } : {}) }, ...entries];
+  const { hint, shownLabel } = entries.find((entry) => entry.kind === focus.kind && entry.label === focus.label) ?? {};
+  return [{ kind: focus.kind, label: focus.label, variants: focus.variants, ...(hint ? { hint } : {}),
+    ...(shownLabel ? { shownLabel } : {}) }, ...entries];
 }
 
 // Country mentions stay out of the chip lists (they belong to the kraj-* pipeline) but the
@@ -1146,7 +1149,7 @@ const NerChapters = () => {
                                 const focused = focus !== null && segment.kind === focus.kind && segment.label === focus.label;
                                 const title = [
                                   segment.substitute ? "" : segment.kind === "anonymous" ? "Anonimowe źródło: informator niewymieniony z nazwiska"
-                                    : `${segment.label} (${KIND_LABELS[segment.kind]})${segment.hint ? ` — ${segment.hint}` : ""}`,
+                                    : `${segment.shownLabel ?? segment.label} (${KIND_LABELS[segment.kind]})${segment.hint ? ` — ${segment.hint}` : ""}`,
                                   swapped?.hint ?? "",
                                 ].filter(Boolean).join(" — ");
                                 return <mark key={index} title={title}
