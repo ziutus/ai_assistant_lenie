@@ -169,6 +169,55 @@ def _extend_multiword_city_spans(entities: list[dict], window: str) -> list[dict
     return [replacements.get(index, entity) for index, entity in enumerate(entities) if index not in dropped]
 
 
+# A named facility followed by its patron in the genitive is one organization (doc #11365,
+# "Biblioteką Ronalda Reagana"): a closed list of capitalized head forms -> nominative.
+_PATRON_HEADS = {
+    form: forms.split()[0]
+    for forms in (
+        "Biblioteka Biblioteki Bibliotece Bibliotekę Biblioteką",
+        "Uniwersytet Uniwersytetu Uniwersytetowi Uniwersytetem Uniwersytecie",
+        "Lotnisko Lotniska Lotnisku Lotniskiem",
+        "Muzeum",
+        "Instytut Instytutu Instytutowi Instytutem Instytucie",
+        "Fundacja Fundacji Fundację Fundacją",
+    )
+    for form in forms.split()
+}
+_PATRON_HEAD = re.compile(
+    rf"(?<![\w-])({'|'.join(_PATRON_HEADS)})[ \u00a0]+(?:(?:im\.|imienia)[ \u00a0]+)?$"
+)
+
+
+def _join_patron_names(entities: list[dict], window: str) -> list[dict]:
+    """Head word + adjacent genitive person -> one orgName; "w bibliotece Ronald Reagan" stays apart."""
+    for person in list(entities):
+        start, end = person.get("start"), person.get("end")
+        if (
+            person.get("label") != "persName" or "Case=Gen" not in (person.get("morph") or "")
+            or not isinstance(start, int) or not isinstance(end, int) or not 0 < start < end <= len(window)
+        ):
+            continue
+        head = _PATRON_HEAD.search(window, max(0, start - 40), start)
+        if head is None:
+            continue
+        begin = head.start()
+        inside = [
+            other for other in entities
+            if isinstance(other.get("start"), int) and isinstance(other.get("end"), int)
+            and other["start"] < end and begin < other["end"]
+        ]
+        # A longer organization around the whole phrase already is the name.
+        if any(other.get("label") != "persName" and (other["start"] < begin or other["end"] > end) for other in inside):
+            continue
+        entities = [other for other in entities if not any(other is item for item in inside)]
+        entities.append({
+            "text": window[begin:end], "label": "orgName",
+            "lemma": _PATRON_HEADS[head[1]] + window[head.end(1):end],
+            "start": begin, "end": end, "pos": "PROPN",
+        })
+    return entities
+
+
 def _hyphenated_person_parts(surface: str) -> tuple[str, ...]:
     parts = tuple(unidecode(surface).casefold().split("-"))
     return parts if len(parts) == 2 and all(part.isalpha() for part in parts) else ()
@@ -591,6 +640,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
                 surnames, nominative_mentions,
             ), window,
         )
+        spans = _join_patron_names(spans, window)
         window_entities = _apply_historical_states(annotate_ethnic_groups([
             _extend_country_span(_extend_hyphenated_span(entity, window), window)
             for entity in restore_ice_mentions(restore_sisi_mentions(spans, window), window)
@@ -1164,6 +1214,12 @@ def aggregate_entities_detailed(
                 group["raw_lemma_spellings"], group["raw_lemma_order"],
             ),
         }
+        if (
+            label == "orgName" and group["is_nominative_candidate"] and group["has_case_evidence"]
+            and not group["nominative_surface_spellings"]
+        ):
+            # Internal hint: a new registry row asks for the nominative (org_nominative.py).
+            result[(label, base)]["inflected_only"] = True
         if any(is_demonym for _, _, is_demonym in group["country_mentions"]):
             # Internal provenance only; refresh can remove individual demonym mentions.
             result[(label, base)]["country_mentions"] = group["country_mentions"]

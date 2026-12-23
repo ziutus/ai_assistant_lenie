@@ -115,6 +115,142 @@
           }
         ]
       }
+    },
+    {
+      "document_id": 11365,
+      "title": "Afera szpiegowska w Wielkiej Brytanii. Podejrzani uciekli odrzutowcem do Pekinu. Sensacyjne doniesienia [ŚLEDZTWO]",
+      "candidates": [
+        {
+          "id": 0,
+          "candidate": "Belgradzie",
+          "surfaces": [
+            "Belgradzie"
+          ],
+          "context": "y w Rosji\". Podejrzany chiński urzędnik potwierdził powiązania \"we wschodniej Rosji\", ale \"nie w Moskwie\".\n\n**24 kwietnia 2025 r. Miller został ostatecznie zatrzymany wraz z Cui w [[Belgradzie]] podczas operacji FBI. Został oskarżony o spisek, przemyt i naruszenie ustawy o kontroli eksportu broni.**\n\n**Obaj mężczyźni, John Miller i Cui Guangha, następnie uciekli z aresztu\n[...]\nracji FBI. Został oskarżony o spisek, przemyt i naruszenie ustawy o kontroli eksportu broni.**\n\n**Obaj mężczyźni, John Miller i Cui Guangha, następnie uciekli z aresztu domowego w Belgradzie i 4 sierpnia 2025 r. wsiedli na pokład prywatnego odrzutowca lecącego do Pekinu, zanim zdążono ich ekstradować do Stanów Zjednoczonych.**\n\nWiadomości Millera szczegółowo opisują s",
+          "following": " podczas operacji FBI"
+        },
+        {
+          "id": 1,
+          "candidate": "Azjatyckiego Forum Współpracy Gospodarczej",
+          "surfaces": [
+            "Azjatyckiego Forum Współpracy Gospodarczej"
+          ],
+          "context": "pony.\n\nZwerbowali oni dwie osoby w Stanach Zjednoczonych do realizacji spisku, który uniemożliwiłby dysydentowi protestowanie przeciwko obecności chińskiego prezydenta na szczycie [[Azjatyckiego Forum Współpracy Gospodarczej]] (APEC), który odbył się w Kalifornii w listopadzie 2023 r.\n\nMiller i Cui nie wiedzieli jednak, że te dwie osoby działały w rzeczywistości pod kierownictwem FBI. Następnie Miller i",
+          "following": " (APEC), który odbył się w Kalifornii w listopadzie 2023 r"
+        },
+        {
+          "id": 2,
+          "candidate": "Białym Domu",
+          "surfaces": [
+            "Białym Domu"
+          ],
+          "context": "ej starszej dyrektor ds. Chin w Radzie Bezpieczeństwa Narodowego, Jennifer Granholm, sekretarz ds. energii USA, oraz Kurcie M. Campbellu, koordynatorze ds. regionu Indo-Pacyfiku w [[Białym Domu]].\n\n**Z informacji zebranych przez \"The Telegraph\" wynika, że omawiał on plany zebrania kompromitujących materiałów, które mogłyby zaszkodzić \"reputacji, uczciwości i wiarygodności\"",
+          "following": "",
+          "expected": "organization"
+        },
+        {
+          "id": 3,
+          "candidate": "Chińskiej Republiki Ludowej",
+          "surfaces": [
+            "Chińskiej Republiki Ludowej"
+          ],
+          "context": "iadomości tekstowych, ujawnionych przez \"The Telegraph\", szpiedzy pracujący dla Pekinu i Moskwy współpracowali przy tajnej operacji wywiadowczej wymierzonej w brytyjskich krytyków [[Chińskiej Republiki Ludowej]].\n\nCelem operacji szpiegowskiej było dziewięcioro krytyków Chin, w tym byli ministrowie: sir Iain Duncan Smith, Tom Tugendhat, Tim Loughton, Neil O’Brien oraz wiceprzewodnicząca Iz",
+          "following": ""
+        },
+        {
+          "id": 4,
+          "candidate": "Londyńska",
+          "surfaces": [
+            "Londyńska"
+          ],
+          "context": "omógł doprowadzić do upadku Sebastiana Kurza, byłego kanclerza Austrii [link2].\n\nGazecie \"The Telegraph\" nie udało się skontaktować z Millerem i Cui w celu uzyskania komentarza.\n\n\"[[Londyńska]] policja antyterrorystyczna przeprowadziła w 2023 r. dochodzenie w sprawie domniemanych przestępstw na podstawie ustawy o tajemnicy państwowej\" — twierdzi rzecznik policji.\n\n\"W ram",
+          "following": " policja antyterrorystyczna przeprowadziła w 2023 r",
+          "expected": "not_place"
+        },
+        {
+          "id": 5,
+          "candidate": "Orlinem",
+          "surfaces": [
+            "Orlinem"
+          ],
+          "context": "typu zero-day — polegającego na tym, że hakerzy atakują oprogramowanie, wykorzystując luki nieznane jego twórcom.\n\nWspółpracownik powiedział Millerowi, że \"zamierza spotkać się z [[Orlinem]] w sprawie kosztów ataków typu zero-day\". — Trzeba jasno ustalić koszty i upewnić się, że jest w stanie to zrealizować — odpowiedział Miller. Nie jest jasne, czy współpraca ta kied",
+          "following": " w sprawie kosztów ataków typu zero-day\""
+        },
+        {
+          "id": 6,
+          "candidate": "Indo-Pacyfiku",
+          "surfaces": [
+            "Indo-Pacyfiku"
+          ],
+          "context": "nberger, ówczesnej starszej dyrektor ds. Chin w Radzie Bezpieczeństwa Narodowego, Jennifer Granholm, sekretarz ds. energii USA, oraz Kurcie M. Campbellu, koordynatorze ds. regionu [[Indo-Pacyfiku]] w Białym Domu.\n\n**Z informacji zebranych przez \"The Telegraph\" wynika, że omawiał on plany zebrania kompromitujących materiałów, które mogłyby zaszkodzić \"reputacji, uczciwości i",
+          "following": " w Białym Domu",
+          "expected": "place"
+        },
+        {
+          "id": 7,
+          "candidate": "Londynie",
+          "surfaces": [
+            "Londynie"
+          ],
+          "context": "podstawie ustawy o tajemnicy państwowej\" — twierdzi rzecznik policji.\n\n\"W ramach tego śledztwa w sierpniu 2023 r. przeprowadzono trzy przeszukania pod adresami w Tunbridge Wells, [[Londynie]] i Durham\" — podaje.\n\n\"Następnie przeprowadzono dalsze czynności wyjaśniające. W grudniu 2024 r. przesłuchano mężczyznę w wieku ok. 60 lat, a w lutym 2025 r. w kwestii szpiegowania",
+          "following": " i Durham\" — podaje",
+          "expected": "place"
+        }
+      ],
+      "baseline": {
+        "model": "Bielik-11B-v3.2-Instruct",
+        "prompt_version": "ner_place_context_verification-builtin",
+        "results": [
+          {
+            "id": 0,
+            "class": "place",
+            "confidence": "high",
+            "rationale": "Belgrad to stolica Serbii, wymieniona jako miejsce zatrzymania podejrzanych przez FBI."
+          },
+          {
+            "id": 1,
+            "class": "organization",
+            "confidence": "high",
+            "rationale": "Azjatyckie Forum Współpracy Gospodarczej (APEC) to organizacja międzynarodowa, której szczyt był celem spisku."
+          },
+          {
+            "id": 2,
+            "class": "organization",
+            "confidence": "high",
+            "rationale": "Biały Dom to siedziba prezydenta USA, użyta metonimicznie jako instytucja rządowa."
+          },
+          {
+            "id": 3,
+            "class": "place",
+            "confidence": "high",
+            "rationale": "Chińska Republika Ludowa to państwo, którego krytycy byli celem operacji szpiegowskiej."
+          },
+          {
+            "id": 4,
+            "class": "organization",
+            "confidence": "high",
+            "rationale": "Londyńska policja antyterrorystyczna to instytucja (organizacja) prowadząca dochodzenie."
+          },
+          {
+            "id": 5,
+            "class": "not_place",
+            "confidence": "high",
+            "rationale": "Orlin to prawdopodobnie osoba (imię lub pseudonim), a nie miejsce geograficzne."
+          },
+          {
+            "id": 6,
+            "class": "organization",
+            "confidence": "high",
+            "rationale": "Indo-Pacyfik to region geograficzny, ale w tym kontekście odnosi się do stanowiska koordynatora w Białym Domu, czyli do instytucji."
+          },
+          {
+            "id": 7,
+            "class": "place",
+            "confidence": "high",
+            "rationale": "Londyn to stolica Wielkiej Brytanii, wymieniona jako miejsce przeszukania."
+          }
+        ]
+      }
     }
   ]
 }

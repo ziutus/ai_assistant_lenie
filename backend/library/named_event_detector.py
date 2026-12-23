@@ -10,6 +10,13 @@ _WORD = re.compile(r"[ \u00a0]([^\W\d_]+(?:-[^\W\d_]+)*)(?![\w-])")
 _INDICATOR = re.compile(r"\b(?:" + "|".join(EVENT_INDICATORS) + r")\b", re.IGNORECASE)
 
 
+# "szczyt" is an event only with one of these organizers, also behind its full name: "(APEC)".
+_SUMMIT = re.compile(
+    r"\b(?i:szczyt(?:u|owi|em|y|ów|om|ami|ach)?|szczycie)\s+"
+    r"(?:(?:[A-ZĄĆĘŁŃÓŚŹŻ][^\W\d_]*(?:\s+[^\W\d_]+){0,8}?)\s+\((APEC|NATO|G7|G20)\)|(APEC|NATO|G7|G20)(?![\w-]))"
+)
+
+
 def capitalized_word_ends(text: str, start: int, limit: int) -> list[int]:
     """Consume Unicode words separated by exactly one space or NBSP."""
     ends = []
@@ -24,6 +31,13 @@ def capitalized_word_ends(text: str, start: int, limit: int) -> list[int]:
 
 def detect_named_events(text, lookup=None) -> dict[str, dict]:
     events = {}
+    for match in _SUMMIT.finditer(text):
+        event = events.setdefault(
+            "szczyt " + (match[1] or match[2]), {"count": 0, "variants": [], "organization_id": None},
+        )
+        event["count"] += 1
+        if match[0] not in event["variants"]:
+            event["variants"].append(match[0])
     for match in _INDICATOR.finditer(text):
         ends = capitalized_word_ends(text, match.end(), 4)
         if not ends:
