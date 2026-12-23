@@ -25,6 +25,7 @@ type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "
   | "ner_org_descriptor_verification"
   | "ner_org_person_verification"
   | "ner_org_short_name_verification"
+  | "ner_org_nominative"
   | "organization_alias_context_resolution"
   | "ner_person_title"
   | "ner_entity_sense"
@@ -168,6 +169,7 @@ const VARIANT_LABELS: Record<Variant, string> = {
   ner_org_descriptor_verification: "Weryfikacja opisowych określeń organizacji",
   ner_org_person_verification: "Rozróżnianie organizacji i osób",
   ner_org_short_name_verification: "Weryfikacja skróconych nazw organizacji",
+  ner_org_nominative: "Mianownik nazwy organizacji",
   organization_alias_context_resolution: "Rozstrzyganie wieloznacznych aliasów organizacji",
   ner_person_title: "Przypisywanie tytułów do osób",
 };
@@ -255,6 +257,7 @@ const TASK_OF: Record<Variant, string> = {
   ner_org_descriptor_verification: "ner_org_descriptor_verification",
   ner_org_person_verification: "ner_org_person_verification",
   ner_org_short_name_verification: "ner_org_short_name_verification",
+  ner_org_nominative: "ner_org_nominative",
   organization_alias_context_resolution: "organization_alias_context_resolution",
   ner_person_title: "ner_person_title",
 };
@@ -296,6 +299,7 @@ const NAMED_GROUPS: readonly (readonly [string, readonly Variant[]])[] = [
     "ner_org_descriptor_verification",
     "ner_org_person_verification",
     "ner_org_short_name_verification",
+    "ner_org_nominative",
     "organization_alias_context_resolution",
     "ner_place_context_verification", "ner_capital_metonymy", "ner_country_abbreviation_verification",
     "ner_institution_country", "ner_generic_geo_head_verification", "ner_state_descriptor_verification",
@@ -377,6 +381,7 @@ const DOCUMENT_SYSTEM_VARIANTS: readonly Variant[] = [
   "ner_org_descriptor_verification",
   "ner_org_person_verification",
   "ner_org_short_name_verification",
+  "ner_org_nominative",
   "ner_person_title",
 ];
 const DAY_OPTIONS = [{ value: 30, label: "30 dni" }, { value: 90, label: "90 dni" }, { value: 365, label: "rok" }, { value: 0, label: "całość" }];

@@ -11,7 +11,7 @@ import datetime
 import logging
 import re
 from collections import Counter
-from functools import cache
+from functools import cache, partial
 
 from sqlalchemy import delete, func, select, update
 from unidecode import unidecode
@@ -27,6 +27,8 @@ from library.db.models import (
     NerTemporalCandidate,
 )
 from library.ai_abbreviation_forms import normalize_ai_forms
+from library import org_nominative
+from library.media_heads import add_media_head_variants
 from library.org_descriptors import identity_variants
 from library.content_period import historical_periods
 from library.ner_channel_glossary import GlossaryEntry, apply_glossary, restore_original_variants
@@ -274,6 +276,28 @@ def _merge_place_mentions(groups: dict[tuple[str, str], dict], mentions: dict) -
         for surface in surfaces:
             if surface not in group["variants"] and surface.casefold() != existing_key[1].casefold():
                 group["variants"].append(surface)
+
+
+def _add_western_states(groups: dict[tuple[str, str], dict], text: str) -> None:
+    """"kraje/państwa zachodnie" mention the bloc "Państwa Zachodu", though spaCy reports no entity."""
+    from library.organization_mention_gazetteer import WESTERN_STATES, detect_western_states
+
+    surfaces = detect_western_states(text)
+    if not surfaces:
+        return
+    key = next(
+        (key for key in groups if key[0] == "orgName" and key[1].casefold() == WESTERN_STATES.casefold()),
+        ("orgName", WESTERN_STATES),
+    )
+    group = groups.setdefault(key, {"count": 0, "variants": [], "raw_lemmas": [WESTERN_STATES]})
+    group["count"] += sum(surfaces.values())
+    group["variants"] = list(dict.fromkeys([*group["variants"], *surfaces]))
+
+
+def _add_slogan_countries(groups: dict[tuple[str, str], dict], text: str, raw: list[dict]) -> None:
+    from library.slogan_countries import detect_slogan_countries
+
+    _merge_place_mentions(groups, detect_slogan_countries(text, raw))
 
 
 def _extend_places_to_registry_names(session, groups, text, raw):
@@ -894,6 +918,8 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         _add_place_mentions(groups, text, raw)
         _add_country_waters(groups, text, raw)
         _add_country_state_mentions(groups, text, raw)
+        _add_slogan_countries(groups, text, raw)
+        _add_western_states(groups, text)
         _add_person_mentions(groups, text, raw)
         _extend_places_to_registry_names(session, groups, text, raw)
         _add_named_events(session, groups, text)
@@ -1190,6 +1216,21 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             def alias_template():
                 return load_active_prompt(ORGANIZATION_ALIAS_TASK, ORGANIZATION_ALIAS_TASK)
 
+            @cache
+            def nominative_template():
+                return load_active_prompt(org_nominative.TASK, org_nominative.TASK)
+
+            nominative_calls = []
+
+            def nominative_of(name, evidence):
+                if len(nominative_calls) >= org_nominative.MAX_CALLS_PER_DOCUMENT:
+                    return None
+                nominative_calls.append(name)
+                return org_nominative.propose_nominative(
+                    name, text, getattr(doc, "title", None) or "", document_id=document_id,
+                    get_template=nominative_template, evidence=evidence,
+                )
+
             org_groups_by_name = {key[1]: groups[key] for key in org_keys}
             merged_org_groups = merge_ner_groups(org_groups_by_name)
             for key in org_keys:
@@ -1214,6 +1255,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     session, [name, *identity_variants(group)],
                 )
                 alias_evidence = {}
+                nominative_evidence = {}
                 organization = select_ambiguous_alias_candidate_with_llm(
                     text, getattr(doc, "title", "") or "", ambiguous_form or name, candidates,
                     extra_context=_organization_document_context(
@@ -1232,7 +1274,10 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     # A bare common noun ("trybunał") names no one organization: never a registry row or alias.
                     logger.info("Organization %r left unresolved in doc %s: generic noun", name, document_id)
                 elif organization is None:
-                    organization, confidence = resolve_or_create(session, name, identity_variants(group))
+                    options = {}
+                    if group.get("inflected_only"):
+                        options["nominative"] = partial(nominative_of, evidence=nominative_evidence)
+                    organization, confidence = resolve_or_create(session, name, identity_variants(group), **options)
                 canonical_name = organization.canonical_name if organization is not None else name
                 merged_key = ("orgName", canonical_name)
                 existing = groups.get(merged_key)
@@ -1257,10 +1302,16 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                 evidence = list(group.get("prompt_evidence", []))
                 if alias_evidence:
                     evidence.append(alias_evidence)
+                if nominative_evidence:
+                    evidence.append({**nominative_evidence, "organization_id": organization.id})
                 if evidence:
                     groups[merged_key].setdefault("prompt_evidence", []).extend(evidence)
                 if organization is not None:
                     organization_confidence.setdefault(canonical_name, (organization.id, confidence))
+
+        # Highlight 'Gazecie "The Telegraph"' as one mention. After registry resolution, so
+        # that the generic word never becomes an organization alias.
+        add_media_head_variants(groups, scoped_text)
 
         # Manually merged rows (source='manual', set by merge_document_entities())
         # survive the refresh. A fresh NER group colliding with one on

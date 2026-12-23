@@ -1,6 +1,6 @@
 """Unit tests for library/place_verification.py — geocode cache + miejsce-* tagging."""
 
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import ANY, MagicMock, call, patch
 
 import pytest
 
@@ -104,7 +104,7 @@ def test_context_not_place_rejects_entity(resolved, verdict, context_not_place_r
             assert ent.place_verification_status is None
             assert ent.place_review_reason is None
         if verdict == "organization":
-            reclassify.assert_called_once_with(session, doc, ent)
+            reclassify.assert_called_once_with(session, doc, ent, CONTEXT_NOT_PLACE_SENTENCE)
             assert summary["tagged"] == []
         else:
             reclassify.assert_not_called()
@@ -180,7 +180,7 @@ def test_unresolved_west_routes_bloc_but_rejects_formation_fragment(etype, docum
         sentence, "", {"Zachodzie": {"surface": "Zachodzie", "variants": []}}, document_id,
     )
     if verdict == "organization":
-        reclassify.assert_called_once_with(session, doc, ent)
+        reclassify.assert_called_once_with(session, doc, ent, sentence)
         assert ent.place_verification_status is None
         assert ent.place_review_reason is None
     else:
@@ -919,7 +919,7 @@ class TestVerifyDocumentPlaces:
                                return_value=(fake_org, "canonical_matched")) as mock_resolve:
                         summary = verify_document_places(session, doc, "Na Kremlu rozumieją, że...")
 
-        mock_resolve.assert_called_once_with(session, "Kremlu", [])
+        mock_resolve.assert_called_once_with(session, "Kremlu", [], nominative=ANY)
         assert ent.entity_type == "orgName"
         assert ent.geocode is None
         assert ent.geocode_id is None
