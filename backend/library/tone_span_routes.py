@@ -33,7 +33,7 @@ def _model_from_request(session):
         return None, (jsonify({"status": "error", "message": "model must be a string"}), 400)
     if model and not is_selectable(model, cam.TASK):
         return None, (jsonify({"status": "error", "message": "Model is not available"}), 400)
-    return model or cam.default_model(session), None
+    return model or cam.default_model(session, "tone"), None
 
 
 @bp.route("/document/<int:doc_id>/tone_spans", methods=["GET"])

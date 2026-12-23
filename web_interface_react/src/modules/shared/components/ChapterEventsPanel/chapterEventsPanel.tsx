@@ -119,6 +119,7 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
   }, [apiUrl, headers, event.id]);
 
   // One short, cheap model call fills kind, title and countries with roles; the reviewer corrects and confirms.
+  const [proposalTokens, setProposalTokens] = React.useState<Record<string, string>>();
   const proposeWithModel = async () => {
     if (event.id == null || proposing) return;
     setProposing(true);
@@ -130,9 +131,11 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
         proposal: { title: string | null; kind: string | null; no_entities: boolean;
           participants: { ref: string; role: string; label: string }[] } | null;
         rejected: Record<string, number>;
+        proposal_tokens?: Record<string, string>;
         usage?: { llm_cost_amount?: string | null; llm_cost_currency?: string | null };
       }>(`${apiUrl}/document_events/${event.id}/suggest_participants`, llmModel ? { model: llmModel } : {}, { headers });
       const proposal = data.proposal;
+      setProposalTokens(data.proposal_tokens);
       if (!proposal) {
         setProposalNote("Model nie zwrócił użytecznej odpowiedzi.");
         return;
@@ -204,6 +207,7 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
         : {
           title: title.trim(),
           kind,
+          ...(proposalTokens && { proposal_tokens: proposalTokens }),
           ...(participants.length > 0
             ? { participants: participants.map(({ type, ref, role }) => ({ type, ref, role })) }
             : {}),

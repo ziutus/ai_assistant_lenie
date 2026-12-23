@@ -27,6 +27,7 @@ export default function EntityResearchDialog({ item, kind, storedText, docId, ap
   const needsName = kind === "person" && item.person_id == null;
   const [name, setName] = React.useState("");
   const [source, setSource] = React.useState("");
+  const [proposalTokens, setProposalTokens] = React.useState<Record<string, string>>();
   const [description, setDescription] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [notice, setNotice] = React.useState("");
@@ -57,12 +58,13 @@ export default function EntityResearchDialog({ item, kind, storedText, docId, ap
       ...(kind === "organization" ? { organization_id: item.organization_id } : {}) };
     try {
       if (save) {
-        await axios.put(url, { ...target, description: description.trim() }, options);
+        await axios.put(url, { ...target, description: description.trim(), ...(proposalTokens && { proposal_tokens: proposalTokens }) }, options);
         if (!request.signal.aborted) onSaved();
       } else {
         const material = storedText ? { chapter_position: storedText.position } : { source: source.trim() };
         const { data } = await axios.post(url, { ...target, ...material, ...(modelState.model ? { model: modelState.model } : {}) }, options);
         if (request.signal.aborted) return;
+        setProposalTokens(data.proposal_tokens);
         if (data.description) setDescription(data.description);
         else {
           if (storedText) setDescription("");

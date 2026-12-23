@@ -534,7 +534,13 @@ def update_event(session, event: GeoEvent, *, expected_version: int | None = Non
 
 def add_participant(session, event: GeoEvent, spec) -> GeoEvent:
     ptype, row, role = resolve_participant(session, spec)
+    from library.review_prompt_provenance import accepted_versions, remember
+
     _attach_participants(event, [(ptype, row, role)])
+    key = f"{ptype}:{spec.get('ref')}"
+    fields = {key: {"type": ptype, "ref": spec.get("ref"), "role": role}}
+    if label := accepted_versions(session, ["web-event", event.id], fields, spec.get("proposal_tokens")).get(key):
+        remember(event, {f"participant:{ptype}:{row.id}:{role}": label})
     session.flush()
     session.refresh(event)
     return event
@@ -570,6 +576,10 @@ def remove_participant(session, event: GeoEvent, ptype: str, participant_id: int
         raise GeopoliticsError("No such participant in this event", 404)
     for row in rows:
         session.delete(row)
+    if event.review_prompt_versions:
+        versions = dict(event.review_prompt_versions)
+        versions.pop(f"participant:{ptype}:{participant_id}:{role}", None)
+        event.review_prompt_versions = versions or None
     session.flush()
     session.refresh(event)
     return event

@@ -87,7 +87,7 @@ def test_detect_runs_one_chapter_on_request_with_the_chosen_model(client, sessio
 
 def test_detect_without_a_model_uses_the_household_default(client, session, monkeypatch):
     seen = {}
-    monkeypatch.setattr(cam, "default_model", lambda s: "household")
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: "household")
     monkeypatch.setattr(
         tone_spans, "refresh_document_tone_spans",
         lambda sess, doc, model, **kw: seen.update(model=model) or {"all": [], "chapters": []},
@@ -101,7 +101,7 @@ def test_an_article_without_headings_is_one_whole_document_unit(client, monkeypa
     sess = MagicMock()
     sess.get.side_effect = lambda model, pk: Document(id=5, text_md="Artykuł bez nagłówków.")
     monkeypatch.setattr(tone_span_routes, "get_scoped_session", lambda: sess)
-    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: "m")
     seen = {}
     monkeypatch.setattr(
         tone_spans, "refresh_document_tone_spans",
@@ -114,7 +114,7 @@ def test_an_article_without_headings_is_one_whole_document_unit(client, monkeypa
 
 def test_whole_document_reads_every_chapter_of_a_short_article(client, session, monkeypatch):
     """The reader shows a short article with several ## headings as one chapter, so it must be analysed as one."""
-    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: "m")
     seen = {}
     monkeypatch.setattr(
         tone_spans, "refresh_document_tone_spans",
@@ -139,7 +139,7 @@ def test_model_must_be_a_string(client, session):
 
 
 def test_unknown_chapter_is_a_400_and_rolls_back(client, session, monkeypatch):
-    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: "m")
 
     def boom(*args, **kwargs):
         raise ValueError("chapter 9 not found")
@@ -173,7 +173,7 @@ def test_review_rejects_an_unknown_status_and_an_unknown_span(client, session):
 
 
 def test_core_tone_never_echoes_the_text_of_an_unexpected_error(client, session, monkeypatch):
-    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: "m")
 
     def boom(*args, **kwargs):
         raise ValueError("internal detail: /srv/secret/path")
@@ -188,7 +188,7 @@ def test_core_tone_never_echoes_the_text_of_an_unexpected_error(client, session,
 
 
 def test_core_tone_is_stored_and_returned(client, session, monkeypatch):
-    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: "m")
     monkeypatch.setattr(
         tone_spans, "recompute_core_tone",
         lambda sess, doc, model, **kw: {
@@ -207,7 +207,7 @@ def test_core_tone_is_stored_and_returned(client, session, monkeypatch):
     ("no_outliers", 409), ("no_tone", 409), ("text_too_short", 409), ("failed", 502),
 ])
 def test_core_tone_explains_why_it_cannot_be_computed(client, session, monkeypatch, code, status):
-    monkeypatch.setattr(cam, "default_model", lambda s: "m")
+    monkeypatch.setattr(cam, "default_model", lambda s, *_: "m")
 
     def boom(*args, **kwargs):
         raise ValueError(code)

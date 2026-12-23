@@ -261,6 +261,7 @@ MAX_PERSON_LINKS = 20
 
 def assign_mention_real_name(
     session, entity: DocumentEntity, name: str, *, require_unique: bool = False,
+    prompt_version: str | None = None,
 ) -> tuple[Person, bool]:
     """Resolve or create a person for a manually identified mention, without committing."""
     person = find_by_alias(session, name, require_unique=require_unique)
@@ -273,10 +274,11 @@ def assign_mention_real_name(
         add_person_alias(session, person, form)
     links = document_links_of_entity(session, entity)
     if not links:
-        _link(session, entity.document_id, person, entity.entity_text, CONFIDENCE_MANUAL_CONFIRMED)
+        _link(session, entity.document_id, person, entity.entity_text, CONFIDENCE_MANUAL_CONFIRMED,
+              prompt_version=prompt_version)
     for link in links:
         if link.person_id != person.id:
-            merge_review_link(session, link, person)
+            merge_review_link(session, link, person, prompt_version=prompt_version)
         else:
             link.confidence = CONFIDENCE_MANUAL_CONFIRMED
             link.prompt_version = None
@@ -736,7 +738,7 @@ def merge_entity_links(session, source: DocumentEntity, target: DocumentEntity) 
             merge_review_link(session, link, session.get(Person, person_id))
 
 
-def merge_review_link(session, link: DocumentPerson, target: Person) -> dict:
+def merge_review_link(session, link: DocumentPerson, target: Person, *, prompt_version: str | None = None) -> dict:
     """Human says the mention is really the target person.
 
     Re-points the link at the target (manual_confirmed), records the raw
@@ -766,7 +768,7 @@ def merge_review_link(session, link: DocumentPerson, target: Person) -> dict:
     else:
         link.person_id = target.id
         link.confidence = CONFIDENCE_MANUAL_CONFIRMED
-        link.prompt_version = None
+        link.prompt_version = prompt_version
     session.flush()
     remaining = session.scalar(select(func.count()).select_from(DocumentPerson).where(
         DocumentPerson.person_id == source_person_id))

@@ -129,6 +129,8 @@ def _web_enrich(event_id, *, estimate_only):
                 step=step,
                 with_wikipedia=with_wikipedia,
             )
+        if not estimate_only and result.get("proposal") and result.get("prompt_version"):
+            result["proposal_tokens"] = service.proposal_tokens(session, event_id, result)
         return jsonify(result)
     except GeopoliticsError as exc:
         return _error(exc)
@@ -351,6 +353,15 @@ def event_from_mention():
     return jsonify(body), 201 if created else 200
 
 
+def _timeline_proposal_fields(title, kind, participants):
+    fields = {key: value for key, value in (("title", title), ("kind", kind)) if value}
+    for participant in participants:
+        ref, role = participant.get("ref"), participant.get("role")
+        if participant.get("type") == "country" and isinstance(ref, str) and isinstance(role, str):
+            fields[f"country:{ref}:{role}"] = {"type": "country", "ref": ref, "role": role}
+    return fields
+
+
 def _participant_specs(value) -> list[dict]:
     """The ``participants`` of a request body: a list of ``{type, ref, role}`` objects (same shape as ``POST /geo_events``)."""
     value = value or []
@@ -363,16 +374,29 @@ def _participant_specs(value) -> list[dict]:
 def timeline_entry_to_event(document_event_id: int):
     session = get_scoped_session()
     data = request.get_json(silent=True) or {}
+    from library.review_prompt_provenance import accepted_versions, remember
+
     try:
+        participants = _participant_specs(data.get("participants"))
         event, created = promote_document_event(
             session,
             document_event_id,
             event_id=data.get("event_id"),
             title=data.get("title"),
             kind=data.get("kind") or "other",
-            participants=_participant_specs(data.get("participants")),
+            participants=participants,
             user_id=_user_id(),
         )
+        if created and data.get("proposal_tokens"):
+            fields = _timeline_proposal_fields(data.get("title"), data.get("kind"), participants)
+            versions = accepted_versions(session, ["timeline-event", document_event_id],
+                                         fields, data.get("proposal_tokens"))
+            accepted = {field: versions[field] for field in ("title", "kind") if field in versions}
+            for participant in event.participants:
+                key = f"country:{participant.country.slug}:{participant.role}"
+                if key in versions:
+                    accepted[f"participant:country:{participant.country_id}:{participant.role}"] = versions[key]
+            remember(event, accepted)
         session.commit()
     except GeopoliticsError as exc:
         session.rollback()
@@ -401,7 +425,13 @@ def timeline_entry_suggest_participants(document_event_id: int):
     if model is not None and (not isinstance(model, str) or not is_selectable(model, TASK)):
         return jsonify({"status": "error", "message": "Model is not available"}), 400
     try:
+        from library.review_prompt_provenance import sign_fields
+
         result = suggest_participants(session, document_event_id, model=model)
+        if (proposal := result.get("proposal")) and (label := result.get("prompt_version")):
+            fields = _timeline_proposal_fields(proposal["title"], proposal["kind"], proposal["participants"])
+            result["proposal_tokens"] = sign_fields(session, ["timeline-event", document_event_id],
+                                                    fields, dict.fromkeys(fields, label))
         session.commit()  # the usage row of the call
     except GeopoliticsError as exc:
         session.rollback()

@@ -1,6 +1,7 @@
 """Dictionary of organization types: seed vs migration, validation and the REST routes (isolated SQLite)."""
 
 import importlib.util
+import json
 import pathlib
 
 import pytest
@@ -102,7 +103,7 @@ def test_new_type_validation():
 def session():
     engine = create_engine("sqlite://")
     with engine.begin() as connection:
-        connection.execute(text("CREATE TABLE organizations (id INTEGER PRIMARY KEY, organization_type TEXT)"))
+        connection.execute(text("CREATE TABLE organizations (id INTEGER PRIMARY KEY, organization_type TEXT, review_prompt_versions JSON)"))
     OrganizationType.__table__.create(engine)
     with Session(engine) as session:
         session.add_all([
@@ -178,9 +179,15 @@ def test_only_an_unused_type_can_be_deleted(http):
 
 
 def test_merge_moves_organizations_and_removes_the_source(http, session):
+    session.execute(text("UPDATE organizations SET review_prompt_versions = :versions WHERE id = 4"), {
+        "versions": json.dumps({"organization_type": "organization_type_backfill-v2", "description": "older"}),
+    })
+    session.commit()
     response = http.post("/organization_types/military/merge", json={"target": "special_unit"})
     assert response.status_code == 200 and response.get_json()["moved"] == 1
     assert session.execute(text("SELECT organization_type FROM organizations WHERE id = 4")).scalar() == "special_unit"
+    versions = session.execute(text("SELECT review_prompt_versions FROM organizations WHERE id = 4")).scalar()
+    assert json.loads(versions) == {"description": "older"}
     codes = types_by_code(http.get("/organization_types"))
     assert "military" not in codes and codes["special_unit"]["organization_count"] == 1
 

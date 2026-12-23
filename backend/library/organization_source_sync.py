@@ -28,6 +28,8 @@ from library.db.models import (
     Organization,
 )
 
+from library.information_provenance import clear_source_prompt_versions
+
 SOURCE_TYPE_MAX = 30
 DESCRIPTION_MAX = 2000
 _DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -93,6 +95,7 @@ def _merge_sources(session, source: InformationSource, target: InformationSource
             session.delete(link)
         else:
             link.source_id = target.id
+            link.prompt_version = link.attribution_prompt_version = None
 
     known = {target.canonical_name.casefold(), *(alias.alias.casefold() for alias in target.aliases)}
     for alias in list(source.aliases):
@@ -140,6 +143,7 @@ def _sync_source_name(session, organization: Organization, old_name: str, new_na
         session.flush()
         return {"action": "bound", "source_id": duplicate.id}
     if duplicate is None:
+        clear_source_prompt_versions(session, source.id)
         source.canonical_name = new_name  # first: _add_alias skips a name equal to the canonical one
         _add_alias(session, source, old_name)
         session.flush()
@@ -209,7 +213,10 @@ def set_description(organization: Organization | None, source: InformationSource
 def update_source_details(session, source: InformationSource, data: dict) -> InformationSource:
     """Apply ``source_type`` / ``domain`` / ``description`` from a PATCH body; ValueError on bad input."""
     if "source_type" in data:
-        source.source_type = _clean_text(data["source_type"], SOURCE_TYPE_MAX, "source_type")
+        source_type = _clean_text(data["source_type"], SOURCE_TYPE_MAX, "source_type")
+        if source_type != source.source_type:
+            clear_source_prompt_versions(session, source.id)
+            source.source_type = source_type
     if "domain" in data:
         source.domain = normalize_domain(data["domain"]) if data["domain"] is not None else None
     if "description" in data:

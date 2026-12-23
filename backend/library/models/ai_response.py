@@ -11,6 +11,8 @@ class AiResponse:
         self.output_tokens = None
         self.total_tokens = None
         self.prompt_tokens = None
+        self.prompt_version = None
+        self.prompt_dependencies = None
         self.completion_tokens = None
         self.id = None
         # UsageRecord from library.llm_usage.recorder (tokens, latency,

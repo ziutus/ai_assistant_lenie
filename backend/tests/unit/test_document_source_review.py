@@ -235,3 +235,20 @@ def test_patch_endpoint_returns_the_entry_and_maps_errors(client, session):  # n
     assert client.patch(f"/document/1/information_sources/{link.id}", json={"role": "x"}).status_code == 400
     assert client.patch("/document/1/information_sources/99999", json={"name": "a"}).status_code == 404
     assert client.patch(f"/document/1/information_sources/{link.id}", data="nie json").status_code == 400
+
+
+def test_unchanged_approval_preserves_both_versions_and_manual_actions_clear_them(session):  # noqa: F811
+    link = _link(session)
+    link.prompt_version = "information_provenance-v2"
+    link.attribution_prompt_version = "source_attribution-v3"
+
+    approved = review.update_document_source_link(session, 1, link.id, {"review_status": "approved"})
+    assert approved["prompt_version"] == "information_provenance-v2"
+    assert approved["attribution_prompt_version"] == "source_attribution-v3"
+
+    manual = review.update_document_source_link(session, 1, link.id, {"attribution": "anonymous"})
+    assert manual["prompt_version"] == approved["prompt_version"]
+    assert manual["attribution_prompt_version"] is None
+
+    rejected = review.update_document_source_link(session, 1, link.id, {"review_status": "rejected"})
+    assert rejected["prompt_version"] is None
