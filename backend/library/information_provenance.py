@@ -13,6 +13,7 @@ from library.db.models import (
     DocumentOrganization,
     InformationSource,
     InformationSourceAlias,
+    Organization,
 )
 from library.org_generic_nouns import is_generic_group
 from library.prompt_templates import load_active_prompt, resolve_document_analysis_prompt
@@ -83,6 +84,26 @@ OWN_FINDINGS_PREFIX = re.compile(
     re.IGNORECASE,
 )
 
+# Titles are written as "The Telegraph" / „Bild": the quotes must not separate a name from its attribution.
+QUOTE_CHARS = re.compile(r'["„”“«»]')
+
+# A media outlet's own findings. These forms are too loose for other organizations ("policja ustala
+# okoliczności", "dokumenty zebrane przez policję"), so they apply to media only.
+MEDIA_SOURCE_TYPES = ("newspaper", "agency", "broadcaster", "portal")
+_MEDIA_NOUN = r"(?:dziennik|gazet[aę]|tygodnik|magazyn|portal|serwis|agencj[aię]|telewizj[aię]|stacj[aię])"
+_FINDING_VERB = r"(?:ujawnia(?:ją)?|ujawnił(?:a|o|y)?|ustalił(?:a|o|y)?|opisuje|opisał(?:a|o|y)?)"
+MEDIA_NOUN_PREFIX = re.compile(rf"\b{_MEDIA_NOUN}\s+$", re.IGNORECASE)
+MEDIA_FINDINGS_PREFIX = re.compile(
+    # "jak ujawnia X", "- ujawnił X", "ujawnia dziennik X"
+    rf"(?:(?:\bjak|[-–—])\s+{_FINDING_VERB}\s+(?:{_MEDIA_NOUN}\s+)?"
+    rf"|\b{_FINDING_VERB}\s+{_MEDIA_NOUN}\s+"
+    # "dokumenty zebrane przez X", "śledztwo przeprowadzone przez X"
+    r"|\b(?:ujawnion|zebran|zdobyt|uzyskan|zgromadzon|przeanalizowan|przeprowadzon)\w*\s+przez\s+"
+    rf"(?:{_MEDIA_NOUN}\s+)?)$",
+    re.IGNORECASE,
+)
+MEDIA_FINDINGS_SUFFIX = re.compile(rf"^\s*(?:,\s*)?{_FINDING_VERB}\b", re.IGNORECASE)
+
 SPEAKER_ATTRIBUTION = re.compile(
     r"^\s+(?:powiedział|stwierdził|oświadczył|przyznał|wyjaśnił)a?"
     r"(?:\s+(?:stacji|telewizji|agencji|dziennikowi|gazecie|portalowi)\s+[^:,.!?\n]{1,100})?"
@@ -121,21 +142,91 @@ def extract_known_reporting_sources(text: str) -> list[dict]:
     return result
 
 
-def _own_findings(sentences: list[str], variants: list[str]) -> tuple[str, str] | None:
-    """The first ``(sentence, mention)`` that presents the named organization's own findings."""
-    for sentence in sentences:
+def _alternation(names: list[str]) -> str:
+    return "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True)) or r"(?!)"
+
+
+def _without_co_authors(prefix: str, suffix: str, before_names: list[str],
+                        after_names: list[str]) -> tuple[str, str, bool]:
+    """Cut the co-authors of a list off a mention, so that it shares their attribution.
+
+    "przez X i Y" reads as "przez Y", "X i Y ujawniły" as "X ujawniły". A comma continues a list only when "i" /
+    "oraz" already closed it: "Jak ujawnia X, Y zaprzecza" says nothing about Y. The third value tells that an
+    earlier name of the list was cut off.
+    """
+    names = _alternation(before_names)
+    noun = rf"(?:{_MEDIA_NOUN}\s+)?"
+    before = re.search(rf"(?<!\w)(?:{names})\s+(?:i|oraz)\s+{noun}$", prefix, re.IGNORECASE)
+    shared = before is not None
+    while before:
+        prefix = prefix[:before.start()]
+        before = re.search(rf"(?<!\w)(?:{names})\s*,\s*{noun}$", prefix, re.IGNORECASE)
+    after = re.match(rf"\s+(?:i|oraz)\s+{noun}(?:{_alternation(after_names)})(?!\w)", suffix, re.IGNORECASE)
+    if after:
+        suffix = suffix[after.end():]
+    return prefix, suffix, shared
+
+
+def _own_findings(
+    sentences: list[str], variants: list[str], is_media: bool, outlets: list[str], organization_names: list[str],
+) -> tuple[int, str] | None:
+    """The first ``(sentence index, mention)`` that presents the named organization's own findings."""
+    for index, sentence in enumerate(sentences):
         for variant in variants:
             for match in re.finditer(rf"(?<!\w){re.escape(variant)}(?!\w)", sentence, re.IGNORECASE):
-                if OWN_FINDINGS_PREFIX.search(sentence[:match.start()]):
-                    return sentence, match.group(0)
+                # Anyone shares an outlet's attribution; an outlet also reads past any co-author listed after it.
+                prefix, suffix, shared = _without_co_authors(
+                    sentence[:match.start()], sentence[match.end():], outlets,
+                    organization_names if is_media else outlets,
+                )
+                if OWN_FINDINGS_PREFIX.search(prefix):
+                    return index, match.group(0)
+                media = is_media or shared or MEDIA_NOUN_PREFIX.search(prefix)
+                if media and (MEDIA_FINDINGS_PREFIX.search(prefix) or MEDIA_FINDINGS_SUFFIX.search(suffix)):
+                    return index, match.group(0)
     return None
+
+
+def _with_media_flags(session, organizations: list[dict] | list[str]) -> list[dict] | list[str]:
+    """Mark the registry organizations that are media outlets (by their type or their information source)."""
+    ids = [
+        item["organization_id"] for item in organizations
+        if isinstance(item, dict) and item.get("organization_id") is not None
+    ]
+    if not ids:
+        return organizations
+    media = set(session.scalars(select(Organization.id).where(
+        Organization.id.in_(ids), Organization.organization_type == "media",
+    )).all())
+    media.update(session.scalars(select(InformationSource.organization_id).where(
+        InformationSource.organization_id.in_(ids), InformationSource.source_type.in_(MEDIA_SOURCE_TYPES),
+    )).all())
+    return [
+        {**item, "is_media": item.get("organization_id") in media} if isinstance(item, dict) else item
+        for item in organizations
+    ]
 
 
 def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) -> list[dict]:
     """Classify NER organizations as cited sources using grounded attribution phrases."""
-    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text) if part.strip()]
+    originals = [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text) if part.strip()]
+    # Matching runs without quotation marks; the stored evidence keeps them.
+    sentences = [QUOTE_CHARS.sub("", part) for part in originals]
     result: list[dict] = []
     seen: set[str] = set()
+    # A co-author listed next to a media outlet of this document shares its attribution.
+    organization_names: list[str] = []
+    outlets: list[str] = []
+    for item in organizations:
+        if isinstance(item, str):
+            values, media = [item], False
+        else:
+            values = [item.get("text") or item.get("canonical_name"), *(item.get("variants") or [])]
+            media = bool(item.get("is_media"))
+        names = [plain for value in values if (plain := QUOTE_CHARS.sub("", str(value or "")).strip())]
+        organization_names.extend(names)
+        if media:
+            outlets.extend(names)
     for organization in organizations:
         if isinstance(organization, str):
             canonical_name, variants, organization_id = organization, [organization], None
@@ -149,11 +240,14 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
             organization_id = organization.get("organization_id")
         if not canonical_name:
             continue
+        is_media = isinstance(organization, dict) and bool(organization.get("is_media"))
+        variants = [plain for value in variants if (plain := QUOTE_CHARS.sub("", value).strip())]
         if organization_id is None and is_generic_group(canonical_name, variants):
             # "trybunał" alone is no source: it would become a global alias of whichever tribunal came first.
             continue
-        findings = _own_findings(sentences, variants)
-        for sentence in [findings[0]] if findings else sentences:
+        findings = _own_findings(sentences, variants, is_media, outlets, organization_names)
+        for index in [findings[0]] if findings else range(len(sentences)):
+            sentence = sentences[index]
             match = next((
                 match
                 for variant in variants
@@ -201,7 +295,7 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
                 "role": "original_reporting" if findings else "cited",
                 "source_type": known.get("source_type", "organization"),
                 "domain": known.get("domain"),
-                "evidence_excerpt": sentence[:1000],
+                "evidence_excerpt": originals[index][:1000],
                 "confidence": 90,
                 "extraction_method": "ner_context_rule",
                 "organization_id": organization_id,
@@ -567,14 +661,14 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
             DocumentOrganization.document_id == doc.id,
         )).scalars().all()
     }
-    candidates = extract_ner_cited_sources(text, [
+    candidates = extract_ner_cited_sources(text, _with_media_flags(session, [
         {
             "text": row.entity_text,
             "variants": row.variants or [],
             "organization_id": organization_ids_by_entity.get(row.id),
         }
         for row in entity_rows if row.entity_type == "orgName"
-    ])
+    ]))
     candidates.extend(extract_ner_cited_people(text, [
         row.entity_text for row in entity_rows if row.entity_type == "persName"
     ]))
@@ -672,7 +766,7 @@ def refresh_ner_cited_sources(
     for row in removable:
         session.delete(row)
     created = []
-    candidates = extract_ner_cited_sources(text, organizations)
+    candidates = extract_ner_cited_sources(text, _with_media_flags(session, organizations))
     candidates.extend(extract_ner_cited_people(text, people or []))
     for item in candidates:
         source = _get_or_create_source(session, item)
