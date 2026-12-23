@@ -17,7 +17,7 @@ import requests
 from unidecode import unidecode
 
 from library.city_gazetteer import canonical_city_name
-from library.country_gazetteer import strip_leading_oblique_country
+from library.country_gazetteer import canonical_country_name, strip_leading_oblique_country
 from library.ethnic_groups import ETHNIC_GROUP_TYPE, annotate_ethnic_groups, is_collective_subject
 from library.geo_feature_gazetteer import canonical_geo_feature_name
 from library.geopolitical_region_gazetteer import canonical_geopolitical_region_name
@@ -214,6 +214,24 @@ def _join_hyphenated_person_spans(
     return joined
 
 
+# spaCy glues the name of a parliament chamber to the person who follows it ("Izby Gmin Nusrat Ghani").
+# The list is closed, so the split needs no second mention of the surname.
+_PARLIAMENT_CHAMBER_RE = re.compile(r"Izb(?:a|y|ie|ę|ą|o) (?:Gmin|Lordów|Reprezentantów) ")
+
+
+def _followed_by_a_person(surface: str) -> bool:
+    """A parliament chamber followed by exactly a first name and a surname."""
+    chamber = _PARLIAMENT_CHAMBER_RE.match(surface)
+    if chamber is None:
+        return False
+    tail = surface[chamber.end():]
+    name = tail.split()
+    return (
+        len(name) == 2 and all(word[0].isupper() and not word.isupper() for word in name)
+        and not canonical_country_name(tail)  # "Izby Reprezentantów Stanów Zjednoczonych"
+    )
+
+
 def _split_org_person_tail(entities: list[dict], window: str, standalone: list[dict]) -> list[dict]:
     """Split an organization followed by a person whose surname occurs on its own."""
     surnames = {
@@ -223,8 +241,6 @@ def _split_org_person_tail(entities: list[dict], window: str, standalone: list[d
         if value
     }
     surnames.discard("")
-    if not surnames:
-        return entities
 
     def matches_surname(form: str, surname: str) -> bool:
         shorter, longer = sorted((form, surname), key=len)
@@ -255,7 +271,9 @@ def _split_org_person_tail(entities: list[dict], window: str, standalone: list[d
         last_forms = {unidecode(words[-1].group()).casefold()}
         if aligned_lemmas:
             last_forms.add(unidecode(lemmas[-1]).casefold())
-        if not any(matches_surname(form, surname) for form in last_forms for surname in surnames):
+        if not _followed_by_a_person(surface) and not any(
+            matches_surname(form, surname) for form in last_forms for surname in surnames
+        ):
             result.append(entity)
             continue
 
@@ -488,6 +506,21 @@ def is_available() -> bool:
         return False
 
 
+# spaCy splits "O’Brien" on a typographic apostrophe into "O", "’" and "Brien", so the surname is lost;
+# with a straight one it stays a single token. Only an apostrophe between letters is replaced.
+_INNER_APOSTROPHE_RE = re.compile(r"(?<=[^\W\d_])[\u2019\u02bc](?=[^\W\d_])")
+
+
+def _restore_apostrophes(entity: dict, sent: str, original: str) -> dict:
+    """Give the surface form back as the document writes it (the lemma keeps the straight apostrophe).
+
+    ``sent`` is ``original`` with single characters swapped, so positions match in both.
+    """
+    surface = entity.get("text") or ""
+    at = sent.find(surface) if "'" in surface else -1
+    return entity if at < 0 else {**entity, "text": original[at:at + len(surface)]}
+
+
 def _extract_entities(text: str, *, strict: bool) -> list[dict]:
     """Return raw entities from the NER service: [{text, label, lemma, start, end}, ...].
 
@@ -503,8 +536,10 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
         return []
     text = strip_markdown_emphasis(text)
     text = strip_content_markers(text)
+    original_windows: list[str] = []
     raw_windows: list[tuple[str, list[dict]]] = []
-    for window_index, window in enumerate(_iter_windows(text), start=1):
+    for window_index, original in enumerate(_iter_windows(text), start=1):
+        window = _INNER_APOSTROPHE_RE.sub("'", original)
         try:
             resp = requests.post(
                 f"{_service_url()}/ner",
@@ -516,6 +551,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
             if not isinstance(entities, list):
                 raise ValueError("NER service returned unexpected payload shape")
             raw_windows.append((window, entities))
+            original_windows.append(original)
         except (requests.RequestException, ValueError) as exc:
             message = f"NER extraction failed in window {window_index}: {exc}"
             if strict:
@@ -547,7 +583,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
         for gender in morph if gender.startswith("Gender=")
     }
     result = []
-    for window, entities in raw_windows:
+    for (window, entities), original in zip(raw_windows, original_windows):
         entities = _split_org_person_tail(entities, window, standalone)
         spans = _extend_multiword_city_spans(
             _split_glued_person_spans(
@@ -555,10 +591,11 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
                 surnames, nominative_mentions,
             ), window,
         )
-        result.extend(_apply_historical_states(annotate_ethnic_groups([
+        window_entities = _apply_historical_states(annotate_ethnic_groups([
             _extend_country_span(_extend_hyphenated_span(entity, window), window)
             for entity in restore_ice_mentions(restore_sisi_mentions(spans, window), window)
-        ], window), window))
+        ], window), window)
+        result.extend(_restore_apostrophes(entity, window, original) for entity in window_entities)
     return result
 
 
