@@ -65,6 +65,7 @@ class Institution:
     pattern: re.Pattern
     named: bool = True  # a proper name: kept without a country and may take it from the chapter
     organization_type: str = "state_body"
+    parent_key: str | None = None  # the institution of the same country it is a part of
 
 
 def _p(pattern, flags=re.IGNORECASE):
@@ -74,6 +75,7 @@ def _p(pattern, flags=re.IGNORECASE):
 _MINISTRY = r"ministerst(?:wo|wa|wu|wem|wie)"
 _RESORT = r"resort(?:u|owi|em)?"
 _DEPARTMENT = r"departament(?:u|owi|em)?"
+_ANTITERRORIST = r"antyterrorystyczn(?:a|ej|ą)"
 # (key, canonical portfolio, portfolio regex, also "resort …")
 _PORTFOLIOS = (
     ("foreign", "Spraw Zagranicznych", r"spraw\s+zagranicznych", r"dyplomacji|spraw\s+zagranicznych"),
@@ -137,6 +139,9 @@ def _institutions():
         Institution("parliament", "Parlament", _p(r"parlament(?:u|owi|em)?|parlamencie"), named=False),
         Institution("prosecutor", "Prokuratura", _p(r"prokuratur(?:a|y|ze|ę|ą)(?:\s+generaln(?:a|ej|ą))?"), named=False),
         Institution("police", "Policja", _p(r"policj(?:a|i|ę|ą)"), named=False),
+        Institution("antiterrorist_police", "Policja antyterrorystyczna",
+                    _p(rf"policj(?:a|i|ę|ą)\s+{_ANTITERRORIST}|{_ANTITERRORIST}\s+policj(?:a|i|ę|ą)"),
+                    named=False, parent_key="police"),
         Institution("special_services", "Służby specjalne",
                     _p(r"służb(?:y|om|ami|ach)?\s+(?:specjaln|wywiadowcz)(?:e|ych|ym|ymi)"),
                     named=False, organization_type="intelligence_service"),
@@ -150,6 +155,7 @@ def _institutions():
 
 
 INSTITUTIONS = _institutions()
+_BY_KEY = {institution.key: institution for institution in INSTITUTIONS}
 
 _ADJECTIVE_STEMS = {
     "Afganistan": "afgansk", "Albania": "albansk", "Algieria": "algiersk", "Arabia Saudyjska": "saudyjsk",
@@ -285,17 +291,25 @@ def find_mentions(text):
                 continue
             found.append({"institution": institution, "start": begin, "end": stop, "head": (start, end),
                           "country": country, "blocked": blocked})
-    return sorted(found, key=lambda item: item["head"])
+    return sorted(_without_parts(found), key=lambda item: item["head"])
 
 
-def parse_name(name, *, allow_bare_for=None):
+def _without_parts(found):
+    """"policja antyterrorystyczna" is one mention of that unit, not also one of "policja"."""
+    covered = [(item["institution"].parent_key, *item["head"]) for item in found if item["institution"].parent_key]
+    return [item for item in found if not any(
+        item["institution"].key == key and start <= item["head"][0] and item["head"][1] <= end
+        for key, start, end in covered)]
+
+
+def parse_name(name, *, allow_bare_for=()):
     """(Institution, country or None) when the WHOLE string is one institution mention, else None."""
     text = " ".join((name or "").split())
     for mention in find_mentions(text):
         start, end = mention["start"], mention["end"]
         if start == 0 and end == len(text) and not mention["blocked"]:
             institution = mention["institution"]
-            if mention["country"] or institution.named or institution.key == allow_bare_for:
+            if mention["country"] or institution.named or institution.key in allow_bare_for:
                 return institution, mention["country"]
     return None
 
@@ -404,14 +418,20 @@ def extract_institutions(groups, text, *, document_id=None, document_type=None, 
     for key, group in list(groups.items()):
         if key[0] != "orgName" or group.get("manual"):
             continue
-        parsed = [parse_name(form, allow_bare_for="royal_family") for form in (identity_variants(group) or [key[1]])]
+        parsed = [parse_name(form, allow_bare_for=("royal_family", "antiterrorist_police"))
+                  for form in (identity_variants(group) or [key[1]])]
         if all(item and item[0].key in detected for item in parsed):
             del groups[key]
     return entities
 
 
 def resolve_institution_organization(session, name, entry):
-    """The registry organization of (institution, country), created with its country tie when missing."""
+    """The registry organization of (institution, country), created with its country tie when missing.
+
+    A newly created part of another institution also gets a confirmed "czesc_organizacji" relation to the
+    parent of the same country. Existing organizations are left as they are, so a removed relation stays removed.
+    """
+    from library.entity_relations_service import manual_create
     from library.db.models import Organization, OrganizationCountry
     from library.organization_registry import resolve_alias
 
@@ -425,4 +445,11 @@ def resolve_institution_organization(session, name, entry):
     if slug:
         session.add(OrganizationCountry(organization_id=organization.id, country_slug=slug, relation="based_in"))
         session.flush()
+    parent = _BY_KEY.get(entry["institution"].parent_key)
+    if parent and entry["country"]:
+        whole = resolve_institution_organization(
+            session, entity_name(parent.canonical, entry["country"]),
+            {"institution": parent, "country": entry["country"]})
+        manual_create(session, {"type": "organization", "id": organization.id}, "czesc_organizacji",
+                      {"type": "organization", "id": whole.id})
     return organization
