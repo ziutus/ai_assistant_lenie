@@ -26,8 +26,8 @@ MODEL = "Bielik-11B-v3.0-Instruct"
 def db(monkeypatch):
     engine = create_engine("sqlite://")
     with engine.begin() as conn:
-        conn.execute(text("CREATE TABLE documents (id INTEGER PRIMARY KEY, title TEXT)"))
-        conn.execute(text("INSERT INTO documents VALUES (42, 'Article')"))
+        conn.execute(text("CREATE TABLE documents (id INTEGER PRIMARY KEY, title TEXT, is_private BOOLEAN NOT NULL DEFAULT 0)"))
+        conn.execute(text("INSERT INTO documents (id, title) VALUES (42, 'Article')"))
         conn.execute(text("CREATE TABLE document_analysis_jobs (id TEXT PRIMARY KEY, run_id INTEGER)"))
         # SQLite only autoincrements INTEGER primary keys; production usage ids are BIGINT.
         for table in (LlmPricing.__table__, LlmUsageLog.__table__, LlmCallPayload.__table__):
@@ -315,6 +315,18 @@ def test_private_call_sites_explicitly_opt_out(module, operations):
             assert ast.literal_eval(keywords["store_payload"]) is False
             found.add(ast.literal_eval(keywords["operation"]))
     assert found == operations
+
+
+@pytest.mark.parametrize("document_id,private,stored", [
+    (42, False, True), (42, True, False), (None, True, True),
+])
+def test_private_document_content_is_not_retained(db, document_id, private, stored):
+    db.execute(text("UPDATE documents SET is_private = :private WHERE id = 42"), {"private": private})
+    row_id = payloads.store_payload(db, usage_log_id=None, document_id=document_id, operation="test",
+                                    provider="test", model="test",
+                                    payload=payloads.build_payload(system_prompt=None, request_text="secret",
+                                                                   response_text="ok", error=None, request_extra={}))
+    assert (row_id is not None) is stored
 
 
 def test_decision_storage_failure_preserves_answer(db, monkeypatch):
