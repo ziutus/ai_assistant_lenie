@@ -49,6 +49,18 @@
 - Notatki Obsidian: bez cyrylicy, ze źródłem (UUID Lenie), z wątkiem finansowym,
   pokazane do akceptacji przed zapisem.
 
+## Pamięć komputera deweloperskiego i serwery MCP
+
+Komputer deweloperski ma mało pamięci, a każda sesja agenta uruchamia własne kopie
+lokalnych serwerów MCP (`stdio`).
+
+- Serwer MCP dodawaj jako zdalny (HTTP), jeśli dostawca go udostępnia. Lokalnego
+  `npx`/`stdio` używaj tylko wtedy, gdy nie ma wersji zdalnej.
+- Firecrawl działa przez hostowany serwer `https://mcp.firecrawl.dev/v2/mcp`
+  (zakres `user`, klucz w nagłówku `Authorization`). Nie przywracaj
+  `npx -y firecrawl-mcp`.
+- Nie wypisuj konfiguracji MCP z kluczami (`claude mcp get`, `~/.claude.json`).
+
 ## Zadania między agentami
 
 Agenci przekazują sobie zadania przez katalog `agent-tasks\` obok głównego checkoutu
