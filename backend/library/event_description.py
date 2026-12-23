@@ -8,6 +8,7 @@ else. The result is only a proposal; the REST layer stores it after the reviewer
 import logging
 import re
 
+from library.prompt_templates import resolve_document_analysis_prompt
 logger = logging.getLogger(__name__)
 
 NO_DESCRIPTION = "BRAK"
@@ -40,7 +41,7 @@ def context_sentences(text: str, forms: list[str], limit: int = MAX_SENTENCES) -
     return found
 
 
-def describe_event(name: str, sentences: list[str], title: str = "") -> str | None:
+def describe_event(name: str, sentences: list[str], title: str = "", *, provenance: dict | None = None) -> str | None:
     """One or two Polish sentences describing the event, or None when the text does not say enough."""
     from library.ai import ai_ask
     from library.article_tagging import _tagging_model
@@ -48,24 +49,18 @@ def describe_event(name: str, sentences: list[str], title: str = "") -> str | No
     if not sentences:
         return None
     fragments = "\n".join(f"- {sentence}" for sentence in sentences)
-    prompt = (
-        f"Poniżej są zdania z dokumentu, w których pada nazwa wydarzenia „{name}”.\n"
-        "Napisz po polsku krótki opis tego wydarzenia (1-2 zdania): czym jest, kto bierze udział, "
-        "gdzie i kiedy się odbywa — ale TYLKO jeśli wynika to z poniższych zdań. "
-        "Niczego nie dodawaj z własnej wiedzy. Tekst pochodzi czasem z transkrypcji mowy, "
-        "więc może zawierać przejęzyczenia. "
-        f"Jeśli zdania nie wystarczają do opisu, odpowiedz dokładnie: {NO_DESCRIPTION}\n\n"
-        f"TYTUŁ DOKUMENTU: {title}\n\nZDANIA:\n{fragments}"
-    )
+    prompt = resolve_document_analysis_prompt("event_description", name=name, no_description=NO_DESCRIPTION, title=title, sentences=fragments)
     try:
-        response = ai_ask(prompt, model=_tagging_model(), temperature=0.0, max_token_count=200,
-                          operation="event_description")
+        response = ai_ask(prompt.user, model=_tagging_model(), temperature=0.0, max_token_count=200,
+                          operation="event_description", prompt_version=prompt.label)
     except Exception:
         logger.exception("Event description for %r failed", name)
         return None
     description = (response.response_text or "").strip()
     if not description or description.upper().startswith(NO_DESCRIPTION):
         return None
+    if provenance is not None:
+        provenance["description"] = prompt.label
     return description
 
 
@@ -94,20 +89,25 @@ def best_chapter(text: str, forms: list[str]) -> tuple[str, str] | None:
     return (best[1], best[2]) if best else None
 
 
-def build_organization_prompt(name: str, chapter_title: str, chapter_text: str, title: str = "") -> str:
+def resolve_organization_prompt(name: str, chapter_title: str, chapter_text: str, title: str = ""):
     """The exact prompt sent to the model; the chapter is capped at ``MAX_CHAPTER_CHARS``."""
-    return (
-        f"Poniżej jest rozdział dokumentu, w którym pada nazwa organizacji „{name}”.\n"
-        "Napisz po polsku krótki opis tej organizacji (1-2 zdania): czym jest, czym się zajmuje, "
-        "w jakim kraju działa — ale TYLKO jeśli wynika to z poniższego rozdziału. "
-        "Niczego nie dodawaj z własnej wiedzy. Tekst pochodzi czasem z transkrypcji mowy, "
-        "więc może zawierać przejęzyczenia. "
-        f"Jeśli rozdział nie wystarcza do opisu, odpowiedz dokładnie: {NO_DESCRIPTION}\n\n"
-        f"TYTUŁ DOKUMENTU: {title}\nTYTUŁ ROZDZIAŁU: {chapter_title}\n\nROZDZIAŁ:\n{chapter_text[:MAX_CHAPTER_CHARS]}"
+    return resolve_document_analysis_prompt(
+        "organization_description", name=name, no_description=NO_DESCRIPTION, title=title,
+        chapter_title=chapter_title, text=chapter_text[:MAX_CHAPTER_CHARS],
     )
 
 
-def run_organization_description(prompt: str, model: str | None = None) -> dict:
+def build_organization_prompt(name: str, chapter_title: str, chapter_text: str, title: str = "") -> str:
+    return resolve_organization_prompt(name, chapter_title, chapter_text, title).user
+
+
+def organization_prompt_version(prompt: str) -> str:
+    from hashlib import sha256
+
+    return "organization_description-custom-" + sha256(prompt.encode("utf-8")).hexdigest()[:32]
+
+
+def run_organization_description(prompt: str, model: str | None = None, *, prompt_version: str | None = None) -> dict:
     """Send ``prompt`` to ``model`` (default: the tagging model) and classify the outcome.
 
     ``status`` is ``ok``, ``insufficient_context`` (the model answered BRAK or nothing) or ``error``
@@ -120,17 +120,18 @@ def run_organization_description(prompt: str, model: str | None = None) -> dict:
     from library.article_tagging import _tagging_model
 
     model = model or _tagging_model()
+    prompt_version = prompt_version or organization_prompt_version(prompt)
     started = time.monotonic()
     try:
         response = ai_ask(prompt, model=model, temperature=0.0, max_token_count=200,
-                          operation="organization_description")
+                          operation="organization_description", prompt_version=prompt_version)
     except Exception as exc:
         logger.error("Organization description failed with model %s: %s", model, type(exc).__name__)
         return {"status": "error", "description": None, "model": model, "error_code": type(exc).__name__,
                 "latency_ms": int((time.monotonic() - started) * 1000)}
     latency_ms = int((time.monotonic() - started) * 1000)
     description = (response.response_text or "").strip()
-    outcome = {"model": model, "latency_ms": latency_ms, **_usage_summary(response)}
+    outcome = {"model": model, "prompt_version": prompt_version, "latency_ms": latency_ms, **_usage_summary(response)}
     if not description or description.upper().startswith(NO_DESCRIPTION):
         return {"status": "insufficient_context", "description": None, **outcome}
     return {"status": "ok", "description": description, **outcome}
@@ -155,4 +156,5 @@ def describe_organization(name: str, chapter_title: str, chapter_text: str, titl
     """One or two Polish sentences saying what the organization is, or None when nothing usable came back."""
     if not chapter_text.strip():
         return None
-    return run_organization_description(build_organization_prompt(name, chapter_title, chapter_text, title))["description"]
+    prompt = resolve_organization_prompt(name, chapter_title, chapter_text, title)
+    return run_organization_description(prompt.user, prompt_version=prompt.label)["description"]

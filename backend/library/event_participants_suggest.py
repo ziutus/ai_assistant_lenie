@@ -9,6 +9,7 @@ and kind in the answer is checked against its list; what is not on the list is d
 import json
 import logging
 
+from library.prompt_templates import resolve_document_analysis_prompt
 from library import app_settings
 from library.ai import ai_ask
 from library.country_gazetteer import count_country_mentions, detect_countries, slug_to_name
@@ -116,26 +117,18 @@ def _context(row: DocumentEvent, doc) -> str:
     return normalize_text(text[max(at - half, 0): at + len(quote) + half])
 
 
-def build_prompt(row: DocumentEvent, doc, countries: list[dict], kinds) -> str:
+def _render_prompt(row: DocumentEvent, doc, countries: list[dict], kinds):
     roles = "\n".join(f"- {code}: {ROLE_HINTS.get(code, code)}" for code in ROLES)
     kind_lines = "\n".join(f"- {kind.code}: {kind.label}" for kind in kinds)
-    country_lines = "\n".join(f"- {c['slug']}: {c['name']}" for c in countries) or "(brak kandydatów)"
-    return (
-        "Wypełniasz formularz rejestru wydarzeń na podstawie jednego wpisu z dokumentu. "
-        "Odpowiedz wyłącznie obiektem JSON.\n\n"
-        f"Opis wpisu: {normalize_text(row.description or '')}\n"
-        f"Cytat: {normalize_text(row.anchor_quote or '')}\n"
-        f"Kontekst: {_context(row, doc)}\n\n"
-        f"Kraje do wyboru (slug: nazwa):\n{country_lines}\n\nRole:\n{roles}\n\nRodzaje wydarzenia:\n{kind_lines}\n\n"
-        "Zasady:\n"
-        "- \"title\": krótka nazwa wydarzenia po polsku (do 120 znaków), nie zdanie z opisu.\n"
-        "- \"kind\": kod z listy rodzajów; gdy żaden nie pasuje, użyj \"other\".\n"
-        "- \"participants\": tylko kraje z listy, których to wydarzenie naprawdę dotyczy; "
-        "każdy z jedną rolą z listy. Miasto lub region wskazuje kraj jako \"location\".\n"
-        "- Nie dodawaj kraju tylko dlatego, że występuje w dokumencie.\n"
-        "- \"no_entities\": true tylko wtedy, gdy wydarzenie nie dotyczy żadnego kraju (awaria, premiera produktu); "
-        "wtedy \"participants\" jest puste."
+    return resolve_document_analysis_prompt(
+        TASK, description=normalize_text(row.description or ""), quote=normalize_text(row.anchor_quote or ""),
+        context=_context(row, doc), countries="\n".join(f"- {c['slug']}: {c['name']}" for c in countries),
+        roles=roles, kinds=kind_lines,
     )
+
+
+def build_prompt(row: DocumentEvent, doc, countries: list[dict], kinds) -> str:
+    return _render_prompt(row, doc, countries, kinds).user
 
 
 def _parse(raw):
@@ -201,18 +194,20 @@ def suggest_participants(session, document_event_id: int, *, model: str | None =
     doc = session.get(Document, row.document_id)
     countries = candidate_countries(session, row, doc)
     kinds = list_kinds(session)
+    prompt = _render_prompt(row, doc, countries, kinds)
     response = ai_ask(
-        build_prompt(row, doc, countries, kinds),
+        prompt.user,
         model=model,
         temperature=0.1,
         max_token_count=MAX_TOKENS,
-        operation=OPERATION,
+        operation=OPERATION, prompt_version=prompt.label,
         document_id=row.document_id,
         response_format=RESPONSE_SCHEMA if supports_structured_output(model) else None,
     )
     proposal, rejected = validate(_parse(response.response_text), countries, kinds)
     return {
         "proposal": proposal,
+        "prompt_version": prompt.label,
         "rejected": {key: value for key, value in rejected.items() if value},
         "candidates": countries,
         "model": model,

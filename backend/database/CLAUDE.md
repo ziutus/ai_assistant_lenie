@@ -4,9 +4,16 @@ PostgreSQL database schema for Project Lenie. Init scripts are executed automati
 
 ## How Init Scripts Are Used
 
+Revision `bf20a6c379d1` adds nullable review prompt provenance for entity descriptions, world events and tool recommendations, and prompt labels for tool candidates and evidence. The bootstrap counterpart is `init/43-add-review-and-catalog-prompt-versions.sql`.
+
+
 The scripts in `init/` are copied into `/docker-entrypoint-initdb.d` inside the PostgreSQL container (see `infra/docker/Postgresql/Dockerfile`). PostgreSQL's official Docker image executes all `.sql` files in that directory **once** — only when the data directory is empty (first run). Re-running the container with an existing volume will **not** re-execute the scripts.
 
 To re-initialize the database, delete the named volume (`lenie-ai-db-data-3`) and restart the container.
+
+Revision \`d3914f78ab25\` adds nullable address review provenance, accepted contact photo classifications,
+recipe image labels, footnote marker decisions, and composed prompt dependencies in usage logs.
+The bootstrap counterpart is \`init/44-add-import-and-probe-prompt-versions.sql\`.
 
 ## Database: `lenie-ai`
 
@@ -491,6 +498,12 @@ Search audit and LLM usage accounting (stage 2 of [docs/search-contract.md](../.
 - **`llm_usage_logs`** — one row per LLM/embedding call regardless of provider: correlation ids (optional FK to `search_interpretation_logs`, `ON DELETE SET NULL`), `operation`/`provider`/`model`, token counts (facts, stored even without a price), `credits_used`, denormalised pricing snapshot (`pricing_mode`, `pricing_version` FK, per-million rates), `cost_amount NUMERIC(18,10)` + `cost_currency` + `cost_status` (CHECK: `reported`/`estimated`/`allocated`/`unknown`), success/error, `called_at`, `latency_ms`. Money is NUMERIC/Decimal only — never float. Currencies differ per row (EUR/PLN/USD); aggregates must not sum across currencies without explicit conversion. Cost math lives exclusively in `library/llm_usage/pricing.py`.
 
 Reader identity and API key tables (`users`, `user_reading_progress`, `user_document_notes`, `api_keys` — init scripts 19-20) are out of scope for this section; see `library/reader_routes.py`, `library/auth.py` and `library/db/models.py` for their definitions.
+
+### Prompt provenance for decisions and source evidence
+
+Revision `c6a9f205d7e4` adds nullable prompt provenance on decision-service events, source attribution and source
+relationship approvals. Relation evidence reuses its extraction version and adds the verification label and outcome.
+Existing evidence keeps its prior label and has no verification status.
 
 ### Tables: `public.publishers`, `public.publisher_domains`
 

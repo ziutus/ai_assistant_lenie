@@ -8,6 +8,7 @@ interface Proposal extends Candidate {
   registry_id: number;
   status: "ok" | "insufficient_context" | "error";
   description: string | null;
+  proposal_tokens?: Record<string, string>;
   error_code: string | null;
 }
 interface Usage { tokens: number | null; cost: string | null; currency: string | null }
@@ -118,7 +119,7 @@ const ChapterDescriptionsPanel = ({ apiUrl, apiKey, docId, position, onSaved, op
       const endpoint = proposal.kind === "organization" ? "organizations" : "persons";
       try {
         await axios.patch(`${apiUrl}/${endpoint}/${proposal.registry_id}`,
-          { description: texts[proposal.key].trim() }, { headers });
+          { description: texts[proposal.key].trim(), ...(proposal.proposal_tokens && { proposal_tokens: proposal.proposal_tokens }) }, { headers });
         saved.add(proposal.key);
       } catch (error) {
         failure = `Nie udało się zapisać „${proposal.name}”: ${errorText(error)}`;

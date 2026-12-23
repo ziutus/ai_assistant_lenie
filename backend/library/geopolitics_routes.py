@@ -223,7 +223,12 @@ def patch_geo_event(event_id: int):
         if "status" in data:
             set_event_status(session, event, data.get("status"), _user_id())
         if changes:
+            from library.review_prompt_provenance import accepted_versions, remember
+
+            old_values = {key: getattr(event, key) for key in changes}
             update_event(session, event, expected_version=data.get("expected_version"), **changes)
+            applied = {key: value for key, value in changes.items() if old_values[key] != getattr(event, key)}
+            remember(event, accepted_versions(session, ["web-event", event_id], applied, data.get("proposal_tokens")))
         elif "status" not in data:
             raise GeopoliticsError("nothing to change")
         session.commit()
@@ -272,7 +277,8 @@ def add_event_participant(event_id: int):
     if event is None:
         return jsonify({"status": "error", "message": "Event not found"}), 404
     try:
-        add_participant(session, event, request.get_json(silent=True) or {})
+        data = request.get_json(silent=True) or {}
+        add_participant(session, event, data)
         session.commit()
     except GeopoliticsError as exc:
         session.rollback()

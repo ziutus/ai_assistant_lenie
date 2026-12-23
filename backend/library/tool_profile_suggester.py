@@ -17,6 +17,7 @@ import json
 import logging
 import re
 
+from library.prompt_templates import resolve_document_analysis_prompt
 from library import tool_tag_suggester
 from library.entity_description_batch import supports_structured_output
 from library.event_description import usage_summary
@@ -54,9 +55,9 @@ def response_schema() -> dict:
     }
 
 
-def build_prompt(name: str, homepage_url: str | None, links: list[dict], description: str | None, category: str | None,
+def render_prompt(name: str, homepage_url: str | None, links: list[dict], description: str | None, category: str | None,
                  tags: list[str], github: dict | None, categories: list[tuple[str, int]],
-                 tag_vocabulary: list[str] | None = None) -> str:
+                 tag_vocabulary: list[str] | None = None):
     github = github or {}
     about = ""
     if github.get("description") or github.get("topics"):
@@ -65,35 +66,18 @@ def build_prompt(name: str, homepage_url: str | None, links: list[dict], descrip
     other_links = ", ".join(link["url"] for link in links if link.get("url")) or "-"
     known = ", ".join(f"{label} ({count})" for label, count in categories[:MAX_CATEGORIES]) or "(none yet)"
     known_tags = ", ".join((tag_vocabulary or [])[:MAX_TAG_VOCABULARY]) or "(none yet)"
-    return (
-        "You help keep a personal radar of software tools. For the tool below, write a short description, choose "
-        "its category and propose tags. Use what you already know about this tool as well as the facts given; the facts can be thin "
-        "or wrong, and the current description is often a one-line copy from a list.\n\n"
-        f"Tool: {name}\n"
-        f"Homepage: {homepage_url or '-'}\n"
-        f"Other links: {other_links}\n"
-        f"Current category: {category or '-'}\n"
-        f"Current description: {(description or '-')[:MAX_DESCRIPTION_CHARS]}\n"
-        f"{about}"
-        f"Tags already on this tool: {', '.join(tags) or '(none)'}\n"
-        f"Tags already used elsewhere on the radar: {known_tags}\n"
-        f"Categories already used on the radar (with the number of tools): {known}\n\n"
-        "Answer with four fields:\n"
-        f"- description: one or two plain sentences IN POLISH (at most {MAX_PROPOSED_DESCRIPTION} characters) saying what "
-        "the tool is and what it is used for, concrete and without marketing words;\n"
-        "- category: one short English label in CamelCase like the existing ones (MediaManagement, FileSharing, "
-        "KnowledgeBase). Reuse an existing category when it fits the tool precisely. A very broad existing category "
-        "(for example AI or Tools) should be narrowed: choose a more specific existing one, or propose a new one "
-        "only when no existing category fits. If the current category is already right, repeat it exactly;\n"
-        f"- tags: up to {tool_tag_suggester.MAX_SUGGESTIONS} NEW lowercase English tags, one to three words joined by '-' "
-        "(docker, kubernetes, sbom, container-images, cli), naming technologies it works with, the kind of task and its "
-        "main domain. Reuse a tag from the already-used list when it fits exactly, never repeat the tool's own name or "
-        "tags it already has; fewer tags is better than guessing;\n"
-        "- confidence: known = you know this tool well; partial = you recognise it but not the details; "
-        "unknown = you do not recognise it.\n"
-        "If confidence is unknown, return an empty description, the current category and no tags. Never invent features.\n"
-        'Answer with JSON only: {"description": "...", "category": "...", "tags": ["..."], "confidence": "known"}'
+    return resolve_document_analysis_prompt(
+        OPERATION, name=name, homepage=homepage_url or "-", links=other_links, category=category or "-",
+        description=(description or "-")[:MAX_DESCRIPTION_CHARS], github=about,
+        tags=", ".join(tags) or "(none)", vocabulary=known_tags, categories=known,
+        max_description=MAX_PROPOSED_DESCRIPTION, max_suggestions=tool_tag_suggester.MAX_SUGGESTIONS,
     )
+
+
+def build_prompt(name: str, homepage_url: str | None, links: list[dict], description: str | None, category: str | None,
+                 tags: list[str], github: dict | None, categories: list[tuple[str, int]],
+                 tag_vocabulary: list[str] | None = None) -> str:
+    return render_prompt(name, homepage_url, links, description, category, tags, github, categories, tag_vocabulary).user
 
 
 def parse_answer(raw: str | None) -> dict | None:
@@ -158,15 +142,15 @@ def suggest_profile(item, github: dict | None, categories: list[tuple[str, int]]
     """
     from library.ai import ai_ask
 
-    prompt = build_prompt(
+    prompt = render_prompt(
         item.name, item.homepage_url, list(item.links or []), item.description, item.category, list(item.tags or []),
         github, categories, tag_vocabulary,
     )
     try:
         response = ai_ask(
-            prompt, model=model, temperature=0.0, max_token_count=MAX_TOKENS,
+            prompt.user, model=model, temperature=0.0, max_token_count=MAX_TOKENS,
             response_format=response_schema() if supports_structured_output(model) else None,
-            operation=OPERATION,
+            operation=OPERATION, prompt_version=prompt.label,
         )
     except Exception as exc:
         logger.error("Tool profile suggestion failed with model %s: %s", model, type(exc).__name__)
@@ -175,6 +159,6 @@ def suggest_profile(item, github: dict | None, categories: list[tuple[str, int]]
     parsed = parse_answer(getattr(response, "response_text", None))
     usage = usage_summary(response)
     if parsed is None:
-        return {"status": "error", "error_code": "unparseable_answer", "model": model, **usage}
+        return {"status": "error", "error_code": "unparseable_answer", "model": model, "prompt_version": prompt.label, **usage}
     return {"status": "ok", **clean_profile(parsed, item.category, categories, list(item.tags or []), item.name),
-            "model": model, **usage}
+            "model": model, "prompt_version": prompt.label, **usage}

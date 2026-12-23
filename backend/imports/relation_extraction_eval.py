@@ -136,8 +136,8 @@ def positive(value):
 
 SUMMARY_HEADER = [
     "| Document | Run | Found | Correct | Precision | Recall | F1 | Wrong direction | Forbidden | Claim accuracy | "
-    "Unmatched | Rejected | Calls | Tokens | Cost | Seconds |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    "Unmatched | Rejected | Calls | Tokens | Cost | Seconds | Prompts |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
 
 
 def summary_row(result):
@@ -146,6 +146,8 @@ def summary_row(result):
         "found", "correct", "precision", "recall", "f1", "wrong_direction_count", "forbidden_hits",
         "claim_type_accuracy", "unmatched_count")], json.dumps(r["rejected"]), r["calls"],
         r["llm_tokens"], f"{r['llm_cost_amount']} {r['llm_cost_currency']}", round(r["elapsed_seconds"], 3)]
+    labels = sorted({label for versions in result.get("prompt_versions", {}).values() for label in versions})
+    cells.append(", ".join(labels) if labels else result.get("prompt_version"))
     return "| " + " | ".join("unknown" if c is None else str(c) for c in cells) + " |"
 
 

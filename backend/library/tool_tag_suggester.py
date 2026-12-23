@@ -9,6 +9,7 @@ import json
 import logging
 import re
 
+from library.prompt_templates import resolve_document_analysis_prompt
 from library import app_settings
 from library.entity_description_batch import supports_structured_output
 from library.event_description import usage_summary
@@ -56,33 +57,24 @@ def response_schema() -> dict:
     }
 
 
-def build_prompt(name: str, homepage_url: str | None, description: str | None, category: str | None,
-                 current_tags: list[str], vocabulary: list[str], github: dict | None = None) -> str:
+def render_prompt(name: str, homepage_url: str | None, description: str | None, category: str | None,
+                 current_tags: list[str], vocabulary: list[str], github: dict | None = None):
     known = ", ".join(vocabulary[:MAX_VOCABULARY]) or "(none yet)"
     github = github or {}
     about = ""
     if github.get("description") or github.get("topics"):
         about = (f"GitHub description: {(github.get('description') or '-')[:MAX_DESCRIPTION_CHARS]}\n"
                  f"GitHub topics: {', '.join(github.get('topics') or []) or '-'}\n")
-    return (
-        "You label software tools for a personal tool radar so they can be found by what they work with and what "
-        "they are for.\n\n"
-        f"Tool: {name}\n"
-        f"Homepage: {homepage_url or '-'}\n"
-        f"Category: {category or '-'}\n"
-        f"Description: {(description or '-')[:MAX_DESCRIPTION_CHARS]}\n"
-        f"{about}"
-        f"Tags already on this tool: {', '.join(current_tags) or '(none)'}\n"
-        f"Tags already used elsewhere on the radar: {known}\n\n"
-        f"Propose up to {MAX_SUGGESTIONS} NEW tags. Rules:\n"
-        "- lowercase English, one to three words joined by '-', for example docker, kubernetes, sbom, "
-        "container-images, supply-chain, cli;\n"
-        "- name technologies it works with, the kind of task it does and its main domain, not marketing words;\n"
-        "- reuse a tag from the already-used list when it fits exactly, instead of inventing a synonym;\n"
-        "- never repeat the tool's own name or tags it already has;\n"
-        "- if you are not sure what the tool is, return fewer tags rather than guessing.\n"
-        'Answer with JSON only: {"tags": ["..."]}'
+    return resolve_document_analysis_prompt(
+        OPERATION, name=name, homepage=homepage_url or "-", category=category or "-",
+        description=(description or "-")[:MAX_DESCRIPTION_CHARS], github=about,
+        tags=", ".join(current_tags) or "(none)", vocabulary=known, max_suggestions=MAX_SUGGESTIONS,
     )
+
+
+def build_prompt(name: str, homepage_url: str | None, description: str | None, category: str | None,
+                 current_tags: list[str], vocabulary: list[str], github: dict | None = None) -> str:
+    return render_prompt(name, homepage_url, description, category, current_tags, vocabulary, github).user
 
 
 def parse_answer(raw: str | None) -> list[str] | None:
@@ -127,12 +119,12 @@ def suggest_tags(item, vocabulary: list[str], model: str, github: dict | None = 
     from library.ai import ai_ask
 
     current = list(item.tags or [])
-    prompt = build_prompt(item.name, item.homepage_url, item.description, item.category, current, vocabulary, github)
+    prompt = render_prompt(item.name, item.homepage_url, item.description, item.category, current, vocabulary, github)
     try:
         response = ai_ask(
-            prompt, model=model, temperature=0.0, max_token_count=MAX_TOKENS,
+            prompt.user, model=model, temperature=0.0, max_token_count=MAX_TOKENS,
             response_format=response_schema() if supports_structured_output(model) else None,
-            operation=OPERATION,
+            operation=OPERATION, prompt_version=prompt.label,
         )
     except Exception as exc:
         logger.error("Tool tag suggestion failed with model %s: %s", model, type(exc).__name__)
@@ -141,5 +133,5 @@ def suggest_tags(item, vocabulary: list[str], model: str, github: dict | None = 
     parsed = parse_answer(getattr(response, "response_text", None))
     usage = usage_summary(response)
     if parsed is None:
-        return {"status": "error", "error_code": "unparseable_answer", "tags": [], "model": model, **usage}
-    return {"status": "ok", "tags": clean_suggestions(parsed, current, item.name), "model": model, **usage}
+        return {"status": "error", "error_code": "unparseable_answer", "tags": [], "model": model, "prompt_version": prompt.label, **usage}
+    return {"status": "ok", "tags": clean_suggestions(parsed, current, item.name), "model": model, "prompt_version": prompt.label, **usage}

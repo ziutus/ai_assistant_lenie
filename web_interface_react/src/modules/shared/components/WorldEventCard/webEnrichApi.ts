@@ -18,6 +18,7 @@ export type EnrichStep = "wikipedia" | "web";
 export interface WikipediaResult { found: boolean; lang: string | null; title: string | null; url: string | null }
 export interface EnrichResult {
   source_step: EnrichStep; wikipedia: WikipediaResult; suggest_web?: boolean;
+  proposal_tokens?: Record<string, string>;
   proposal: Proposal | null; sources: { title: string; url: string; snippet: string }[];
   rejected: Record<string, number>; model: string;
   usage: { serper_credits: number; firecrawl_credits: number;
@@ -33,6 +34,6 @@ export const webEnrichApi = (base: string, headers: Record<string, string>) => (
     (await axios.post<EnrichResult>(`${base}/geo_events/${id}/web_enrich`, { model, scrape_pages, step, with_wikipedia }, { headers })).data,
   patch: async (id: number, changes: Record<string, unknown>) =>
     axios.patch(`${base}/geo_events/${id}`, changes, { headers }),
-  participant: async (id: number, type: string, ref: string) =>
-    axios.post(`${base}/geo_events/${id}/participants`, { type, ref, role: "subject" }, { headers }),
+  participant: async (id: number, type: string, ref: string, proposalTokens?: Record<string, string>) =>
+    axios.post(`${base}/geo_events/${id}/participants`, { type, ref, role: "subject", ...(proposalTokens && { proposal_tokens: proposalTokens }) }, { headers }),
 });

@@ -1043,7 +1043,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     predicted_class="country" if result["sense"] == "kraj" else result["sense"],
                     confidence=result["confidence"], rationale=result["rationale"],
                     context_excerpt=result["context"][:2000], model=result["provider"][:100],
-                    dropped=result["dropped"],
+                    dropped=result["dropped"], prompt_version=result.get("prompt_version"),
                 )
                 for result in sense_results
             ])

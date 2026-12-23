@@ -18,6 +18,7 @@ import re
 from collections import Counter
 from urllib.parse import urlparse
 
+from library.prompt_templates import resolve_document_analysis_prompt
 logger = logging.getLogger(__name__)
 
 RUBRIC_MAX_TOKENS = 300
@@ -324,26 +325,12 @@ def _llm_rubric(
     # chunka ZRODLA — rubryka widzi tylko TEMAT, więc listę trzeba dołożyć.
     for item in press_bibliography or []:
         citation_lines.append(f"- {item['source_name']}: {item['raw_entry']}")
-    citation_context = "\n".join(citation_lines) or "brak automatycznie rozpoznanych publikacji"
-
-    prompt = f"""Oceń staranność poniższego artykułu w trzech wymiarach, każdy w skali 0-5:
-- "zrodla": czy autor powołuje się na konkretne źródła (dokumenty, dane, ekspertów z nazwiska), czy tylko ogólniki typu "media donoszą",
-- "glebia": czy tekst zawiera własną analizę i kontekst, czy jest przepisaną notką/depeszą,
-- "jezyk": poprawność i staranność językowa.
-
-Zwróć TYLKO obiekt JSON bez dodatkowego tekstu:
-{{"zrodla": 0, "glebia": 0, "jezyk": 0, "uzasadnienie": "1-2 zdania"}}
-
---- ARTYKUŁ ---
-{text[:RUBRIC_INPUT_CHARS]}
---- KONIEC ---
-
---- PUBLIKACJE ROZPOZNANE W SEKCJI ŹRÓDEŁ DOKUMENTU ---
-{citation_context}
---- KONIEC PUBLIKACJI ---
-Uwzględnij tę listę przy ocenie pola "zrodla", nawet jeśli została technicznie wydzielona poza tekst główny."""
+    prompt = resolve_document_analysis_prompt(
+        "document_quality", text=text[:RUBRIC_INPUT_CHARS], citations="\n".join(citation_lines),
+    )
     try:
-        raw, _ = call_model(prompt, model, RUBRIC_MAX_TOKENS, operation="document_quality")
+        raw, _ = call_model(prompt.user, model, RUBRIC_MAX_TOKENS, operation="document_quality",
+                            prompt_version=prompt.label)
         match = re.search(r"\{.*\}", raw, re.DOTALL)
         if not match:
             return None
@@ -352,7 +339,7 @@ Uwzględnij tę listę przy ocenie pola "zrodla", nawet jeśli została technicz
         for key in ("zrodla", "glebia", "jezyk"):
             rubric[key] = max(0, min(5, int(data.get(key, 0))))
         rubric["uzasadnienie"] = str(data.get("uzasadnienie") or "")[:500]
-        return rubric
+        return {**rubric, "prompt_version": prompt.label}
     except Exception:
         logger.exception("LLM quality rubric failed")
         return None

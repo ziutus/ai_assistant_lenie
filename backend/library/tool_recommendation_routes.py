@@ -539,6 +539,7 @@ def import_markdown_recommendations():
                 evidence.recommender_document_id = source_document.id
                 evidence.catalog_label = _catalog_label(source_url)
                 evidence.context = entry["category"]
+                evidence.prompt_version = None
                 evidence_upgraded += 1
         if evidence is None:
             session.add(ToolRecommendationEvidence(
@@ -700,8 +701,9 @@ def attach_recommendation_document(recommendation_id):
             catalog_label=(document.title or document.url or f"dokument {document.id}")[:255],
             context=context, recommender_document_id=document.id,
         ))
-    elif context:
+    elif context and evidence.context != context:
         evidence.context = context
+        evidence.prompt_version = None
     if item.source_document_id is None:
         item.source_document_id = document.id
     item.updated_at = datetime.datetime.now(datetime.timezone.utc)
@@ -754,8 +756,13 @@ def update_tool_recommendation(recommendation_id):
     item = session.get(ToolRecommendation, recommendation_id)
     if item is None:
         abort(404, "tool recommendation not found")
+    from library.review_prompt_provenance import accepted_versions, remember
+
+    fields = {}
     if "tags" in body:
+        existing_tags = set(item.tags or [])
         item.tags = normalize_tags(body["tags"])
+        fields.update({f"tag:{tag}": tag for tag in item.tags if tag not in existing_tags})
     if "links" in body:
         item.links = tool_links.clean_links(body["links"])
     for field in ("homepage_url", "description", "category", "personal_note", "obsidian_note_path"):
@@ -764,7 +771,10 @@ def update_tool_recommendation(recommendation_id):
             if value is not None and not isinstance(value, str):
                 abort(400, f"{field} must be a string")
             cleaned = tool_categories.canonical_category(value) if field == "category" else (value or "").strip() or None
+            if field in ("description", "category") and cleaned != getattr(item, field):
+                fields[field] = cleaned
             setattr(item, field, cleaned)
+    remember(item, accepted_versions(session, ["tool-radar", recommendation_id], fields, body.get("proposal_tokens")))
     item.updated_at = datetime.datetime.now(datetime.timezone.utc)
     session.commit()
     return jsonify({"tool_recommendation": _dict(item)})
@@ -826,7 +836,20 @@ def suggest_tags(recommendation_id):
     if not model:
         abort(503, "no model available")
     github = github_repo_stats.combined_stats_for_entries(session, {item.id: _repository_urls(item)}).get(item.id)
-    return jsonify(tool_tag_suggester.suggest_tags(item, _tag_vocabulary(session), model, github))
+    return jsonify(_tagged_proposal(session, item.id,
+                                    tool_tag_suggester.suggest_tags(item, _tag_vocabulary(session), model, github)))
+
+
+def _tagged_proposal(session, item_id, result):
+    from library.review_prompt_provenance import sign_fields
+
+    if label := result.get("prompt_version"):
+        fields = {f"tag:{tag}": tag for tag in result.get("tags", [])}
+        fields.update({field: result[field] for field in ("description", "category") if result.get(field)})
+        if "category" in fields:
+            fields["category"] = tool_categories.canonical_category(fields["category"])
+        result["proposal_tokens"] = sign_fields(session, ["tool-radar", item_id], fields, dict.fromkeys(fields, label))
+    return result
 
 
 def _tag_vocabulary(session) -> list[str]:
@@ -870,7 +893,8 @@ def suggest_profile(recommendation_id):
     ).all()
     categories = [(label, count) for label, count in rows if label]
     github = github_repo_stats.combined_stats_for_entries(session, {item.id: _repository_urls(item)}).get(item.id)
-    return jsonify(tool_profile_suggester.suggest_profile(item, github, categories, _tag_vocabulary(session), model))
+    return jsonify(_tagged_proposal(session, item.id, tool_profile_suggester.suggest_profile(
+        item, github, categories, _tag_vocabulary(session), model)))
 
 
 @bp.post("/tool_recommendations/<int:recommendation_id>/status")

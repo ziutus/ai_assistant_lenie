@@ -73,77 +73,12 @@ from library.whatsapp_parser import (  # noqa: E402
     parse_meta_timestamp as _parse_meta_timestamp,
     resolve_phone_sender,
 )
-from library.default_models import DEFAULT_LLM_MODEL
+from library import prompt_templates  # noqa: E402
+from library.default_models import DEFAULT_LLM_MODEL  # noqa: E402
 
 logger = logging.getLogger("whatsapp_neighbor_profiles")
 
 DEFAULT_MODEL = DEFAULT_LLM_MODEL
-
-_PROFILE_SHAPE = """{
-  "zawod_lub_branza": {"wartosc": "...", "zrodlo": "DD.MM.RRRR, GG:MM"} albo null,
-  "miejsce_pracy": {"wartosc": "...", "zrodlo": "DD.MM.RRRR, GG:MM"} albo null,
-  "hobby_zainteresowania": [{"wartosc": "...", "zrodlo": "DD.MM.RRRR, GG:MM"}],
-  "zwierzeta": [{"wartosc": "...", "zrodlo": "DD.MM.RRRR, GG:MM"}],
-  "dzieci": {"wartosc": "...", "zrodlo": "DD.MM.RRRR, GG:MM"} albo null,
-  "urodziny": {"wartosc": "DD.MM", "zrodlo": "DD.MM.RRRR, GG:MM"} albo null,
-  "podroze_wakacje": [{"gdzie": "...", "kiedy": "...", "zrodlo": "DD.MM.RRRR, GG:MM"}],
-  "wydarzenia_ostatnie": [{"co": "...", "kiedy": "...", "zrodlo": "DD.MM.RRRR, GG:MM"}],
-  "zaangazowanie_osiedlowe": {"wartosc": "...", "zrodlo": "DD.MM.RRRR, GG:MM"} albo null
-}"""
-
-# NOTE: deliberately NOT using ai_ask's response_format (json_schema / grammar-constrained
-# decoding) here — verified empirically that combined with a system prompt like this and a
-# long per-person corpus, it makes Bielik-11B-v3.0-Instruct degenerate into an endless run
-# of blank lines right after the free-text fields, burning the whole token budget without
-# ever closing the JSON object. A plain "reply with this JSON shape" instruction does not
-# trigger it and reliably returns a small, complete object.
-_EXTRACT_JSON_HINT = f"Odpowiedz WYŁĄCZNIE jednym obiektem JSON (bez markdown, bez komentarzy), dokładnie w tym kształcie:\n{_PROFILE_SHAPE}"
-
-_EXTRACT_SYSTEM_PROMPT = """Budujesz i aktualizujesz trwały, faktograficzny profil sąsiada ze wspólnoty \
-mieszkaniowej, dla osoby w spektrum autyzmu, która ma problem z zapamiętywaniem ludzi. Dostajesz \
-DOTYCHCZASOWY profil tej osoby (może być pusty) oraz NOWE wiadomości, które ta jedna osoba sama \
-napisała na czacie grupowym sąsiadów.
-
-Zasady:
-- Wypisuj TYLKO fakty, które ta osoba sama jawnie napisała O SOBIE: zawód/branża, miejsce pracy, \
-hobby, zwierzęta domowe, dzieci (w tym etap życia jeśli sama go podała, np. "ma dzieci - studenci", \
-"małe dzieci" — ale NIGDY dokładny wiek w latach ani imiona), urodziny (tylko jeśli wprost podała \
-datę), wyjazdy/wakacje (gdzie, w przybliżeniu kiedy), inne niedawne wydarzenia życiowe, zaangażowanie \
-w sprawy wspólnoty. Nigdy nie zgaduj i nie wymyślaj informacji, których nie ma wprost w tekście.
-- ZANIM zapiszesz fakt, sprawdź czy wiadomość WPROST mówi to o TEJ KONKRETNEJ osobie jako fakt o \
-niej samej — a nie tylko wspomina powiązane słowo przy innej okazji. Samo pojawienie się słowa \
-"dziecko"/"dzieci" NIE znaczy, że osoba ma dzieci — to może być nazwa święta ("Dzień Dziecka"), \
-cudze dzieci, akcja charytatywna, ogólna dyskusja albo żart. Analogicznie dla innych pól: wzmianka \
-o np. "urlopie" w rozmowie o kimś innym, cytat, czy pytanie zadane innej osobie NIE są faktem o \
-autorze wiadomości. W razie wątpliwości pomiń fakt zamiast zgadywać.
-- Pomijaj całkowicie: sprawy zdrowotne, konflikty i spory między sąsiadami, kwestie finansowe/pieniężne \
-konkretnych osób, imiona/dokładny wiek dzieci, wszystko co brzmi jak plotka lub prywatna sprawa. To \
-ma być neutralny profil do miłej rozmowy, a nie dossier.
-- KAŻDY fakt (każde pole i każdy element listy) ma własne "zrodlo": dokładna data i godzina TEJ \
-konkretnej wiadomości, z której ten fakt pochodzi, w formacie widocznym przy wiadomości źródłowej \
-(np. "17.11.2024, 20:15"). Jeśli fakt wynika z kilku wiadomości, podaj datę/godzinę najbardziej \
-reprezentatywnej z nich. To pozwala później zweryfikować fakt w historii czatu.
-- SCAL z dotychczasowym profilem: zachowaj stare fakty razem z ich "zrodlo", które nadal są aktualne, \
-dopisz nowe, zaktualizuj wartość I zrodlo jeśli nowe wiadomości je uszczegóławiają lub zmieniają \
-(np. zmiana pracy) — nie kasuj starych faktów bez wyraźnego powodu w nowych wiadomościach.
-- Listy (hobby_zainteresowania, zwierzeta, podroze_wakacje, wydarzenia_ostatnie) trzymaj krótkie \
-(maks. kilka pozycji) — usuwaj z wydarzenia_ostatnie te, które wyraźnie już nieaktualne/bardzo stare, \
-jeśli lista robi się długa.
-- Pisz po polsku, krótko i konkretnie.
-Odpowiadaj WYŁĄCZNIE poprawnym JSON-em zgodnym z podanym kształtem."""
-
-_SUGGEST_JSON_HINT = 'Odpowiedz WYŁĄCZNIE jednym obiektem JSON: {"sugestie": ["...", ...]}'
-
-_SUGGEST_SYSTEM_PROMPT = """Na podstawie profilu sąsiada proponujesz osobie w spektrum autyzmu 2-5 \
-konkretnych pomysłów na small talk (żeby wiedziała o co zapytać zamiast ignorować sąsiada). Możesz \
-korzystać z ogólnej wiedzy o świecie (np. typowe wyzwania w danym zawodzie, sezonowość, ogólne \
-ciekawostki związane z miejscem wyjazdu) żeby dopowiedzieć kontekst — ale WYRAŹNIE odróżniaj to od \
-faktów o tej konkretnej osobie. Formułuj sugestie jako pytania/tematy do poruszenia ("Możesz zapytać \
-czy..."), nie jako stwierdzenia o osobie. Nie wymyślaj konkretnych zdarzeń, dat czy szczegółów, \
-których nie ma w profilu — ogólny kontekst branżowy/sezonowy tak, ale nie fabrykuj faktów o osobie.
-Jeśli profil jest zbyt ubogi żeby cokolwiek sensownie zaproponować, zwróć pustą listę.
-Odpowiadaj WYŁĄCZNIE poprawnym JSON-em zgodnym z podanym kształtem."""
-
 
 def group_by_sender(messages: list[dict]) -> dict[str, list[dict]]:
     by_sender: dict[str, list[dict]] = {}
@@ -212,21 +147,23 @@ def match_owner(sender_name: str, owners: dict[str, list[str]]) -> list[str] | N
     return best
 
 
-def _call_llm_json(query: str, system_prompt: str, model: str, label: str, max_token_count: int = 1200) -> dict | None:
+def _call_llm_json(prompt: prompt_templates.ResolvedTemplate, model: str, max_token_count: int = 1200) -> dict | None:
+    # Plain JSON instructions avoid a decoding loop observed with a response schema and long corpora.
     from library.ai import ai_ask
 
     for attempt in (1, 2):
         try:
             response = ai_ask(
-                query,
+                prompt.user,
                 model=model,
                 temperature=0.4,
                 max_token_count=max_token_count,
-                system_prompt=system_prompt,
+                system_prompt=prompt.system,
+                prompt_version=prompt.label,
                 operation="whatsapp_neighbor_profile", store_payload=False,
             )
         except Exception as exc:
-            logger.warning("LLM call failed for %s (attempt %d): %s", label, attempt, exc)
+            logger.warning("WhatsApp profile call failed (attempt %d): %s", attempt, type(exc).__name__)
             continue
         raw = (response.response_text or "").strip()
         fence = re.match(r"^```(?:json)?\s*(.*?)\s*```$", raw, re.DOTALL)
@@ -235,7 +172,7 @@ def _call_llm_json(query: str, system_prompt: str, model: str, label: str, max_t
         try:
             payload = json.loads(raw)
         except (json.JSONDecodeError, TypeError):
-            logger.warning("Could not parse LLM JSON for %s (attempt %d)", label, attempt)
+            logger.warning("Could not parse WhatsApp profile JSON (attempt %d)", attempt)
             continue
         if isinstance(payload, dict):
             return payload
@@ -336,29 +273,35 @@ def _strip_sources(profile: dict) -> dict:
     return out
 
 
-def extract_or_update_profile(sender_name: str, corpus_text: str, existing_profile: dict | None, model: str) -> dict | None:
-    """Merge facts from new messages into the existing stored profile (LLM call 1)."""
+def extract_or_update_profile(
+    sender_name: str, corpus_text: str, existing_profile: dict | None, model: str,
+    template: prompt_templates.ResolvedTemplate,
+) -> tuple[dict | None, str | None]:
+    """Merge facts and return the producing version only after a successful extraction."""
     if not corpus_text.strip():
-        return existing_profile
+        return existing_profile, None
     existing_json = json.dumps(existing_profile, ensure_ascii=False) if existing_profile else "{}"
-    query = (
-        f"Dotychczasowy profil tej osoby (JSON, może być pusty):\n{existing_json}\n\n"
-        f"Nowe wiadomości od „{sender_name}” na czacie sąsiedzkim:\n\n{corpus_text}\n\n{_EXTRACT_JSON_HINT}"
+    prompt = prompt_templates.resolve_document_analysis_prompt(
+        "whatsapp_profile_extract", template, existing_json=existing_json, sender_name=sender_name,
+        corpus_text=corpus_text,
     )
-    payload = _call_llm_json(query, _EXTRACT_SYSTEM_PROMPT, model, sender_name)
-    return _clean_profile(payload) if payload is not None else existing_profile
+    payload = _call_llm_json(prompt, model)
+    return (_clean_profile(payload), prompt.label) if payload is not None else (existing_profile, None)
 
 
-def generate_small_talk(sender_name: str, profile: dict | None, model: str) -> list[str]:
-    """Derive fresh conversation-starter suggestions from the current profile (LLM call 2)."""
+def generate_small_talk(
+    sender_name: str, profile: dict | None, model: str, template: prompt_templates.ResolvedTemplate,
+) -> tuple[list[str], str | None]:
+    """Derive fresh conversation starters from the current profile."""
     if not profile or not any(profile.get(k) for k in ALL_PROFILE_FIELDS):
-        return []
-    query = f"Profil sąsiada „{sender_name}”:\n{json.dumps(_strip_sources(profile), ensure_ascii=False)}\n\n{_SUGGEST_JSON_HINT}"
-    payload = _call_llm_json(query, _SUGGEST_SYSTEM_PROMPT, model, f"{sender_name} (sugestie)", max_token_count=700)
-    if not payload:
-        return []
-    suggestions = payload.get("sugestie")
-    return suggestions if isinstance(suggestions, list) else []
+        return [], None
+    prompt = prompt_templates.resolve_document_analysis_prompt(
+        "whatsapp_profile_suggestions", template, sender_name=sender_name,
+        profile_json=json.dumps(_strip_sources(profile), ensure_ascii=False),
+    )
+    payload = _call_llm_json(prompt, model, max_token_count=700)
+    suggestions = payload.get("sugestie") if payload else None
+    return (suggestions, prompt.label) if isinstance(suggestions, list) else ([], None)
 
 
 def format_profile_preview(display_name: str, stats: dict, apartments: list[str] | None, profile: dict | None,
@@ -410,10 +353,22 @@ def format_profile_preview(display_name: str, stats: dict, apartments: list[str]
 
 
 def update_whatsapp_profile(contact, group_slug: str, group_label: str, profile: dict | None,
-                             suggestions: list[str], stats: dict, new_last_processed_at: str) -> None:
+                             suggestions: list[str], stats: dict, new_last_processed_at: str, *,
+                             extraction_stages: list[dict], suggestions_version: str | None,
+                             merged_existing_profile: bool) -> None:
     state = dict(contact.whatsapp_profile or {})
     state["profile"] = profile or {}
     state["suggestions"] = suggestions
+    history = list(state.get("profile_prompt_history") or []) if merged_existing_profile else []
+    history.extend(extraction_stages)
+    if history:
+        state["profile_prompt_history"] = history
+    else:
+        state.pop("profile_prompt_history", None)
+    if suggestions_version:
+        state["suggestions_prompt_version"] = suggestions_version
+    else:
+        state.pop("suggestions_prompt_version", None)
     groups = dict(state.get("groups") or {})
     groups[group_slug] = {
         "group_label": group_label,
@@ -501,6 +456,10 @@ def main():
 
     created, updated, skipped_short, skipped_no_data, skipped_no_new = 0, 0, 0, 0, 0
 
+    if not args.skip_llm:
+        extract_template = prompt_templates.load_active_prompt("whatsapp_profile_extract", "whatsapp_profile_extract")
+        suggest_template = prompt_templates.load_active_prompt("whatsapp_profile_suggestions", "whatsapp_profile_suggestions")
+
     for sender in senders:
         msgs = by_sender[sender]
         real_msgs = [m for m in msgs if not is_noise(m["content"])]
@@ -554,14 +513,22 @@ def main():
                     len(new_msgs), len(chunks), args.chunk_size, f" — {apartments}" if apartments else "",
                     f" [od {last_processed_at}]" if last_dt else "")
 
+        extraction_stages = []
+        suggestions_version = None
         if args.skip_llm:
             profile, suggestions = existing_profile, []
         else:
             profile = existing_profile
             for i, chunk in enumerate(chunks, 1):
                 logger.debug("  porcja %d/%d (%d wiadomości)", i, len(chunks), len(chunk))
-                profile = extract_or_update_profile(display_name, messages_to_corpus_text(chunk), profile, args.model)
-            suggestions = generate_small_talk(display_name, profile, args.model)
+                profile, version = extract_or_update_profile(
+                    display_name, messages_to_corpus_text(chunk), profile, args.model, extract_template,
+                )
+                if version:
+                    extraction_stages.append({"group": args.group_slug, "chunk": i,
+                                              "through": f"{chunk[-1]['date_str']}, {chunk[-1]['time']}",
+                                              "prompt_version": version})
+            suggestions, suggestions_version = generate_small_talk(display_name, profile, args.model, suggest_template)
         if not profile:
             skipped_no_data += 1
 
@@ -574,7 +541,11 @@ def main():
             print(preview)
             continue
 
-        update_whatsapp_profile(contact, args.group_slug, args.group_label, profile, suggestions, stats, new_last_processed_at)
+        update_whatsapp_profile(
+            contact, args.group_slug, args.group_label, profile, suggestions, stats, new_last_processed_at,
+            extraction_stages=extraction_stages, suggestions_version=suggestions_version,
+            merged_existing_profile=bool(existing_profile),
+        )
         changed_fields = ["whatsapp_profile"]
         if contact_is_new:
             changed_fields += ["first_name", "last_name", "category_id"]
