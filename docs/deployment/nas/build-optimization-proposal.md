@@ -59,9 +59,19 @@ jest 3.0.5 i `wslc.exe` już jest. Nadal działa na maszynie wirtualnej WSL, wi�
 narzut Docker Desktop, nie samą maszynę. Ustawienia `.wslconfig` go nie dotyczą
 ([osobna konfiguracja](https://learn.microsoft.com/en-us/windows/wsl/wsl-container-settings)).
 
-Do sprawdzenia przed przejściem: czy buduje nasze Dockerfile, czy potrafi wypchnąć obraz do
-rejestru NAS po HTTP, zużycie pamięci przy buildzie oraz zmiany w `nas-deploy.sh`
-(dziś woła `docker`). Przy lokalnym budowaniu to lepszy kandydat do próby niż punkt 3,
+Próba: obraz frontendu z kopii `main`, bez wypychania, przy działającym w tle Docker Desktop.
+
+| Build | Czas | Maszyna `wslc` (szczyt working set) | Najmniej wolnego RAM |
+|---|---|---|---|
+| pierwszy | 152 s | 3,65 GB | 2,0 GB |
+| po zmianie jednego pliku źródłowego | 52 s | 3,74 GB | 1,9 GB |
+
+Po 90 s bezczynności maszyna `wslc` wyłączyła się i oddała pamięć (wolne 5,7 GB).
+Build z katalogu worktree kończy się błędem na junction `node_modules`
+(`readlink ... operation not permitted`), więc potrzebny byłby czysty katalog kontekstu.
+
+Do sprawdzenia przed przejściem: build backendu, wypchnięcie obrazu do rejestru NAS po HTTP
+(`wslc push` nie ma opcji dla rejestru bez TLS) i zmiany w `nas-deploy.sh` (dziś woła `docker`). Przy lokalnym budowaniu to lepszy kandydat do próby niż punkt 3,
 bo nie wymaga usuwania Docker Desktop.
 
 ### Odrzucone albo mało przydatne
