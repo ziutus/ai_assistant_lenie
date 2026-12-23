@@ -5456,5 +5456,3 @@ if __name__ == '__main__':
     else:
         logging.debug("Using HTTP")
         app.run(debug=cfg.require("DEBUG", "false").lower() == "true", port=port, host=bind_host)
-
-# GHCR timing probe
