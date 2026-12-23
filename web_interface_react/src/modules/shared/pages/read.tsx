@@ -11,7 +11,7 @@ import {
 import type { CountryTag, PipelineLine, PlaceMarker } from "../components/CountryMap/countryMap";
 import ContentGroupsPanel from "../components/ContentGroupsPanel/ContentGroupsPanel";
 import EntitiesPanel, { EntityItem } from "../components/EntitiesPanel/entitiesPanel";
-import { entityDescription, KIND_COLORS, KIND_LABELS, type HighlightKind } from "../utils/entityHighlight";
+import { entityDescription, placeWithCountry, KIND_COLORS, KIND_LABELS, type HighlightKind } from "../utils/entityHighlight";
 import ChannelBadge from "../components/ChannelBadge";
 import TimelinePanel, { type EventItem } from "../components/TimelinePanel/timelinePanel";
 import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
@@ -539,6 +539,7 @@ interface EntityDescriptions {
   descriptionByTerm: Map<string, string>; // key: term.toLowerCase()
   // Channel glossary: the author's wording shown as the glossary name (key: wording.toLowerCase()).
   glossary?: { terms: string[]; byTerm: Map<string, { canonical: string; hint: string }> };
+  placeTitles?: Map<string, string>;
   // "Show entities in the text": every mention coloured by type, as on /ner/:id (key: term.toLowerCase()).
   colored?: { terms: string[]; byTerm: Map<string, { kind: HighlightKind; title: string }> };
   // "Show dated events in the text": the quote of each proposal, backed with blue (entity marks stay inside it).
@@ -554,7 +555,9 @@ function buildEntityColors(
     if (item.place_verification_status === "rejected") return;
     const kind: HighlightKind = item.is_country ? "country" : groupKind;
     const description = entityDescription(item);
-    const title = `${item.canonical_name ?? item.text} (${KIND_LABELS[kind]})${description ? ` — ${description}` : ""}`;
+    const name = item.canonical_name ?? item.text;
+    const shownName = kind === "place" ? placeWithCountry(name, item) : name;
+    const title = `${shownName} (${KIND_LABELS[kind]})${description ? ` — ${description}` : ""}`;
     entityHighlightTerms(item).forEach(term => {
       const key = term.toLowerCase();
       if (byTerm.has(key)) return;
@@ -563,6 +566,17 @@ function buildEntityColors(
     });
   }));
   return { terms, byTerm };
+}
+
+/** Tooltips of places for a mention highlighted from the sidebar (key: term.toLowerCase()). */
+export function buildPlaceTitles(places: EntityItem[]): Map<string, string> {
+  const titles = new Map<string, string>();
+  places.forEach(item => {
+    const name = item.canonical_name ?? item.text;
+    const title = placeWithCountry(name, item);
+    if (title !== name) entityHighlightTerms(item).forEach(term => titles.set(term.toLowerCase(), title));
+  });
+  return titles;
 }
 
 export function buildEntityDescriptions(
@@ -810,7 +824,7 @@ function renderParagraphWithNotes(
           className="entity-highlight"
           // Blue means "person" when all entities are shown, so the chosen one turns yellow then.
           style={{ background: colored ? "#fde047" : "#bfdbfe", padding: "0 1px" }}
-          title={colored?.byTerm.get(quoted.toLowerCase())?.title}
+          title={colored?.byTerm.get(quoted.toLowerCase())?.title ?? described?.placeTitles?.get(quoted.toLowerCase())}
         >
           {renderInline(quoted, refs, onAnchorClick, images, wikiLinks, onWikiLinkClick)}
         </mark>
@@ -2015,8 +2029,9 @@ const Read: React.FC = () => {
       const described = buildEntityDescriptions(shownPersons, shownOrganizations, shownFacilities,
         showOriginalWording ? null : glossary, documentType,
         readerCompact ? offices.items : offices.items.filter(r => r.reader_chapter_position === position));
+      const titled: EntityDescriptions = { ...described, placeTitles: buildPlaceTitles(allPlaceItems) };
       const withDated: EntityDescriptions = datedEvents && datedEventList.length
-        ? { ...described, datedEvents: datedEventList } : described;
+        ? { ...titled, datedEvents: datedEventList } : titled;
       if (!entityColors) return withDated;
       return {
         ...withDated,

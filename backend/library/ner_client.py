@@ -218,6 +218,39 @@ def _join_patron_names(entities: list[dict], window: str) -> list[dict]:
     return entities
 
 
+# The model often ends an organization at the abbreviation ("Sojuszu ds. Chin" -> "Sojuszu ds.", doc #11365).
+_DS_END = re.compile(r"(?<![\w-])(?:ds\.|do[ \u00a0]+spraw)$")
+# The object of "ds.": capitalized words ("Chin", "Praw Człowieka") or a genitive noun with its adjectives.
+_DS_TAIL = re.compile(
+    r"[ \u00a0]+(?:[A-ZĄĆĘŁŃÓŚŹŻ][\w-]*(?:(?:[ \u00a0]+i)?[ \u00a0]+[A-ZĄĆĘŁŃÓŚŹŻ][\w-]*)*"
+    r"|[a-ząćęłńóśźż][\w-]+(?:[ \u00a0]+[a-ząćęłńóśźż]+(?:ego|ej|ych))*)"
+)
+
+
+def _complete_ds_names(entities: list[dict], window: str) -> list[dict]:
+    """An orgName cut at "ds." takes the object that follows; entities inside that object are part of the name."""
+    for entity in list(entities):
+        start, end = entity.get("start"), entity.get("end")
+        if (
+            entity.get("label") != "orgName" or not isinstance(start, int) or not isinstance(end, int)
+            or not 0 <= start < end <= len(window) or not _DS_END.search(window[start:end])
+        ):
+            continue
+        tail = _DS_TAIL.match(window, end)
+        if tail is None or not any(item is entity for item in entities):
+            continue
+        stop = tail.end()
+        entities = [
+            other for other in entities
+            if other is not entity and not (
+                isinstance(other.get("start"), int) and isinstance(other.get("end"), int)
+                and start <= other["start"] and other["end"] <= stop
+            )
+        ]
+        entities.append({**entity, "text": window[start:stop], "lemma": window[start:stop], "end": stop})
+    return entities
+
+
 def _hyphenated_person_parts(surface: str) -> tuple[str, ...]:
     parts = tuple(unidecode(surface).casefold().split("-"))
     return parts if len(parts) == 2 and all(part.isalpha() for part in parts) else ()
@@ -641,6 +674,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
             ), window,
         )
         spans = _join_patron_names(spans, window)
+        spans = _complete_ds_names(spans, window)
         window_entities = _apply_historical_states(annotate_ethnic_groups([
             _extend_country_span(_extend_hyphenated_span(entity, window), window)
             for entity in restore_ice_mentions(restore_sisi_mentions(spans, window), window)

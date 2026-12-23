@@ -1,4 +1,8 @@
-"""Conservative, adjacent Polish office/country mentions; no network or LLM."""
+"""Conservative, adjacent Polish office/country mentions; no network or LLM.
+
+Two kinds: offices with a Wikidata holder lookup (premier, prezydent, kanclerz, Pentagon) and functions
+(parliament speakers, ministers, spokespersons, service chiefs) that are only marked, the country optional.
+"""
 import re
 
 from unidecode import unidecode
@@ -10,7 +14,15 @@ VOCABULARY = {
     "prezydent": ("Prezydent", True, "P35"),
     "kanclerz": ("Kanclerz", True, "P6"),
     "us_secretary_of_defense": ("Sekretarz obrony USA", False, "P1308"),
+    "speaker": ("Przewodniczący parlamentu", False, None),
+    "deputy_speaker": ("Wiceprzewodniczący parlamentu", False, None),
+    "minister": ("Minister", False, None),
+    "deputy_minister": ("Wiceminister", False, None),
+    "spokesperson": ("Rzecznik", False, None),
+    "service_chief": ("Szef służby", False, None),
 }
+# Functions belong to many countries: the one found in the phrase is kept, without one the field stays empty.
+OPTIONAL_COUNTRY = frozenset(code for code, data in VOCABULARY.items() if data[2] is None)
 _OFFICE = re.compile(r"\b(premier(?:a|owi|em|ze)?|prezyden(?:t(?:a|owi|em)?|cie)|kanclerz(?:a|owi|em|u)?)\b", re.I)
 _DEFENSE = re.compile(
     r"\b(?:szef(?:a|em|owi|ie)?\s+Pentagonu|"
@@ -47,6 +59,60 @@ def _country_after(words):
 def _country_from_adjective(word):
     folded = unidecode(word).casefold()
     return next((name for pattern, name in _ADJECTIVES if pattern.fullmatch(folded)), None)
+
+
+_UPPER_WORD = r"(?-i:[A-ZĄĆĘŁŃÓŚŹŻ])[\w-]*"
+_ADJECTIVE = r"(?:[\w-]+(?:sk|ck|dzk)(?:i|a|iego|iej|iemu|im|ą)\s+)"
+_CHAIR = (r"(?:przewodnicząc(?:y|a|ego|ej|emu|ym|ą)|marszał(?:ek|ka|kowi|kiem|kini)|"
+          r"spiker(?:a|owi|em|ka|ki|ce|kę|ką)?)")
+_PARLIAMENT = (r"(?:Izby\s+(?:Gmin|Lordów|Reprezentantów)|Sejmu|Senatu|Bundestagu|Knesetu|Dumy(?:\s+Państwowej)?|"
+               rf"(?:{_ADJECTIVE})?parlamentu(?:\s+Europejskiego)?)")
+_PARLIAMENT_COUNTRY = {"gmin": "Wielka Brytania", "lordów": "Wielka Brytania", "bundestagu": "Niemcy",
+                       "knesetu": "Izrael", "dumy": "Rosja"}
+_MINISTER = r"minist(?:er|erka|erki|erce|erkę|erką|ra|rowi|rem|rze|rowie|rów)"
+_PORTFOLIO = (r"(?:ds\.\s+(?:(?-i:[A-ZĄĆĘŁŃÓŚŹŻ])[\w-]*|[\w-]+(?:\s+[\w-]+(?:ego|ej|ych))*)|"
+              r"spraw\s+(?:zagranicznych|wewnętrznych)|obrony(?:\s+narodowej)?|finansów|sprawiedliwości|zdrowia|"
+              r"gospodarki|energii|kultury|edukacji|rolnictwa|transportu|handlu)")
+_SHADOW = rf"(?:\s+w\s+{_ADJECTIVE}?gabinecie\s+cieni)"
+_SPOKES = r"(?:rzecznik(?:a|owi|iem)?|rzecznicz(?:ka|ki|ce|kę|ką))"
+_SPOKES_OF = (rf"(?:(?:ministerstwa|resortu)(?:\s+{_PORTFOLIO})?|policji|rządu|prezydenta|premiera|prokuratury|"
+              rf"armii|partii|Praw\s+{_UPPER_WORD}|{_UPPER_WORD})")
+_CHIEF = r"(?:szef(?:a|owi|em|ie|owa|owej|ową)?|dyrektor(?:a|owi|em|ze|ka|ki|ce|kę|ką)?)"
+_SERVICES = {
+    "CIA": "Stany Zjednoczone", "FBI": "Stany Zjednoczone", "NSA": "Stany Zjednoczone",
+    "MI5": "Wielka Brytania", "MI6": "Wielka Brytania", "FSB": "Rosja", "SWR": "Rosja", "GRU": "Rosja",
+    "Mosadu": "Izrael", "BND": "Niemcy", "ABW": "Polska", "CBA": "Polska", "SKW": "Polska", "SWW": "Polska",
+}
+_SERVICE = rf"(?:(?-i:{'|'.join(_SERVICES)})|wywiadu|kontrwywiadu|służb\s+specjalnych)(?![\w-])"
+_FUNCTIONS = tuple((code, re.compile(rf"(?<![\w-])(?:{pattern})(?![\w-])", re.I)) for code, pattern in (
+    ("deputy_speaker", rf"wice{_CHAIR}\s+{_PARLIAMENT}"),
+    ("speaker", rf"{_CHAIR}\s+{_PARLIAMENT}"),
+    ("deputy_minister", rf"(?:wice{_MINISTER}\s+|zastępc(?:a|y|ę|ą|zyni)\s+{_MINISTER}a?\s+){_PORTFOLIO}"
+                        rf"{_SHADOW}?"),
+    ("minister", rf"{_MINISTER}\s+{_PORTFOLIO}{_SHADOW}?"),
+    ("spokesperson", rf"{_SPOKES}\s+{_SPOKES_OF}"),
+    ("service_chief", rf"{_CHIEF}\s+{_SERVICE}"),
+))
+
+
+def _function_country(text, match):
+    """(country name or None, start, end) from the phrase, the words after it or the adjective before it."""
+    start, end = match.span()
+    for word in re.findall(r"[\w-]+", match[0]):
+        name = _country_from_adjective(word) or _SERVICES.get(word) or _PARLIAMENT_COUNTRY.get(word.lower())
+        if name:
+            return name, start, end
+    after = re.match(r"\s+([\w-]+(?:\s+[\w-]+){0,3})", text[end:])
+    if after:
+        words = list(re.finditer(r"[\w-]+", after[0]))
+        for n in range(len(words), 0, -1):
+            phrase = after[0][words[0].start():words[n - 1].end()]
+            name = _country_after(phrase) if phrase[0].isupper() else None
+            if name:
+                return name, start, end + words[n - 1].end()
+    before = re.search(r"\b(\w+)\s+$", text[:start])
+    name = _country_from_adjective(before[1]) if before else None
+    return (name, before.start(), end) if name else (None, start, end)
 
 
 _EXCLUDED = re.compile(
@@ -96,4 +162,11 @@ def detect_mentions(text):
                 continue
             add(start, end, code, hits[0].slug)
             break
+    for code, pattern in _FUNCTIONS:
+        for match in pattern.finditer(text):
+            if any(match.start() < item["end"] and item["start"] < match.end() for item in found):
+                continue
+            name, start, end = _function_country(text, match)
+            hits = [c for c in detect_countries(name) if c.name_pl == name] if name else []
+            add(start, end, code, hits[0].slug if len(hits) == 1 else None)
     return sorted(found, key=lambda item: item["start"])

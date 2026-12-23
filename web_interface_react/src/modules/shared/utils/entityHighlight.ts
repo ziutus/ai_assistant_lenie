@@ -50,6 +50,16 @@ export function sentenceIndexesForQuote(sentences: string[], quote: string): num
   return found;
 }
 
+/**
+ * "Belgrad - Serbia": a verified place with the country it lies in, the last part of the geocoder's display name.
+ * A country, or a place without such a name (a sea, an unverified one), stays as it is.
+ */
+export function placeWithCountry(name: string, item: { is_country?: boolean; display_name?: string }): string {
+  const parts = item.is_country ? [] : (item.display_name ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+  const country = parts.length > 1 ? parts[parts.length - 1] : "";
+  return country && country.toLowerCase() !== name.toLowerCase() ? `${name} - ${country}` : name;
+}
+
 // The stored description of an entity, whichever registry it comes from (used by mention tooltips).
 export function entityDescription(item: {
   description?: string | null; person_description?: string | null;

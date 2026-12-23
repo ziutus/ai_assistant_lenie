@@ -133,6 +133,8 @@ def _institutions():
                     _p(r"rodzin(?:a|y|ie|ę|ą)\s+królewsk(?:a|iej|ą|ie|ich|im|imi)"
                        r"(?!\s+(?:w|we)\s+(?-i:[A-ZĄĆĘŁŃÓŚŹŻ]))"),
                     named=False, organization_type="other"),
+        Institution("shadow_cabinet", "Gabinet cieni",
+                    _p(r"(?:gabinet(?:u|owi|em)?|gabinecie)\s+cieni"), named=False, organization_type="other"),
         Institution("government", "Rząd", _p(r"rząd(?:u|owi|em|zie)?"), named=False),
         # "senat" is also a university or a Roman body: only with a country ("Senat Filipin", "filipiński senat").
         Institution("senate", "Senat", _p(r"senat(?:u|owi|em)?|senacie"), named=False),

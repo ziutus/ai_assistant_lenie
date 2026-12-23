@@ -10,10 +10,10 @@ from library import organization_registry
 from library.city_gazetteer import canonical_city_name
 from library.country_gazetteer import canonical_country_name, count_country_mentions
 from library.country_institutions import detect_institutions, extract_institutions
-from library.entity_service import filter_entities_to_text
+from library.entity_service import _fold_registry_places_into_orgs, filter_entities_to_text
 from library.media_heads import add_media_head_variants
 from library.named_event_detector import detect_named_events
-from library.ner_client import _join_patron_names, aggregate_entities_detailed
+from library.ner_client import _complete_ds_names, _join_patron_names, aggregate_entities_detailed
 from library.org_nominative import is_candidate, propose_nominative, stems_match
 from library.organization_mention_gazetteer import detect_western_states
 from library.slogan_countries import detect_slogan_countries
@@ -266,3 +266,45 @@ def test_masculine_locative_keeps_the_whole_lemma():
 ])
 def test_cut_lemmas_are_still_replaced_by_the_surface(surface, lemma, morph):
     assert list(aggregate_entities_detailed([_place(surface, lemma, morph)])) == [("placeName", surface)]
+
+
+@pytest.mark.parametrize("sentence,cut,full", [
+    ("Posłom w Międzyparlamentarnym Sojuszu ds. Chin (IPAC) dano akta.", "Międzyparlamentarnym Sojuszu ds.",
+     "Międzyparlamentarnym Sojuszu ds. Chin"),
+    ("Pracuje w Agencji ds. bezpieczeństwa narodowego od lat.", "Agencji ds.", "Agencji ds. bezpieczeństwa narodowego"),
+    ("Raport Biura ds. Praw Człowieka jest znany.", "Biura ds.", "Biura ds. Praw Człowieka"),
+])
+def test_name_cut_at_ds_takes_its_object(sentence, cut, full):
+    start = sentence.index(cut)
+    org = {"text": cut, "label": "orgName", "lemma": cut, "start": start, "end": start + len(cut)}
+    inner = sentence.index(full) + len(cut) + 1
+    other = {"text": "Chin", "label": "placeName", "lemma": "Chiny", "start": inner, "end": inner + 4}
+    assert [(e["text"], e["lemma"], e["label"]) for e in _complete_ds_names([org, other], sentence)] \
+        == [(full, full, "orgName")]
+
+
+@pytest.mark.parametrize("text,label", [("Szef ds. Chin milczy.", "persName"), ("Komisja ds. (pilne) obraduje.", "orgName")])
+def test_ds_without_a_cut_organization_is_left_alone(text, label):
+    end = text.index("ds.") + 3
+    entity = {"text": text[:end], "label": label, "start": 0, "end": end}
+    assert _complete_ds_names([entity], text) == [entity]
+
+
+def test_full_name_read_as_a_place_joins_the_registry_organization():
+    full = "Azjatyckiego Forum Współpracy Gospodarczej"
+    groups = {
+        ("orgName", "APEC"): {"count": 1, "variants": []},
+        ("geogName", full): {"count": 1, "variants": [full]},
+        ("geogName", "Morze Południowochińskie"): {"count": 1, "variants": []},
+    }
+    known = {"APEC": SimpleNamespace(id=1261), full: SimpleNamespace(id=1261)}
+    with patch("library.organization_registry.resolve_alias", side_effect=lambda _s, name: known.get(name)):
+        _fold_registry_places_into_orgs(MagicMock(), groups)
+    assert set(groups) == {("orgName", "APEC"), ("geogName", "Morze Południowochińskie")}
+    assert groups["orgName", "APEC"] == {"count": 2, "variants": [full]}
+
+
+def test_shadow_cabinet_is_an_organization_of_its_country():
+    found = detect_institutions("Minister w brytyjskim gabinecie cieni powiedziała.")
+    assert list(found) == ["Gabinet cieni (Wielka Brytania)"]
+    assert detect_institutions("W gabinecie cieni nikt nie milczy.") == {}

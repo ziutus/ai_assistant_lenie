@@ -173,7 +173,7 @@ def test_routes(session, monkeypatch):
     app = flask.Flask(__name__)
     app.register_blueprint(routes.bp)
     client = app.test_client()
-    assert len(client.get("/office_vocabulary").json) == 4
+    assert len(client.get("/office_vocabulary").json) == 10
     assert client.get("/document/999/offices").status_code == 404
     assert client.get("/document/1/offices?chapter=no").status_code == 400
     assert client.post("/document/1/chapter/0/offices/detect").status_code == 200
@@ -239,3 +239,31 @@ def test_group_key_and_bulk_decision(session, monkeypatch):
     assert response.status_code == 200
     assert [i["status"] for i in response.json["items"]] == ["rejected", "rejected"]
     assert {r.id: r.status for r in rows} == {ids[0]: "rejected", ids[1]: "rejected", rows[2].id: "proposed"}
+
+
+@pytest.mark.parametrize("sentence,phrase,code,country", [
+    ("oraz wiceprzewodnicząca Izby Gmin Nusrat Ghani.", "wiceprzewodnicząca Izby Gmin", "deputy_speaker",
+     "wielka-brytania"),
+    ("Przewodniczący Parlamentu Europejskiego milczy.", "Przewodniczący Parlamentu Europejskiego", "speaker", None),
+    ("Alicia Kearns, minister ds. bezpieczeństwa narodowego w brytyjskim gabinecie cieni, powiedziała.",
+     "minister ds. bezpieczeństwa narodowego w brytyjskim gabinecie cieni", "minister", "wielka-brytania"),
+    ("Spotkał go minister obrony Rosji.", "minister obrony Rosji", "minister", "rosja"),
+    ("Mówi brytyjski wiceminister spraw zagranicznych.", "brytyjski wiceminister spraw zagranicznych",
+     "deputy_minister", "wielka-brytania"),
+    ("Zastępca ministra finansów odpowiada.", "Zastępca ministra finansów", "deputy_minister", None),
+    ("— twierdzi rzecznik policji.", "rzecznik policji", "spokesperson", None),
+    ("twierdzi rzecznik Ministerstwa Spraw Wewnętrznych Wielkiej Brytanii.", "rzecznik Ministerstwa Spraw Wewnętrznych Wielkiej Brytanii",
+     "spokesperson", "wielka-brytania"),
+    ("Ostrzegł szef MI5.", "szef MI5", "service_chief", "wielka-brytania"),
+])
+def test_functions(sentence, phrase, code, country):
+    rows = detect_mentions(sentence)
+    assert [(r["phrase"], r["office_code"], r["country_slug"]) for r in rows] == [(phrase, code, country)]
+
+
+@pytest.mark.parametrize("sentence", [
+    "byli ministrowie: sir Iain Duncan Smith", "były minister obrony Rosji", "były szef MI5", "minister przyszedł",
+    "przewodniczący komisji", "szef firmy", "zastępca szefa MI5", "rzecznik tej sprawy",
+])
+def test_functions_negative(sentence):
+    assert detect_mentions(sentence) == []
