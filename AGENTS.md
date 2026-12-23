@@ -37,7 +37,7 @@
 - Wyjątek: po wdrożeniu agent może sam ponowić automatyczną analizę na dokumencie, którego
   dotyczy zadanie. Obejmuje to tylko wyniki, które analiza i tak zastępuje; ręcznie
   zatwierdzone i zignorowane pozycje zostają. Koszt modeli do 0,05 USD na zadanie, a w
-  raporcie agent podaje, co uruchomił.
+  raporcie agent podaje, co uruchomił i ile to kosztowało (kwota i waluta z `llm_usage_logs`).
 - Błędy NER/encji: najpierw przyczyna i proponowana poprawka, kod dopiero po zgodzie.
 - Nie sprawdzaj endpointów zapisu "oczekiwanym błędem" na prawdziwym ID.
 - Nie scalaj kontaktów ani osób, których tożsamości nie da się zweryfikować.
