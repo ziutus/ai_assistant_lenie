@@ -568,12 +568,16 @@ def _quote_is_grounded(quote: str, fragment: str) -> bool:
     return bool(quote.strip()) and _comparable_quote_text(quote) in _comparable_quote_text(fragment)
 
 
+_QUOTE_WRAPPING = " \"'„“”‟«»‘’‚‛"
+
+
 def _grounded_quote(quote: str, fragment: str) -> str | None:
     """The quote as the fragment spells it, or ``None``.
 
-    A model often changes the case of the first letter, or ends with a period a sentence the text continues.
+    A model often changes the case of the first letter, ends with a period a sentence the text continues, or wraps
+    the quote in quotation marks of its own.
     """
-    for candidate in (quote, quote.rstrip(" .")):
+    for candidate in (quote, quote.rstrip(" ."), quote.strip(_QUOTE_WRAPPING).rstrip(" .")):
         for variant in (candidate, candidate[:1].swapcase() + candidate[1:]):
             if _quote_is_grounded(variant, fragment):
                 return variant

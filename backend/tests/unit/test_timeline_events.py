@@ -915,3 +915,12 @@ def test_a_period_added_to_the_quote_of_a_longer_sentence_is_ignored():
     )
 
     assert events[0]["anchor_quote"] == "W 2023 r. był szczyt"
+
+
+def test_quotation_marks_the_model_puts_around_a_quote_are_ignored():
+    events, _ = validate_fragment_events(
+        [{"date_text": "2023 r.", "description": "x", "quote": "„W 2023 r. był szczyt”."}],
+        "Rzecznik: W 2023 r. był szczyt - podaje policja.", 0,
+    )
+
+    assert events[0]["anchor_quote"] == "W 2023 r. był szczyt"
