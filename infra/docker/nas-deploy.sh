@@ -294,6 +294,60 @@ release_lock() {
     fi
 }
 
+# --- Obrazy z GHCR (--from-ghcr) ----------------------------------------------
+# Obraz buduje workflow images.yml; NAS pobiera go i wypycha do wlasnego rejestru,
+# wiec compose, migracje i rejestr agentow dzialaja jak przy buildzie lokalnym.
+GHCR_OWNER="ziutus"
+GHCR_SOURCE_PATHS=(backend web_interface_react shared shared_python .dockerignore)
+GHCR_TAG=""
+
+ghcr_image_ref() {
+    local name="${SVC_IMAGE[$1]%:*}"
+    echo "ghcr.io/${GHCR_OWNER}/${name}:$2"
+}
+
+ghcr_image_exists() {
+    local repo="${GHCR_OWNER}/${SVC_IMAGE[$1]%:*}" token
+    token=$(curl -s -m 15 "https://ghcr.io/token?scope=repository:${repo}:pull" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+    curl -sf -m 15 -o /dev/null -H "Authorization: Bearer ${token}" \
+        -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+        "https://ghcr.io/v2/${repo}/manifests/$2"
+}
+
+# Ustala GHCR_TAG (SHA commita) i sprawdza, ze istnieja wszystkie potrzebne obrazy.
+# Wolane przed polaczeniem z NAS, zeby brak obrazu nie zajmowal blokady.
+resolve_ghcr_tag() {
+    local svc dirty sha candidates missing
+    for svc in $SERVICES; do
+        case "$svc" in
+            backend|worker|cloud-bridge|document-worker|frontend) ;;
+            *) error "--from-ghcr nie obsluguje uslugi '${svc}' (brak obrazu w GHCR). Wdroz ja osobno bez tej flagi." ;;
+        esac
+    done
+    dirty=$(git -C "$PROJECT_ROOT" status --porcelain -- "${GHCR_SOURCE_PATHS[@]}")
+    [ -z "$dirty" ] || error "--from-ghcr: niezacommitowane zmiany w zrodlach obrazow - nie trafilyby na NAS. Zacommituj i wypchnij albo wdroz bez tej flagi."
+    # HEAD (build PR) albo ostatni commit ruszajacy zrodla obrazow (HEAD to same docs).
+    candidates="$(git -C "$PROJECT_ROOT" rev-parse HEAD) $(git -C "$PROJECT_ROOT" log -1 --format=%H -- "${GHCR_SOURCE_PATHS[@]}" .github/workflows/images.yml)"
+    for sha in $candidates; do
+        missing=""
+        for svc in $SERVICES; do
+            [ -n "${SVC_DOCKERFILE[$svc]:-}" ] || continue
+            ghcr_image_exists "$svc" "$sha" || missing="${missing} ${svc}"
+        done
+        if [ -z "$missing" ]; then GHCR_TAG="$sha"; ok "Obrazy w GHCR: ${sha:0:8}"; return; fi
+    done
+    error "--from-ghcr: brak obrazow w GHCR dla:${missing}. Wypchnij branch z otwartym PR i poczekaj na workflow Images (gh pr checks), albo wdroz bez tej flagi."
+}
+
+pull_from_ghcr() {
+    local svc="$1" ref target
+    ref=$(ghcr_image_ref "$svc" "$GHCR_TAG")
+    target="${SVC_REGISTRY_IMAGE[$svc]}"
+    log "NAS: pobieranie ${ref} i publikacja jako ${target}..."
+    nas_ssh "${NAS_DOCKER} pull -q ${ref} && ${NAS_DOCKER} tag ${ref} ${target} && ${NAS_DOCKER} push -q ${target} && ${NAS_DOCKER} rmi ${ref} >/dev/null"
+    ok "Obraz ${target} w registry (z GHCR)"
+}
+
 check_docker_local() {
     log "Sprawdzanie lokalnego Docker..."
     if ! docker info &>/dev/null; then
@@ -434,6 +488,11 @@ deploy_service() {
         return
     fi
 
+    if [ "$FROM_GHCR" = "true" ]; then
+        pull_from_ghcr "$svc"
+        return
+    fi
+
     if [ "$skip_build" = "false" ]; then
         build_image "$svc"
     else
@@ -460,6 +519,8 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
     echo ""
     echo "Options:"
     echo "  --skip-build      Skip Docker build, push existing local image"
+    echo "  --from-ghcr       Use images built by GitHub Actions for this commit (no local Docker);"
+    echo "                    backend, worker, cloud-bridge, document-worker, frontend only"
     echo "  --compose-only    Only run compose up on NAS (no build/push)"
     echo "  --sync-compose    Copy compose.nas.yaml to NAS before deploying"
     echo "  --preflight-only  Only run the NAS health preflight (kernel oops, Docker, RAID, data, Vault), then exit"
@@ -491,6 +552,7 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
 
 # --- Main ---
 SKIP_BUILD="false"
+FROM_GHCR="false"
 COMPOSE_ONLY="false"
 SYNC_COMPOSE="false"
 SKIP_PREFLIGHT="false"
@@ -506,6 +568,7 @@ SERVICES=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --skip-build)    SKIP_BUILD="true"; shift ;;
+        --from-ghcr)     FROM_GHCR="true"; shift ;;
         --compose-only)  COMPOSE_ONLY="true"; shift ;;
         --sync-compose)  SYNC_COMPOSE="true"; shift ;;
         --skip-preflight) SKIP_PREFLIGHT="true"; shift ;;
@@ -558,6 +621,10 @@ if [ "$NO_IMPLIED" != "true" ] && [[ " $SERVICES " == *" backend "* ]]; then
     done
 fi
 
+if [ "$FROM_GHCR" = "true" ] && { [ "$SKIP_BUILD" = "true" ] || [ "$COMPOSE_ONLY" = "true" ]; }; then
+    error "--from-ghcr nie laczy sie z --skip-build ani --compose-only"
+fi
+
 # Log na zywo do pliku (i na ekran) - zawsze, bez potrzeby `| tee` po stronie
 # wywolujacego. Unika slepoty `| tail` (brak podgladu do konca skryptu).
 if [ -z "${LENIE_DEPLOY_LOGGED:-}" ] && [ "$PREFLIGHT_ONLY" != "true" ]; then
@@ -581,6 +648,10 @@ fi
 echo -e "${GREEN}  Skip build: ${SKIP_BUILD}${NC}"
 echo -e "${GREEN}  Compose only: ${COMPOSE_ONLY}${NC}"
 echo -e "${GREEN}============================================${NC}"
+
+if [ "$FROM_GHCR" = "true" ] && [ "$PREFLIGHT_ONLY" != "true" ]; then
+    resolve_ghcr_tag
+fi
 
 check_nas_connection
 preflight_nas
@@ -626,7 +697,7 @@ if [ "$COMPOSE_ONLY" = "true" ]; then
     show_status
 else
     # Full workflow: build → push → deploy
-    check_docker_local
+    [ "$FROM_GHCR" = "true" ] || check_docker_local
     check_registry
 
     for svc in $SERVICES; do

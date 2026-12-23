@@ -361,6 +361,21 @@ The script performs these steps for each service:
 4. On NAS: `docker compose pull` to fetch updated images
 5. On NAS: `docker compose up -d` to recreate changed containers
 
+### Images from GHCR (`--from-ghcr`)
+
+```bash
+bash ./infra/docker/nas-deploy.sh --from-ghcr backend document-worker frontend --reason "..."
+```
+
+The workflow `.github/workflows/images.yml` builds the images for every pull request and push to
+`main` that touches image sources, and publishes them as public GHCR packages tagged with the
+commit SHA. With `--from-ghcr` the script does not use local Docker: the NAS pulls the image,
+pushes it to its own registry and the rest of the deploy is unchanged.
+
+- Supported: `backend` (with `worker`, `cloud-bridge`), `document-worker`, `frontend`.
+- The commit must be pushed, its `Images` checks green, and image sources committed.
+- Fallback: run without the flag to build locally.
+
 ### Compose File
 
 The compose file lives at `/share/Container/lenie-compose/compose.nas.yaml` on the NAS. Source of truth is `infra/docker/compose.nas.yaml` in the repo.
