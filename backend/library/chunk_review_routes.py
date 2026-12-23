@@ -2473,8 +2473,8 @@ def document_chapter_detect_events(doc_id: int, position: int):
     if doc is None:
         abort(404, f"Document {doc_id} not found")
     if not model:
-        run = _latest_run_for_document(session, doc_id)
-        model = run.model if run else None
+        from library.chapter_analysis_model import default_model
+        model = default_model(session)
 
     try:
         result = refresh_document_events(
@@ -2518,10 +2518,11 @@ def get_chapter_analysis_model():
     from library.llm_model_registry import selectable_models
 
     session = get_scoped_session()
+    stage = request.args.get("stage")
     return jsonify({
         "status": "success",
-        "default_model": cam.default_model(session),
-        "saved": cam.has_saved_choice(session),
+        "default_model": cam.default_model(session, stage),
+        "saved": cam.has_saved_choice(session, stage),
         "models": selectable_models(cam.TASK),
     })
 
@@ -2540,8 +2541,11 @@ def put_chapter_analysis_model():
     if model is not None and (not isinstance(model, str) or not is_selectable(model, cam.TASK)):
         return jsonify({"status": "error", "message": "Model is not available"}), 400
     session = get_scoped_session()
-    app_settings.set_setting(session, cam.SETTING_KEY, model)
-    return jsonify({"status": "success", "default_model": cam.default_model(session), "saved": model is not None})
+    stage = request.args.get("stage")
+    app_settings.set_setting(session, cam.setting_key(stage), model)
+    return jsonify({
+        "status": "success", "default_model": cam.default_model(session, stage), "saved": model is not None,
+    })
 
 
 def _detect_chapter_stage(doc_id: int, position: int, stage: str):
@@ -2567,7 +2571,7 @@ def _detect_chapter_stage(doc_id: int, position: int, stage: str):
     doc = session.get(Document, doc_id)
     if doc is None:
         abort(404, f"Document {doc_id} not found")
-    model = model or cam.default_model(session)
+    model = model or cam.default_model(session, "tone" if stage == "tones" else None)
     # `/ner/:id` numbers chapters its own way (preamble = 0) and says so with `numbering: "editor"`; the reader
     # (default) uses detect_chapters() numbers, where an article without ## headings is one whole-document row.
     editor_numbering = data.get("numbering") == "editor"

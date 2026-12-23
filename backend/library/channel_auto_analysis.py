@@ -129,6 +129,7 @@ def _run_ner(session, doc: Document, result: dict) -> None:
 
 
 def _run_chapter_stage(session, doc: Document, stage: str, model: str, positions: list[int], result: dict) -> None:
+    from library import chapter_analysis_model
     from library.timeline_events import refresh_document_events
     from library.time_periods import refresh_document_periods
     from library.tones import refresh_document_tones
@@ -146,7 +147,7 @@ def _run_chapter_stage(session, doc: Document, stage: str, model: str, positions
                 )
             elif stage == "tones":
                 refresh_document_tones(
-                    session, doc, model, chapter_position=position, keep_previous_on_failure=True, editor_numbering=True
+                    session, doc, chapter_analysis_model.default_model(session, "tone"), chapter_position=position, keep_previous_on_failure=True, editor_numbering=True
                 )
             else:
                 # knowledge=False on purpose: no dates taken from the model's own knowledge, and nothing a
