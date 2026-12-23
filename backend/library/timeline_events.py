@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TIMELINE_MODEL = DEFAULT_LLM_MODEL
 MAX_FRAGMENT_CHARS = 10_000
+KEPT_EVENTS_MESSAGE = "Odpowiedź modelu była częściowo nieczytelna. Poprzednie wydarzenia zostały bez zmian, ponów analizę."
 
 # Genitive/locative forms come from the article text ("w lutym 2024 r."); the
 # nominative ones from the LLM, which often normalizes date_text to "luty 2024 r.".
@@ -502,6 +503,26 @@ def _complete_array_prefix(raw: str) -> str | None:
     return raw[array_start:last_complete_object + 1].rstrip().rstrip(",") + "]"
 
 
+def _readable_objects(raw: str) -> list[dict]:
+    """Every event object that parses on its own, from an answer that is not valid JSON as a whole.
+
+    The model sometimes breaks a single object (``"type": "event": "event"``) or is cut off in the middle of one.
+    """
+    decoder = json.JSONDecoder()
+    found = []
+    start = raw.find("{")
+    while start >= 0:
+        try:
+            item, end = decoder.raw_decode(raw, start)
+        except json.JSONDecodeError:
+            start = raw.find("{", start + 1)
+            continue
+        if "date_text" in item or "quote" in item:
+            found.append(item)
+        start = raw.find("{", end)
+    return found
+
+
 def _parse_events_response(raw_response: str) -> tuple[list[dict], bool]:
     """Parse an event list and report whether the original JSON was invalid."""
     raw = (raw_response or "").strip()
@@ -513,12 +534,8 @@ def _parse_events_response(raw_response: str) -> tuple[list[dict], bool]:
         payload = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         invalid_json = True
-        repaired = _complete_array_prefix(raw)
-        try:
-            payload = json.loads(repaired) if repaired is not None else None
-        except (json.JSONDecodeError, TypeError):
-            payload = None
-        if payload is None:
+        payload = _readable_objects(raw)
+        if not payload:
             logger.warning("timeline LLM returned invalid JSON that could not be recovered")
             return [], True
     if isinstance(payload, dict):
@@ -552,10 +569,14 @@ def _quote_is_grounded(quote: str, fragment: str) -> bool:
 
 
 def _grounded_quote(quote: str, fragment: str) -> str | None:
-    """The quote as the fragment spells it, or ``None``. A model often changes the case of the first letter."""
-    for variant in (quote, quote[:1].swapcase() + quote[1:]):
-        if _quote_is_grounded(variant, fragment):
-            return variant
+    """The quote as the fragment spells it, or ``None``.
+
+    A model often changes the case of the first letter, or ends with a period a sentence the text continues.
+    """
+    for candidate in (quote, quote.rstrip(" .")):
+        for variant in (candidate, candidate[:1].swapcase() + candidate[1:]):
+            if _quote_is_grounded(variant, fragment):
+                return variant
     return None
 
 
@@ -996,7 +1017,22 @@ def refresh_document_events(
 
 
 def store_document_events(session, doc, result: dict, *, chapter_position: int | None = None) -> dict:
-    """Store already validated timeline events and publication sources."""
+    """Store already validated timeline events and publication sources.
+
+    When part of a model answer was unreadable and there are earlier proposals, nothing is changed
+    (``kept_previous``): a partial result must not delete them.
+    """
+    scope = [
+        DocumentEvent.document_id == doc.id, DocumentEvent.ignored_at.is_(None),
+        DocumentEvent.review_requested_at.is_(None),
+    ]
+    if chapter_position is not None:
+        scope.append(DocumentEvent.chapter_position == chapter_position)
+    if (any(report.get("invalid_json") for report in result.get("chapters", []))
+            and session.scalars(select(DocumentEvent.id).where(*scope).limit(1)).first() is not None):
+        logger.warning("timeline doc=%s: unreadable model answer, previous events kept", doc.id)
+        result.update(kept_previous=True, events=[], rows=[], publication_names=[], skipped_ignored=0)
+        return result
     # Proposals the reader dismissed or marked for a fix stay as they are, and a new proposal about the same passage
     # is not stored again.
     ignored = session.scalars(select(DocumentEvent).where(
@@ -1007,13 +1043,7 @@ def store_document_events(session, doc, result: dict, *, chapter_position: int |
     kept = [event for event in result["events"] if not is_ignored_passage(event, ignored_passages)]
     result["skipped_ignored"] = len(result["events"]) - len(kept)
     result["events"] = kept
-    statement = delete(DocumentEvent).where(
-        DocumentEvent.document_id == doc.id, DocumentEvent.ignored_at.is_(None),
-        DocumentEvent.review_requested_at.is_(None),
-    )
-    if chapter_position is not None:
-        statement = statement.where(DocumentEvent.chapter_position == chapter_position)
-    session.execute(statement)
+    session.execute(delete(DocumentEvent).where(*scope))
     rows = [
         DocumentEvent(document_id=doc.id, **event)
         for event in result["events"]

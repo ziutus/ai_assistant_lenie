@@ -2458,7 +2458,7 @@ def document_chapter_detect_events(doc_id: int, position: int):
     the model supply the year of a historical event the text only names ("Monachium 38"): such a proposal says so
     in its description. Meant for a model that knows history (a frontier model).
     """
-    from library.timeline_events import refresh_document_events
+    from library.timeline_events import KEPT_EVENTS_MESSAGE, refresh_document_events
 
     data = request.get_json(silent=True) or {}
     model = data.get("model")
@@ -2489,6 +2489,9 @@ def document_chapter_detect_events(doc_id: int, position: int):
         session.rollback()
         logger.exception("chapter event detection failed for document %s chapter %s", doc_id, position)
         return jsonify({"status": "error", "message": "Event detection failed"}), 500
+
+    if result.get("kept_previous"):
+        return jsonify({"status": "error", "message": KEPT_EVENTS_MESSAGE}), 422
 
     rows = result.pop("rows", [])
     report = (result.get("chapters") or [{}])[0]
@@ -3100,6 +3103,9 @@ def enrich_document_stage(doc_id: int):
     # serializable, and the frontend only needs the counts already present
     # in result's other list fields (events/periods/tones/answers/sources).
     result.pop("rows", None)
+    if stage == "events" and result.get("kept_previous"):
+        from library.timeline_events import KEPT_EVENTS_MESSAGE
+        return jsonify({"status": "error", "message": KEPT_EVENTS_MESSAGE}), 422
     return jsonify({"status": "success", "doc_id": doc_id, "stage": stage, "result": result})
 
 

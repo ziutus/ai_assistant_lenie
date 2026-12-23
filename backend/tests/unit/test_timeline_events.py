@@ -881,3 +881,37 @@ def test_a_quote_differing_in_its_first_letter_case_is_kept_as_the_text_spells_i
     assert report["rejected_without_quote"] == 0
     assert events[0]["anchor_quote"] == fragment
 
+
+
+def test_one_broken_object_does_not_lose_the_rest_of_the_answer():
+    raw = '''[{"date_text": "2020", "quote": "a"},
+    {"type": "event": "event", "date_text": "2021", "quote": "b"},
+    {"date_text": "2022", "quote": "c"}]'''
+
+    assert [item["date_text"] for item in timeline_events.parse_events_response(raw)] == ["2020", "2022"]
+
+
+@pytest.mark.parametrize("has_previous", [True, False])
+def test_an_unreadable_answer_does_not_delete_previous_events(monkeypatch, has_previous):
+    from library import document_event_sources
+
+    monkeypatch.setattr(document_event_sources, "save_detected_publications", lambda *_: [])
+    session = MagicMock()
+    session.scalars.return_value.all.return_value = []
+    session.scalars.return_value.first.return_value = 1 if has_previous else None
+
+    result = timeline_events.store_document_events(
+        session, SimpleNamespace(id=1, enrichment_run_at=None), {"events": [], "chapters": [{"invalid_json": 1}]},
+    )
+
+    assert bool(result.get("kept_previous")) is has_previous
+    assert session.execute.called is not has_previous
+
+
+def test_a_period_added_to_the_quote_of_a_longer_sentence_is_ignored():
+    events, _ = validate_fragment_events(
+        [{"date_text": "2023 r.", "description": "x", "quote": "W 2023 r. był szczyt."}],
+        "W 2023 r. był szczyt - podaje policja.", 0,
+    )
+
+    assert events[0]["anchor_quote"] == "W 2023 r. był szczyt"
