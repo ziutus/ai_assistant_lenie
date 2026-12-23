@@ -298,14 +298,19 @@ release_lock() {
 # Obraz buduje workflow images.yml; NAS pobiera go i wypycha do wlasnego rejestru,
 # wiec compose, migracje i rejestr agentow dzialaja jak przy buildzie lokalnym.
 GHCR_OWNER="ziutus"
-GHCR_SOURCE_PATHS=(backend web_interface_react shared shared_python .dockerignore)
-GHCR_TAG=""
+# Zrodla kazdego obrazu (jak wzorce w .github/workflows/images.yml); wspolne pliki
+# przebudowuja wszystkie. worker i cloud-bridge korzystaja z obrazu backendu.
+declare -A GHCR_PATHS=(
+    [backend]="backend shared_python"
+    [document-worker]="backend shared_python"
+    [frontend]="web_interface_react shared"
+    [ner-service]="ner_service"
+    [lenie-mcp]="lenie_mcp"
+    [whatsapp-bridge]="whatsapp_bridge"
+)
+declare -A GHCR_TAG=()
 
-# Uslugi z wlasnym obrazem budowanym przez images.yml (worker i cloud-bridge
-# korzystaja z obrazu backendu).
-has_ghcr_image() {
-    case "$1" in backend|document-worker|frontend) return 0 ;; *) return 1 ;; esac
-}
+has_ghcr_image() { [ -n "${GHCR_PATHS[$1]:-}" ]; }
 
 # Czy ktorakolwiek z wdrazanych uslug wymaga lokalnego Dockera.
 needs_local_build() {
@@ -330,32 +335,30 @@ ghcr_image_exists() {
         "https://ghcr.io/v2/${repo}/manifests/$2"
 }
 
-# Ustala GHCR_TAG (SHA commita) i sprawdza, ze istnieja wszystkie potrzebne obrazy.
+# Ustala GHCR_TAG[usluga] (SHA commita) i sprawdza, ze obrazy istnieja.
 # Wolane przed polaczeniem z NAS, zeby brak obrazu nie zajmowal blokady.
 resolve_ghcr_tag() {
-    local svc dirty sha candidates missing
-    local wanted=""
+    local svc sha paths dirty head missing=""
+    head=$(git -C "$PROJECT_ROOT" rev-parse HEAD)
     for svc in $SERVICES; do
-        if has_ghcr_image "$svc"; then wanted="${wanted} ${svc}"; fi
-    done
-    [ -n "$wanted" ] || return 0
-    dirty=$(git -C "$PROJECT_ROOT" status --porcelain -- "${GHCR_SOURCE_PATHS[@]}")
-    [ -z "$dirty" ] || error "Niezacommitowane zmiany w zrodlach obrazow nie trafilyby na NAS. Zacommituj i wypchnij albo uzyj --local-build."
-    # HEAD (build PR) albo ostatni commit ruszajacy zrodla obrazow (HEAD to same docs).
-    candidates="$(git -C "$PROJECT_ROOT" rev-parse HEAD) $(git -C "$PROJECT_ROOT" log -1 --format=%H -- "${GHCR_SOURCE_PATHS[@]}" .github/workflows/images.yml)"
-    for sha in $candidates; do
-        missing=""
-        for svc in $wanted; do
-            ghcr_image_exists "$svc" "$sha" || missing="${missing} ${svc}"
+        has_ghcr_image "$svc" || continue
+        read -ra paths <<<"${GHCR_PATHS[$svc]} .dockerignore"
+        dirty=$(git -C "$PROJECT_ROOT" status --porcelain -- "${paths[@]}")
+        [ -z "$dirty" ] || error "Niezacommitowane zmiany w zrodlach ${svc} nie trafilyby na NAS. Zacommituj i wypchnij albo uzyj --local-build."
+        # HEAD (build PR) albo ostatni commit ruszajacy zrodla tego obrazu.
+        for sha in "$head" $(git -C "$PROJECT_ROOT" log -1 --format=%H -- "${paths[@]}" .github/workflows/images.yml); do
+            if ghcr_image_exists "$svc" "$sha"; then
+                GHCR_TAG[$svc]="$sha"; ok "Obraz w GHCR: ${svc} ${sha:0:8}"; break
+            fi
         done
-        if [ -z "$missing" ]; then GHCR_TAG="$sha"; ok "Obrazy w GHCR: ${sha:0:8}"; return; fi
+        [ -n "${GHCR_TAG[$svc]:-}" ] || missing="${missing} ${svc}"
     done
-    error "Brak obrazow w GHCR dla:${missing}. Wypchnij branch z otwartym PR i poczekaj na workflow Images (gh pr checks). Gdy GitHub/GHCR nie dziala: --local-build."
+    [ -z "$missing" ] || error "Brak obrazow w GHCR dla:${missing}. Wypchnij branch z otwartym PR i poczekaj na workflow Images (gh pr checks). Gdy GitHub/GHCR nie dziala: --local-build."
 }
 
 pull_from_ghcr() {
     local svc="$1" ref target
-    ref=$(ghcr_image_ref "$svc" "$GHCR_TAG")
+    ref=$(ghcr_image_ref "$svc" "${GHCR_TAG[$svc]}")
     target="${SVC_REGISTRY_IMAGE[$svc]}"
     log "NAS: pobieranie ${ref} i publikacja jako ${target}..."
     nas_ssh "${NAS_DOCKER} pull -q ${ref} && ${NAS_DOCKER} tag ${ref} ${target} && ${NAS_DOCKER} push -q ${target} && ${NAS_DOCKER} rmi ${ref} >/dev/null"
@@ -533,8 +536,8 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
     echo ""
     echo "Options:"
     echo "  --skip-build      Skip Docker build, push existing local image"
-    echo "  --from-ghcr       Default: backend, document-worker and frontend (plus worker and cloud-bridge)"
-    echo "                    use the images GitHub Actions built for this commit; other services build locally"
+    echo "  --from-ghcr       Default: backend (worker, cloud-bridge), document-worker, frontend, ner-service,"
+    echo "                    lenie-mcp, whatsapp-bridge use images built by GitHub Actions; db, app2 build locally"
     echo "  --local-build     Fallback: build everything with local Docker"
     echo "  --compose-only    Only run compose up on NAS (no build/push)"
     echo "  --sync-compose    Copy compose.nas.yaml to NAS before deploying"

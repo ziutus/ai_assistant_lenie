@@ -373,8 +373,10 @@ The workflow `.github/workflows/images.yml` builds the images for every pull req
 commit SHA. By default the NAS pulls the image, pushes it to its own registry and the rest of the
 deploy is unchanged.
 
-- From GHCR: `backend` (with `worker`, `cloud-bridge`), `document-worker`, `frontend`.
-  Other services are built with local Docker.
+- From GHCR: `backend` (with `worker`, `cloud-bridge`), `document-worker`, `frontend`,
+  `ner-service`, `lenie-mcp`, `whatsapp-bridge`. `db` and `app2` are built with local Docker.
+- The workflow builds only the services whose sources changed, so each service may get the tag
+  of a different commit.
 - The commit must be pushed, its `Images` checks green, and image sources committed.
 - `--local-build` (`-LocalBuild`) builds everything locally, for GitHub or GHCR outages or a
   branch without a pull request. `--skip-build` and `--compose-only` never use GHCR.
