@@ -37,9 +37,20 @@ Próba (workflow `.github/workflows/images.yml`, trzy obrazy budowane równolegl
 | document-worker | 93 s | 53 s |
 | frontend | 110 s | 69 s |
 
-Cały przebieg z cache: 77 s. Niezmierzone: czas po zmianie zależności i pobranie obrazów
-przez NAS. Obraz backendu ma 808 MB, z czego 613 MB to warstwa, która nie zmienia się przy
-zmianie samego kodu.
+Cały przebieg z cache: 77 s. Obraz backendu ma 808 MB, z czego 613 MB to warstwa, która nie
+zmienia się przy zmianie samego kodu.
+
+Pobranie z GHCR na NAS (obrazy publiczne, kolejno, bez restartu kontenerów):
+
+| Obraz | Pierwsze pobranie | Po drobnej zmianie kodu |
+|---|---|---|
+| backend | 90 s | 6 s |
+| document-worker | 68 s | 6 s |
+| frontend | 29 s | 2 s (brak nowych warstw) |
+
+Zmiana próbna we frontendzie była komentarzem, który znika przy minifikacji, więc dla
+frontendu 2 s nie oddaje realnej zmiany. Obciążenie NAS wzrosło w trakcie pobierania
+z około 0,5 do 4,4. Niezmierzone: czas po zmianie zależności i sam restart kontenerów.
 
 Wdrożenia nie używają jeszcze tych obrazów.
 
