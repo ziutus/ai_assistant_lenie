@@ -65,7 +65,7 @@ const ToneSpansPanel: React.FC<Props> = ({
 }) => {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const headers = React.useMemo(() => ({ "x-api-key": apiKey ?? "" }), [apiKey]);
-  const modelState = useChapterModel(apiUrl, apiKey);
+  const modelState = useChapterModel(apiUrl, apiKey, "/chapter_analysis/model?stage=tone");
   const [busy, setBusy] = React.useState<"detect" | "core" | null>(null);
   const [note, setNote] = React.useState("");
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);

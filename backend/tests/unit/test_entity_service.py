@@ -818,6 +818,24 @@ class TestCountryWaters:
         assert libya.variants == ["Libii", "wodach libijskich"]
 
 
+@pytest.mark.parametrize("existing_mentions", [0, 3])
+def test_refresh_includes_country_state_mentions(existing_mentions):
+    text = (
+        "Zbiór wiadomości wydobytych z urządzeń brytyjskiego biznesmana zamieszanego w spisek "
+        "ujawnia skalę wspieranej przez chińskie państwo operacji wywiadowczej."
+    )
+    raw = [{"text": "Chin", "label": "placeName", "lemma": "Chiny"}] * existing_mentions
+    start = text.index("chińskie")
+    raw.append({"text": "chińskie", "label": "placeName", "lemma": "chiński", "pos": "ADJ",
+                "start": start, "end": start + len("chińskie")})
+    with patch("library.entity_service.extract_entities", return_value=raw):
+        rows = refresh_document_entities(_session_with_exclusions([]), 11365, text)
+    china, = [row for row in rows if row.entity_text == "Chiny"]
+    assert china.entity_type == "placeName"
+    assert china.mention_count == existing_mentions + 1
+    assert china.variants == (["Chin"] if existing_mentions else []) + ["chińskie państwo"]
+
+
 class TestPlaceMentionSupplement:
     """Gazetteer-detected places that spaCy never reports (doc #10872)."""
 
