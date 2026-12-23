@@ -52,7 +52,7 @@ def describe_event(name: str, sentences: list[str], title: str = "", *, provenan
     prompt = resolve_document_analysis_prompt("event_description", name=name, no_description=NO_DESCRIPTION, title=title, sentences=fragments)
     try:
         response = ai_ask(prompt.user, model=_tagging_model(), temperature=0.0, max_token_count=200,
-                          operation="event_description", prompt_version=prompt.label, store_payload=False)
+                          operation="event_description", prompt_version=prompt.label)
     except Exception:
         logger.exception("Event description for %r failed", name)
         return None
@@ -124,7 +124,7 @@ def run_organization_description(prompt: str, model: str | None = None, *, promp
     started = time.monotonic()
     try:
         response = ai_ask(prompt, model=model, temperature=0.0, max_token_count=200,
-                          operation="organization_description", prompt_version=prompt_version, store_payload=False)
+                          operation="organization_description", prompt_version=prompt_version)
     except Exception as exc:
         logger.error("Organization description failed with model %s: %s", model, type(exc).__name__)
         return {"status": "error", "description": None, "model": model, "error_code": type(exc).__name__,

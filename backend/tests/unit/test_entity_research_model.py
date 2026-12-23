@@ -115,7 +115,7 @@ def test_same_model_reaches_both_llm_calls(client, explicit):
     assert [call.kwargs["prompt_version"] for call in ask.call_args_list] == [
         "entity_research_name-builtin", "entity_research_description-builtin"
     ]
-    assert all(not call.kwargs["store_payload"] for call in ask.call_args_list)
+    assert all("store_payload" not in call.kwargs for call in ask.call_args_list)
     assert set(response.json["proposal_tokens"]) == {"canonical_name", "long_description"}
     assert default.call_count == (0 if explicit else 1)
     session.commit.assert_not_called()

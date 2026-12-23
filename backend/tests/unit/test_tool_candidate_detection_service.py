@@ -108,7 +108,7 @@ class TestExecuteToolCandidateDetect:
             result = execute_tool_candidate_detect(session, job)
 
         assert ask.call_args.kwargs["prompt_version"] == "tool_candidate_detect-builtin"
-        assert not ask.call_args.kwargs["store_payload"]
+        assert "store_payload" not in ask.call_args.kwargs
         session.add.assert_not_called()
         assert result["candidates_created"] == 0
         assert result["mentions_evaluated"] == 1

@@ -466,7 +466,7 @@ def test_research_name_validation(answer, expected):
         assert draft_person_name("Czajkowskiego", "Piotr Czajkowski był kompozytorem.") == expected
     assert ask.call_args.kwargs == {"model": "test-model", "temperature": 0.0,
                                     "max_token_count": 100, "operation": "entity_research_name",
-                                    "prompt_version": "entity_research_name-builtin", "store_payload": False}
+                                    "prompt_version": "entity_research_name-builtin"}
     assert '"wzmianka": "Czajkowskiego"' in ask.call_args.args[0]
     assert '"materiał": "Piotr Czajkowski był kompozytorem."' in ask.call_args.args[0]
 

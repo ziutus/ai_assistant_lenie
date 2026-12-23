@@ -161,7 +161,6 @@ def _detect_mentions(doc: Document, model: str, template) -> tuple[list[dict], s
         response_format=_RESPONSE_SCHEMA,
         operation=TOOL_CANDIDATE_DETECT, prompt_version=prompt.label,
         document_id=doc.id,
-        store_payload=False,
     )
     return _parse_mentions(response.response_text), prompt.label
 

@@ -173,7 +173,7 @@ def _call_model(prompt: ResolvedTemplate, batch: list[Candidate], model: str):
     return ai_ask(
         prompt.user, model=model, temperature=0.0, max_token_count=max_tokens_for(len(batch), model),
         response_format=response_schema(batch) if supports_structured_output(model) else None,
-        operation=OPERATION, prompt_version=prompt.label, store_payload=False,
+        operation=OPERATION, prompt_version=prompt.label,
     )
 
 

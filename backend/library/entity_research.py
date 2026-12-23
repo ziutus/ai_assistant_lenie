@@ -60,7 +60,7 @@ def draft_person_name(mention: str, source: str, model: str | None = None, *, pr
     data = json.dumps({"wzmianka": mention, "materiał": source}, ensure_ascii=False)
     prompt = resolve_document_analysis_prompt("entity_research_name", data=data)
     response = ai_ask(prompt.user, model=model or _tagging_model(), temperature=0.0, max_token_count=100,
-                      operation="entity_research_name", prompt_version=prompt.label, store_payload=False)
+                      operation="entity_research_name", prompt_version=prompt.label)
     name = (response.response_text or "").strip()
     if (len(name.splitlines()) != 1 or not 2 <= len(name.split()) <= 6 or len(name) > 500
             or not _name_fits_mention(mention, name)):
@@ -102,7 +102,7 @@ def draft_description(kind: str, name: str, source: str, model: str | None = Non
     data = json.dumps({"nazwa": name, "materiał": source}, ensure_ascii=False)
     prompt = resolve_document_analysis_prompt("entity_research_description", subject=subject, data=data)
     response = ai_ask(prompt.user, model=model or _tagging_model(), temperature=0.0, max_token_count=700,
-                      operation="entity_research_description", prompt_version=prompt.label, store_payload=False)
+                      operation="entity_research_description", prompt_version=prompt.label)
     description = (response.response_text or "").strip()
     if not description or description.upper() == "BRAK":
         return None
