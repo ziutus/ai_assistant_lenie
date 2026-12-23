@@ -488,6 +488,21 @@ def is_available() -> bool:
         return False
 
 
+# spaCy splits "O’Brien" on a typographic apostrophe into "O", "’" and "Brien", so the surname is lost;
+# with a straight one it stays a single token. Only an apostrophe between letters is replaced.
+_INNER_APOSTROPHE_RE = re.compile(r"(?<=[^\W\d_])[\u2019\u02bc](?=[^\W\d_])")
+
+
+def _restore_apostrophes(entity: dict, sent: str, original: str) -> dict:
+    """Give the surface form back as the document writes it (the lemma keeps the straight apostrophe).
+
+    ``sent`` is ``original`` with single characters swapped, so positions match in both.
+    """
+    surface = entity.get("text") or ""
+    at = sent.find(surface) if "'" in surface else -1
+    return entity if at < 0 else {**entity, "text": original[at:at + len(surface)]}
+
+
 def _extract_entities(text: str, *, strict: bool) -> list[dict]:
     """Return raw entities from the NER service: [{text, label, lemma, start, end}, ...].
 
@@ -503,8 +518,10 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
         return []
     text = strip_markdown_emphasis(text)
     text = strip_content_markers(text)
+    original_windows: list[str] = []
     raw_windows: list[tuple[str, list[dict]]] = []
-    for window_index, window in enumerate(_iter_windows(text), start=1):
+    for window_index, original in enumerate(_iter_windows(text), start=1):
+        window = _INNER_APOSTROPHE_RE.sub("'", original)
         try:
             resp = requests.post(
                 f"{_service_url()}/ner",
@@ -516,6 +533,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
             if not isinstance(entities, list):
                 raise ValueError("NER service returned unexpected payload shape")
             raw_windows.append((window, entities))
+            original_windows.append(original)
         except (requests.RequestException, ValueError) as exc:
             message = f"NER extraction failed in window {window_index}: {exc}"
             if strict:
@@ -547,7 +565,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
         for gender in morph if gender.startswith("Gender=")
     }
     result = []
-    for window, entities in raw_windows:
+    for (window, entities), original in zip(raw_windows, original_windows):
         entities = _split_org_person_tail(entities, window, standalone)
         spans = _extend_multiword_city_spans(
             _split_glued_person_spans(
@@ -555,10 +573,11 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
                 surnames, nominative_mentions,
             ), window,
         )
-        result.extend(_apply_historical_states(annotate_ethnic_groups([
+        window_entities = _apply_historical_states(annotate_ethnic_groups([
             _extend_country_span(_extend_hyphenated_span(entity, window), window)
             for entity in restore_ice_mentions(restore_sisi_mentions(spans, window), window)
-        ], window), window))
+        ], window), window)
+        result.extend(_restore_apostrophes(entity, window, original) for entity in window_entities)
     return result
 
 
