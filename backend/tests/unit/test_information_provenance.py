@@ -561,3 +561,36 @@ def test_bare_media_mention_is_still_not_a_source():
     organizations = [{"text": "The Telegraph", "organization_id": 842, "is_media": True}]
 
     assert extract_ner_cited_sources('Gazecie "The Telegraph" nie udało się skontaktować.', organizations) == []
+
+
+@pytest.mark.parametrize("text", [
+    'Śledztwa przeprowadzonego przez "The Telegraph" i Axel Springer Global Reporters Network trwały rok.',
+    'Dokumenty zebrane przez "The Telegraph", "Bild" oraz Axel Springer Global Reporters Network.',
+    '"The Telegraph" i Axel Springer Global Reporters Network ujawniły plan.',
+])
+def test_document_11365_co_outlets_share_the_attribution(text):
+    organizations = [
+        {"text": "The Telegraph", "organization_id": 842, "is_media": True},
+        {"text": "Bild", "organization_id": 1, "is_media": True},
+        {"text": "Axel Springer Global Reporters Network", "organization_id": 3034},
+    ]
+
+    found = {item["canonical_name"]: item["role"] for item in extract_ner_cited_sources(text, organizations)}
+
+    assert found["The Telegraph"] == "original_reporting"
+    assert found["Axel Springer Global Reporters Network"] == "original_reporting"
+
+
+@pytest.mark.parametrize("text", [
+    'Jak ujawnia "The Telegraph", Siemens zaprzecza.',
+    'Policja i Siemens ustalili szczegóły śledztwa przeprowadzonego przez policję.',
+    'Rzecznik "The Telegraph" i Siemens spotkali się w Londynie.',
+])
+def test_a_neighbour_of_an_outlet_is_not_a_source_without_attribution(text):
+    organizations = [
+        {"text": "The Telegraph", "organization_id": 842, "is_media": True},
+        {"text": "Siemens", "organization_id": 2},
+    ]
+
+    assert "Siemens" not in {item["canonical_name"] for item in extract_ner_cited_sources(text, organizations)}
+

@@ -142,17 +142,47 @@ def extract_known_reporting_sources(text: str) -> list[dict]:
     return result
 
 
-def _own_findings(sentences: list[str], variants: list[str], is_media: bool) -> tuple[int, str] | None:
+def _alternation(names: list[str]) -> str:
+    return "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True)) or r"(?!)"
+
+
+def _without_co_authors(prefix: str, suffix: str, before_names: list[str],
+                        after_names: list[str]) -> tuple[str, str, bool]:
+    """Cut the co-authors of a list off a mention, so that it shares their attribution.
+
+    "przez X i Y" reads as "przez Y", "X i Y ujawniły" as "X ujawniły". A comma continues a list only when "i" /
+    "oraz" already closed it: "Jak ujawnia X, Y zaprzecza" says nothing about Y. The third value tells that an
+    earlier name of the list was cut off.
+    """
+    names = _alternation(before_names)
+    noun = rf"(?:{_MEDIA_NOUN}\s+)?"
+    before = re.search(rf"(?<!\w)(?:{names})\s+(?:i|oraz)\s+{noun}$", prefix, re.IGNORECASE)
+    shared = before is not None
+    while before:
+        prefix = prefix[:before.start()]
+        before = re.search(rf"(?<!\w)(?:{names})\s*,\s*{noun}$", prefix, re.IGNORECASE)
+    after = re.match(rf"\s+(?:i|oraz)\s+{noun}(?:{_alternation(after_names)})(?!\w)", suffix, re.IGNORECASE)
+    if after:
+        suffix = suffix[after.end():]
+    return prefix, suffix, shared
+
+
+def _own_findings(
+    sentences: list[str], variants: list[str], is_media: bool, outlets: list[str], organization_names: list[str],
+) -> tuple[int, str] | None:
     """The first ``(sentence index, mention)`` that presents the named organization's own findings."""
     for index, sentence in enumerate(sentences):
         for variant in variants:
             for match in re.finditer(rf"(?<!\w){re.escape(variant)}(?!\w)", sentence, re.IGNORECASE):
-                prefix = sentence[:match.start()]
+                # Anyone shares an outlet's attribution; an outlet also reads past any co-author listed after it.
+                prefix, suffix, shared = _without_co_authors(
+                    sentence[:match.start()], sentence[match.end():], outlets,
+                    organization_names if is_media else outlets,
+                )
                 if OWN_FINDINGS_PREFIX.search(prefix):
                     return index, match.group(0)
-                media = is_media or MEDIA_NOUN_PREFIX.search(prefix)
-                if media and (MEDIA_FINDINGS_PREFIX.search(prefix)
-                              or MEDIA_FINDINGS_SUFFIX.search(sentence[match.end():])):
+                media = is_media or shared or MEDIA_NOUN_PREFIX.search(prefix)
+                if media and (MEDIA_FINDINGS_PREFIX.search(prefix) or MEDIA_FINDINGS_SUFFIX.search(suffix)):
                     return index, match.group(0)
     return None
 
@@ -184,6 +214,19 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
     sentences = [QUOTE_CHARS.sub("", part) for part in originals]
     result: list[dict] = []
     seen: set[str] = set()
+    # A co-author listed next to a media outlet of this document shares its attribution.
+    organization_names: list[str] = []
+    outlets: list[str] = []
+    for item in organizations:
+        if isinstance(item, str):
+            values, media = [item], False
+        else:
+            values = [item.get("text") or item.get("canonical_name"), *(item.get("variants") or [])]
+            media = bool(item.get("is_media"))
+        names = [plain for value in values if (plain := QUOTE_CHARS.sub("", str(value or "")).strip())]
+        organization_names.extend(names)
+        if media:
+            outlets.extend(names)
     for organization in organizations:
         if isinstance(organization, str):
             canonical_name, variants, organization_id = organization, [organization], None
@@ -202,7 +245,7 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
         if organization_id is None and is_generic_group(canonical_name, variants):
             # "trybunał" alone is no source: it would become a global alias of whichever tribunal came first.
             continue
-        findings = _own_findings(sentences, variants, is_media)
+        findings = _own_findings(sentences, variants, is_media, outlets, organization_names)
         for index in [findings[0]] if findings else range(len(sentences)):
             sentence = sentences[index]
             match = next((
