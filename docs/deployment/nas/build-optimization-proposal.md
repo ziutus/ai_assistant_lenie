@@ -29,9 +29,30 @@ nie zużycie w bezczynności. Przy zbyt niskim limicie build może zostać zabit
 
 Repozytorium jest publiczne. Workflow buduje obrazy i wypycha je do GHCR, NAS tylko je pobiera.
 
-Szacunki (niezmierzone): 2–4 min od pusha przy cache, 5–10 min po zmianie zależności,
-poniżej 1 min, gdy obraz jest już zbudowany. Obraz backendu ma 808 MB, z czego 613 MB
-to warstwa, która nie zmienia się przy zmianie samego kodu.
+Próba (workflow `.github/workflows/images.yml`, trzy obrazy budowane równolegle):
+
+| Obraz | Pusty cache | Po drobnej zmianie kodu |
+|---|---|---|
+| backend | 73 s | 50 s |
+| document-worker | 93 s | 53 s |
+| frontend | 110 s | 69 s |
+
+Cały przebieg z cache: 77 s. Obraz backendu ma 808 MB, z czego 613 MB to warstwa, która nie
+zmienia się przy zmianie samego kodu.
+
+Pobranie z GHCR na NAS (obrazy publiczne, kolejno, bez restartu kontenerów):
+
+| Obraz | Pierwsze pobranie | Po drobnej zmianie kodu |
+|---|---|---|
+| backend | 90 s | 6 s |
+| document-worker | 68 s | 6 s |
+| frontend | 29 s | 2 s (brak nowych warstw) |
+
+Zmiana próbna we frontendzie była komentarzem, który znika przy minifikacji, więc dla
+frontendu 2 s nie oddaje realnej zmiany. Obciążenie NAS wzrosło w trakcie pobierania
+z około 0,5 do 4,4. Niezmierzone: czas po zmianie zależności i sam restart kontenerów.
+
+Wdrożenia nie używają jeszcze tych obrazów.
 
 Wady: zależność od GitHuba i internetu, wdrożyć można tylko wypchnięty kod. Lokalny build
 zostaje jako wyjście awaryjne.
@@ -79,6 +100,11 @@ bo nie wymaga usuwania Docker Desktop.
 - **Budowanie na NAS** (Celeron J3455, 7,6 GB RAM widziane przez system, działa produkcja).
 - **Podman, Rancher Desktop** — też wymagają maszyny WSL2, więc nie spodziewam się dużej
   oszczędności względem punktu 3 (niezmierzone).
+
+## Hooki git (nie są wąskim gardłem)
+
+Zmierzone na małym commicie: `git commit` z hookami 4,4 s, `git push` 11 s (w tym skan
+historii TruffleHog 5,6 s). Czasy hooków nie są nigdzie logowane.
 
 ## Zalecana kolejność
 
