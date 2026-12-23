@@ -80,7 +80,7 @@ export default function OrganizationCountryForm({ apiUrl, apiKey, organizationId
         onClick={() => void save()}>Zapisz</button>
       <button type="button" className="button" style={{ marginLeft: 8 }} onClick={onClose}>Anuluj</button>
       <div style={{ fontSize: "0.9em", color: "#475569", marginTop: 4 }}>
-        Grupę „Międzynarodowe” wyznacza typ organizacji —{" "}
+        Grupy „Międzynarodowe” i „Bloki państw” wyznacza typ organizacji, nie kraj siedziby —{" "}
         <Link to={`/organizations/${organizationId}`} target="_blank" rel="noopener noreferrer">zmień w rejestrze ⧉</Link>
       </div>
       {error && <div role="alert">{error.summary}<RequestErrorDetails details={error.details} /></div>}

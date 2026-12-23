@@ -21,6 +21,7 @@ const organizations = [
   org(4, "FBI", { organization_countries: [usa] }),
   org(5, "Interpol", { organization_type: "international_org", organization_countries: [{ slug: "francja", name_pl: "Francja" }] }),
   org(6, "telegram"),
+  org(7, "Państwa Zachodu", { organization_type: "state_bloc" }),
 ];
 
 const mockEntities = (orgName: object[]) => vi.mocked(axios.get).mockImplementation(async (url) => {
@@ -32,7 +33,7 @@ const renderPanel = () => render(<MemoryRouter><EntitiesPanel docId={11365} /></
 
 it("orders countries by size, then international and unknown", () => {
   expect(groupByCountry<object>(organizations).map((group) => group.label))
-    .toEqual(["Wielka Brytania", "Chiny", "Stany Zjednoczone", "Międzynarodowe", "Kraj nieznany"]);
+    .toEqual(["Wielka Brytania", "Chiny", "Stany Zjednoczone", "Międzynarodowe", "Bloki państw", "Kraj nieznany"]);
 });
 
 it("hides a suffix only when it names the organization's own country", () => {
@@ -50,6 +51,7 @@ it("groups many organizations under country headers and can be switched off", as
   expect(within(china_).getByRole("button", { name: "Rząd" })).toBeTruthy();
   expect(within(screen.getByRole("group", { name: "Wielka Brytania" })).getByRole("button", { name: "MI5" })).toBeTruthy();
   expect(within(screen.getByRole("group", { name: "Międzynarodowe" })).getByRole("button", { name: "Interpol" })).toBeTruthy();
+  expect(within(screen.getByRole("group", { name: "Bloki państw" })).getByRole("button", { name: "Państwa Zachodu" })).toBeTruthy();
   expect(within(screen.getByRole("group", { name: "Kraj nieznany" })).getByRole("button", { name: "telegram" })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("checkbox", { name: "grupuj po kraju" }));

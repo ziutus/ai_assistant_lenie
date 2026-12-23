@@ -93,8 +93,8 @@ destroyed records — closed rules, negations skipped; it never states guilt).
 
 In `EntitiesPanel` (reader and `/ner/:id`) the "Organizacje" block is `OrganizationGroups`: with more than 5 organizations
 it shows one row per headquarters country (`organization_countries` = `based_in` ties from `GET /website_entities` /
-`chapter_entities`), then "Międzynarodowe" (registry type `international_org`, never guessed from the name) and
-"Kraj nieznany". The "grupuj po kraju" checkbox is remembered in localStorage; the plain list shows a short country
+`chapter_entities`), then "Międzynarodowe" (registry type `international_org`), "Bloki państw"
+(type `state_bloc`) — both from the type, never guessed from the name — and "Kraj nieznany". The "grupuj po kraju" checkbox is remembered in localStorage; the plain list shows a short country
 next to each name. A "(Chiny)"-style suffix naming the organization's own country is hidden for display only
 (`utils/organizationCountry.ts`). The chip menu "Kraj siedziby…" replaces the `based_in` country. Cited sources stay
 in their own list.
