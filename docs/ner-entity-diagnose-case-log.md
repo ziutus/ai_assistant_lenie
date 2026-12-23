@@ -1682,3 +1682,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_public_broadcasters.py`.
 - **Status:** implemented, not deployed
 
+### E131 — „chińskie państwo” pominięte w liczniku wzmianek o Chinach (dok. #11365, PR #1281, 2026-12-23)
+
+- **Typ encji:** `placeName`.
+- **Kategoria:** T21 — miejsce, którego spaCy nie zgłasza jako encji.
+- **Zdanie źródłowe:** „Zbiór wiadomości wydobytych z urządzeń brytyjskiego biznesmana zamieszanego w spisek ujawnia skalę wspieranej przez chińskie państwo operacji wywiadowczej.”
+- **Objaw:** fraza „chińskie państwo” nie zwiększała licznika wzmianek o Chinach i nie trafiała do wariantów tej encji.
+- **Przyczyna źródłowa:** `aggregate_entities_detailed()` pomija przymiotniki kraju zapisane małą literą, a potok NER nie rozpoznawał frazy z rzeczownikiem „państwo”.
+- **Poprawka:** kod. `country_state_mentions.detect_country_state_mentions()` sprawdza zgodność w liczbie pojedynczej i rodzaju nijakim oraz rozpoznaje kraj przez `country_institutions._from_adjective()`. `entity_service._add_country_state_mentions()` dopisuje wzmiankę i wariant do grupy kraju lub tworzy `placeName`.
+- **Test regresyjny:** `backend/tests/unit/test_country_state_mentions.py::test_document_11365` oraz `backend/tests/unit/test_entity_service.py::test_refresh_includes_country_state_mentions`.
+- **Status:** deployed and verified
+
