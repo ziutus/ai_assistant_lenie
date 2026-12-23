@@ -510,16 +510,53 @@ def test_relative_date_falls_back_to_the_article_date_with_a_note(session, doc, 
     )
     out = detect.detect_for_document(session, 1)
     session.commit()
-    assert out["rejected"]["bad_date"] == 0 and out["events_created"] == 3 and out["dated_from_reference"] == 2
+    assert out["rejected"]["bad_date"] == 0 and out["events_created"] == 3 and out["dated_from_reference"] == 1
     assert "2026-10-27" in calls[0][0]
     events = {e.title: e for e in session.query(GeoEvent).all()}
     relative = events["Opozycjonista uciekł do USA"]
     assert relative.event_date == datetime.date(2026, 10, 27) and relative.date_precision == "month"
     assert "Data w tekście: „obecnie”" in relative.description
-    assert events["Inne"].description.endswith("„od stycznia”; przyjęto datę artykułu.")
+    assert events["Inne"].event_date == datetime.date(2026, 1, 1) and events["Inne"].date_precision == "month"
+    assert events["Inne"].description.endswith(
+        "„od stycznia”; przeliczona względem daty dodania dokumentu (brak daty publikacji)."
+    )
     assert events["Trzecie"].event_date == datetime.date(2026, 9, 1) and "przyjęto" not in (
         events["Trzecie"].description or ""
     )
+
+
+@pytest.mark.parametrize(
+    "date, date_text, quote_year, expected, precision",
+    [
+        ("2023-00-00", "2023 r.", "", datetime.date(2023, 1, 1), "year"),
+        ("2023-03-00", "marzec 2023 r.", "", datetime.date(2023, 3, 1), "month"),
+        ("2021-04-00", "kwietnia 2021 r.", "", datetime.date(2021, 4, 1), "month"),
+        ("2023-01-01", "2023 r.", "", datetime.date(2023, 1, 1), "year"),
+        ("2023-03-01", "marcu 2023 r.", "", datetime.date(2023, 3, 1), "month"),
+        ("2023-00-00", None, "2023", datetime.date(2023, 1, 1), "year"),
+        # A year the quote does not state, or a period no event can carry: undated, never the document's date.
+        ("2023-00-00", "lata 2021", "", None, "unknown"),
+        (None, "lata dziewięćdziesiąte", "", None, "unknown"),
+    ],
+)
+def test_detect_reads_the_date_of_the_text_not_of_the_document(
+    session, doc, monkeypatch, date, date_text, quote_year, expected, precision
+):
+    """Doc 11365: zero-padded dates put events of 2021-2023 on the day the article was added."""
+    quote = "Opozycjonista uciekł do USA po wyborach"
+    if quote_year:
+        session.get(StubDocument, 1).text_md = f"{TEXT} W {quote_year} r. {quote}."
+        quote = f"W {quote_year} r. {quote}"
+    session.get(StubDocument, 1).ingested_at = datetime.datetime(2026, 12, 22, 21, 24)
+    session.commit()
+    relation = {"from": "brazylia", "to": "stany-zjednoczone", "axis": "political", "score": -1}
+    _fake_llm(monkeypatch, [_candidate(date=date, date_text=date_text, quote=quote, relation=relation)])
+    out = detect.detect_for_document(session, 1)
+    session.commit()
+    event = session.get(GeoEvent, out["event_ids"][0])
+    assert (event.event_date, event.date_precision) == (expected, precision)
+    assert out["dated_from_reference"] == 0 and out["rejected"]["bad_relation"] == 0
+    assert out["assessments_proposed"] == (0 if expected is None else 1)
 
 
 def test_published_on_wins_over_ingestion_date(session, doc):
