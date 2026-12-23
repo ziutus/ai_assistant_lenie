@@ -72,6 +72,16 @@ _PAST = r"(?:miniony|miniona|ubiegly|ubiegla|zeszly|zeszla)"
 _LOCATIVE_MONTHS = "|".join(
     name for name in _MONTHS if name.endswith("u") or name in ("lutym", "listopadzie")
 )
+# Months of a season. Winter spans two calendar years and "zimą 2026" does not say which, so it keeps the whole year.
+_SEASON_MONTHS = {
+    **dict.fromkeys(("wiosna", "wiosny", "wiosnie"), (3, 5)),
+    **dict.fromkeys(("lato", "latem", "lecie"), (6, 8)),
+    **dict.fromkeys(("jesien", "jesienia", "jesieni"), (9, 11)),
+    **dict.fromkeys(("zima", "zimy", "zimie"), (1, 12)),
+}
+_SEASON_RE = re.compile(
+    rf"\s*(?:(?:w|we)\s+)?({'|'.join(_SEASON_MONTHS)})\s+(\d{{4}})\s*(?:r\.?|roku)?\s*"
+)
 _DECADE_WORDS = {
     "dziesiate": 10,
     "dwudzieste": 20,
@@ -198,6 +208,17 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
             )
         except ValueError:
             return None
+
+    # Stored with "year" precision (there is no season one); the dates narrow it to the season's months.
+    season_match = _SEASON_RE.fullmatch(plain)
+    if season_match:
+        (first, last), year = _SEASON_MONTHS[season_match.group(1)], int(season_match.group(2))
+        if not 500 <= year <= 2100:
+            return None
+        return _date_result(
+            "year", year, datetime.date(year, first, 1),
+            datetime.date(year, last, calendar.monthrange(year, last)[1]),
+        )
 
     compact_day_match =re.fullmatch(r"\s*([0-3]?\d)[./-]([01]?\d)[.]?\s*", plain)
     if compact_day_match and reference_date is not None:
@@ -530,6 +551,14 @@ def _quote_is_grounded(quote: str, fragment: str) -> bool:
     return bool(quote.strip()) and _comparable_quote_text(quote) in _comparable_quote_text(fragment)
 
 
+def _grounded_quote(quote: str, fragment: str) -> str | None:
+    """The quote as the fragment spells it, or ``None``. A model often changes the case of the first letter."""
+    for variant in (quote, quote[:1].swapcase() + quote[1:]):
+        if _quote_is_grounded(variant, fragment):
+            return variant
+    return None
+
+
 def split_timeline_fragments(text: str, max_chars: int = MAX_FRAGMENT_CHARS) -> list[str]:
     """Split long chapters at paragraph boundaries, hard-splitting only oversized paragraphs."""
     paragraphs = re.split(r"\n\s*\n", text.strip())
@@ -723,7 +752,8 @@ def validate_fragment_events(
         date_text = str(candidate.get("date_text") or "").strip()
         description = str(candidate.get("description") or "").strip()
         quote = str(candidate.get("quote") or "").strip()
-        if not description or not _quote_is_grounded(quote, fragment):
+        quote = _grounded_quote(quote, fragment)
+        if not description or quote is None:
             rejected_quote += 1
             continue
         # The model says what the entry is; the sentence check catches a publication it labelled an event. Such an

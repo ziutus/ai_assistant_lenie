@@ -850,3 +850,34 @@ def test_month_adjective_event_is_kept_with_year_note():
     assert report["rejected_without_date"] == 0
     assert events[0]["event_date"] == datetime.date(2026, 3, 1)
     assert "rok ustalony z daty dodania" in events[0]["description"]
+
+
+@pytest.mark.parametrize("date_text, start, end", [
+    ("wiosną 2026 r.", (2026, 3, 1), (2026, 5, 31)),
+    ("latem 2025", (2025, 6, 1), (2025, 8, 31)),
+    ("jesienią 2024 roku", (2024, 9, 1), (2024, 11, 30)),
+    ("w zimie 2023 r.", (2023, 1, 1), (2023, 12, 31)),
+])
+def test_a_season_with_a_year_is_a_date(date_text, start, end):
+    result = timeline_events.normalize_date_text(date_text)
+
+    assert result["date_precision"] == "year"
+    assert (result["event_date"], result["event_date_end"]) == (datetime.date(*start), datetime.date(*end))
+
+
+@pytest.mark.parametrize("date_text", ["wiosną", "tej wiosny"])
+def test_a_season_without_a_year_is_not_guessed(date_text):
+    assert timeline_events.normalize_date_text(date_text, datetime.date(2026, 12, 16)) is None
+
+
+def test_a_quote_differing_in_its_first_letter_case_is_kept_as_the_text_spells_it():
+    fragment = "Wiadomości przesłano w kwietniu 2021 r."
+
+    events, report = validate_fragment_events(
+        [{"date_text": "kwietnia 2021 r.", "description": "x", "quote": "wiadomości przesłano w kwietniu 2021 r."}],
+        fragment, 0,
+    )
+
+    assert report["rejected_without_quote"] == 0
+    assert events[0]["anchor_quote"] == fragment
+

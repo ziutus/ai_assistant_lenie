@@ -171,6 +171,8 @@ def test_rejected_events_of_one_fragment_keep_those_of_the_others(monkeypatch, s
     assert all(row["prompt_version"] == f"{task}-builtin" for row in stored)
     rejected = [item for item in result["issues"] if item["section"] == "events"]
     assert [item["rejected"][0]["date_text"] for item in rejected] == ([] if second_has_events else ["ostatnio"])
+    warning = "Rozdział 0. Odrzucone wydarzenia: 1 (nierozpoznana data: „ostatnio”)."
+    assert result["warnings"] == ([warning] if second_has_events else [])
 
 
 def test_default_is_the_saved_choice_while_allowed(monkeypatch):

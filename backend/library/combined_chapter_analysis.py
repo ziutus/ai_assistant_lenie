@@ -254,6 +254,11 @@ def analyse_chapter(session, doc, position: int, model: str, *, user_id: int | N
             reference=reference, user_id=user_id, allowed_countries=countries,
         )
     warnings = office_mentions_service.detect(session, doc, position, editor_period=True)
+    # A chapter that failed already lists its rejections in ``issues``; here the others must not disappear silently.
+    dropped = [entry for _, _, rejected in event_rejections for entry in rejected]
+    if dropped and "events" not in incomplete:
+        details = "; ".join(f"{entry['why']}: „{entry['date_text']}”" for entry in dropped[:_MAX_REJECTED_SAMPLES])
+        warnings = [*warnings, f"Rozdział {position}. Odrzucone wydarzenia: {len(dropped)} ({details})."]
     record_offices_check(doc, position)
     record_combined_checks(doc, position, {stage: key not in incomplete for key, stage in _STAGES.items()})
     return {
