@@ -1691,5 +1691,5 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Przyczyna źródłowa:** `aggregate_entities_detailed()` pomija przymiotniki kraju zapisane małą literą, a potok NER nie rozpoznawał frazy z rzeczownikiem „państwo”.
 - **Poprawka:** kod. `country_state_mentions.detect_country_state_mentions()` sprawdza zgodność w liczbie pojedynczej i rodzaju nijakim oraz rozpoznaje kraj przez `country_institutions._from_adjective()`. `entity_service._add_country_state_mentions()` dopisuje wzmiankę i wariant do grupy kraju lub tworzy `placeName`.
 - **Test regresyjny:** `backend/tests/unit/test_country_state_mentions.py::test_document_11365` oraz `backend/tests/unit/test_entity_service.py::test_refresh_includes_country_state_mentions`.
-- **Status:** implemented, not deployed
+- **Status:** deployed and verified
 
