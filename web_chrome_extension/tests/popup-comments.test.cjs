@@ -170,6 +170,25 @@ test('Google Cloud default without its key does not silently go to the NAS', asy
   } finally { p.dom.window.close(); }
 });
 
+test('paywall ticks the login requirement, which stays editable', async () => {
+  const p = await popup();
+  try {
+    // an ordinary page, so the type itself does not require a login
+    p.el('type').value = 'webpage';
+    p.el('type').dispatchEvent(new p.w.Event('change'));
+    assert.equal(p.el('requiresLogin').checked, false);
+    p.el('paywallTrue').click();
+    assert.equal(p.el('requiresLogin').checked, true);
+    p.el('paywallFalse').click();
+    assert.equal(p.el('requiresLogin').checked, false);
+    p.el('paywallTrue').click();
+    p.el('requiresLogin').click();
+    await p.send();
+    assert.equal(p.requests[0].body.paywall, true);
+    assert.equal(p.requests[0].body.requires_login, false);
+  } finally { p.dom.window.close(); }
+});
+
 test('settings from the AWS era are not sent to Google Cloud', async () => {
   const p = await popup({ nasAvailable: false, stored: { apiKey: 'old', awsApiKey: 'aws-key', serverUrl: 'https://old.example/url_add' } });
   try {

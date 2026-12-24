@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [1.0.68] - 2026-12-24
+### Zmienione
+- „Paywall: Tak” automatycznie zaznacza „Wymaga zalogowania do źródła” (pole można odznaczyć ręcznie).
+
 ## [1.0.67] - 2026-12-24
 ### Dodane
 - Ustawienie „Domyślnie zapisuj w”: NAS (z zapasem w Google Cloud, jak dotąd) albo od razu Google Cloud.
