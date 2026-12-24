@@ -35,3 +35,12 @@ resource "google_storage_bucket" "content" {
     }
   }
 }
+
+# Metadata of captured documents. A named database, so the buffer's access can be narrowed to it.
+resource "google_firestore_database" "ingest" {
+  name        = "ingest"
+  location_id = var.region
+  type        = "FIRESTORE_NATIVE"
+
+  delete_protection_state = "DELETE_PROTECTION_ENABLED"
+}

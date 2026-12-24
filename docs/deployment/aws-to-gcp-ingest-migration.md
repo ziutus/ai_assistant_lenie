@@ -1,6 +1,6 @@
 # Migracja bufora zapisu z AWS na Google Cloud
 
-**Stan: etap 1 w toku.** Wdrożone: bootstrap i bucket na treści ([instrukcja](gcloud-ingest-setup.md)). Decyzje: [ADR-042](../adr/adr-042-gcp-ingest-buffer.md).
+**Stan: etap 1 w toku.** Wdrożone: bootstrap, bucket na treści i baza Firestore `ingest` ([instrukcja](gcloud-ingest-setup.md)). Decyzje: [ADR-042](../adr/adr-042-gcp-ingest-buffer.md).
 
 ## Zakres
 

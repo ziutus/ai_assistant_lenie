@@ -2,7 +2,7 @@
 
 Dla osoby, która chce uruchomić bufor wtyczki Chrome we **własnym** projekcie Google Cloud. Tło: [ADR-042](../adr/adr-042-gcp-ingest-buffer.md), [plan](aws-to-gcp-ingest-migration.md).
 
-**Stan: w budowie.** Konfiguracja tworzy na razie tylko bucket na przechwycone treści. Bufor jeszcze nie przyjmuje zapisów: brakuje bazy, funkcji i API Gateway.
+**Stan: w budowie.** Konfiguracja tworzy na razie bucket na przechwycone treści i bazę Firestore `ingest`. Bufor jeszcze nie przyjmuje zapisów: brakuje funkcji i API Gateway.
 
 ## Wymagania
 
@@ -26,11 +26,12 @@ gcloud auth login
 
 Skrypt:
 
-1. włącza API Infrastructure Managera i Cloud Build,
+1. włącza API Infrastructure Managera, Cloud Build i Firestore,
 2. tworzy konto `infra-manager@TWOJ_PROJECT_ID.iam.gserviceaccount.com`, na którym wykonuje się Terraform,
 3. nadaje mu rolę `roles/config.agent`,
 4. daje Twojemu kontu prawo zlecania wdrożeń na tym koncie,
-5. nadaje mu `roles/storage.admin` ograniczone do bucketów o nazwie `TWOJ_PROJECT_ID-ingest*`.
+5. nadaje mu `roles/storage.admin` ograniczone do bucketów o nazwie `TWOJ_PROJECT_ID-ingest*`,
+6. nadaje mu `roles/datastore.owner` (Firestore, na cały projekt).
 
 ## 3. Preview
 
@@ -57,6 +58,8 @@ gcloud infra-manager deployments apply projects/$P/locations/europe-west1/deploy
 To samo polecenie po zmianie konfiguracji tworzy nową rewizję wdrożenia. Stan: Cloud Console → Infrastructure Manager → Deployments → `ingest`.
 
 Usunięty obiekt Cloud Storage trzyma jeszcze przez 7 dni (domyślny soft delete).
+
+Baza `ingest` ma ochronę przed usunięciem. Darmowy limit Firestore obejmuje jedną bazę na projekt: jeśli masz już inną, ta będzie płatna (przy ruchu jednej osoby to ułamki centa).
 
 ## Ustawienia
 
