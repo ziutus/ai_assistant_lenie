@@ -16,6 +16,10 @@ Ten katalog grupuje dokumenty planistyczne według **etapu/środowiska wdrożeni
   - [`vpn-relay-mobile-control-plan.md`](nas/vpn-relay-mobile-control-plan.md) — plan: start/stop relaya VPN w GCP (zdalny dostęp do NAS-a, [ADR-023](../adr/adr-023-gcloud-vpn-relay-nas-access.md)) z telefonu przez API Gateway + aplikację Android.
   - [`nas-incident-runbook.md`](nas/nas-incident-runbook.md) — co sprawdzić po awarii/restarcie NAS-a i przed deployem (kernel oops, RAID, ścieżki danych, Vault); preflight i blokada w `nas-deploy.sh`.
 
+## Zaplanowane
+
+- [`aws-to-gcp-ingest-migration.md`](aws-to-gcp-ingest-migration.md) — przeniesienie zapasowego bufora zapisu wtyczki z AWS na Google Cloud ([ADR-042](../adr/adr-042-gcp-ingest-buffer.md)).
+
 ## Co jest eksperymentem myślowym (nauka w wolnym czasie, niski priorytet)
 
 Wszystko poniżej istnieje po jednym powodzie: **żeby decyzje podejmowane dziś w `nas/` nie zamykały tanio dostępnych dróg na przyszłość**, bez budowania tych dróg na zapas. To jest też świadomy poligon do nauki projektowania aplikacji — stąd te dokumenty są utrzymywane, mimo że nic z nich nie jest dziś wdrażane.
