@@ -9,6 +9,10 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 6.27"
     }
+    google-beta = { # API Gateway exists only here
+      source  = "hashicorp/google-beta"
+      version = "~> 6.27"
+    }
     archive = {
       source  = "hashicorp/archive"
       version = "~> 2.7"
@@ -17,6 +21,11 @@ terraform {
 }
 
 provider "google" {
+  project = var.project_id
+  region  = var.region
+}
+
+provider "google-beta" {
   project = var.project_id
   region  = var.region
 }
@@ -92,7 +101,7 @@ resource "google_storage_bucket_object" "function" {
   source = data.archive_file.function.output_path
 }
 
-# No invoker is granted here: the function stays private until the API Gateway gets its own account.
+# Private: only the API Gateway's account may call it (gateway.tf).
 resource "google_cloudfunctions2_function" "url_add" {
   name     = "ingest-url-add"
   location = var.region

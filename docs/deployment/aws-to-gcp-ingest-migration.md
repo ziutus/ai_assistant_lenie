@@ -1,6 +1,6 @@
 # Migracja bufora zapisu z AWS na Google Cloud
 
-**Stan: etap 1 w toku.** Wdrożone: bootstrap, bucket na treści, baza Firestore `ingest` i funkcja `ingest-url-add` (prywatna, bez API Gateway) ([instrukcja](gcloud-ingest-setup.md)). Decyzje: [ADR-042](../adr/adr-042-gcp-ingest-buffer.md).
+**Stan: etap 1 w toku.** Wdrożone: bootstrap, bucket na treści, baza Firestore `ingest` funkcja `ingest-url-add` i API Gateway z kluczem ([instrukcja](gcloud-ingest-setup.md)). Decyzje: [ADR-042](../adr/adr-042-gcp-ingest-buffer.md).
 
 ## Zakres
 

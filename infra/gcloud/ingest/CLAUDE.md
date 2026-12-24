@@ -1,7 +1,8 @@
 # Cloud ingest buffer (GCP)
 
 Replacement for the AWS `url_add` buffer: [ADR-042](../../../docs/adr/adr-042-gcp-ingest-buffer.md),
-[plan](../../../docs/deployment/aws-to-gcp-ingest-migration.md). So far: the content bucket, the Firestore database `ingest` and the private function `ingest-url-add` (no API Gateway yet).
+[plan](../../../docs/deployment/aws-to-gcp-ingest-migration.md). So far: the content bucket, the Firestore database `ingest` the private function `ingest-url-add` and API Gateway `ingest` in front of it (`gateway.tf`,
+`openapi.yaml.tftpl`, OpenAPI 2.0). The API key is created outside Terraform by `../bootstrap/ingest-key.sh`.
 
 Deployed with **Infrastructure Manager** (Terraform 1.16.5), not the Terraform CLI. The VPN relay in
 `../terraform/` stays on the CLI; never manage a resource from both.
