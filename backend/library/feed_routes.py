@@ -1205,6 +1205,7 @@ def get_scheduler():
     for task_id, job_type, description in (
         ("feed_daily", "feed_daily", "Codzienne sprawdzenie i automatyczny import feedów"),
         ("legacy_aws_pull", "legacy_aws_pull", "Tymczasowa synchronizacja z legacy AWS"),
+        ("gcp_ingest_pull", "gcp_ingest_pull", "Pobieranie z bufora w Google Cloud"),
     ):
         task = tasks.get(task_id)
         if task is None:
@@ -1270,17 +1271,17 @@ def create_job():
     parameters = body.get("parameters") or {}
     if not isinstance(parameters, dict):
         abort(400, "parameters must be an object")
-    if g.auth.kind == "user" and typ not in {"legacy_aws_pull", "feed_daily"}:
-        abort(403, "user API keys may create only legacy_aws_pull or feed_daily jobs")
+    if g.auth.kind == "user" and typ not in {"legacy_aws_pull", "gcp_ingest_pull", "feed_daily"}:
+        abort(403, "user API keys may create only legacy_aws_pull, gcp_ingest_pull or feed_daily jobs")
     if typ in {"feed_check", "feed_auto_import"}:
         if set(parameters) != {"feed_source_id"} or not isinstance(parameters.get("feed_source_id"), int):
             abort(400, "this job requires only integer feed_source_id")
     elif typ in {"feed_check_all", "feed_daily"} and parameters:
         abort(400, "this job type does not accept parameters")
-    elif typ == "legacy_aws_pull":
+    elif typ in {"legacy_aws_pull", "gcp_ingest_pull"}:
         allowed = {"since", "dry_run", "limit"}
         if set(parameters) - allowed:
-            abort(400, "unsupported legacy_aws_pull parameter")
+            abort(400, f"unsupported {typ} parameter")
         if "since" in parameters and parameters["since"] is not None and not isinstance(parameters["since"], str):
             abort(400, "since must be null or an ISO-8601 timestamp")
         if "dry_run" in parameters and not isinstance(parameters["dry_run"], bool):

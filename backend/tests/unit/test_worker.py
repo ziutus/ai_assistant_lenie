@@ -137,15 +137,29 @@ def test_legacy_pull_scheduler_uses_utc_bucket_and_skips_active_job(monkeypatch)
     enqueue = MagicMock()
     monkeypatch.setattr(worker, "enqueue", enqueue)
     task = MagicMock(timezone="Europe/Warsaw")
+    task.id = "legacy_aws_pull"
 
-    worker._schedule_legacy_aws_pull(
+    worker._schedule_cloud_pull(
         session, dt.datetime(2026, 7, 29, 17, 26, tzinfo=dt.timezone(dt.timedelta(hours=2))), task
     )
 
     enqueue.assert_called_once_with(session, "legacy_aws_pull", idempotency_key="legacy_aws_pull:2026-07-29T17:26+0200")
     session.scalar.return_value = "already-active"
-    worker._schedule_legacy_aws_pull(session, dt.datetime(2026, 7, 29, 15, 30, tzinfo=dt.timezone.utc), task)
+    worker._schedule_cloud_pull(session, dt.datetime(2026, 7, 29, 15, 30, tzinfo=dt.timezone.utc), task)
     enqueue.assert_called_once()
+
+
+def test_cloud_pull_scheduler_queues_the_gcp_job_under_its_own_type(monkeypatch):
+    session = MagicMock()
+    session.scalar.return_value = None
+    enqueue = MagicMock()
+    monkeypatch.setattr(worker, "enqueue", enqueue)
+    task = MagicMock(timezone="Europe/Warsaw")
+    task.id = "gcp_ingest_pull"
+
+    worker._schedule_cloud_pull(session, dt.datetime(2026, 7, 29, 15, 10, tzinfo=dt.timezone.utc), task)
+
+    enqueue.assert_called_once_with(session, "gcp_ingest_pull", idempotency_key="gcp_ingest_pull:2026-07-29T17:10+0200")
 
 
 def test_obsidian_reimport_scheduler_uses_local_bucket_key(monkeypatch):

@@ -13,7 +13,7 @@ from library import whatsapp_sync_service as svc
 from library.db.models import Job
 from library.job_queue import JOB_TYPES
 
-MIGRATION = Path(__file__).parents[2] / "alembic" / "versions" / "d3b8f1a6c92e_channel_auto_analysis_job_type.py"
+MIGRATION = Path(__file__).parents[2] / "alembic" / "versions" / "a7f3c9d1e5b2_gcp_ingest_pull_job.py"
 
 
 def _quoted(sql: str) -> set[str]:

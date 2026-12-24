@@ -15,6 +15,7 @@ JOB_TYPES = {
     "entity_enrichment",
     "channel_auto_analysis",
     "legacy_aws_pull",
+    "gcp_ingest_pull",
     "obsidian_reimport",
     "tool_candidate_detect",
     "retention_sweep",

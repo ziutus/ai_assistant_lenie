@@ -104,6 +104,13 @@ def execute(session, job: Job, *, storage=None, work_dir: str = "/app/work") -> 
 
         cfg = load_config()
         return LegacyAwsPullService(session, storage or storage_from_config(cfg), cfg).run(job.parameters)
+    if job.type == "gcp_ingest_pull":
+        from library.config_loader import load_config
+        from library.gcp_ingest_pull_service import GcpIngestPullService
+        from library.storage import storage_from_config
+
+        cfg = load_config()
+        return GcpIngestPullService(session, storage or storage_from_config(cfg), cfg).run(job.parameters)
     raise ValueError("unsupported job")
 
 
@@ -131,8 +138,8 @@ def scheduler(session, now: dt.datetime) -> None:
         if task.id in {"feed_daily", "retention_sweep", "model_catalog_check"}:
             local = now.astimezone(ZoneInfo(task.timezone))
             enqueue(session, task.id, idempotency_key=f"{task.id}:{local.date().isoformat()}")
-        elif task.id == "legacy_aws_pull":
-            _schedule_legacy_aws_pull(session, now, task)
+        elif task.id in {"legacy_aws_pull", "gcp_ingest_pull"}:
+            _schedule_cloud_pull(session, now, task)
         elif task.id == "obsidian_reimport":
             _schedule_obsidian_reimport(session, now, task)
         elif task.id in {"whatsapp_sync", "whatsapp_groups_sync"}:
@@ -151,12 +158,12 @@ def _is_due(task: ScheduledTask, now: dt.datetime) -> bool:
     return (local.hour, local.minute) in times
 
 
-def _schedule_legacy_aws_pull(session, now: dt.datetime, task: ScheduledTask) -> None:
-    """Create at most one bridge job for each configured local schedule minute."""
+def _schedule_cloud_pull(session, now: dt.datetime, task: ScheduledTask) -> None:
+    """Create at most one bridge job per cloud source for each configured local schedule minute."""
     local = now.astimezone(ZoneInfo(task.timezone)).replace(second=0, microsecond=0)
     active = session.scalar(
         select(Job.id).where(
-            Job.type == "legacy_aws_pull",
+            Job.type == task.id,
             Job.status.in_(("queued", "running", "cancel_requested")),
         ).limit(1)
     )
@@ -164,8 +171,8 @@ def _schedule_legacy_aws_pull(session, now: dt.datetime, task: ScheduledTask) ->
         return
     enqueue(
         session,
-        "legacy_aws_pull",
-        idempotency_key=f"legacy_aws_pull:{local.strftime('%Y-%m-%dT%H:%M%z')}",
+        task.id,
+        idempotency_key=f"{task.id}:{local.strftime('%Y-%m-%dT%H:%M%z')}",
     )
 
 
@@ -177,7 +184,7 @@ def _schedule_obsidian_reimport(session, now: dt.datetime, task: ScheduledTask) 
     used to leave _is_due() true and no job "active" for the rest of that
     same minute, so the main loop's zero-sleep-between-jobs claim() re-armed
     it immediately -- firing continuously for ~60s instead of once per
-    schedule tick. Same idempotency_key guard as _schedule_legacy_aws_pull
+    schedule tick. Same idempotency_key guard as _schedule_cloud_pull
     fixes it: at most one job is ever created for a given local minute,
     regardless of how fast it completes.
     """

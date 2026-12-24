@@ -56,6 +56,14 @@ gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:ingest-buil
   --condition="title=only-function-sources,expression=resource.name.startsWith('projects/_/buckets/gcf-v2-sources-$NUMBER-$REGION') || resource.name.startsWith('projects/_/buckets/$P-ingest-source')" \
   --format=none
 
+# The NAS reads the buffer from outside Google Cloud, with a key of this read-only account.
+# Its access to the content bucket is granted by Terraform.
+NAS=ingest-nas@$P.iam.gserviceaccount.com
+gcloud iam service-accounts describe "$NAS" --project "$P" >/dev/null 2>&1 ||
+  gcloud iam service-accounts create ingest-nas --project "$P" --display-name="Ingest buffer: NAS reader"
+gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:$NAS" --role=roles/datastore.viewer \
+  --condition="title=only-ingest-database,expression=resource.name=='projects/$P/databases/ingest'" --format=none
+
 # API Gateway.
 gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:$SA" \
   --role=roles/apigateway.admin --condition=None --format=none

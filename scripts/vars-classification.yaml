@@ -407,6 +407,17 @@ groups:
   integrations:
     description: "Third-party service API keys and endpoints"
     variables:
+      GCP_INGEST_PULL_SERVICE_ACCOUNT_KEY:
+        description: "Base64 of the read-only service account key for the GCP ingest buffer; unset disables gcp_ingest_pull"
+        type: secret
+        required: false
+        used_by: [docker]
+      GCP_INGEST_PULL_OVERLAP_SECONDS:
+        description: "Overlap applied before the gcp_ingest_pull watermark"
+        type: config
+        required: false
+        default: "300"
+        used_by: [docker]
       AWS_LEGACY_PULL_DYNAMODB_TABLE:
         description: "Legacy AWS DynamoDB table consumed by the temporary NAS bridge"
         type: config
