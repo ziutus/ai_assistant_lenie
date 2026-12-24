@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [1.0.67] - 2026-12-24
+### Dodane
+- Ustawienie „Domyślnie zapisuj w”: NAS (z zapasem w Google Cloud, jak dotąd) albo od razu Google Cloud.
+
 ## [1.0.66] - 2026-12-24
 ### Zmienione
 - Zapasowy adres, gdy NAS jest niedostępny, to bufor w Google Cloud zamiast AWS. Po aktualizacji trzeba w Ustawieniach wkleić klucz API Google Cloud; stary klucz AWS nie jest używany.

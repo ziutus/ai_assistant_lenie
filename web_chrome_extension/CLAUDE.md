@@ -2,7 +2,7 @@
 
 Chrome/Kiwi browser extension for capturing webpages and sending them to the Lenie AI backend. No build step — load unpacked directly from this folder.
 
-**Version**: 1.0.66 | **Manifest**: v3
+**Version**: 1.0.67 | **Manifest**: v3
 
 Operational rules (phone distribution folder on Google Drive — always upload the latest version there) live in [AGENTS.md](AGENTS.md); they are imported here:
 
@@ -50,13 +50,13 @@ Two-tab interface (~500px wide):
 | Tab | Content |
 |-----|---------|
 | **Dodaj** (Add) | Form: title, description, note, type, source, paywall, language, chapter list, Send button |
-| **Ustawienia** (Settings) | Separate NAS/Google Cloud API keys (password fields with visibility toggle), NAS URL, Google Cloud URL |
+| **Ustawienia** (Settings) | Default save target, separate NAS/Google Cloud API keys (password fields with visibility toggle), NAS URL, Google Cloud URL |
 
 ## API Communication
 
 | Property | Value |
 |----------|-------|
-| **Default endpoint** | `https://ingest-e06dv4as.ew.gateway.dev/url_add` (Google Cloud fallback; the NAS is preferred) |
+| **Default endpoint** | `https://ingest-e06dv4as.ew.gateway.dev/url_add` (Google Cloud; fallback or default target, see `defaultTarget`) |
 | **Method** | `POST` |
 | **Auth header** | `x-api-key` |
 | **Content-Type** | `application/json` |
@@ -105,6 +105,7 @@ Uses `chrome.storage.sync` (encrypted by Chrome, synced across profiles):
 - `cloudApiKey` — Google Cloud API Gateway key
 - `localServerUrl` — NAS endpoint URL (full `/url_add` URL)
 - `cloudServerUrl` — Google Cloud endpoint URL (full `/url_add` URL); the old `awsApiKey`/`serverUrl` values are ignored
+- `defaultTarget` — `nas` (default: NAS, Google Cloud when it is unreachable) or `gcp` (post straight to Google Cloud, no NAS probe; Spotify transcripts and `operation` requests still use the NAS)
 - `lastSource` — last selected source (restored on popup open)
 
 Uses `chrome.storage.local`:

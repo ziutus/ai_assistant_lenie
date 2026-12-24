@@ -22,6 +22,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const cloudApiKeyInput = document.getElementById('cloudApiKey');
   const localServerUrlInput = document.getElementById('localServerUrl');
   const cloudServerUrlInput = document.getElementById('cloudServerUrl');
+  const defaultTargetSelect = document.getElementById('defaultTarget');
   const noteInput = document.getElementById('note');
   const sendButton = document.getElementById('sendButton');
   const paywallInputs = document.getElementsByName('paywall');
@@ -196,7 +197,7 @@ document.addEventListener('DOMContentLoaded', function () {
   // Set once a Spotify episode transcript was read into the preview.
   let spotifyEpisode = null;
   let isSpotifyEpisodePage = false;
-  const debugState = { version: '1.0.66' };
+  const debugState = { version: '1.0.67' };
 
   const DEFAULT_LOCAL_SERVER_URL = 'http://192.168.200.7:5055/url_add';
   const DEFAULT_CLOUD_SERVER_URL = 'https://ingest-e06dv4as.ew.gateway.dev/url_add';
@@ -467,12 +468,13 @@ document.addEventListener('DOMContentLoaded', function () {
 
   // Load settings
   // awsApiKey / serverUrl from older versions are deliberately ignored: an AWS key must not reach Google.
-  chrome.storage.sync.get(['apiKey', 'nasApiKey', 'cloudApiKey', 'cloudServerUrl', 'localServerUrl'], function (data) {
+  chrome.storage.sync.get(['apiKey', 'nasApiKey', 'cloudApiKey', 'cloudServerUrl', 'localServerUrl', 'defaultTarget'], function (data) {
     const legacyApiKey = data.apiKey || '';
     if (data.nasApiKey || legacyApiKey) nasApiKeyInput.value = data.nasApiKey || legacyApiKey;
     if (data.cloudApiKey) cloudApiKeyInput.value = data.cloudApiKey;
     if (data.localServerUrl) localServerUrlInput.value = data.localServerUrl;
     if (data.cloudServerUrl) cloudServerUrlInput.value = data.cloudServerUrl;
+    if (data.defaultTarget === 'gcp') defaultTargetSelect.value = 'gcp';
     if (data.nasApiKey || data.cloudApiKey || legacyApiKey) loadSources();
   });
 
@@ -494,6 +496,9 @@ document.addEventListener('DOMContentLoaded', function () {
   });
   cloudApiKeyInput?.addEventListener('change', function () {
     chrome.storage.sync.set({ cloudApiKey: cloudApiKeyInput.value });
+  });
+  defaultTargetSelect.addEventListener('change', function () {
+    chrome.storage.sync.set({ defaultTarget: defaultTargetSelect.value });
   });
   cloudServerUrlInput?.addEventListener('change', function () {
     chrome.storage.sync.set({ cloudServerUrl: cloudServerUrlInput.value });
@@ -1218,12 +1223,20 @@ document.addEventListener('DOMContentLoaded', function () {
             const configs = endpointConfigs();
             const localConfig = configs.find(config => config.role === 'nas');
             const cloudConfig = configs.find(config => config.role === 'gcp');
-            const localProbe = localConfig ? await probeEndpoint(localConfig.url, localConfig.apiKey) : null;
-            if (localProbe && [401, 403].includes(localProbe.status)) {
-              updateDebug({ selected_endpoint: localConfig.url, endpoint_role: 'nas', auth_probe_status: localProbe.status });
-              throw new Error(`NAS odrzucił autoryzację (HTTP ${localProbe.status}). Sprawdź Klucz API NAS.`);
+            // Only the NAS can do these, whatever the default target is.
+            const needsNas = isTranscript || Boolean(data.operation);
+            const cloudFirst = defaultTargetSelect.value === 'gcp' && !needsNas;
+            let localAvailable = false;
+            if (cloudFirst) {
+              if (!cloudConfig) throw new Error('Domyślny zapis to Google Cloud, a brakuje jego klucza API lub adresu w Ustawieniach.');
+            } else {
+              const localProbe = localConfig ? await probeEndpoint(localConfig.url, localConfig.apiKey) : null;
+              if (localProbe && [401, 403].includes(localProbe.status)) {
+                updateDebug({ selected_endpoint: localConfig.url, endpoint_role: 'nas', auth_probe_status: localProbe.status });
+                throw new Error(`NAS odrzucił autoryzację (HTTP ${localProbe.status}). Sprawdź Klucz API NAS.`);
+              }
+              localAvailable = Boolean(localProbe?.ok);
             }
-            const localAvailable = Boolean(localProbe?.ok);
             const config = localAvailable ? localConfig : cloudConfig;
             if (!config) throw new Error('NAS i Google Cloud są niedostępne');
             // Only the NAS backend stores a transcript sent by the extension.
@@ -1236,7 +1249,7 @@ document.addEventListener('DOMContentLoaded', function () {
             updateDebug({
               selected_endpoint: config.url,
               endpoint_role: config.role,
-              fallback_reason: localAvailable ? '' : 'nas_unavailable_before_post'
+              fallback_reason: localAvailable || cloudFirst ? '' : 'nas_unavailable_before_post'
             });
             promoteContext = { apiBase: apiBaseFrom(config.url), apiKey: config.apiKey };
             // Do not retry an uncertain POST against the other backend: NAS
