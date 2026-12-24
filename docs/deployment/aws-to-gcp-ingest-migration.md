@@ -1,6 +1,6 @@
 # Migracja bufora zapisu z AWS na Google Cloud
 
-**Stan: zaplanowane, nic nie wdrożone.** Decyzje: [ADR-042](../adr/adr-042-gcp-ingest-buffer.md).
+**Stan: etap 1 w toku.** Wdrożone: bootstrap, bucket na treści, baza Firestore `ingest` i funkcja `ingest-url-add` (prywatna, bez API Gateway) ([instrukcja](gcloud-ingest-setup.md)). Decyzje: [ADR-042](../adr/adr-042-gcp-ingest-buffer.md).
 
 ## Zakres
 
@@ -16,7 +16,7 @@ Poza zakresem (zostaje na AWS): DNS `lenie-ai.eu` w Route53, landing page, repoz
 
 ## Etap 1. Infrastruktura przez Infrastructure Manager
 
-Katalog `infra/gcloud/ingest/`, kod funkcji w `infra/gcloud/ingest/function/`, żeby trafiał do usługi razem z konfiguracją. Terraform `1.16.5` ustawiony jawnie (płatna wersja; do 500 zasobów miesięcznie bez opłaty, osobno czas Cloud Build i storage).
+Katalog `infra/gcloud/ingest/`, kod funkcji (`url_add.py`, `requirements-url-add.txt`) płasko obok konfiguracji, żeby trafiał do usługi razem z nią. Terraform `1.16.5` ustawiony jawnie (płatna wersja; do 500 zasobów miesięcznie bez opłaty, osobno czas Cloud Build i storage).
 
 1. **Bootstrap (ręcznie, raz):** włączenie API, konto serwisowe do wdrożeń.
 2. **Pierwsze wdrożenie z lokalnego katalogu:** sam bucket z regułą usuwania po 90 dniach. Najpierw preview, potem deployment; przejrzeć rewizje, stan i logi Cloud Build.
@@ -29,7 +29,7 @@ Uprawnienia: funkcja zapisuje do Firestore i bucketu; konto NAS tylko czyta, dos
 
 **Funkcja `url_add`:**
 
-- Ten sam kontrakt żądania i odpowiedzi co `infra/aws/serverless/lambdas/url-add/lambda_function.py`.
+- Ten sam kontrakt żądania i odpowiedzi co `infra/aws/serverless/lambdas/url-add/lambda_function.py`. Różnica: błędne żądanie dostaje 400 i `{"message": ...}` (Lambda: brak `url`/`type` to 500 i sam napis).
 - ID dokumentu w Firestore = UUID; `created_at` w tym samym formacie co dziś.
 - Obsługa `OPTIONS` zadeklarowana w specyfikacji API Gateway: wtyczka sprawdza nią dostępność endpointu (`probeEndpoint()`), bez niej uzna adres za niedziałający.
 

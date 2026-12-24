@@ -19,6 +19,7 @@ Ten katalog grupuje dokumenty planistyczne według **etapu/środowiska wdrożeni
 ## Zaplanowane
 
 - [`aws-to-gcp-ingest-migration.md`](aws-to-gcp-ingest-migration.md) — przeniesienie zapasowego bufora zapisu wtyczki z AWS na Google Cloud ([ADR-042](../adr/adr-042-gcp-ingest-buffer.md)).
+- [`gcloud-ingest-setup.md`](gcloud-ingest-setup.md) — instalacja tego bufora we własnym projekcie Google Cloud.
 
 ## Co jest eksperymentem myślowym (nauka w wolnym czasie, niski priorytet)
 
