@@ -21,8 +21,7 @@ gcloud auth login
 ## 2. Bootstrap (raz)
 
 ```bash
-cd infra/gcloud/ingest
-./bootstrap.sh TWOJ_PROJECT_ID
+./infra/gcloud/bootstrap/ingest.sh TWOJ_PROJECT_ID
 ```
 
 Skrypt:
@@ -35,9 +34,10 @@ Skrypt:
 
 ## 3. Preview
 
-W tym samym katalogu:
+W katalogu `infra/gcloud/ingest`:
 
 ```bash
+cd infra/gcloud/ingest
 P=TWOJ_PROJECT_ID
 ARGS="--location=europe-west1 --local-source=. --tf-version-constraint=1.16.5
       --input-values=project_id=$P

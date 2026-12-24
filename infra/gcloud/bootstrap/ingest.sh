@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# One-time setup that Infrastructure Manager cannot do for itself. Needs `gcloud auth login`.
+# One-time setup of the ingest buffer (../ingest) that Infrastructure Manager cannot do for itself.
+# Needs `gcloud auth login`. Safe to run again.
 set -euo pipefail
 
-P=${1:?usage: bootstrap.sh PROJECT_ID}
+P=${1:?usage: ingest.sh PROJECT_ID}
 SA=infra-manager@$P.iam.gserviceaccount.com
 ME=$(gcloud config get-value account 2>/dev/null)
 

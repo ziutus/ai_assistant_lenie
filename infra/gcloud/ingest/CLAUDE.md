@@ -6,7 +6,7 @@ Replacement for the AWS `url_add` buffer: [ADR-042](../../../docs/adr/adr-042-gc
 Deployed with **Infrastructure Manager** (Terraform 1.16.5), not the Terraform CLI. The VPN relay in
 `../terraform/` stays on the CLI; never manage a resource from both.
 
-`bootstrap.sh PROJECT_ID` runs once. Every new resource type needs a role for `infra-manager@` added there first.
+`../bootstrap/ingest.sh PROJECT_ID` runs once. Every new resource type needs a role for `infra-manager@` added there first.
 
 Install and deploy commands are only in
 [docs/deployment/gcloud-ingest-setup.md](../../../docs/deployment/gcloud-ingest-setup.md); update it with every
