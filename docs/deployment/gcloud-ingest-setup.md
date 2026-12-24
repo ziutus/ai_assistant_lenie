@@ -2,7 +2,7 @@
 
 Dla osoby, która chce uruchomić bufor wtyczki Chrome we **własnym** projekcie Google Cloud. Tło: [ADR-042](../adr/adr-042-gcp-ingest-buffer.md), [plan](aws-to-gcp-ingest-migration.md).
 
-**Stan: w budowie.** Konfiguracja tworzy bucket na przechwycone treści, bazę Firestore `ingest` i funkcję `ingest-url-add`. Wtyczka jeszcze nie ma z czego korzystać: funkcja jest prywatna, brakuje API Gateway z kluczem.
+**Stan: w budowie.** Konfiguracja tworzy bucket na przechwycone treści, bazę Firestore `ingest`, prywatną funkcję `ingest-url-add` i przed nią API Gateway z kluczem w nagłówku `x-api-key`. NAS nie pobiera jeszcze z GCP, więc zapisane wpisy czekają w buforze.
 
 ## Wymagania
 
@@ -28,7 +28,7 @@ gcloud auth login
 
 Skrypt:
 
-1. włącza API Infrastructure Managera, Cloud Build, Firestore, Cloud Run functions, Cloud Run i Artifact Registry,
+1. włącza API Infrastructure Managera, Cloud Build, Firestore, Cloud Run functions, Cloud Run, Artifact Registry, API Gateway, Service Management, Service Control i API Keys,
 2. tworzy konto `infra-manager@TWOJ_PROJECT_ID.iam.gserviceaccount.com`, na którym wykonuje się Terraform,
 3. nadaje mu rolę `roles/config.agent`,
 4. daje Twojemu kontu prawo zlecania wdrożeń na tym koncie,
@@ -36,7 +36,8 @@ Skrypt:
 6. nadaje mu `roles/datastore.owner` (Firestore, na cały projekt) i `roles/cloudfunctions.developer`,
 7. tworzy konta funkcji `ingest-function@` i jej budowania `ingest-build@`; `infra-manager@` może się nimi posługiwać,
 8. nadaje `ingest-function@` rolę `roles/datastore.user` tylko na bazie `ingest` (prawo zapisu plików dodaje Terraform na samym buckecie),
-9. nadaje `ingest-build@` role `roles/logging.logWriter`, `roles/artifactregistry.writer` i `roles/storage.objectViewer` na bucketach ze źródłami funkcji.
+9. nadaje `ingest-build@` role `roles/logging.logWriter`, `roles/artifactregistry.writer` i `roles/storage.objectViewer` na bucketach ze źródłami funkcji,
+10. tworzy konto gatewaya `ingest-gateway@` (też dostępne dla `infra-manager@`), nadaje `infra-manager@` rolę `roles/apigateway.admin` i własną rolę `ingestRunInvoker` (odczyt i zmiana polityk IAM usług Cloud Run, na cały projekt), żeby Terraform mógł pozwolić gatewayowi wywoływać funkcję.
 
 ## 3. Preview
 
@@ -70,15 +71,22 @@ Usunięty obiekt Cloud Storage trzyma jeszcze przez 7 dni (domyślny soft delete
 
 Baza `ingest` ma ochronę przed usunięciem. Darmowy limit Firestore obejmuje jedną bazę na projekt: jeśli masz już inną, ta będzie płatna (przy ruchu jednej osoby to ułamki centa).
 
-## 5. Sprawdzenie
+## 5. Klucz API (raz, po pierwszym wdrożeniu)
 
 ```bash
-URI=$(gcloud functions describe ingest-url-add --gen2 --region=europe-west1 --project=$P --format='value(serviceConfig.uri)')
-curl -i -X POST "$URI" -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
-  -H 'Content-Type: application/json' -d '{"type":"link"}'
+./infra/gcloud/bootstrap/ingest-key.sh TWOJ_PROJECT_ID
 ```
 
-Oczekiwana odpowiedź to `400` (brak `url`), a bez nagłówka `Authorization` `403`. To żądanie niczego nie zapisuje.
+Włącza w projekcie API samego gatewaya i tworzy klucz `ingest-extension` ograniczony do niego. Klucza nie wypisuje ani nie zapisuje w stanie Terraforma; podaje polecenie, którym go odczytać. Włączenie działa po kilku minutach.
+
+## 6. Sprawdzenie
+
+```bash
+URL=https://$(gcloud api-gateway gateways describe ingest --location=europe-west1 --project=$P --format='value(defaultHostname)')/url_add
+curl -i -X POST "$URL" -H "x-api-key: $KLUCZ" -H 'Content-Type: application/json' -d '{"type":"link"}'
+```
+
+`KLUCZ` to wartość z polecenia podanego przez `ingest-key.sh`. Oczekiwana odpowiedź to `400` z komunikatem o brakującym `url`; bez klucza `401`, a ze złym `400` z `API key not valid`. To żądanie niczego nie zapisuje.
 
 ## Ustawienia
 

@@ -9,7 +9,9 @@ SA=infra-manager@$P.iam.gserviceaccount.com
 ME=$(gcloud config get-value account 2>/dev/null)
 
 gcloud services enable config.googleapis.com cloudbuild.googleapis.com firestore.googleapis.com \
-  cloudfunctions.googleapis.com run.googleapis.com artifactregistry.googleapis.com --project "$P"
+  cloudfunctions.googleapis.com run.googleapis.com artifactregistry.googleapis.com \
+  apigateway.googleapis.com servicemanagement.googleapis.com servicecontrol.googleapis.com apikeys.googleapis.com \
+  --project "$P"
 
 gcloud iam service-accounts describe "$SA" --project "$P" >/dev/null 2>&1 ||
   gcloud iam service-accounts create infra-manager --project "$P" \
@@ -30,7 +32,7 @@ gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:$SA" \
 # url_add function: the accounts it runs and is built as. Their project roles are granted here,
 # so infra-manager@ never gets the right to change the project's IAM policy.
 NUMBER=$(gcloud projects describe "$P" --format='value(projectNumber)')
-for NAME in ingest-function ingest-build; do
+for NAME in ingest-function ingest-build ingest-gateway; do
   gcloud iam service-accounts describe "$NAME@$P.iam.gserviceaccount.com" --project "$P" >/dev/null 2>&1 ||
     gcloud iam service-accounts create "$NAME" --project "$P" --display-name="Ingest buffer: ${NAME#ingest-}"
   gcloud iam service-accounts add-iam-policy-binding "$NAME@$P.iam.gserviceaccount.com" --project "$P" \
@@ -53,3 +55,14 @@ gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:ingest-buil
   --role=roles/storage.objectViewer \
   --condition="title=only-function-sources,expression=resource.name.startsWith('projects/_/buckets/gcf-v2-sources-$NUMBER-$REGION') || resource.name.startsWith('projects/_/buckets/$P-ingest-source')" \
   --format=none
+
+# API Gateway.
+gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:$SA" \
+  --role=roles/apigateway.admin --condition=None --format=none
+# Letting the gateway call the function takes the right to set a Cloud Run service's IAM policy.
+# roles/run.admin would give far more, so a role with just that.
+gcloud iam roles describe ingestRunInvoker --project "$P" >/dev/null 2>&1 ||
+  gcloud iam roles create ingestRunInvoker --project "$P" --title="Ingest: grant Cloud Run invoker" \
+    --permissions=run.services.getIamPolicy,run.services.setIamPolicy --stage=GA >/dev/null
+gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:$SA" \
+  --role="projects/$P/roles/ingestRunInvoker" --condition=None --format=none
