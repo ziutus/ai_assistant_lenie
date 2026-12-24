@@ -2,7 +2,7 @@
 # One-time setup that Infrastructure Manager cannot do for itself. Needs `gcloud auth login`.
 set -euo pipefail
 
-P=lenie-ai-478308
+P=${1:?usage: bootstrap.sh PROJECT_ID}
 SA=infra-manager@$P.iam.gserviceaccount.com
 ME=$(gcloud config get-value account 2>/dev/null)
 

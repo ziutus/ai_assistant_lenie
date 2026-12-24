@@ -1,6 +1,6 @@
 variable "project_id" {
-  type    = string
-  default = "lenie-ai-478308"
+  description = "Your GCP project, passed with --input-values=project_id=..."
+  type        = string
 }
 
 variable "region" {

@@ -1,0 +1,65 @@
+# Instalacja bufora zapisu w Google Cloud
+
+Dla osoby, która chce uruchomić bufor wtyczki Chrome we **własnym** projekcie Google Cloud. Tło: [ADR-042](../adr/adr-042-gcp-ingest-buffer.md), [plan](aws-to-gcp-ingest-migration.md).
+
+**Stan: w budowie.** Konfiguracja tworzy na razie tylko bucket na przechwycone treści. Bufor jeszcze nie przyjmuje zapisów: brakuje bazy, funkcji i API Gateway.
+
+## Wymagania
+
+- Projekt Google Cloud z włączonym rozliczaniem.
+- Konto z prawem włączania API, tworzenia kont serwisowych i nadawania ról w tym projekcie (np. Owner).
+- `gcloud` CLI i powłoka bash (na Windows: Git Bash). Terraform na komputerze nie jest potrzebny, uruchamia go Infrastructure Manager.
+
+Koszt: opłata Infrastructure Managera za zasoby zaczyna się powyżej 500 zasobów miesięcznie; osobno liczone są Cloud Build i Cloud Storage.
+
+## 1. Logowanie
+
+```bash
+gcloud auth login
+```
+
+## 2. Bootstrap (raz)
+
+```bash
+cd infra/gcloud/ingest
+./bootstrap.sh TWOJ_PROJECT_ID
+```
+
+Skrypt:
+
+1. włącza API Infrastructure Managera i Cloud Build,
+2. tworzy konto `infra-manager@TWOJ_PROJECT_ID.iam.gserviceaccount.com`, na którym wykonuje się Terraform,
+3. nadaje mu rolę `roles/config.agent`,
+4. daje Twojemu kontu prawo zlecania wdrożeń na tym koncie,
+5. nadaje mu `roles/storage.admin` ograniczone do bucketów o nazwie `TWOJ_PROJECT_ID-ingest*`.
+
+## 3. Preview
+
+W tym samym katalogu:
+
+```bash
+P=TWOJ_PROJECT_ID
+ARGS="--location=europe-west1 --local-source=. --tf-version-constraint=1.16.5
+      --input-values=project_id=$P
+      --service-account=projects/$P/serviceAccounts/infra-manager@$P.iam.gserviceaccount.com"
+
+gcloud infra-manager previews create projects/$P/locations/europe-west1/previews/ingest-1 $ARGS
+```
+
+Preview niczego nie tworzy. Plan i logi: Cloud Console → Infrastructure Manager → Previews. Uprawnień do tworzenia zasobów preview nie sprawdza. Kolejny preview wymaga nowej nazwy.
+
+## 4. Wdrożenie
+
+```bash
+gcloud infra-manager deployments apply projects/$P/locations/europe-west1/deployments/ingest $ARGS
+```
+
+## Ustawienia
+
+Zmienne z `variables.tf` przekazuje się w `--input-values`, po przecinku:
+
+| Zmienna | Domyślnie | Znaczenie |
+|---|---|---|
+| `project_id` | brak, wymagana | Twój projekt |
+| `region` | `europe-west1` | region zasobów; API Gateway nie jest dostępny we wszystkich |
+| `content_retention_days` | `90` | po ilu dniach pliki są usuwane |
