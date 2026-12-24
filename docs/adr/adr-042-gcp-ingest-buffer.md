@@ -1,6 +1,6 @@
 # ADR-042: Move the cloud ingest buffer from AWS to Google Cloud
 
-**Status:** Accepted (not implemented yet)
+**Status:** Accepted (implementation in progress)
 
 ## Context
 

@@ -54,6 +54,10 @@ Preview niczego nie tworzy. Plan i logi: Cloud Console → Infrastructure Manage
 gcloud infra-manager deployments apply projects/$P/locations/europe-west1/deployments/ingest $ARGS
 ```
 
+To samo polecenie po zmianie konfiguracji tworzy nową rewizję wdrożenia. Stan: Cloud Console → Infrastructure Manager → Deployments → `ingest`.
+
+Usunięty obiekt Cloud Storage trzyma jeszcze przez 7 dni (domyślny soft delete).
+
 ## Ustawienia
 
 Zmienne z `variables.tf` przekazuje się w `--input-values`, po przecinku:
