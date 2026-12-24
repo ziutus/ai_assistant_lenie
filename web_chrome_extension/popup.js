@@ -197,7 +197,7 @@ document.addEventListener('DOMContentLoaded', function () {
   // Set once a Spotify episode transcript was read into the preview.
   let spotifyEpisode = null;
   let isSpotifyEpisodePage = false;
-  const debugState = { version: '1.0.67' };
+  const debugState = { version: '1.0.68' };
 
   const DEFAULT_LOCAL_SERVER_URL = 'http://192.168.200.7:5055/url_add';
   const DEFAULT_CLOUD_SERVER_URL = 'https://ingest-e06dv4as.ew.gateway.dev/url_add';
@@ -447,7 +447,7 @@ document.addEventListener('DOMContentLoaded', function () {
     refreshExistingContainer.hidden = needsCapturedContent;
     refreshExisting.disabled = needsCapturedContent;
     if (needsCapturedContent) refreshExisting.checked = false;
-    requiresLoginInput.checked = isSocialPost || isEmail || isTranscript;
+    requiresLoginInput.checked = isSocialPost || isEmail || isTranscript || paywallInputs[0].checked;
     if (isTranscript) {
       capturedContentLabel.textContent = 'Transkrypcja odcinka';
       capturedContentHelp.textContent = spotifyEpisode
@@ -461,6 +461,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
   toggleChapterListVisibility();
   toggleCapturedContentVisibility();
+  // A paywalled page needs a login too; the checkbox stays editable for the rare exception.
+  paywallInputs.forEach(input => input.addEventListener('change', toggleCapturedContentVisibility));
   typeSelect.addEventListener('change', () => {
     toggleChapterListVisibility();
     toggleCapturedContentVisibility();
