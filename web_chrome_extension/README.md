@@ -2,7 +2,7 @@
 
 Chrome/Kiwi browser extension for capturing webpages and sending them to the Lenie AI backend. Supports webpages, links, YouTube videos, movies, individual Facebook or LinkedIn posts, and an open Gmail message.
 
-After a successful send, the popup states whether the request reached NAS or AWS and shows the returned document ID. AWS returns its DynamoDB document ID while the import is queued for later synchronization to NAS.
+After a successful send, the popup states whether the request reached the NAS or Google Cloud and shows the returned document ID. Google Cloud is the fallback when the NAS is unreachable: the capture waits in its buffer until the NAS pulls it ([setup](../docs/deployment/gcloud-ingest-setup.md)).
 
 For a social media post the extension sends the editable post text, without service UI or page HTML. If Facebook or LinkedIn hides the post content, paste it into the displayed text field before sending.
 
@@ -13,7 +13,7 @@ For a social media post the extension sends the editable post text, without serv
 3. Send to create a new post with a separate comments section. The preview always states how many comments/replies were captured and warns that it is only a fragment when the post has more comments than were loaded (LinkedIn's selected sorting/filtering also applies). Only the currently loaded discussion is captured. If the page structure cannot be recognized, the extension shows a warning and you can paste comments manually instead.
 4. For an already imported post, select **Zastąp treść istniejącego wpisu… (NAS)**. This explicitly replaces the stored post text and any previous comments with the current preview. It requires the updated NAS backend and a matching existing LinkedIn social post URL. Metadata and analysis history remain; old search vectors and summary are cleared and the document returns to `URL_ADDED`. Run analysis again to include the comments.
 
-New captures can still use AWS. Replacing an existing capture is NAS-only and does not fall back to AWS. Reload the unpacked extension in `chrome://extensions/` after updating these files; restart/deploy the updated backend for replacement support.
+New captures can fall back to Google Cloud. Replacing an existing capture is NAS-only. Reload the unpacked extension in `chrome://extensions/` after updating these files; restart/deploy the updated backend for replacement support.
 
 Extractor tests (uses jsdom from the installed React frontend dependencies): `node --test web_chrome_extension/tests/*.test.cjs` from the repository root.
 
@@ -44,8 +44,8 @@ Works on **Chrome** (desktop) and **Kiwi Browser** (Android).
 ## Configuration
 
 1. After installing the extension, click its icon in the browser toolbar.
-2. Enter the API key in the "API Key" field.
-3. Set the API server URL.
+2. In **Ustawienia**, enter the NAS API key and address.
+3. For captures away from home, enter the Google Cloud API key and address (the fallback).
 4. Configure additional options: content type, source, AI options, etc.
 
 ## Requirements
