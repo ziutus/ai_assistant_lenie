@@ -5,7 +5,7 @@ const path = require('node:path');
 const { JSDOM } = require('../../web_interface_react/node_modules/jsdom');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function popup({ nasAvailable = true } = {}) {
+async function popup({ nasAvailable = true, stored = {} } = {}) {
   const dom = new JSDOM(fs.readFileSync(path.join(__dirname, '../popup.html'), 'utf8'), {
     url: 'https://extension.test/', runScripts: 'outside-only',
   });
@@ -17,7 +17,7 @@ async function popup({ nasAvailable = true } = {}) {
   w.console.error = () => {};
   w.chrome = {
     runtime: {},
-    storage: { sync: { get: (_, cb) => cb({}), set: (_, cb) => cb?.() }, local: { get: (_, cb) => cb({}), set: () => {} } },
+    storage: { sync: { get: (_, cb) => cb(stored), set: (_, cb) => cb?.() }, local: { get: (_, cb) => cb({}), set: () => {} } },
     tabs: { query: (_, cb) => cb ? cb([tab]) : Promise.resolve([tab]) },
     scripting: { executeScript: (options, cb) => {
       if (cb) return cb([{ result: { title: 'Post', postText: 'Original post', platform: 'linkedin', author: 'Author' } }]);
@@ -44,8 +44,10 @@ async function popup({ nasAvailable = true } = {}) {
   w.eval(fs.readFileSync(path.join(__dirname, '../popup.js'), 'utf8'));
   await tick();
   const el = id => w.document.getElementById(id);
-  el('nasApiKey').value = 'test-nas';
-  el('awsApiKey').value = 'test-aws';
+  if (!Object.keys(stored).length) {
+    el('nasApiKey').value = 'test-nas';
+    el('cloudApiKey').value = 'test-cloud';
+  }
   const include = async () => {
     el('includeLinkedinComments').checked = true;
     el('includeLinkedinComments').dispatchEvent(new w.Event('change'));
@@ -97,7 +99,7 @@ test('unchecked comments are never sent, even if preview contains text', async (
   } finally { p.dom.window.close(); }
 });
 
-test('replacement cannot fall back to AWS', async () => {
+test('replacement cannot fall back to the cloud', async () => {
   const p = await popup({ nasAvailable: false });
   try {
     await p.include();
@@ -108,13 +110,13 @@ test('replacement cannot fall back to AWS', async () => {
   } finally { p.dom.window.close(); }
 });
 
-test('new capture with comments can fall back to AWS', async () => {
+test('new capture with comments can fall back to Google Cloud', async () => {
   const p = await popup({ nasAvailable: false });
   try {
     await p.include();
     await p.send();
     assert.equal(p.requests.length, 1);
-    assert.match(p.requests[0].url, /amazonaws/);
+    assert.match(p.requests[0].url, /gateway\.dev/);
     assert.match(p.requests[0].body.text, /Useful comment/);
     assert.equal(p.requests[0].body.operation, undefined);
   } finally { p.dom.window.close(); }
@@ -132,5 +134,13 @@ test('empty post or empty selected comments block submission', async () => {
     await p.send();
     assert.equal(p.requests.length, 0);
     assert.match(p.el('sendStatus').textContent, /Brak komentarzy/);
+  } finally { p.dom.window.close(); }
+});
+
+test('settings from the AWS era are not sent to Google Cloud', async () => {
+  const p = await popup({ nasAvailable: false, stored: { apiKey: 'old', awsApiKey: 'aws-key', serverUrl: 'https://old.example/url_add' } });
+  try {
+    assert.equal(p.el('cloudApiKey').value, '');
+    assert.match(p.el('cloudServerUrl').value, /gateway\.dev/);
   } finally { p.dom.window.close(); }
 });
