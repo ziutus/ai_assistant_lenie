@@ -45,7 +45,9 @@ Works on **Chrome** (desktop) and **Kiwi Browser** (Android).
 
 1. After installing the extension, click its icon in the browser toolbar.
 2. In **Ustawienia**, enter the NAS API key and address.
-3. For captures away from home, enter the Google Cloud API key and address (the fallback).
+3. For captures away from home, enter the Google Cloud API key and address.
+
+**Domyślnie zapisuj w** chooses where captures go: the NAS (Google Cloud when it is unreachable) or Google Cloud straight away, without trying the NAS. The NAS pulls the cloud buffer later.
 4. Configure additional options: content type, source, AI options, etc.
 
 ## Requirements

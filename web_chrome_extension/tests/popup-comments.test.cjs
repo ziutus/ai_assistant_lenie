@@ -137,6 +137,39 @@ test('empty post or empty selected comments block submission', async () => {
   } finally { p.dom.window.close(); }
 });
 
+const keys = { nasApiKey: 'test-nas', cloudApiKey: 'test-cloud', defaultTarget: 'gcp' };
+
+test('Google Cloud as the default target is used even when the NAS is up', async () => {
+  const p = await popup({ stored: keys });
+  try {
+    assert.equal(p.el('defaultTarget').value, 'gcp');
+    await p.send();
+    assert.equal(p.requests.length, 1);
+    assert.match(p.requests[0].url, /gateway\.dev/);
+    assert.match(p.el('sendStatus').textContent, /Google Cloud/);
+  } finally { p.dom.window.close(); }
+});
+
+test('a NAS-only operation ignores the Google Cloud default', async () => {
+  const p = await popup({ stored: keys });
+  try {
+    await p.include();
+    p.el('replaceSocialPost').checked = true;
+    await p.send();
+    assert.equal(p.requests.length, 1);
+    assert.match(p.requests[0].url, /192\.168/);
+  } finally { p.dom.window.close(); }
+});
+
+test('Google Cloud default without its key does not silently go to the NAS', async () => {
+  const p = await popup({ stored: { nasApiKey: 'test-nas', defaultTarget: 'gcp' } });
+  try {
+    await p.send();
+    assert.equal(p.requests.length, 0);
+    assert.match(p.el('sendStatus').textContent, /brakuje jego klucza/);
+  } finally { p.dom.window.close(); }
+});
+
 test('settings from the AWS era are not sent to Google Cloud', async () => {
   const p = await popup({ nasAvailable: false, stored: { apiKey: 'old', awsApiKey: 'aws-key', serverUrl: 'https://old.example/url_add' } });
   try {
