@@ -1,6 +1,6 @@
 # Migracja bufora zapisu z AWS na Google Cloud
 
-**Stan: etap 2 w toku.** Wdrożone: bootstrap, bucket na treści, baza Firestore `ingest` funkcja `ingest-url-add` i API Gateway z kluczem ([instrukcja](gcloud-ingest-setup.md)). Kod pobierania na NAS (job `gcp_ingest_pull`) i konto do odczytu są gotowe; NAS zacznie pobierać po ustawieniu klucza i wdrożeniu. Decyzje: [ADR-042](../adr/adr-042-gcp-ingest-buffer.md).
+**Stan: etap 2 w toku.** Wdrożone: bootstrap, bucket na treści, baza Firestore `ingest` funkcja `ingest-url-add` i API Gateway z kluczem ([instrukcja](gcloud-ingest-setup.md)). NAS pobiera z GCP (job `gcp_ingest_pull`), sprawdzone jednym wpisem od gatewaya do bazy. Decyzje: [ADR-042](../adr/adr-042-gcp-ingest-buffer.md).
 
 ## Zakres
 

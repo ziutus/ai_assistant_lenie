@@ -101,8 +101,24 @@ base64 -w0 ingest-nas.json
 
 Wynik zapisz w konfiguracji backendu jako `GCP_INGEST_PULL_SERVICE_ACCOUNT_KEY` (przy Vault: `python scripts/env_to_vault.py vault set --env <env> GCP_INGEST_PULL_SERVICE_ACCOUNT_KEY <wartość>`), a plik `ingest-nas.json` usuń. Bez tej zmiennej job kończy się wynikiem `configured: false` i nic nie robi.
 
+**Gdy tworzenie klucza kończy się błędem `constraints/iam.disableServiceAccountKeyCreation`** (projekt w organizacji Google ma tę politykę domyślnie), zrób wyjątek tylko dla tego projektu i tylko na czas tworzenia klucza. Zmiana polityk wymaga roli `roles/orgpolicy.policyAdmin` na organizacji (`organizationAdmin` i `owner` jej nie mają):
+
+```bash
+ORG=$(gcloud projects get-ancestors $P --format='value(id)' | tail -1)
+ME=$(gcloud config get-value account)
+gcloud organizations add-iam-policy-binding $ORG --member=user:$ME --role=roles/orgpolicy.policyAdmin --condition=None
+printf 'name: projects/%s/policies/iam.disableServiceAccountKeyCreation\nspec:\n  rules:\n  - enforce: false\n' $P > policy.yaml
+gcloud org-policies set-policy policy.yaml
+# po kilku minutach utwórz klucz poleceniem wyżej, a potem przywróć stan:
+gcloud org-policies delete iam.disableServiceAccountKeyCreation --project=$P
+gcloud organizations remove-iam-policy-binding $ORG --member=user:$ME --role=roles/orgpolicy.policyAdmin --condition=None
+```
+
+Istniejący klucz działa po przywróceniu blokady. `delete` usuwa całą politykę projektu: jeśli miał już własną, przywróć ją zamiast usuwać.
+
 Potem:
 
+- jeśli kontener `lenie-cloud-bridge` działał już przed zapisaniem klucza, uruchom go ponownie (konfigurację czyta przy starcie),
 - wdróż backend razem z plikiem Compose (`nas-deploy.sh backend --sync-compose`): kontener `lenie-cloud-bridge` musi obsługiwać typ `gcp_ingest_pull`, a migracja `a7f3c9d1e5b2` dodaje typ i harmonogram (05:10 i 17:10),
 - uruchom job ręcznie na stronie `/jobs` („Uruchom gcp_ingest_pull”) i sprawdź wynik.
 
