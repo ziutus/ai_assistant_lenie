@@ -70,6 +70,12 @@ resource "google_storage_bucket_iam_member" "function_writes_content" {
   member = "serviceAccount:${local.function_account}"
 }
 
+resource "google_storage_bucket_iam_member" "nas_reads_content" {
+  bucket = google_storage_bucket.content.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:ingest-nas@${var.project_id}.iam.gserviceaccount.com"
+}
+
 resource "google_storage_bucket" "source" {
   name     = "${var.project_id}-ingest-source"
   location = var.region

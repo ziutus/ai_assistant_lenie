@@ -8,7 +8,8 @@ Deployed with **Infrastructure Manager** (Terraform 1.16.5), not the Terraform C
 `../terraform/` stays on the CLI; never manage a resource from both.
 
 `url_add.py` is the port of the AWS `url-add` Lambda: keep the request contract and item keys in step with it until the
-cutover (the NAS bridge reads both). Tests: `backend/tests/unit/test_gcp_url_add_function.py`.
+cutover (the NAS bridge reads both:
+`backend/library/gcp_ingest_pull_service.py`, a subclass of the AWS pull service that reuses its import rules). Tests: `backend/tests/unit/test_gcp_url_add_function.py`.
 
 Keep sources flat in this directory: gcloud on Windows uploads a subdirectory as files named `dir\file`.
 

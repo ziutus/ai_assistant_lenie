@@ -8,7 +8,7 @@ type Job = {
 };
 
 const JOBS_REFRESH_INTERVAL_MS = 30_000;
-const JOB_TYPES = ["feed_check", "feed_check_all", "feed_auto_import", "feed_daily", "content_group_suggest", "document_prepare", "legacy_aws_pull"];
+const JOB_TYPES = ["feed_check", "feed_check_all", "feed_auto_import", "feed_daily", "content_group_suggest", "document_prepare", "legacy_aws_pull", "gcp_ingest_pull"];
 const JOB_STATUSES = ["queued", "running", "done", "failed", "cancel_requested", "cancelled"];
 const formatTime = (value?: string | null) => value ? new Date(value).toLocaleString() : "—";
 const statusStyle: Record<string, React.CSSProperties> = {
@@ -89,6 +89,7 @@ export default function Jobs() {
     <label style={{ marginLeft: 12 }}>Wyników na stronę <select value={pageSize} onChange={(event) => updatePageSize(Number(event.target.value))}>{[25, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
     <button type="button" className="button" style={{ marginLeft: 12 }} onClick={() => void load()}>Odśwież</button>
     {canRunLegacyAwsPull && <button type="button" className="button" style={{ marginLeft: 6 }} onClick={() => void manage("/jobs", "Zlecono legacy_aws_pull", { type: "legacy_aws_pull" })}>Uruchom legacy_aws_pull</button>}
+    {canRunLegacyAwsPull && <button type="button" className="button" style={{ marginLeft: 6 }} onClick={() => void manage("/jobs", "Zlecono gcp_ingest_pull", { type: "gcp_ingest_pull" })}>Uruchom gcp_ingest_pull</button>}
     {message && <p className="errorText" role="alert">{message}</p>}
     {pagination("top")}
     <div style={{ overflowX: "auto" }}>

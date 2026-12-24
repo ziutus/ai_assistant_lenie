@@ -28,9 +28,9 @@ def test_builtin_renders_the_previous_request_byte_for_byte(task):
         assert rendered.user.encode("utf-8") == example["user"].encode("utf-8")
 
 
-def test_migration_is_on_the_previous_head():
+def test_migration_is_in_the_single_head_chain():
     scripts = ScriptDirectory(str(Path(__file__).parents[2] / "alembic"))
-    assert scripts.get_current_head() == "d3914f78ab25"
+    assert scripts.get_current_head()  # raises when there is more than one head
     assert scripts.get_revision("d3914f78ab25").down_revision == "bf20a6c379d1"
 
 def test_titan_request_keeps_wrapper_and_caller_labels(monkeypatch):

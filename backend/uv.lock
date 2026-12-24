@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -1434,6 +1434,7 @@ dependencies = [
     { name = "firecrawl-py" },
     { name = "flask" },
     { name = "flask-cors" },
+    { name = "google-auth", extra = ["requests"] },
     { name = "google-genai" },
     { name = "langfuse" },
     { name = "markdownify" },
@@ -1512,6 +1513,7 @@ docker = [
     { name = "boto3" },
     { name = "flask" },
     { name = "flask-cors" },
+    { name = "google-auth", extra = ["requests"] },
     { name = "google-genai" },
     { name = "hvac" },
     { name = "langfuse" },
@@ -1591,6 +1593,8 @@ requires-dist = [
     { name = "flask-cors", marker = "extra == 'all'" },
     { name = "flask-cors", marker = "extra == 'docker'" },
     { name = "google-api-python-client", marker = "extra == 'all'" },
+    { name = "google-auth", extras = ["requests"], specifier = ">=2.0" },
+    { name = "google-auth", extras = ["requests"], marker = "extra == 'docker'", specifier = ">=2.0" },
     { name = "google-auth-httplib2", marker = "extra == 'all'" },
     { name = "google-auth-oauthlib", marker = "extra == 'all'" },
     { name = "google-genai", specifier = ">=1.0" },

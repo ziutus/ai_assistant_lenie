@@ -2,7 +2,7 @@
 
 Dla osoby, która chce uruchomić bufor wtyczki Chrome we **własnym** projekcie Google Cloud. Tło: [ADR-042](../adr/adr-042-gcp-ingest-buffer.md), [plan](aws-to-gcp-ingest-migration.md).
 
-**Stan: w budowie.** Konfiguracja tworzy bucket na przechwycone treści, bazę Firestore `ingest`, prywatną funkcję `ingest-url-add` i przed nią API Gateway z kluczem w nagłówku `x-api-key`. NAS nie pobiera jeszcze z GCP, więc zapisane wpisy czekają w buforze.
+**Stan: w budowie.** Konfiguracja tworzy bucket na przechwycone treści, bazę Firestore `ingest`, prywatną funkcję `ingest-url-add` i przed nią API Gateway z kluczem w nagłówku `x-api-key`. NAS pobiera wpisy jobem `gcp_ingest_pull` po ustawieniu klucza z punktu 7.
 
 ## Wymagania
 
@@ -37,7 +37,8 @@ Skrypt:
 7. tworzy konta funkcji `ingest-function@` i jej budowania `ingest-build@`; `infra-manager@` może się nimi posługiwać,
 8. nadaje `ingest-function@` rolę `roles/datastore.user` tylko na bazie `ingest` (prawo zapisu plików dodaje Terraform na samym buckecie),
 9. nadaje `ingest-build@` role `roles/logging.logWriter`, `roles/artifactregistry.writer` i `roles/storage.objectViewer` na bucketach ze źródłami funkcji,
-10. tworzy konto gatewaya `ingest-gateway@` (też dostępne dla `infra-manager@`), nadaje `infra-manager@` rolę `roles/apigateway.admin` i własną rolę `ingestRunInvoker` (odczyt i zmiana polityk IAM usług Cloud Run, na cały projekt), żeby Terraform mógł pozwolić gatewayowi wywoływać funkcję.
+10. tworzy konto gatewaya `ingest-gateway@` (też dostępne dla `infra-manager@`), nadaje `infra-manager@` rolę `roles/apigateway.admin` i własną rolę `ingestRunInvoker` (odczyt i zmiana polityk IAM usług Cloud Run, na cały projekt), żeby Terraform mógł pozwolić gatewayowi wywoływać funkcję,
+11. tworzy konto `ingest-nas@`, którym NAS czyta bufor: `roles/datastore.viewer` tylko na bazie `ingest` (prawo odczytu plików dodaje Terraform na buckecie).
 
 ## 3. Preview
 
@@ -87,6 +88,25 @@ curl -i -X POST "$URL" -H "x-api-key: $KLUCZ" -H 'Content-Type: application/json
 ```
 
 `KLUCZ` to wartość z polecenia podanego przez `ingest-key.sh`. Oczekiwana odpowiedź to `400` z komunikatem o brakującym `url`; bez klucza `401`, a ze złym `400` z `API key not valid`. To żądanie niczego nie zapisuje.
+
+## 7. Pobieranie na NAS
+
+NAS czyta bufor kluczem konta `ingest-nas@`, które niczego nie może zmienić. Klucz nie trafia do repozytorium ani do stanu Terraforma. W bashu:
+
+```bash
+P=TWOJ_PROJECT_ID
+gcloud iam service-accounts keys create ingest-nas.json --iam-account=ingest-nas@$P.iam.gserviceaccount.com
+base64 -w0 ingest-nas.json
+```
+
+Wynik zapisz w konfiguracji backendu jako `GCP_INGEST_PULL_SERVICE_ACCOUNT_KEY` (przy Vault: `python scripts/env_to_vault.py vault set --env <env> GCP_INGEST_PULL_SERVICE_ACCOUNT_KEY <wartość>`), a plik `ingest-nas.json` usuń. Bez tej zmiennej job kończy się wynikiem `configured: false` i nic nie robi.
+
+Potem:
+
+- wdróż backend razem z plikiem Compose (`nas-deploy.sh backend --sync-compose`): kontener `lenie-cloud-bridge` musi obsługiwać typ `gcp_ingest_pull`, a migracja `a7f3c9d1e5b2` dodaje typ i harmonogram (05:10 i 17:10),
+- uruchom job ręcznie na stronie `/jobs` („Uruchom gcp_ingest_pull”) i sprawdź wynik.
+
+Pierwszy przebieg pobiera cały bufor, następne od ostatniego udanego (zakładka `GCP_INGEST_PULL_OVERLAP_SECONDS`, domyślnie 300 s). Wpis o znanym UUID jest pomijany.
 
 ## Ustawienia
 

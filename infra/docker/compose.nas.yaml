@@ -136,7 +136,7 @@ services:
     mem_reservation: 128m
     cpus: 0.25
     pids_limit: 128
-    command: ["/app/.venv/bin/python", "worker.py", "--types", "legacy_aws_pull"]
+    command: ["/app/.venv/bin/python", "worker.py", "--types", "legacy_aws_pull,gcp_ingest_pull"]
     env_file:
       - /share/Container/lenie-env/.env
     environment:

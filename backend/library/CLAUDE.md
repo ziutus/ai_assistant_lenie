@@ -531,6 +531,10 @@ Unchanged approvals preserve the validated label.
 - **`youtube_oembed.py`** — `fetch_channel_name(video_url)`: channel name from the public YouTube oEmbed endpoint (no key, no yt-dlp, best effort, `None` on any failure). `process_youtube_url()` uses it to fill an empty `Document.byline` before the transcript is stored — documents imported from a feed already have a title, so the yt-dlp metadata step that normally sets `byline` is skipped for them. A private/removed/non-embeddable video answers 401/403 and keeps an empty byline. Tests: `tests/unit/test_youtube_oembed.py`.
 - **`stalker_youtube_file.py`** — `StalkerYoutubeFile`: YouTube URL validation, metadata + audio-only download via `yt-dlp` (pytubefix removed 2026-08-23 — its `LOGIN_REQUIRED`/`BotDetection` failures now require a PO Token it has no way to generate on its own), transcript loading/splitting by chapters.
 
+## Cloud ingest buffers (`legacy_aws_pull_service.py`, `gcp_ingest_pull_service.py`)
+
+Jobs `legacy_aws_pull` and `gcp_ingest_pull` (worker `lenie-cloud-bridge`) import what the Chrome extension saved in the cloud while the NAS was unreachable. The GCP service subclasses the AWS one and only replaces the source (Firestore and Cloud Storage over REST, [ADR-042](../../docs/adr/adr-042-gcp-ingest-buffer.md)); keep import rules in the base class. Each job has its own watermark in `import_logs`. Without `GCP_INGEST_PULL_SERVICE_ACCOUNT_KEY` the GCP job does nothing.
+
 ## Patterns & Conventions
 
 - **Provider abstraction**: `ai.py` and `embedding.py` act as routers — they inspect the model name and delegate to the appropriate `api/*` module. New providers should follow this pattern.
