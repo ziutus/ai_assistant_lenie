@@ -169,6 +169,13 @@ def _relative_date(plain: str, reference: datetime.date) -> dict | None:
         start = reference - datetime.timedelta(days=reference.weekday() + 7)
         return _date_result("day", start.year, start, start + datetime.timedelta(days=6))
 
+    if re.fullmatch(r"(?:w\s+)?(?:zeszlym|ubieglym|minionym|poprzednim)\s+miesiacu", plain):
+        last_day = reference.replace(day=1) - datetime.timedelta(days=1)
+        return _date_result("month", last_day.year, last_day.replace(day=1), last_day)
+
+    if plain.endswith((" br.", " br")):
+        plain = re.sub(r" br\.?$", " biezacego roku", plain)
+
     month_match = re.fullmatch(
         rf"(?:(?:w\s+)?({_LOCATIVE_MONTHS})|od\s+({_MONTH_PATTERN}))"
         r"(\s+(?:tego|biezacego|ubieglego|zeszlego|minionego)\s+roku)?",

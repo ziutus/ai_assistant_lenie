@@ -81,7 +81,7 @@ def test_combined_chapter_sends_one_prompt_and_stores_only_usable_sections(
         "periods": [{"subject_period_label": "współczesność", "subject_period_start_year": 2020}],
         "events": [raw_event, publication] if valid_events else [{"quote": "cytat spoza dokumentu"}],
         "geopolitics": [{
-            "title": "Pomoc", "date": "2020-03-10", "quote": event_quote,
+            "title": "Pomoc", "date": "2020", "date_text": "w 2020 roku", "quote": event_quote,
             "participants": [{"country": "polska", "role": "actor"}, {"country": "czechy", "role": "target"}],
             "relation": {"from": "polska", "to": "czechy", "axis": "political", "score": 1},
         }],
