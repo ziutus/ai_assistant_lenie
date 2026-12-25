@@ -9,6 +9,7 @@ import { SOURCE_ROLES, SOURCE_TYPES } from "../ChapterSourcesPanel/sourceOptions
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 import { countryLabel, type CountryRef } from "../../utils/countryDisplay";
 import { modelOptionText, isModelUnavailable, type ModelOption } from "../../utils/modelDetails";
+import { formatPrecise } from "../WorldEventCard/worldEventCard";
 
 interface RegistryRef { id: number; title: string }
 
@@ -35,12 +36,12 @@ interface RegistrySource {
   id: number;
   anchor_quote: string;
   stance: string;
-  event: { id: number; title: string; status: string; event_date: string | null };
+  event: { id: number; title: string; status: string; event_date: string | null; date_precision?: string };
 }
 
 const STATUS_LABEL: Record<string, string> = { confirmed: "zatwierdzone", proposed: "propozycja", rejected: "odrzucone" };
 
-interface Candidate { reason: string; score: number; event: { id: number; title: string; event_date: string | null } }
+interface Candidate { reason: string; score: number; event: { id: number; title: string; event_date: string | null; date_precision?: string } }
 interface Kind { code: string; label: string }
 interface Role { code: string; label: string }
 /** A country, organization or person the new registry event is about (`POST /document_events/:id/to_world_event`). */
@@ -328,7 +329,7 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
                 onChange={() => setTarget(c.event.id)} />
               {" "}Tak, dodaj jako źródło: #{c.event.id} {c.event.title}
               <small style={{ color: "#64748b" }}>
-                {" "}({c.event.event_date ?? "bez daty"}, {c.reason === "alias" ? "ta sama nazwa" : `podobna nazwa ${c.score}`})
+                {" "}({c.event.event_date ? formatPrecise(c.event.event_date, c.event.date_precision) : "bez daty"}, {c.reason === "alias" ? "ta sama nazwa" : `podobna nazwa ${c.score}`})
               </small>
             </label>
           ))}
@@ -672,7 +673,7 @@ const ChapterEventsPanel = ({
                     <span style={{ color: "#166534" }}>✓ </span>
                     <Link to={`/world-events?id=${source.event.id}`} target="_blank" rel="noopener noreferrer">#{source.event.id} {source.event.title}</Link>
                     <small style={{ color: "#64748b" }}>
-                      {" "}({source.event.event_date ?? "bez daty"}, {STATUS_LABEL[source.event.status] ?? source.event.status}
+                      {" "}({source.event.event_date ? formatPrecise(source.event.event_date, source.event.date_precision) : "bez daty"}, {STATUS_LABEL[source.event.status] ?? source.event.status}
                       {source.stance === "disputes" ? ", przeczy" : ""})
                     </small>
                     <div style={{ color: "#64748b", fontSize: "0.85em" }}>„{source.anchor_quote}”</div>
@@ -688,7 +689,7 @@ const ChapterEventsPanel = ({
                   <strong>{event.date_text}</strong>
                   {event.event_date && (
                     <small style={{ color: "#64748b" }}>
-                      {" "}({event.event_date}{event.event_date_end ? ` – ${event.event_date_end}` : ""})
+                      {" "}({formatPrecise(event.event_date, event.date_precision)}{event.event_date_end ? ` – ${event.event_date_end}` : ""})
                     </small>
                   )}
                   {" — "}{event.description}

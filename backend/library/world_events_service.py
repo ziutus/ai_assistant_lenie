@@ -209,6 +209,7 @@ def find_events_by_name(session, name: str, *, exclude_ids=(), limit: int = 5) -
                 "title": events[event_id].title,
                 "kind": events[event_id].kind,
                 "event_date": events[event_id].event_date.isoformat() if events[event_id].event_date else None,
+                "date_precision": events[event_id].date_precision,
                 "status": events[event_id].status,
             },
         }

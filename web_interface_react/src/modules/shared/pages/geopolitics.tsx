@@ -8,6 +8,7 @@ import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
 import { isModelUnavailable, modelOptionText, type ModelOption } from "../utils/modelDetails";
 import { historicalCountryDetails, type CountryRef } from "../utils/countryDisplay";
+import { formatDates } from "../components/WorldEventCard/worldEventCard";
 
 // ADR-033: source-backed world events and directed, versioned relation assessments between countries.
 // The map draws only CONFIRMED assessments; proposals (from the LLM or by hand) wait in the queue.
@@ -16,8 +17,9 @@ interface Country extends CountryRef { map_code: string | null; iso3: string | n
 interface Axis { value: string; label: string; scale: Record<string, string> }
 interface EventSource { id: number; document_id: number; quote: string; stance: string }
 interface GeoEvent {
-  id: number; title: string; description: string | null; event_date: string | null; event_date_end?: string | null;
-  is_ongoing?: boolean; kind?: string; status: string;
+  id: number; title: string; description: string | null; event_date: string | null; event_date_end: string | null;
+  is_ongoing: boolean; kind?: string; status: string;
+  date_precision?: string; end_date_precision?: string | null;
   detection_method: string; model: string | null; prompt_version?: string | null;
   participants: { type?: string; country?: Country; organization?: { id: number; name: string }; person?: { id: number; name: string }; role: string }[];
   sources: EventSource[];
@@ -41,8 +43,6 @@ const ROLE_LABEL: Record<string, string> = {
   actor: "sprawca", target: "cel", affected: "dotknięty", location: "miejsce", host: "gospodarz",
   organizer: "organizator", winner: "zwycięzca", subject: "podmiot",
 };
-const eventDates = (e: { event_date: string | null; event_date_end?: string | null; is_ongoing?: boolean }) =>
-  !e.event_date ? "bez daty" : e.event_date_end ? `${e.event_date} – ${e.event_date_end}` : e.is_ongoing ? `${e.event_date} – trwa` : e.event_date;
 const participantLabel = (p: GeoEvent["participants"][number]) => {
   const name = p.country?.name_pl ?? p.organization?.name ?? p.person?.name ?? "?";
   const role = ROLE_LABEL[p.role] ?? p.role;
@@ -374,7 +374,7 @@ const Geopolitics = () => {
           <ul aria-label="Wydarzenia" style={{ listStyle: "none", padding: 0, margin: "6px 0 0" }}>
             {events.map((e) => (
               <li key={e.id} style={{ padding: "8px 10px", marginBottom: 8, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
-                <strong>📅 {eventDates(e)} — {e.title}</strong>{" "}
+                <strong>📅 {formatDates(e)} — {e.title}</strong>{" "}
                 <span style={{ color: "#64748b", fontSize: "0.85em" }}>{STATUS_LABEL[e.status] ?? e.status}{e.detection_method === "llm" ? ` · ${e.model ?? "model"}${e.prompt_version ? `, prompt ${e.prompt_version}` : ""}` : ""}</span>
                 {e.description && <div style={{ margin: "4px 0" }}>{e.description}</div>}
                 <div style={{ fontSize: "0.85em", color: "#475569" }}>
@@ -418,7 +418,7 @@ const EvidenceList = ({ evidence }: { evidence?: { event: GeoEvent; stance: stri
     <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: "0.85em" }}>
       {evidence.map(({ event, stance, kind }) => (
         <li key={event.id}>
-          {eventDates(event)}: {event.title}{stance === "contradicts" ? " (przeczy)" : ""}{kind === "context" ? " (tło)" : ""}
+          {formatDates(event)}: {event.title}{stance === "contradicts" ? " (przeczy)" : ""}{kind === "context" ? " (tło)" : ""}
           <SourceList sources={event.sources} />
         </li>
       ))}
