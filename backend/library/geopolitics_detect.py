@@ -31,7 +31,6 @@ from library.geopolitics_service import (
     create_event,
     propose_assessment,
     normalize_text,
-    parse_event_date,
     parse_optional_date,
 )
 from library.default_models import DEFAULT_LLM_MODEL
@@ -45,9 +44,14 @@ VARIANT = "event_extraction"  # (task, variant) of the prompt in library/prompt_
 MAX_FRAGMENT_CHARS = 10_000
 MAX_FRAGMENTS = 4
 MAX_EVENTS_PER_FRAGMENT = 6
-_PRECISION_RANK = {"day": 0, "month": 1, "year": 2}
+_SUPPORTED_DATE_PRECISIONS = {"day", "month", "year"}
 _YEAR_IN_DATE_RE = re.compile(r"(?<!\d)\d{4}(?!\d)")
 _ZERO_PARTS_RE = re.compile(r"(\d{4}(?:-(?!00)\d{2})?)(?:-00)+")
+_OFFENSIVE_ACTION_RE = re.compile(
+    r"\b(?:ofensywn\w*\s+(?:działa\w*|operacj\w*)|(?:działa\w*|operacj\w*)\s+ofensywn\w*"
+    r"|(?:cyber|kontr)?atak\w*|zaatak\w*|najecha\w*|inwazj\w*|ostrzał\w*|zbombard\w*)\b",
+    re.IGNORECASE,
+)
 
 
 def default_model(session) -> str | None:
@@ -242,73 +246,36 @@ def _reference_date(doc) -> datetime.date | None:
     return None
 
 
-def _text_date(phrase: str, reference) -> tuple[datetime.date | None, str | None, bool]:
-    """``(date, precision, recognised)`` of the text's own wording.
-
-    ``recognised`` without a date means a period too coarse for an event (a decade, a century, an era).
-    """
-    parsed = normalize_date_text(phrase, reference)
-    if parsed is None:
-        return None, None, False
-    precision = "day" if parsed["date_precision"] == "unknown" else parsed["date_precision"]
-    if precision not in _PRECISION_RANK or parsed["event_date"] is None:
-        return None, None, True
-    return parsed["event_date"], precision, True
-
-
-def _resolve_date(item, reference, reference_source=REFERENCE_PUBLISHED) -> tuple[object, str | None, str | None, bool]:
-    """Date of a candidate: the model's, else the one read from the text, else the document's.
-
-    Returns (date, precision override, note, taken from the document). The document's date stands in only when the
-    candidate names no year at all; a year that cannot be read leaves the event undated. Without a reference date
-    an entry with no year stays unusable (the caller rejects it).
-    """
+def _resolve_date(
+    item, reference, reference_source=REFERENCE_PUBLISHED,
+) -> tuple[datetime.date | None, str | None, str | None, bool]:
+    """Resolve the event's own date from wording in its verified quote."""
     raw = str(item.get("date") or "").strip()
-    date_text = normalize_text(str(item.get("date_text") or ""))
-    if date_text.casefold() == "null":
-        date_text = ""
-    # A bare year equal to the document's, stated nowhere in the text, is the model echoing the reference date.
-    if reference is not None and raw == str(reference.year) and raw not in f"{date_text} {item.get('quote') or ''}":
-        item, raw = {**item, "date": None}, ""
-    try:
-        parsed, precision = parse_event_date(item.get("date"))
-    except GeopoliticsError:
-        pass
-    else:
-        # "2023 r." answered as "2023-01-01" is a year, not the first of January.
-        text_date, text_precision, _ = _text_date(date_text, reference)
-        if text_date == parsed and _PRECISION_RANK[text_precision] > _PRECISION_RANK[precision]:
-            return parsed, text_precision, None, False
-        return item.get("date"), None, None, False
+    quote = normalize_text(str(item.get("quote") or ""))
+    phrase = normalize_text(str(item.get("date_text") or ""))
+    if not phrase or phrase.casefold() == "null":
+        # Older templates sometimes provide just a literal date. Strip zero padding
+        # only when the remaining date can be checked against the quote.
+        zeros = _ZERO_PARTS_RE.fullmatch(raw)
+        phrase = zeros.group(1) if zeros else raw
+    if not phrase or len(phrase.split()) > 7:
+        return None, None, None, False
+    if not re.search(rf"(?<![\w-]){re.escape(phrase)}(?![\w-])", quote, re.IGNORECASE):
+        return None, None, None, False
 
-    phrase = date_text or raw
-    anchor = "daty artykułu" if reference_source != REFERENCE_INGESTED else "daty dodania dokumentu (brak daty publikacji)"
-    text_date, text_precision, recognised = _text_date(phrase, reference)
-    if text_date is not None:
-        note = None
-        if not _YEAR_IN_DATE_RE.search(phrase):
-            note = f"Data w tekście: „{phrase}”; przeliczona względem {anchor}."
-        return text_date, text_precision, note, False
-
-    # "2023-00-00": the unknown parts are zeros. The year is trusted only when the quote states it.
-    zeros = _ZERO_PARTS_RE.fullmatch(raw)
-    if zeros and zeros.group(1)[:4] in str(item.get("quote") or ""):
-        try:
-            parse_event_date(zeros.group(1))
-            return zeros.group(1), None, None, False
-        except GeopoliticsError:
-            pass
-
-    if recognised or _YEAR_IN_DATE_RE.search(f"{date_text} {raw}"):
-        return None, None, f"Data w tekście: „{phrase}”; nie udało się jej ustalić.", False
-    if reference is None:
-        raise GeopoliticsError("event date could not be determined")
-    taken = (
-        "przyjęto datę artykułu." if reference_source != REFERENCE_INGESTED
-        else "przyjęto datę dodania dokumentu (brak daty publikacji)."
-    )
-    note = f"Data w tekście: „{phrase}”; {taken}" if phrase else taken.capitalize()
-    return reference, "month", note, True
+    parsed = normalize_date_text(phrase, reference)
+    if parsed is not None and parsed["event_date"] is not None:
+        precision = "day" if parsed["date_precision"] == "unknown" else parsed["date_precision"]
+        if precision in _SUPPORTED_DATE_PRECISIONS:
+            anchor = (
+                "daty dodania dokumentu (brak daty publikacji)"
+                if reference_source == REFERENCE_INGESTED else "daty artykułu"
+            )
+            note = None if _YEAR_IN_DATE_RE.search(phrase) else f"Data w tekście: „{phrase}”; przeliczona względem {anchor}."
+            return parsed["event_date"], precision, note, False
+    if phrase.casefold() == "obecnie" and reference is not None:
+        return reference, "month", f"Data w tekście: „{phrase}”; przyjęto datę odniesienia.", True
+    return None, None, None, False
 
 
 def _store_candidate(
@@ -320,11 +287,7 @@ def _store_candidate(
     if not _quote_in_text(quote, haystack):
         rejected["quote_not_found"] += 1
         return
-    try:
-        event_date, precision, date_note, from_reference = _resolve_date(item, reference, reference_source)
-    except GeopoliticsError:
-        rejected["bad_date"] += 1
-        return
+    event_date, precision, date_note, from_reference = _resolve_date(item, reference, reference_source)
     if from_reference:
         summary["dated_from_reference"] += 1
     if date_note:
@@ -389,10 +352,21 @@ def _store_candidate(
     summary["events_created"] += 1
 
     relation = item.get("relation")
-    if not isinstance(relation, dict) or event_date is None:  # an assessment needs a start date
+    if not isinstance(relation, dict):
+        return
+    if event_date is None or from_reference:
+        rejected["bad_date"] += 1  # An assessment needs a start date grounded in its evidence.
         return
     in_event = {slug for slug, _ in participants}
     if not all(isinstance(relation.get(key), str) and relation[key] in in_event for key in ("from", "to")):
+        rejected["bad_relation"] += 1
+        return
+    if (
+        relation.get("score") in (1, 2)
+        and (relation["from"], "actor") in participants
+        and (relation["to"], "target") in participants
+        and _OFFENSIVE_ACTION_RE.search(quote)
+    ):
         rejected["bad_relation"] += 1
         return
     try:

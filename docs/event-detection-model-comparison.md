@@ -89,6 +89,24 @@ przez żaden model w trybie domyślnym, bo nie ma w tekście roku, który normal
   wydarzeń docelowych nie było takim przypadkiem w czystej postaci). Dlatego Bielik zostaje domyślny ze względu na koszt i lokalność,
   a nie dlatego, że to wykazano.
 
+### Geopolityka, przypadek dokumentu 11346
+
+W analizie rozdziału `combined-v2/event_extraction-builtin` Bielik 11B v3.2 przypisał brytyjskiemu
+ujawnieniu rok `2025` i ocenę `+1` na osi bezpieczeństwa. Cytat o ujawnieniu mówił „w listopadzie”,
+a grudzień 2025 r. dotyczył opisanego osobno ataku w Polsce. Model może przenieść rok między zdarzeniami
+i odwrócić znak relacji mimo właściwego rozpoznania sprawcy i celu.
+
+| Model | Data publicznego potwierdzenia | Wielka Brytania → Rosja |
+| --- | --- | --- |
+| Bielik 11B v3.2 | `2025` | `+1` |
+| Mistral 5 Flash | `2026-11` | `-2` |
+
+Mistral otrzymał ten sam pełny fragment, zapisany prompt i schemat odpowiedzi co Bielik
+(wywołanie Lenie `31971`). „W zeszłym miesiącu” z innego akapitu opisuje tę samą wypowiedź.
+Jej datę dzienną potwierdza [wywiad Sky News z 20 listopada 2026 r.](https://news.sky.com/story/uk-conducting-offensive-cyber-ops-against-russia-china-iran-and-north-korea-top-commander-reveals-13614163).
+To pojedyncze porównanie. Według cennika Lenie próba Mistrala kosztowała ok. 0,00413 USD
+(4 169 tokenów wejściowych i 5 419 wyjściowych).
+
 ## Decyzja i powody
 
 **Co zmieniono**
