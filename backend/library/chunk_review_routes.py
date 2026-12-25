@@ -39,6 +39,7 @@ from flask import Blueprint, jsonify, request, abort
 from sqlalchemy import func, or_, select, text as sa_text, update as sa_update
 from sqlalchemy.exc import InvalidRequestError
 
+from library.analysis_progress import clear_combined_retry
 from library.db.engine import get_scoped_session
 from library.db.models import (
     CitedPublication, DocumentAnalysisJob, DocumentAnalysisRun, DocumentChunk, DocumentCitedPublication,
@@ -2462,6 +2463,15 @@ def _event_to_dict(row) -> dict:
     }
 
 
+def _events_run_succeeded(result: dict) -> bool:
+    """False when nothing usable came out of the answer: unreadable, or every proposal rejected."""
+    report = (result.get("chapters") or [{}])[0]
+    if result.get("kept_previous") or report.get("invalid_json"):
+        return False
+    rejected = report.get("rejected_without_quote", 0) or report.get("rejected_without_date", 0)
+    return bool(result.get("events") or result.get("publication_sources")) or not rejected
+
+
 @bp.route("/document/<int:doc_id>/chapter/<int:position>/detect_events", methods=["POST"])
 def document_chapter_detect_events(doc_id: int, position: int):
     """Detect dated events in ONE chapter and store them as proposals (``document_events``).
@@ -2493,6 +2503,8 @@ def document_chapter_detect_events(doc_id: int, position: int):
         result = refresh_document_events(
             session, doc, model or None, chapter_position=position, editor_numbering=True, knowledge=knowledge,
         )
+        if _events_run_succeeded(result):
+            clear_combined_retry(doc, "events", position)
         session.commit()
     except ValueError:
         session.rollback()
@@ -2603,6 +2615,9 @@ def _detect_chapter_stage(doc_id: int, position: int, stage: str):
                 session, doc, model, chapter_position=scope, keep_previous_on_failure=True,
                 editor_numbering=editor_numbering,
             )
+        unreadable = any(report.get("invalid_json") for report in result.get("chapters") or [])
+        if not result.get("kept_previous") and not unreadable:
+            clear_combined_retry(doc, stage, 0 if scope is None else scope)
         session.commit()
     except ValueError:
         session.rollback()

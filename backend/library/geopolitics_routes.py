@@ -26,8 +26,9 @@ import logging
 
 from flask import Blueprint, g, jsonify, request
 
+from library.analysis_progress import clear_combined_retry
 from library.db.engine import get_scoped_session
-from library.db.models import GeoEvent
+from library.db.models import Document, GeoEvent
 from library.geopolitics_service import (
     AXES,
     GeopoliticsError,
@@ -470,6 +471,9 @@ def detect_document_geopolitics(doc_id: int):
     try:
         with claim_document(doc_id, "analiza geopolityczna"):
             summary = detect_for_document(session, doc_id, model=model, user_id=_user_id())
+            doc = session.get(Document, doc_id)
+            if doc is not None:
+                clear_combined_retry(doc, "geopolitics")
             session.commit()
     except DocumentBusy as busy:
         body, status = busy_response(busy)
