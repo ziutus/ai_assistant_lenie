@@ -26,7 +26,8 @@ ESCAPE_TAIL = "4 sierpnia 2025 r. wsiedli na pokład prywatnego odrzutowca lecą
 PROTEST = "W marcu 2023 r. Miller zorganizował za 5,8 tys. dol. zainscenizowaną demonstrację przed Biblioteką."
 APEC = "Zwerbowali oni dwie osoby w Stanach Zjednoczonych do realizacji spisku przeciwko dysydentowi w 2023 r."
 MARSALEK = "rosyjski szpieg Jan Marsalek twierdził w październiku 2021 r., iż pomógł doprowadzić do upadku Kurza"
-TEXT = "\n".join([ESCAPE, PROTEST, APEC, MARSALEK])
+OTHER_PROTEST = "W marcu 2024 r. w Tajpej odbyła się kolejna demonstracja."
+TEXT = "\n".join([ESCAPE, PROTEST, APEC, MARSALEK, OTHER_PROTEST])
 
 
 @pytest.fixture
@@ -64,8 +65,13 @@ def _judge(monkeypatch, choose=lambda report, candidates: None):
 
 def _item(title, quote, date, countries, **over):
     participants = [{"country": slug, "role": role} for slug, role in countries]
-    return {"title": title, "description": title, "date": date, "quote": quote, "participants": participants,
-            "relation": None, **over}
+    date_text = {
+        ESCAPE: "4 sierpnia 2025 r.", ESCAPE_TAIL: "4 sierpnia 2025 r.",
+        PROTEST: "W marcu 2023 r.", APEC: "w 2023 r.",
+        MARSALEK: "w październiku 2021 r.", OTHER_PROTEST: "W marcu 2024 r.",
+    }.get(quote)
+    return {"title": title, "description": title, "date": date, "date_text": date_text, "quote": quote,
+            "participants": participants, "relation": None, **over}
 
 
 def _run(session, *items, doc_id=1):
@@ -91,9 +97,13 @@ def test_same_report_with_a_corrected_date_is_not_created_again(session, monkeyp
     """171 = 174: the first run dated it with the day the article was added, a later one read March 2023."""
     calls = _judge(monkeypatch)
     title = "Organizacja demonstracji przeciwko prezydentce Tajwanu"
-    first = _run(session, _item(title, PROTEST, "2026-12-22", CHN_TWN))
+    event, _ = svc.create_event(
+        session, title=title, event_date="2026-12-22", participants=CHN_TWN,
+        status="proposed", source={"document_id": 1, "quote": PROTEST},
+    )
+    session.commit()
     again = _run(session, _item(title, PROTEST, "2023-03", CHN_TWN))
-    assert again["events_existing"] == 1 and again["event_ids"] == first["event_ids"]
+    assert again["events_existing"] == 1 and again["event_ids"] == [event.id]
     assert _count(session) == 1 and not calls
     assert session.query(GeoEvent).one().event_date == datetime.date(2026, 12, 22)  # nothing is overwritten
 
@@ -153,7 +163,7 @@ def test_two_events_of_one_passage_stay_apart_when_the_model_says_so(session, mo
 def test_same_title_on_another_date_from_another_passage_is_another_event(session, monkeypatch):
     calls = _judge(monkeypatch)
     _run(session, _item("Demonstracja przeciwko Tajwanowi", PROTEST, "2023-03", CHN_TWN))
-    _run(session, _item("Demonstracja przeciwko Tajwanowi", APEC, "2024-03", CHN_TWN), doc_id=2)
+    _run(session, _item("Demonstracja przeciwko Tajwanowi", OTHER_PROTEST, "2024-03", CHN_TWN), doc_id=2)
     assert _count(session) == 2 and not calls
 
 
