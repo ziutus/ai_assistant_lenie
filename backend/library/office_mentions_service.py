@@ -8,9 +8,10 @@ from datetime import date
 from sqlalchemy import delete, select
 
 from library.country_gazetteer import slug_to_name
-from library.db.models import DocumentOfficeMention, DocumentTimePeriod, Person, PersonAlias
+from library.db.models import DocumentOfficeMention, DocumentPerson, DocumentTimePeriod, Person, PersonAlias
 from library.office_holders import OfficeLookupError, holders
 from library.office_vocabulary import OPTIONAL_COUNTRY, VOCABULARY, detect_mentions, sentence_at
+from library.person_registry import find_document_person, matches_person_name
 from library.relation_extraction import normalized
 from library.text_functions import detect_chapters
 from library.timeline_events import _editor_chapter
@@ -37,6 +38,9 @@ INPUT_MESSAGES = {
     "ids": "Podaj niepustą listę identyfikatorów wystąpień (najwyżej 200)",
 }
 MAX_BULK = 200
+# Start of ``evidence`` of a proposal confirmed without a reviewer (the panel labels it).
+AUTO_CONFIRMED = "nazwisko w tekście i Wikidata"
+_NAME_WORD = r"(?:[A-ZĄĆĘŁŃÓŚŹŻ][\w'’-]*|de|van|von|der|al)"
 LOOKUP_WARNING = "Nie udało się pobrać danych Wikidata"
 
 
@@ -93,7 +97,43 @@ def match_person(session, candidate):
     return None
 
 
+def names_after(quote, phrase):
+    """For every occurrence of the phrase that a name follows: its word prefixes, longest first."""
+    found = []
+    plain = quote.replace("**", "")
+    for match in re.finditer(re.escape(phrase.replace("**", "")), plain):
+        following = re.match(rf",?\s+({_NAME_WORD}(?:[ \t\xa0]+{_NAME_WORD}){{0,3}})", plain[match.end():])
+        if following:
+            words = following[1].split()
+            found.append([" ".join(words[:n]) for n in range(len(words), 0, -1)])
+    return found
+
+
+def compare_with_text(session, doc, row, candidate):
+    """``(True, None)`` when the text itself names the candidate next to the office,
+    ``(False, name)`` when it names another person of this document, else ``(False, None)``."""
+    mentions = names_after(row.anchor_quote, row.phrase)
+    if not mentions:
+        return False, None
+    person = session.get(Person, candidate["person_id"]) if candidate.get("person_id") else None
+    names = [candidate["name"]]
+    if person:
+        names += [person.canonical_name, *(a.alias for a in person.aliases if len(a.alias.split()) > 1)]
+    if all(any(matches_person_name(prefix, name) for prefix in prefixes for name in names) for prefixes in mentions):
+        return True, None
+    people = session.scalars(select(Person).join(DocumentPerson, DocumentPerson.person_id == Person.id)
+                             .where(DocumentPerson.document_id == doc.id)).all()
+    for prefixes in mentions:
+        for prefix in prefixes:
+            other = find_document_person(prefix, people)
+            if other is not None and other.id != candidate.get("person_id"):
+                return False, other.canonical_name
+    return False, None
+
+
 def resolve(session, doc, row, *, editor_period=False):
+    if row.status == "confirmed" and (row.evidence or "").startswith(AUTO_CONFIRMED):
+        row.status = "proposed"  # the automatic decision is taken again below
     text = doc.text or doc.text_md or ""
     pos = row.chapter_position if editor_period else period_position(text, row.chapter_position)
     periods = session.scalars(select(DocumentTimePeriod).where(
@@ -121,6 +161,14 @@ def resolve(session, doc, row, *, editor_period=False):
     row.candidates = candidates
     if len(candidates) == 1:
         choose_candidate(row, candidates[0])
+        if row.status == "proposed":
+            named, other = compare_with_text(session, doc, row, candidates[0])
+            if named:
+                row.status, row.evidence = "confirmed", f"{AUTO_CONFIRMED}; {evidence}"
+            elif other:
+                warning = f"w tekście stoi {other}, a Wikidata wskazuje: {candidates[0]['name']}"
+                row.evidence = f"{evidence}; uwaga: {warning}"
+                return warning
     return None
 
 

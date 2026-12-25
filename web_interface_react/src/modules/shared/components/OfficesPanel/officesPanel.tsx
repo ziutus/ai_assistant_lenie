@@ -66,7 +66,8 @@ function OfficeRow({ row, busy, action, search }: {
     <strong>{row.phrase}</strong>{" — "}
     {row.person_id ? <Link to={`/persons/${row.person_id}`}>{row.person_name}</Link> : row.person_name || "Osoba nierozpoznana"}
     <div>{row.evidence}</div>
-    <div>{({ proposed: "System zaproponował", confirmed: "Zatwierdziłem", rejected: "Odrzuciłem" })[row.status]}</div>
+    <div>{row.status === "confirmed" && row.evidence.startsWith("nazwisko w tekście i Wikidata") ? "Zatwierdzone automatycznie"
+      : ({ proposed: "System zaproponował", confirmed: "Zatwierdziłem", rejected: "Odrzuciłem" })[row.status]}</div>
     <fieldset disabled={busy} style={{ border: 0, padding: 0 }}>
       {row.status !== "confirmed" && <button onClick={() => action("patch", path, { status: "confirmed" })}>Zatwierdź</button>}
       {row.status !== "rejected" && <button onClick={() => action("patch", path, { status: "rejected" })}>Odrzuć</button>}
@@ -168,7 +169,7 @@ export default function OfficesPanel({ docId, currentChapter, items, onChanged, 
           </React.Fragment>)}</ul>
         </CollapsibleSection>
       </li>)}</ul></>}
-    {reviewed("confirmed", "Zatwierdziłem")}
+    {reviewed("confirmed", "Zatwierdzone")}
     {reviewed("rejected", "Odrzuciłem")}
   </div>;
 }
