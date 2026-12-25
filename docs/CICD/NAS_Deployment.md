@@ -384,6 +384,11 @@ deploy is unchanged.
   (`-CloudBuild`) forces this, e.g. when GitHub Actions is down or there is no pull request.
 - `--local-build` (`-LocalBuild`) builds everything locally; the last resort. `--skip-build` and `--compose-only` never use GHCR.
 
+### Push notification
+
+With `LENIE_NOTIFY_WORKFLOW=notify` set, the script reports the result of a deploy through Google
+Workflows and Pushover (setup: `infra/gcloud/notify/CLAUDE.md`).
+
 ### Compose File
 
 The compose file lives at `/share/Container/lenie-compose/compose.nas.yaml` on the NAS. Source of truth is `infra/docker/compose.nas.yaml` in the repo.

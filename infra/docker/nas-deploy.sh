@@ -294,6 +294,28 @@ release_lock() {
     fi
 }
 
+# --- Powiadomienie push (Google Workflows -> Pushover) ------------------------
+# Wlaczane przez LENIE_NOTIFY_WORKFLOW=notify. Zasoby: infra/gcloud/notify/.
+# Blad wysylki nigdy nie zmienia wyniku wdrozenia.
+json_escape() {
+    local s
+    s=$(printf '%s' "$1" | tr '\n\r\t' '   ')
+    s=${s//\\/\\\\}
+    printf '%s' "${s//\"/\\\"}"
+}
+
+notify_result() {
+    local rc="$1" title message priority=0
+    [ -n "${LENIE_NOTIFY_WORKFLOW:-}" ] || return 0
+    title="Lenie: wdrozenie gotowe"
+    if [ "$rc" -ne 0 ]; then title="Lenie: wdrozenie NIEUDANE"; priority=1; fi
+    message="Serwisy:$(printf ' %s' $SERVICES). Powod: ${AGENT_REASON:-brak}"
+    gcloud workflows execute "$LENIE_NOTIFY_WORKFLOW" \
+        --location "${LENIE_GCP_REGION:-europe-west1}" ${LENIE_GCP_PROJECT:+--project "$LENIE_GCP_PROJECT"} \
+        --data "{\"title\":\"$(json_escape "$title")\",\"message\":\"$(json_escape "$message")\",\"priority\":${priority}}" \
+        >/dev/null 2>&1 || warn "Nie udalo sie wyslac powiadomienia (workflow ${LENIE_NOTIFY_WORKFLOW})"
+}
+
 # --- Obrazy z GHCR (--from-ghcr) ----------------------------------------------
 # Obraz buduje workflow images.yml; NAS pobiera go i wypycha do wlasnego rejestru,
 # wiec compose, migracje i rejestr agentow dzialaja jak przy buildzie lokalnym.
@@ -749,6 +771,10 @@ if [ "$PREFLIGHT_ONLY" = "true" ]; then
     exit 0
 fi
 
+# Od tego miejsca kazde zakonczenie (takze nieudany Cloud Build) jest zglaszane.
+trap 'rc=$?; release_lock; notify_result "$rc"' EXIT
+trap 'exit 130' INT TERM
+
 # Przed blokada, zeby dlugi build nie wstrzymywal innych wdrozen.
 if [ "$FROM_GHCR" = "true" ] && [ "$CLOUD_BUILD" = "true" ]; then
     cloud_build_images
@@ -758,8 +784,6 @@ fi
 # takze po error()/Ctrl+C; po twardym zabiciu zostaje - patrz --force-unlock.
 agent_init
 AGENT_SERVICES="$SERVICES"
-trap release_lock EXIT
-trap 'exit 130' INT TERM
 acquire_lock
 
 # Rejestr agentow: nie nadpisuj po cichu zmiany innego agenta, ktora wdrozono, a
