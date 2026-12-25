@@ -39,6 +39,8 @@ type ChapterEntities = Partial<EntitiesByType> & {
   eventName?: EntityItem[]; productName?: EntityItem[]; conceptName?: EntityItem[];
 };
 
+import { layoutSentence, splitBold, startsWithBullet } from "../utils/sentenceMarkdown";
+
 interface Sentence { index: number; text: string; paragraph_start?: boolean }
 interface Section {
   position: number;
@@ -1126,10 +1128,13 @@ const NerChapters = () => {
                       </>
                     ) : (
                       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap: 14, marginTop: 8 }}>
-                        <div style={{ lineHeight: 1.65, fontSize: "0.9em" }} onContextMenu={e => openSelectionMenu(e, section)}>
-                          {section.sentences?.map((sentence) => (
+                        <div style={{ lineHeight: 1.65, fontSize: "0.9em", whiteSpace: "pre-line" }} onContextMenu={e => openSelectionMenu(e, section)}>
+                          {(() => { let bold = false; return section.sentences?.map((sentence) => {
+                            const laidOut = layoutSentence(sentence.text);
+                            return (
                             <React.Fragment key={sentence.index}>
                             {sentence.paragraph_start && <div aria-hidden="true" style={{ height: "0.8em" }} />}
+                            {!sentence.paragraph_start && sentence.index > 1 && startsWithBullet(laidOut) && <br />}
                             <span {...(quoteSentences.has(sentence.index) ? {
                               "data-source-quote": "",
                               title: "Cytat z rejestru wydarzeń",
@@ -1139,11 +1144,14 @@ const NerChapters = () => {
                               title: `Wydarzenie z datą: ${datedSentences.get(sentence.index)}`,
                               style: { background: "#eff6ff", borderBottom: `2px solid #60a5fa` },
                             } : {})}>
-                              {splitByEntities(sentence.text, withFocus(focus,
+                              {splitByEntities(laidOut, withFocus(focus,
                                 [...officeMarks(section.position, sentence.text, entities), ...highlightEntries(entities),
                                   ...countryHighlights, ...glossaryHighlights.entries, ...anonymousMarks(sentence.text)],
                               )).map((segment, index) => {
-                                if (!segment.kind) return <React.Fragment key={index}>{segment.text}</React.Fragment>;
+                                const styled = splitBold(segment.text, bold);
+                                bold = styled.bold;
+                                if (!segment.kind) return <React.Fragment key={index}>{styled.pieces.map((piece, at) =>
+                                  piece.bold ? <strong key={at}>{piece.text}</strong> : <React.Fragment key={at}>{piece.text}</React.Fragment>)}</React.Fragment>;
                                 // Glossary wording is shown as the glossary name (also inside an entity chip).
                                 const swapped = glossaryHighlights.hints.get(segment.text.toLowerCase());
                                 const focused = focus !== null && segment.kind === focus.kind && segment.label === focus.label;
@@ -1152,7 +1160,8 @@ const NerChapters = () => {
                                     : `${segment.shownLabel ?? segment.label} (${KIND_LABELS[segment.kind]})${segment.hint ? ` — ${segment.hint}` : ""}`,
                                   swapped?.hint ?? "",
                                 ].filter(Boolean).join(" — ");
-                                return <mark key={index} title={title}
+                                const Weight = styled.pieces[0]?.bold ? "strong" : React.Fragment;
+                                return <Weight key={index}><mark title={title}
                                   {...(focused ? { "data-focus-mark": "" } : {})}
                                   {...(segment.kind === "event"
                                     ? { onContextMenu: describeFromText(entities.eventName?.find((item) => itemName(item) === segment.label)) }
@@ -1162,11 +1171,12 @@ const NerChapters = () => {
                                     background: focused ? "#fde047" : KIND_COLORS[segment.kind], padding: "0 2px", borderRadius: 3,
                                     ...(swapped && segment.kind !== "glossary" ? { borderBottom: GLOSSARY_UNDERLINE } : {}),
                                     ...(focused ? { outline: "2px solid #d97706" } : {}),
-                                  }}>{swapped ? swapped.canonical : segment.text}</mark>;
+                                  }}>{swapped ? swapped.canonical : segment.text.split("**").join("")}</mark></Weight>;
                               })}{" "}
                             </span>
                             </React.Fragment>
-                          ))}
+                            );
+                          }); })()}
                         </div>
                         <div>
                           <div aria-label={`Przyciski rozdziału ${section.position}`}

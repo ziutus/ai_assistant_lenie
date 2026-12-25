@@ -6,6 +6,8 @@ import { COUNTRY_SLUG_TO_ISO3 } from "../../data/countryIso";
 import { ISO3_TO_NAME_PL } from "../../data/countryNames";
 
 export interface CountryTag {
+  /** Obsidian note of the country, when one is imported. */
+  note_document_id?: number;
   slug: string;
   name_pl: string;
   /** Optional kind of tie (organization pages): tints the country and labels it. */

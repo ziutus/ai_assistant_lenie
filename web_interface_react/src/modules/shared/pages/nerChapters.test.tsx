@@ -1342,3 +1342,13 @@ it("backs and scrolls to the sentence a registry link quotes (?quote=), and only
   expect(document.querySelector("[data-source-quote]")?.textContent).toContain(first.slice(0, 10));
   await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
 });
+
+it("renders a bold bullet list as separate lines without asterisks", async () => {
+  mockApi({ "/document/42/chapter_sections": { sections: [{ position: 1, title: "Wstęp", type: "TEMAT", sentence_count: 1,
+    sentences: [{ index: 1, text: "Fakty:\n\n* **Tusk był.**\n* **Nic więcej.**" }] }] } });
+  await open();
+  const region = screen.getByRole("region", { name: "#1 Wstęp" });
+  await waitFor(() => expect(region.querySelectorAll("strong").length).toBeGreaterThan(1));
+  expect(region.textContent).toContain("• Tusk był.\n• Nic więcej.");
+  expect(region.textContent).not.toContain("**");
+});

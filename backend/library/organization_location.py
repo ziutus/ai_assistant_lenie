@@ -202,6 +202,18 @@ def country_organization_ids(session, slugs) -> dict[str, int]:
     return {slug: organization_id for slug, organization_id in rows}
 
 
+def country_note_ids(session, slugs) -> dict[str, int]:
+    """slug -> id of the Obsidian note document of that country's organization (only where one is linked)."""
+    organizations = country_organization_ids(session, slugs)
+    if not organizations:
+        return {}
+    notes = dict(session.execute(
+        select(Organization.id, Organization.primary_note_document_id)
+        .where(Organization.id.in_(organizations.values()))
+    ).all())
+    return {slug: notes[org_id] for slug, org_id in organizations.items() if notes.get(org_id)}
+
+
 def list_countries(session, organization_id: int) -> list[dict]:
     rows = session.execute(
         select(OrganizationCountry)
