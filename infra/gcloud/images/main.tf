@@ -66,3 +66,11 @@ resource "google_storage_bucket" "source" {
     }
   }
 }
+
+# On-demand builds: from GitHub Actions when GHCR fails, or by hand.
+resource "google_workflows_workflow" "build_image" {
+  name            = "build-image"
+  region          = var.region
+  service_account = "projects/${var.project_id}/serviceAccounts/images-workflow@${var.project_id}.iam.gserviceaccount.com"
+  source_contents = file("${path.module}/build-image.yaml")
+}

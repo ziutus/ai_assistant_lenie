@@ -27,6 +27,7 @@ gcloud iam service-accounts add-iam-policy-binding "$RUN" --project "$P" \
 
 for NAME in pushover-token pushover-user; do
   if ! gcloud secrets describe "$NAME" --project "$P" >/dev/null 2>&1; then
+    if [ ! -t 0 ]; then echo "No terminal: run this script yourself to set $NAME."; continue; fi
     read -rsp "Value of $NAME: " VALUE
     echo
     printf '%s' "$VALUE" | gcloud secrets create "$NAME" --project "$P" --data-file=-

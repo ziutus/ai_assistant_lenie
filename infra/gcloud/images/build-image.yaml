@@ -1,0 +1,82 @@
+# Builds one image with Cloud Build from a pushed commit and reports the result through `notify`.
+# Input: {"service": "backend", "commit": "<full SHA>"}
+# The service list mirrors .github/workflows/images.yml and infra/docker/nas-deploy.sh.
+main:
+  params: [input]
+  steps:
+    - init:
+        assign:
+          - project: ${sys.get_env("GOOGLE_CLOUD_PROJECT_ID")}
+          - region: ${sys.get_env("GOOGLE_CLOUD_LOCATION")}
+          - services:
+              backend: {image: "lenie-ai-server", dockerfile: "backend/Dockerfile", extra: "--extra docker"}
+              document-worker: {image: "lenie-ai-document-worker", dockerfile: "backend/Dockerfile", extra: "--extra docker --extra markdown"}
+              frontend: {image: "lenie-ai-frontend", dockerfile: "web_interface_react/Dockerfile", extra: ""}
+              ner-service: {image: "lenie-ner-service", dockerfile: "ner_service/Dockerfile", extra: ""}
+              lenie-mcp: {image: "lenie-mcp", dockerfile: "lenie_mcp/Dockerfile", extra: ""}
+              whatsapp-bridge: {image: "lenie-whatsapp-bridge", dockerfile: "whatsapp_bridge/Dockerfile", extra: ""}
+    - check_input:
+        switch:
+          - condition: ${not(input.service in services) or not(text.match_regex(input.commit, "^[0-9a-f]{40}$"))}
+            raise: "Expected a known service and a full commit SHA"
+    - prepare:
+        assign:
+          - svc: ${services[input.service]}
+          - image: ${region + "-docker.pkg.dev/" + project + "/lenie-images/" + svc.image + ":" + input.commit}
+          - label: ${input.service + " " + text.substring(input.commit, 0, 8)}
+    - build:
+        try:
+          call: googleapis.cloudbuild.v1.projects.locations.builds.create
+          args:
+            parent: ${"projects/" + project + "/locations/" + region}
+            body:
+              source:
+                gitSource:
+                  url: https://github.com/ziutus/ai_assistant_lenie.git
+                  revision: ${input.commit}
+              steps:
+                - name: gcr.io/cloud-builders/docker
+                  env: ["DOCKER_BUILDKIT=1"]
+                  args: ["build", "--build-arg", '${"UV_EXTRA_ARGS=" + svc.extra}', "-t", "${image}", "-f", "${svc.dockerfile}", "."]
+              images: ["${image}"]
+              timeout: 1800s
+              serviceAccount: ${"projects/" + project + "/serviceAccounts/images-build@" + project + ".iam.gserviceaccount.com"}
+              options:
+                logging: CLOUD_LOGGING_ONLY
+        except:
+          as: e
+          steps:
+            - report_failure:
+                call: send
+                args:
+                  message: ${"Build NIEUDANY - " + label}
+                  priority: 1
+            - fail:
+                raise: ${e}
+    - report_success:
+        call: send
+        args:
+          message: ${"Obraz zbudowany - " + label}
+          priority: 0
+    - done:
+        return: ${image}
+
+# A missing or broken `notify` must not change the result of a build.
+send:
+  params: [message, priority]
+  steps:
+    - try_send:
+        try:
+          call: googleapis.workflowexecutions.v1.projects.locations.workflows.executions.create
+          args:
+            parent: ${"projects/" + sys.get_env("GOOGLE_CLOUD_PROJECT_ID") + "/locations/" + sys.get_env("GOOGLE_CLOUD_LOCATION") + "/workflows/notify"}
+            body:
+              argument: '${json.encode_to_string({"title": "Lenie: Cloud Build", "message": message, "priority": priority})}'
+        except:
+          as: e
+          steps:
+            - log_it:
+                call: sys.log
+                args:
+                  text: '${"notify failed: " + json.encode_to_string(e)}'
+                  severity: WARNING
