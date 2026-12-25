@@ -668,8 +668,8 @@ function isUppercaseLetter(char: string): boolean {
 
 function entityHighlightTerms(item: EntityItem): string[] {
   if (item.chapter_variants?.length) return item.chapter_variants;
-  if (item.variants?.length) return item.variants;
-  return [item.text];
+  // Stored variants are the OTHER spellings ("Sojuszu"), so the name itself ("NATO") has to be added.
+  return [...new Set([item.text, ...(item.variants ?? [])])];
 }
 
 function normalizeAnchorText(value: string): string {
@@ -694,7 +694,7 @@ function renderParagraphWithNotes(
   described?: EntityDescriptions,
   onWikiLinkClick?: (targetId: number) => void,
 ): { nodes: React.ReactNode[]; paragraphTint: UserNote | null; timelineTint: boolean; timelineFound: boolean } {
-  type Match = { idx: number; len: number; kind: "note" | "entity" | "timeline" | "described" | "glossary" | "colored" | "dated" | "country";
+  type Match = { idx: number; len: number; kind: "note" | "entity" | "timeline" | "described" | "glossary" | "colored" | "dated" | "country" | "bold";
     note?: UserNote; description?: string; canonical?: string; entityKind?: HighlightKind };
   const noteMatches: Match[] = notes
     .map(n => ({ note: n, idx: text.indexOf(n.anchor_quote), len: n.anchor_quote.length, kind: "note" as const }))
@@ -741,9 +741,18 @@ function renderParagraphWithNotes(
   const timelineMatches: Match[] = timelineAnchor && timelineIndex >= 0
     ? [{ idx: timelineIndex, len: timelineAnchor.length, kind: "timeline" }]
     : [];
+  // A mark inside "**…**" would cut the pair apart and leave raw asterisks, so such a bold passage becomes an
+  // outer layer (like a dated quote). A mark that crosses its edge keeps the passage as it is.
+  const inner = [...timelineMatches, ...datedMatches, ...noteMatches, ...officeMatches, ...glossaryMatches,
+    ...entityMatches, ...coloredMatches, ...describedMatches, ...countryMatches];
+  const boldMatches: Match[] = [...text.matchAll(/\*\*(?=\S)[\s\S]+?\*\*/g)]
+    .map(found => ({ idx: found.index!, len: found[0].length, kind: "bold" as const }))
+    .filter(b => inner.some(m => m.idx >= b.idx && m.idx + m.len <= b.idx + b.len)
+      && inner.every(m => m.idx + m.len <= b.idx || m.idx >= b.idx + b.len
+        || (m.idx >= b.idx && m.idx + m.len <= b.idx + b.len)));
   // A key sentence may sit inside an outlier passage; highlights cannot nest, so the outlier is cut around it.
   const matches = splitOutliersAroundKeys(
-    [...timelineMatches, ...datedMatches, ...noteMatches, ...officeMatches, ...glossaryMatches.filter(outsideOffices),
+    [...boldMatches, ...timelineMatches, ...datedMatches, ...noteMatches, ...officeMatches, ...glossaryMatches.filter(outsideOffices),
       ...entityMatches.filter(outsideOffices), ...coloredMatches.filter(outsideOffices), ...describedMatches.filter(outsideOffices),
       ...countryMatches.filter(outsideOffices)]
       .sort((a, b) => a.idx - b.idx || b.len - a.len),
@@ -785,6 +794,15 @@ function renderParagraphWithNotes(
         >
           {renderInline(quoted, refs, onAnchorClick, images, wikiLinks, onWikiLinkClick)}
         </mark>
+      );
+    } else if (m.kind === "bold") {
+      nodes.push(
+        <strong key={`bold-${i}`}>
+          {renderParagraphWithNotes(
+            quoted.slice(2, -2), notes, refs, highlightTerms, timelineAnchor, onAnchorClick, images, wikiLinks,
+            described, onWikiLinkClick,
+          ).nodes}
+        </strong>
       );
     } else if (m.kind === "dated") {
       nodes.push(
