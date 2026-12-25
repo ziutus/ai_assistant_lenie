@@ -471,6 +471,7 @@ Unchanged approvals preserve the validated label.
 
 ### Website Processing (`website/`)
 
+- **`html_metadata_fill.py`** — fills an EMPTY `byline` / `published_on` from the source HTML (no LLM, methods `html`): on webpage add, after `document_prepare`, when missing HTML is attached and before the LLM author step of a whole-document analysis. Trusts only structured data (no `<meta name=author>`, no bare `<time>`, no organization or newsroom names); dates are taken in Europe/Warsaw. Existing documents: `imports/backfill_html_metadata.py` (dry-run by default, `--apply`). Tests: `test_html_metadata_fill.py`.
 - **`website_download_context.py`** — `download_raw_html()`, `webpage_raw_parse()` (BeautifulSoup), `webpage_text_clean()` (applies site-specific rules from `data/site_rules.json`).
 - **`website_paid.py`** — `website_is_paid(link)` — hard-coded paywall detection (wyborcza.pl, onet.pl premium paths).
 - **`website_text_clean_regexp.py`** — Site-specific regex cleanup rules for Polish news sites (WP, Onet, Interia, Newsweek, BusinessInsider, etc.).

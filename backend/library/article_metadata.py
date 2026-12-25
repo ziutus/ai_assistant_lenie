@@ -1,10 +1,14 @@
 """Deterministic article metadata extraction for supported news portals."""
 
+import datetime as dt
 import json
 import re
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
+
+_LOCAL_TIMEZONE = ZoneInfo("Europe/Warsaw")
 
 
 def _is_wp_url(url: str) -> bool:
@@ -144,8 +148,26 @@ def _article_jsonld_objects(html: str):
             yield obj
 
 
-def extract_article_authors(html: str | None, url: str = "") -> list[str]:
-    """Extract all deterministic portal byline authors from raw HTML."""
+def _without_organizations(value, id_index: dict) -> list:
+    """Drop JSON-LD ``author`` entries typed as an organization (usually the publisher)."""
+    kept = []
+    for item in value if isinstance(value, list) else [value]:
+        node = item
+        if isinstance(item, dict) and not item.get("@type"):
+            ref = item.get("@id")
+            node = id_index.get(ref, item) if isinstance(ref, str) else item
+        types = _as_types(node.get("@type")) if isinstance(node, dict) else set()
+        if not any(t.endswith("Organization") or t == "Corporation" for t in types):
+            kept.append(item)
+    return kept
+
+
+def extract_article_authors(html: str | None, url: str = "", *, structured_only: bool = False) -> list[str]:
+    """Extract all deterministic portal byline authors from raw HTML.
+
+    ``structured_only`` (unattended writes) skips organization authors and the
+    ``<meta>`` fallback, which usually names the publisher.
+    """
     if not html:
         return []
     if _is_onet_url(url):
@@ -155,17 +177,38 @@ def extract_article_authors(html: str | None, url: str = "") -> list[str]:
         return [author]
     id_index = _jsonld_id_index(html)
     for article in _article_jsonld_objects(html):
-        names = _author_names(article.get("author"), id_index)
+        value = article.get("author")
+        if structured_only:
+            value = _without_organizations(value, id_index)
+        names = _author_names(value, id_index)
         if names:
             return names
+    if structured_only:
+        return []
     soup = BeautifulSoup(html, "html.parser")
     meta = soup.select_one('meta[name="author"], meta[property="article:author"]')
     value = (meta.get("content") or "").strip() if meta else ""
     return [value] if value else []
 
 
-def extract_article_publication_date(html: str | None, url: str = "") -> str | None:
-    """Return an ISO publication date from structured HTML metadata."""
+def _local_date(value: str) -> str | None:
+    """ISO date of a metadata value, in Polish time when it carries an offset."""
+    try:
+        parsed = dt.datetime.fromisoformat(value.strip())
+    except ValueError:
+        match = re.search(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)", value)
+        return match.group(1) if match else None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(_LOCAL_TIMEZONE)
+    return parsed.date().isoformat()
+
+
+def extract_article_publication_date(html: str | None, url: str = "", *, structured_only: bool = False) -> str | None:
+    """Return an ISO publication date from structured HTML metadata.
+
+    ``structured_only`` (unattended writes) ignores bare ``<time>`` elements,
+    which may date a related article or a comment.
+    """
     if not html:
         return None
     candidates: list[str] = []
@@ -174,21 +217,19 @@ def extract_article_publication_date(html: str | None, url: str = "") -> str | N
         if isinstance(value, str):
             candidates.append(value)
     soup = BeautifulSoup(html, "html.parser")
-    for selector in (
-        'meta[property="article:published_time"]',
-        'meta[name="date"]',
-        'meta[name="pubdate"]',
-        'time[datetime]',
-    ):
+    selectors = ['meta[property="article:published_time"]', 'meta[name="date"]', 'meta[name="pubdate"]']
+    if not structured_only:
+        selectors.append("time[datetime]")
+    for selector in selectors:
         node = soup.select_one(selector)
         if node:
             value = node.get("content") or node.get("datetime")
             if value:
                 candidates.append(value)
     for value in candidates:
-        match = re.search(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)", value)
-        if match:
-            return match.group(1)
+        date = _local_date(value)
+        if date:
+            return date
     return None
 
 

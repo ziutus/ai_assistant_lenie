@@ -186,6 +186,11 @@ class DocumentService:
             self._store_captured_transcript(doc, text)
 
         self.session.add(doc)
+        if url_type == "webpage" and html:
+            from library.html_metadata_fill import fill_metadata_from_html
+
+            self.session.flush()
+            fill_metadata_from_html(self.session, doc, html)
         self.session.commit()
 
         if url_type == "email" and images:
@@ -357,10 +362,9 @@ class DocumentService:
 
         doc.uuid = new_uuid
         doc.text_raw = html
-        from library.article_metadata import extract_article_authors
-        from library.author_service import set_document_authors
+        from library.html_metadata_fill import fill_metadata_from_html
 
-        set_document_authors(self.session, doc, extract_article_authors(html, url), method="html")
+        fill_metadata_from_html(self.session, doc, html)
         self.session.commit()
         return doc
 
