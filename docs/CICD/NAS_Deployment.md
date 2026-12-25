@@ -365,7 +365,8 @@ The script performs these steps for each service:
 
 ```bash
 bash ./infra/docker/nas-deploy.sh backend document-worker frontend --reason "..."
-bash ./infra/docker/nas-deploy.sh --local-build backend --reason "..."   # fallback
+bash ./infra/docker/nas-deploy.sh --cloud-build backend --reason "..."   # fallback
+bash ./infra/docker/nas-deploy.sh --local-build backend --reason "..."   # last resort
 ```
 
 The workflow `.github/workflows/images.yml` builds the images for every pull request and push to
@@ -378,8 +379,10 @@ deploy is unchanged.
 - The workflow builds only the services whose sources changed, so each service may get the tag
   of a different commit.
 - The commit must be pushed, its `Images` checks green, and image sources committed.
-- `--local-build` (`-LocalBuild`) builds everything locally, for GitHub or GHCR outages or a
-  branch without a pull request. `--skip-build` and `--compose-only` never use GHCR.
+- When `ghcr.io` does not answer, the images are built by Google Cloud Build from `git archive HEAD`
+  and pulled from Artifact Registry (setup: `infra/gcloud/images/CLAUDE.md`). `--cloud-build`
+  (`-CloudBuild`) forces this, e.g. when GitHub Actions is down or there is no pull request.
+- `--local-build` (`-LocalBuild`) builds everything locally; the last resort. `--skip-build` and `--compose-only` never use GHCR.
 
 ### Compose File
 
