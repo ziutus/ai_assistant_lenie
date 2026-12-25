@@ -694,7 +694,7 @@ function renderParagraphWithNotes(
   described?: EntityDescriptions,
   onWikiLinkClick?: (targetId: number) => void,
 ): { nodes: React.ReactNode[]; paragraphTint: UserNote | null; timelineTint: boolean; timelineFound: boolean } {
-  type Match = { idx: number; len: number; kind: "note" | "entity" | "timeline" | "described" | "glossary" | "colored" | "dated" | "country" | "bold";
+  type Match = { idx: number; len: number; kind: "note" | "entity" | "timeline" | "described" | "glossary" | "colored" | "dated" | "country" | "bold" | "officeHolder";
     note?: UserNote; description?: string; canonical?: string; entityKind?: HighlightKind };
   const noteMatches: Match[] = notes
     .map(n => ({ note: n, idx: text.indexOf(n.anchor_quote), len: n.anchor_quote.length, kind: "note" as const }))
@@ -730,6 +730,22 @@ function renderParagraphWithNotes(
     && (row.person_name || row.candidates.length) && (normalizeWs(text).includes(normalizeWs(row.anchor_quote))
       || normalizeWs(row.anchor_quote).includes(normalizeWs(text))))
     .flatMap(row => findEntityMatches(text, [row.phrase]).map(m => ({ ...m, kind: "described" as const, description: officeTitle(row) })));
+  // An office followed by the person's name is one mark ("prezydent Francji Emmanuel Macron"), as on /ner/:id.
+  const holderMatches: Match[] = colored
+    ? (described?.offices ?? []).filter(row => row.status !== "rejected"
+        && (normalizeWs(text).includes(normalizeWs(row.anchor_quote))
+          || normalizeWs(row.anchor_quote).includes(normalizeWs(text))))
+      .flatMap(row => {
+        const holders = new Map<string, string>(colored.terms.flatMap(term => {
+          const entry = colored.byTerm.get(term.toLowerCase());
+          return entry?.kind === "persName"
+            ? [[`${row.phrase} ${term}`.toLowerCase(), `${entry.title} — stanowisko: ${row.phrase}`] as [string, string]] : [];
+        }));
+        return findEntityMatches(text, [...holders.keys()]).map(m => ({ ...m, kind: "officeHolder" as const,
+          description: holders.get(text.slice(m.idx, m.idx + m.len).toLowerCase()) }));
+      })
+    : [];
+  const insideHolder = (m: Match) => holderMatches.some(h => m.idx >= h.idx && m.idx + m.len <= h.idx + h.len);
   const outsideOffices = (m: Match) => !officeMatches.some(o => m.idx < o.idx + o.len && o.idx < m.idx + m.len);
   // Dated-event quotes are the OUTER layer: marks cannot nest, so the quote is drawn as a wrapper whose inside is
   // rendered again (below) and keeps its entity / note marks.
@@ -743,7 +759,7 @@ function renderParagraphWithNotes(
     : [];
   // A mark inside "**…**" would cut the pair apart and leave raw asterisks, so such a bold passage becomes an
   // outer layer (like a dated quote). A mark that crosses its edge keeps the passage as it is.
-  const inner = [...timelineMatches, ...datedMatches, ...noteMatches, ...officeMatches, ...glossaryMatches,
+  const inner = [...timelineMatches, ...datedMatches, ...noteMatches, ...holderMatches, ...officeMatches, ...glossaryMatches,
     ...entityMatches, ...coloredMatches, ...describedMatches, ...countryMatches];
   const boldMatches: Match[] = [...text.matchAll(/\*\*(?=\S)[\s\S]+?\*\*/g)]
     .map(found => ({ idx: found.index!, len: found[0].length, kind: "bold" as const }))
@@ -752,7 +768,8 @@ function renderParagraphWithNotes(
         || (m.idx >= b.idx && m.idx + m.len <= b.idx + b.len)));
   // A key sentence may sit inside an outlier passage; highlights cannot nest, so the outlier is cut around it.
   const matches = splitOutliersAroundKeys(
-    [...boldMatches, ...timelineMatches, ...datedMatches, ...noteMatches, ...officeMatches, ...glossaryMatches.filter(outsideOffices),
+    [...boldMatches, ...timelineMatches, ...datedMatches, ...noteMatches, ...holderMatches,
+      ...officeMatches.filter(m => !insideHolder(m)), ...glossaryMatches.filter(outsideOffices),
       ...entityMatches.filter(outsideOffices), ...coloredMatches.filter(outsideOffices), ...describedMatches.filter(outsideOffices),
       ...countryMatches.filter(outsideOffices)]
       .sort((a, b) => a.idx - b.idx || b.len - a.len),
@@ -839,6 +856,14 @@ function renderParagraphWithNotes(
           style={{ background: GLOSSARY_COLOR, padding: "0 1px", cursor: "help" }}
         >
           {m.canonical}
+        </mark>
+      );
+    } else if (m.kind === "officeHolder") {
+      nodes.push(
+        <mark key={`holder-${i}`} className="entity-colored" title={m.description}
+          style={{ background: KIND_COLORS.persName, padding: "0 2px", borderRadius: 3, cursor: "help" }}>
+          {renderParagraphWithNotes(quoted, [], refs, undefined, null, onAnchorClick, images, wikiLinks,
+            { terms: [], descriptionByTerm: new Map(), countryNotes: described?.countryNotes }, onWikiLinkClick).nodes}
         </mark>
       );
     } else if (m.kind === "colored" && m.entityKind) {
