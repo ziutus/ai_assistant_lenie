@@ -2400,6 +2400,7 @@ def _registry_sources(session, doc, chapter_position: int | None) -> list[dict]:
                 "title": event.title,
                 "status": event.status,
                 "event_date": event.event_date.isoformat() if event.event_date else None,
+                "date_precision": event.date_precision,
             },
         }
         for source, event in rows

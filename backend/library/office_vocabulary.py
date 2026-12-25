@@ -121,7 +121,8 @@ _EXCLUDED = re.compile(
 
 def sentence_at(text, start, end):
     # Do not split the abbreviation in '1945 r.' from the rest of its sentence.
-    boundaries = list(re.finditer(r"(?<!\br)[.!?](?:\s+|$)|\n\s*\n", text))
+    # ".**" closes a sentence too, and every list item starts a new one.
+    boundaries = list(re.finditer(r"""(?<!\br)[.!?][*"”]*(?:\s+|$)|\n\s*\n|\n(?=\s*(?:[*+•-]|\d+\.)\s)""", text))
     left = max((m.end() for m in boundaries if m.end() <= start), default=0)
     right = min((m.end() for m in boundaries if m.start() >= end), default=len(text))
     return text[left:right].strip()

@@ -741,3 +741,15 @@ def test_countries_are_found_after_the_channel_glossary_but_the_prompt_keeps_the
     prompt = calls[0][0]
     assert "izrael" in prompt.split("slug z listy:")[1].split("\n")[0]
     assert "państwo z gwiazdką" in prompt  # the model reads the original wording
+
+
+@pytest.mark.parametrize("item,expected", [
+    ({"date": "2026", "date_text": "null", "quote": "Zawarli porozumienie."}, (datetime.date(2026, 12, 24), "month", True)),
+    ({"date": "2026", "date_text": None, "quote": "W 2026 zawarli porozumienie."}, ("2026", None, False)),
+    ({"date": "2014", "date_text": "null", "quote": "Zajęli Krym."}, ("2014", None, False)),
+])
+def test_bare_reference_year_without_support_in_text_takes_the_document_date(item, expected):
+    from library.geopolitics_detect import _resolve_date
+
+    date, precision, _note, from_reference = _resolve_date(item, datetime.date(2026, 12, 24))
+    assert (date, precision, from_reference) == expected

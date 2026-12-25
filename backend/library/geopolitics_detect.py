@@ -265,6 +265,11 @@ def _resolve_date(item, reference, reference_source=REFERENCE_PUBLISHED) -> tupl
     """
     raw = str(item.get("date") or "").strip()
     date_text = normalize_text(str(item.get("date_text") or ""))
+    if date_text.casefold() == "null":
+        date_text = ""
+    # A bare year equal to the document's, stated nowhere in the text, is the model echoing the reference date.
+    if reference is not None and raw == str(reference.year) and raw not in f"{date_text} {item.get('quote') or ''}":
+        item, raw = {**item, "date": None}, ""
     try:
         parsed, precision = parse_event_date(item.get("date"))
     except GeopoliticsError:

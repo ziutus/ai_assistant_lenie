@@ -204,3 +204,23 @@ describe("buildEntityDescriptions — highlight terms", () => {
     expect(buildEntityDescriptions([], [item as any], []).terms).toEqual(["NATO", "Sojuszu"]);
   });
 });
+
+describe("renderMarkdown — office and holder", () => {
+  it("marks the office together with the name, keeping the country note", () => {
+    cleanup();
+    const described = {
+      terms: [], descriptionByTerm: new Map(),
+      countryNotes: new Map([["francji", { id: 1, name: "Francja" }]]),
+      colored: { terms: ["Emmanuel Macron"], byTerm: new Map([["emmanuel macron", { kind: "persName" as const, title: "Macron" }]]) },
+      offices: [{ phrase: "prezydent Francji", anchor_quote: "Mówi prezydent Francji Emmanuel Macron.",
+        status: "confirmed", person_name: "Emmanuel Macron", candidates: [], evidence: "" } as any],
+    };
+    const { container } = render(<MemoryRouter><div>{renderMarkdown(
+      "**Mówi prezydent Francji Emmanuel Macron.**", [], undefined, [], undefined, undefined, undefined, undefined, described,
+    )}</div></MemoryRouter>);
+    const marks = [...container.querySelectorAll("mark")].map(mark => mark.textContent);
+    expect(marks).toEqual(["prezydent Francji Emmanuel Macron"]);
+    expect(container.querySelector("mark [data-country-note]")?.textContent).toBe("Francji");
+    expect(container.textContent).not.toContain("**");
+  });
+});
