@@ -278,6 +278,49 @@ def _merge_place_mentions(groups: dict[tuple[str, str], dict], mentions: dict) -
                 group["variants"].append(surface)
 
 
+def _add_attributed_media(session, groups: dict[tuple[str, str], dict], text: str) -> None:
+    """Add registry media outlets named after "według" / "jak pisze" that the model missed."""
+    from library.media_attribution import find_attributed_outlets, has_attribution, registry_media_outlets
+
+    plain = strip_content_markers(strip_markdown_emphasis(text))
+    if not has_attribution(plain):
+        return
+    found = find_attributed_outlets(plain, registry_media_outlets(session))
+    if not found:
+        return
+
+    def key_of(value: str) -> str:
+        return value.casefold().removeprefix("the ")
+
+    # Whatever the model already reported under one of these spellings stays as it typed it.
+    reported = {
+        key_of(value) for key, group in groups.items() for value in (key[1], *group.get("variants", []))
+    }
+    for name, surfaces in found.items():
+        if key_of(name) in reported or any(key_of(surface) in reported for surface in surfaces):
+            continue
+        groups[("orgName", name)] = {
+            "count": sum(surfaces.values()), "variants": list(surfaces), "raw_lemmas": [name],
+        }
+
+
+# Organization acronyms the model reads as a place; a global placeName exclusion then dropped the mention.
+_ORGANIZATION_ACRONYMS = ("NATO",)
+
+
+def _retype_organization_acronyms(groups: dict[tuple[str, str], dict]) -> None:
+    """Turn a place group made only of a known organization acronym into that organization."""
+    for acronym in _ORGANIZATION_ACRONYMS:
+        for key in [key for key in groups if key[0] in {"placeName", "geogName"}]:
+            group = groups[key]
+            if key[1].upper() != acronym or any(value != acronym for value in group.get("variants", [])):
+                continue
+            del groups[key]
+            target = groups.setdefault(("orgName", acronym), {"count": 0, "variants": [], "raw_lemmas": [acronym]})
+            target["count"] += group["count"]
+            target["variants"] = list(dict.fromkeys([*target["variants"], *group.get("variants", [])]))
+
+
 def _add_western_states(groups: dict[tuple[str, str], dict], text: str) -> None:
     """"kraje/państwa zachodnie" mention the bloc "Państwa Zachodu", though spaCy reports no entity."""
     from library.organization_mention_gazetteer import WESTERN_STATES, detect_western_states
@@ -951,6 +994,8 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         _add_western_states(groups, text)
         _add_person_mentions(groups, text, raw)
         _extend_places_to_registry_names(session, groups, text, raw)
+        _retype_organization_acronyms(groups)
+        _add_attributed_media(session, groups, text)
         _add_named_events(session, groups, text)
         _add_named_vessels(groups, text)
         _add_pseudonyms(groups, text)
