@@ -107,6 +107,11 @@ Jej datę dzienną potwierdza [wywiad Sky News z 20 listopada 2026 r.](https://n
 To pojedyncze porównanie. Według cennika Lenie próba Mistrala kosztowała ok. 0,00413 USD
 (4 169 tokenów wejściowych i 5 419 wyjściowych).
 
+Powtórka Bielika z nową wersją reguł geopolityki na tym samym fragmencie wskazała grudzień 2025 r.
+w propozycji dotyczącej Polski i pominęła brytyjskie ujawnienie. Zaobserwowanym problemem jest więc także
+pomijanie zdarzenia po zaostrzeniu reguł. Szacunkowy koszt tej próby wyniósł 0,00109 EUR
+(3 969 tokenów wejściowych i 1 003 wyjściowe).
+
 ## Decyzja i powody
 
 **Co zmieniono**
