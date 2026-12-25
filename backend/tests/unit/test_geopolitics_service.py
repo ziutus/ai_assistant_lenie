@@ -627,6 +627,13 @@ def test_detect_uses_the_default_model_and_reports_cost(session, doc, monkeypatc
     assert out["usage"]["llm_tokens"] == 1234 and out["usage"]["llm_calls"] == 1
 
 
+@pytest.mark.parametrize("model, expected_tokens", [("default-model", 3000), ("mistral/mistral-5-flash", 6500)])
+def test_detect_limits_output_tokens_by_model(session, doc, monkeypatch, model, expected_tokens):
+    calls = _fake_llm(monkeypatch, [])
+    detect.detect_for_document(session, 1, model=model)
+    assert calls[0][1]["max_token_count"] == expected_tokens
+
+
 def test_detect_unknown_or_empty_document(session, doc):
     with pytest.raises(svc.GeopoliticsError) as exc:
         detect.detect_for_document(session, 404)

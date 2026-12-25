@@ -204,6 +204,8 @@ def detect_for_document(session, doc_id: int, *, model: str | None = None, user_
     if not slugs:
         return summary
 
+    # Mistral 5 Flash counts reasoning tokens against the same budget as its JSON answer.
+    max_tokens = 6500 if model == "mistral/mistral-5-flash" else 3000
     for fragment in split_fragments(text):
         summary["fragments"] += 1
         try:
@@ -223,7 +225,7 @@ def detect_for_document(session, doc_id: int, *, model: str | None = None, user_
             prompt,
             model=model,
             temperature=0.1,
-            max_token_count=3000,
+            max_token_count=max_tokens,
             operation="geopolitics_event_extraction",
             document_id=doc_id,
             **extra,
