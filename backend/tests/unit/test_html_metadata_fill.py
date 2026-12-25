@@ -2,6 +2,8 @@ import datetime as dt
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from library.article_metadata import extract_article_publication_date
 from library.html_metadata_fill import fill_metadata_from_html, plan_metadata_from_html
 
@@ -38,6 +40,14 @@ def test_ignores_publisher_authors_and_bare_time_elements():
 def test_newsroom_byline_is_not_a_person():
     html = '<html><script>{"cauthor":"Redakcja money.pl"}</script></html>'
     assert plan_metadata_from_html(_doc(text_raw=html)) == {}
+
+
+@pytest.mark.parametrize("name", [
+    "Zobacz wszystkie artykuły", "Amazon Staff", "Dziennikarze Onet Wiadomości", "Zespół CERT Orange Polska",
+])
+def test_labels_and_teams_are_not_persons(name):
+    html = f'<html><script type="application/ld+json">{{"@type": "NewsArticle", "author": "{name}"}}</script></html>'
+    assert plan_metadata_from_html(_doc(url="https://example.com/a", text_raw=html)) == {}
 
 
 def test_date_is_taken_in_polish_time():

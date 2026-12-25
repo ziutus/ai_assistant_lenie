@@ -17,7 +17,7 @@ from library.author_service import set_document_authors, split_author_names
 
 logger = logging.getLogger(__name__)
 
-_NOT_A_PERSON = re.compile(r"redakcj|redaktor|grupa|portal|serwis|agencj|wydawnictwo|media\b|://|@|\.pl\b|\.com\b", re.I)
+_NOT_A_PERSON = re.compile(r"zobacz|artyku|dziennikarz|zespół|editors?\b|staff\b|team\b|admin\b|redakcj|redaktor|grupa|portal|serwis|agencj|wydawnictwo|media\b|://|@|\.pl\b|\.com\b", re.I)
 
 
 def _is_person_name(name: str) -> bool:
