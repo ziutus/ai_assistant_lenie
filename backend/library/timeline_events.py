@@ -575,7 +575,8 @@ _REFERENCE_MARKER_RE = re.compile(r"\s*\[(?:link|img)\d+\]")
 
 
 def _comparable_quote_text(value: str) -> str:
-    return _normalize_quote_typography(_REFERENCE_MARKER_RE.sub("", value))
+    # Markdown bold in the text ("**koncepcję … odstraszania,**") is dropped by the model's quote too.
+    return _normalize_quote_typography(_REFERENCE_MARKER_RE.sub("", value).replace("**", ""))
 
 
 def _quote_is_grounded(quote: str, fragment: str) -> bool:

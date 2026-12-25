@@ -937,3 +937,16 @@ def test_relative_year_is_counted_from_the_reference_date(text, year):
 
 def test_relative_year_needs_a_reference_date():
     assert normalize_date_text("w tym roku") is None
+
+
+def test_quote_without_the_bold_markers_of_the_text_is_grounded():
+    fragment = "W tym roku promował także **koncepcję tzw. wysuniętego odstraszania,** która dopuszcza rozmieszczenie."
+    candidate = {
+        "date_text": "W tym roku", "description": "Macron promował wysunięte odstraszanie",
+        "quote": "W tym roku promował także koncepcję tzw. wysuniętego odstraszania",
+    }
+
+    events, report = validate_fragment_events([candidate], fragment, 0, reference_date=datetime.date(2026, 12, 24))
+
+    assert report["rejected_without_quote"] == 0
+    assert [(event["date_precision"], event["sort_year"]) for event in events] == [("year", 2026)]
