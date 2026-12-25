@@ -9,7 +9,7 @@ import { SOURCE_ROLES, SOURCE_TYPES } from "../ChapterSourcesPanel/sourceOptions
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 import { countryLabel, type CountryRef } from "../../utils/countryDisplay";
 import { modelOptionText, isModelUnavailable, type ModelOption } from "../../utils/modelDetails";
-import { formatPrecise } from "../WorldEventCard/worldEventCard";
+import { formatPrecise, formatPreciseRange } from "../WorldEventCard/worldEventCard";
 
 interface RegistryRef { id: number; title: string }
 
@@ -689,7 +689,7 @@ const ChapterEventsPanel = ({
                   <strong>{event.date_text}</strong>
                   {event.event_date && (
                     <small style={{ color: "#64748b" }}>
-                      {" "}({formatPrecise(event.event_date, event.date_precision)}{event.event_date_end ? ` – ${event.event_date_end}` : ""})
+                      {" "}({formatPreciseRange(event.event_date, event.event_date_end, event.date_precision)})
                     </small>
                   )}
                   {" — "}{event.description}

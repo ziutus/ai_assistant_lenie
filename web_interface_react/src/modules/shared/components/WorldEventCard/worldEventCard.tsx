@@ -53,6 +53,19 @@ export const formatPrecise = (date: string, precision?: string | null): string =
   return date;
 };
 
+/** A start–end pair of one dated proposal. A range that is exactly the whole year(s) or month(s) of its precision
+ *  reads as "2026" / "2026-06"; a narrower one (a season stored with "year" precision) keeps both full dates. */
+export const formatPreciseRange = (start: string, end?: string | null, precision?: string | null): string => {
+  if (!end) return formatPrecise(start, precision);
+  const lastDayOfMonth = (date: string) => new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7), 0)).getUTCDate();
+  const wholeYears = precision === "year" && start.endsWith("-01-01") && end.endsWith("-12-31");
+  const wholeMonths = precision === "month" && start.endsWith("-01") && +end.slice(8, 10) === lastDayOfMonth(end);
+  const [from, to] = wholeYears || wholeMonths
+    ? [formatPrecise(start, precision), formatPrecise(end, precision)]
+    : [start, end];
+  return from === to ? from : `${from} – ${to}`;
+};
+
 export const formatDates = (event: Pick<WorldEvent, "event_date" | "event_date_end" | "is_ongoing"> &
   Partial<Pick<WorldEvent, "date_precision" | "end_date_precision">>): string => {
   if (!event.event_date) return "bez daty";
