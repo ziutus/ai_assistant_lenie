@@ -2799,6 +2799,15 @@ const Read: React.FC = () => {
                     ))}
                   </select>
                 )}
+                <button type="button" title="Zamknij notatkę" aria-label="Zamknij notatkę"
+                  style={{ marginLeft: "auto", cursor: "pointer" }}
+                  onClick={() => {
+                    // A note opened from the text (no linked notes) just goes away; otherwise hide the panel.
+                    resetObsidianBrowse();
+                    if (importedObsidianNotes.length > 0) setObsidianPanelVisible(false);
+                  }}>
+                  ✕
+                </button>
               </div>
               {obsidianBrowseNote && (
                 <div className={styles.obsidianPreviewMeta}>
