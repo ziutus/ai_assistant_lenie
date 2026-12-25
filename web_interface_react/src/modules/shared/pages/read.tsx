@@ -544,7 +544,28 @@ interface EntityDescriptions {
   colored?: { terms: string[]; byTerm: Map<string, { kind: HighlightKind; title: string }> };
   // "Show dated events in the text": the quote of each proposal, backed with blue (entity marks stay inside it).
   datedEvents?: { quote: string; title: string }[];
+  // Countries with an imported note; hovering a mention offers to preview it (key: term.toLowerCase()).
+  countryNotes?: Map<string, CountryNote>;
 }
+
+export interface CountryNote { id: number; name: string }
+
+/** Every spelling of a country that has a note: its name plus the forms NER found in the text. */
+export function buildCountryNotes(countries: CountryTag[], items: EntityItem[]): Map<string, CountryNote> {
+  const terms = new Map<string, CountryNote>();
+  countries.forEach(country => {
+    if (!country.note_document_id) return;
+    const note = { id: country.note_document_id, name: country.name_pl };
+    const wanted = country.name_pl.toLowerCase();
+    terms.set(wanted, note);
+    items.filter(item => item.is_country && (item.canonical_name ?? item.text).toLowerCase() === wanted)
+      .forEach(item => entityHighlightTerms(item).forEach(term => terms.set(term.toLowerCase(), note)));
+  });
+  return terms;
+}
+
+const countryNoteAttributes = (note: CountryNote | undefined) =>
+  note ? { "data-country-note": note.id, "data-country-name": note.name } : {};
 
 function buildEntityColors(
   groups: [HighlightKind, EntityItem[]][],
@@ -647,8 +668,8 @@ function isUppercaseLetter(char: string): boolean {
 
 function entityHighlightTerms(item: EntityItem): string[] {
   if (item.chapter_variants?.length) return item.chapter_variants;
-  if (item.variants?.length) return item.variants;
-  return [item.text];
+  // Stored variants are the OTHER spellings ("Sojuszu"), so the name itself ("NATO") has to be added.
+  return [...new Set([item.text, ...(item.variants ?? [])])];
 }
 
 function normalizeAnchorText(value: string): string {
@@ -673,7 +694,7 @@ function renderParagraphWithNotes(
   described?: EntityDescriptions,
   onWikiLinkClick?: (targetId: number) => void,
 ): { nodes: React.ReactNode[]; paragraphTint: UserNote | null; timelineTint: boolean; timelineFound: boolean } {
-  type Match = { idx: number; len: number; kind: "note" | "entity" | "timeline" | "described" | "glossary" | "colored" | "dated";
+  type Match = { idx: number; len: number; kind: "note" | "entity" | "timeline" | "described" | "glossary" | "colored" | "dated" | "country" | "bold";
     note?: UserNote; description?: string; canonical?: string; entityKind?: HighlightKind };
   const noteMatches: Match[] = notes
     .map(n => ({ note: n, idx: text.indexOf(n.anchor_quote), len: n.anchor_quote.length, kind: "note" as const }))
@@ -700,6 +721,11 @@ function renderParagraphWithNotes(
         return swap ? [{ ...m, kind: "glossary" as const, description: swap.hint, canonical: swap.canonical }] : [];
       })
     : [];
+  const countryNoteAt = (idx: number, len: number) =>
+    described?.countryNotes?.get(text.slice(idx, idx + len).toLowerCase());
+  const countryMatches: Match[] = described?.countryNotes?.size
+    ? findEntityMatches(text, [...described.countryNotes.keys()]).map(m => ({ ...m, kind: "country" as const }))
+    : [];
   const officeMatches: Match[] = (described?.offices ?? []).filter(row => row.status !== "rejected"
     && (row.person_name || row.candidates.length) && (normalizeWs(text).includes(normalizeWs(row.anchor_quote))
       || normalizeWs(row.anchor_quote).includes(normalizeWs(text))))
@@ -715,10 +741,20 @@ function renderParagraphWithNotes(
   const timelineMatches: Match[] = timelineAnchor && timelineIndex >= 0
     ? [{ idx: timelineIndex, len: timelineAnchor.length, kind: "timeline" }]
     : [];
+  // A mark inside "**…**" would cut the pair apart and leave raw asterisks, so such a bold passage becomes an
+  // outer layer (like a dated quote). A mark that crosses its edge keeps the passage as it is.
+  const inner = [...timelineMatches, ...datedMatches, ...noteMatches, ...officeMatches, ...glossaryMatches,
+    ...entityMatches, ...coloredMatches, ...describedMatches, ...countryMatches];
+  const boldMatches: Match[] = [...text.matchAll(/\*\*(?=\S)[\s\S]+?\*\*/g)]
+    .map(found => ({ idx: found.index!, len: found[0].length, kind: "bold" as const }))
+    .filter(b => inner.some(m => m.idx >= b.idx && m.idx + m.len <= b.idx + b.len)
+      && inner.every(m => m.idx + m.len <= b.idx || m.idx >= b.idx + b.len
+        || (m.idx >= b.idx && m.idx + m.len <= b.idx + b.len)));
   // A key sentence may sit inside an outlier passage; highlights cannot nest, so the outlier is cut around it.
   const matches = splitOutliersAroundKeys(
-    [...timelineMatches, ...datedMatches, ...noteMatches, ...officeMatches, ...glossaryMatches.filter(outsideOffices),
-      ...entityMatches.filter(outsideOffices), ...coloredMatches.filter(outsideOffices), ...describedMatches.filter(outsideOffices)]
+    [...boldMatches, ...timelineMatches, ...datedMatches, ...noteMatches, ...officeMatches, ...glossaryMatches.filter(outsideOffices),
+      ...entityMatches.filter(outsideOffices), ...coloredMatches.filter(outsideOffices), ...describedMatches.filter(outsideOffices),
+      ...countryMatches.filter(outsideOffices)]
       .sort((a, b) => a.idx - b.idx || b.len - a.len),
   );
   const paragraphTint = notes.find(n =>
@@ -758,6 +794,15 @@ function renderParagraphWithNotes(
         >
           {renderInline(quoted, refs, onAnchorClick, images, wikiLinks, onWikiLinkClick)}
         </mark>
+      );
+    } else if (m.kind === "bold") {
+      nodes.push(
+        <strong key={`bold-${i}`}>
+          {renderParagraphWithNotes(
+            quoted.slice(2, -2), notes, refs, highlightTerms, timelineAnchor, onAnchorClick, images, wikiLinks,
+            described, onWikiLinkClick,
+          ).nodes}
+        </strong>
       );
     } else if (m.kind === "dated") {
       nodes.push(
@@ -801,16 +846,25 @@ function renderParagraphWithNotes(
         <mark
           key={`col-${i}`}
           className="entity-colored"
+          {...countryNoteAttributes(countryNoteAt(m.idx, m.len))}
           title={m.description}
           style={{ background: KIND_COLORS[m.entityKind], padding: "0 2px", borderRadius: 3, cursor: "help" }}
         >
           {renderInline(quoted, refs, onAnchorClick, images, wikiLinks, onWikiLinkClick)}
         </mark>
       );
+    } else if (m.kind === "country") {
+      nodes.push(
+        <span key={`country-${i}`} {...countryNoteAttributes(countryNoteAt(m.idx, m.len))}
+          style={{ borderBottom: "1px dotted #0369a1", cursor: "help" }}>
+          {renderInline(quoted, refs, onAnchorClick, images, wikiLinks, onWikiLinkClick)}
+        </span>
+      );
     } else if (m.kind === "described") {
       nodes.push(
         <span
           key={`desc-${i}`}
+          {...countryNoteAttributes(countryNoteAt(m.idx, m.len))}
           title={m.description}
           style={{ borderBottom: "1px dotted #64748b", cursor: "help" }}
         >
@@ -1344,7 +1398,8 @@ const Read: React.FC = () => {
   const [tagQuery, setTagQuery] = React.useState("");
   const [tagResults, setTagResults] = React.useState<UserNote[]>([]);
   const hasReaderSidebar = chapters.length > 1 || Boolean(userId) || readiness !== null;
-  const hasObsidianPanel = obsidianNotesLoading || importedObsidianNotes.length > 0;
+  const hasObsidianPanel = obsidianNotesLoading || importedObsidianNotes.length > 0
+    || obsidianBrowseNote !== null || obsidianBrowseLoading;
 
   React.useEffect(() => { saveReaderSidebarVisible(readerSidebarVisible); }, [readerSidebarVisible]);
   React.useEffect(() => { saveReaderObsidianPanelVisible(obsidianPanelVisible); }, [obsidianPanelVisible]);
@@ -1728,6 +1783,29 @@ const Read: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiUrl, headers, displayedObsidianNote]);
 
+  // Hover popover over a country mention: a button that opens its note in the right panel.
+  const [countryPopover, setCountryPopover] = React.useState<(CountryNote & { top: number; left: number }) | null>(null);
+  const popoverTimer = React.useRef<number>();
+  const keepCountryPopover = () => window.clearTimeout(popoverTimer.current);
+  const dropCountryPopover = () => {
+    keepCountryPopover();
+    popoverTimer.current = window.setTimeout(() => setCountryPopover(null), 400);
+  };
+  const onCountryHover = (event: React.MouseEvent) => {
+    const mention = (event.target as HTMLElement).closest<HTMLElement>("[data-country-note]");
+    if (!mention) return;
+    keepCountryPopover();
+    const box = mention.getBoundingClientRect();
+    setCountryPopover({ id: Number(mention.dataset.countryNote), name: mention.dataset.countryName ?? "",
+      top: box.bottom + 2, left: box.left });
+  };
+  React.useEffect(() => {
+    if (!countryPopover) return;
+    const hide = () => setCountryPopover(null);
+    window.addEventListener("scroll", hide, true);
+    return () => window.removeEventListener("scroll", hide, true);
+  }, [countryPopover]);
+
   const goBackObsidianBrowse = () => {
     setObsidianBrowseHistory(history => {
       if (history.length === 0) {
@@ -2029,7 +2107,8 @@ const Read: React.FC = () => {
       const described = buildEntityDescriptions(shownPersons, shownOrganizations, shownFacilities,
         showOriginalWording ? null : glossary, documentType,
         readerCompact ? offices.items : offices.items.filter(r => r.reader_chapter_position === position));
-      const titled: EntityDescriptions = { ...described, placeTitles: buildPlaceTitles(allPlaceItems) };
+      const titled: EntityDescriptions = { ...described, placeTitles: buildPlaceTitles(allPlaceItems),
+        countryNotes: buildCountryNotes(scoped ? scoped.countries : countries, [...allPlaceItems, ...shownOrganizations]) };
       const withDated: EntityDescriptions = datedEvents && datedEventList.length
         ? { ...titled, datedEvents: datedEventList } : titled;
       if (!entityColors) return withDated;
@@ -2044,7 +2123,8 @@ const Read: React.FC = () => {
       };
     },
     [shownPersons, shownOrganizations, shownFacilities, allPlaceItems, shownMarked, entityColors,
-      datedEvents, datedEventList, glossary, showOriginalWording, documentType, offices.items, position, readerCompact],
+      datedEvents, datedEventList, glossary, showOriginalWording, documentType, offices.items, position, readerCompact,
+      scoped, countries],
   );
   const shownPlaceItems = (scoped ? scoped.placeItems : placeItems)
     .filter(item => item.relevance !== "figurative" && item.place_verification_status !== "rejected");
@@ -2286,7 +2366,21 @@ const Read: React.FC = () => {
             minWidth: 0 overrides the flex item default (min-width: auto), which would
             otherwise refuse to shrink below the article's content min-content width and
             starve the right column of the space it's supposed to grow into. */}
-        <div ref={contentRef} style={{ flex: "0 1 760px", minWidth: 0 }}>
+        <div ref={contentRef} style={{ flex: "0 1 760px", minWidth: 0 }}
+          onMouseOver={onCountryHover} onMouseOut={dropCountryPopover}>
+          {countryPopover && (
+            <button type="button" onMouseEnter={keepCountryPopover}
+              onClick={() => {
+                setCountryPopover(null);
+                setObsidianPanelVisible(true);
+                void openObsidianNoteInPanel(countryPopover.id);
+              }}
+              style={{ position: "fixed", top: countryPopover.top, left: countryPopover.left, zIndex: 50,
+                padding: "4px 8px", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 6,
+                boxShadow: "0 2px 8px rgba(0,0,0,0.15)", cursor: "pointer", fontSize: "0.82em" }}>
+              📝 Notatka: {countryPopover.name}
+            </button>
+          )}
           {navButtons}
           <label style={{
             display: "flex", width: "fit-content", alignItems: "center", gap: 6, margin: "0 0 12px",
@@ -2705,6 +2799,15 @@ const Read: React.FC = () => {
                     ))}
                   </select>
                 )}
+                <button type="button" title="Zamknij notatkę" aria-label="Zamknij notatkę"
+                  style={{ marginLeft: "auto", cursor: "pointer" }}
+                  onClick={() => {
+                    // A note opened from the text (no linked notes) just goes away; otherwise hide the panel.
+                    resetObsidianBrowse();
+                    if (importedObsidianNotes.length > 0) setObsidianPanelVisible(false);
+                  }}>
+                  ✕
+                </button>
               </div>
               {obsidianBrowseNote && (
                 <div className={styles.obsidianPreviewMeta}>

@@ -1795,6 +1795,7 @@ def document_chapters(doc_id: int):
     tags = [t.strip() for t in (doc.tags or "").split(",") if t.strip()]
     country_slugs = [t[len("kraj-"):] for t in tags if t.startswith("kraj-")]
     countries = [{"slug": slug, "name_pl": slug_to_name(slug) or slug} for slug in country_slugs]
+    _attach_country_notes(session, countries)
     thematic_tags = [t for t in tags if not t.startswith("kraj-")]
 
     # Document-level synthesis must come from a whole-document run — the
@@ -2252,6 +2253,16 @@ def document_images_download(doc_id: int):
     })
 
 
+def _attach_country_notes(session, countries: list[dict]) -> None:
+    """Add ``note_document_id`` (the country's Obsidian note) so the reader can preview it."""
+    from library.organization_location import country_note_ids
+
+    notes = country_note_ids(session, [country["slug"] for country in countries])
+    for country in countries:
+        if country["slug"] in notes:
+            country["note_document_id"] = notes[country["slug"]]
+
+
 @bp.route("/document/<int:doc_id>/chapter/<int:position>/entities", methods=["GET"])
 def document_chapter_entities(doc_id: int, position: int):
     """NER entities + country tags scoped to one chapter of the document.
@@ -2295,6 +2306,7 @@ def document_chapter_entities(doc_id: int, position: int):
         if c.slug in doc_country_slugs
     ]
 
+    _attach_country_notes(session, countries)
     return jsonify({
         "status": "success",
         "doc_id": doc_id,

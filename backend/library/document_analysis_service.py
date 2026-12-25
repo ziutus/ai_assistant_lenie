@@ -1023,11 +1023,17 @@ class DocumentAnalysisService:
                             else:
                                 doc.set_search_terms(", ".join(terms), prompt_version)
 
-            # 11b2. Article author fallback (LLM) — article_metadata.extract_article_author()
-            #       (deterministic, WP.pl only) already ran at import time; this is a
-            #       fallback for everything else. Never overwrites an existing doc.byline
+            # 11b2. Article author: source HTML first (deterministic, also fills an
+            #       empty publication date), the LLM only as a fallback. Never overwrites an existing doc.byline
             #       (deterministic or manually entered). Whole-document runs only — a
             #       single chapter excerpt is not a reliable place to look for a byline.
+            if not is_transcript and scope is None:
+                from library.html_metadata_fill import fill_metadata_from_html
+
+                filled = fill_metadata_from_html(self.session, doc)
+                if filled:
+                    log(f"metadata from HTML: {', '.join(filled)}")
+
             if not is_transcript and scope is None and not (getattr(doc, "byline", None) or "").strip():
                 try:
                     from library.author_biography import (

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { renderInline, renderMarkdown } from "./read";
+import { buildEntityDescriptions, renderInline, renderMarkdown } from "./read";
 
 const show = (nodes: React.ReactNode) =>
   render(<MemoryRouter><p>{nodes}</p></MemoryRouter>);
@@ -180,5 +180,27 @@ describe("renderMarkdown — dated events shown in the text", () => {
     expect(show_().container.querySelector("[data-dated-event]")).toBeNull();
     cleanup();
     expect(show_([{ quote: "tego cytatu tu nie ma", title: "x" }]).container.querySelector("[data-dated-event]")).toBeNull();
+  });
+});
+
+describe("renderMarkdown — marks inside bold", () => {
+  it("keeps a bold list item bold when countries in it are marked", () => {
+    cleanup();
+    const described = {
+      terms: [], descriptionByTerm: new Map(),
+      countryNotes: new Map([["belgii", { id: 1, name: "Belgia" }]]),
+    };
+    const { container } = render(<MemoryRouter><div>{renderMarkdown(
+      "* **Porozumienie podpisał premier Belgii.**", [], undefined, [], undefined, undefined, undefined, undefined, described,
+    )}</div></MemoryRouter>);
+    expect(container.textContent).not.toContain("**");
+    expect(container.querySelector("li strong [data-country-note]")?.textContent).toBe("Belgii");
+  });
+});
+
+describe("buildEntityDescriptions — highlight terms", () => {
+  it("matches the entity name besides its stored variants", () => {
+    const item = { id: 1, text: "NATO", count: 2, variants: ["Sojuszu"], organization_description: "Sojusz" };
+    expect(buildEntityDescriptions([], [item as any], []).terms).toEqual(["NATO", "Sojuszu"]);
   });
 });
