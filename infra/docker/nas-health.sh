@@ -57,6 +57,7 @@ DISK_CRIT_PCT=95
 SWAP_IGNORE_MEM_MB="${NAS_SWAP_IGNORE_MEM_MB:-3072}"   # WORKER_SWAP_IGNORE_MEM_AVAILABLE_BYTES w Vault
 KNOWN_BAD_INODES="${NAS_KNOWN_BAD_INODES:-8717332 8717339 8717340}"
 BERT_RECENT_DAYS=3
+DB_BACKUP_MAX_AGE_H=26
 JOB_RUNNING_MAX_MIN=60
 JOB_QUEUED_MAX_MIN=15
 WORKERS="lenie-worker lenie-document-worker"
@@ -245,6 +246,11 @@ else
         [ -f '"${NAS_DATA_ROOT}"'/lenie-compose/compose.nas.yaml ] && echo compose_ok || echo compose_missing
         [ -f '"${NAS_DATA_ROOT}"'/vault/config/vault.hcl ] && echo vault_cfg_ok || echo vault_cfg_missing
         [ -f '"${NAS_DATA_ROOT}"'/lenie-env/.env ] && echo env_ok || echo env_missing
+        echo "===DBBACKUP===";
+        if [ -d '"${NAS_DATA_ROOT}"'/lenie-backups/daily ]; then
+            f=$(ls -1 '"${NAS_DATA_ROOT}"'/lenie-backups/daily/*.dump 2>/dev/null | sort -r | head -1)
+            [ -n "$f" ] && echo "$(( $(date +%s) - $(stat -c %Y "$f") )) $(stat -c %s "$f")" || echo "empty"
+        fi
         echo "===CRON===";
         grep -h "collect-host-health" /etc/config/crontab 2>/dev/null | while read -r line; do
             p=$(echo "$line" | grep -oE "/share/[^ ]*collect-host-health\.sh" | head -1)
@@ -348,6 +354,21 @@ else
         crit "${NAS_DATA_ROOT} niekompletny ($(tr '\n' ' ' <<<"$CNEW")) - dane konfiguracyjne stacku niedostepne (runbook: sekcja \"Brak /share/Container\")"
     else
         ok "${NAS_DATA_ROOT}: $(head -1 <<<"$CNEW"), compose + .env + vault.hcl obecne"
+    fi
+
+    # --- kopia bazy (backup-lenie-db.sh, raz na dobe) ---
+    DBB=$(sect DBBACKUP)
+    if [ -z "$DBB" ]; then
+        info "kopia bazy: brak katalogu lenie-backups/daily (patrz docs/deployment/nas/database-backup.md)"
+    elif [ "$DBB" = "empty" ]; then
+        warn "kopia bazy: brak zrzutu w lenie-backups/daily"
+    else
+        read -r DBB_AGE DBB_SIZE <<<"$DBB"
+        if [ "$DBB_AGE" -gt $(( DB_BACKUP_MAX_AGE_H * 3600 )) ]; then
+            warn "kopia bazy sprzed $(( DBB_AGE / 3600 )) h (>${DB_BACKUP_MAX_AGE_H} h) - sprawdz cron i lenie-backups/backup.log"
+        else
+            ok "kopia bazy sprzed $(( DBB_AGE / 3600 )) h ($(( DBB_SIZE / 1048576 )) MB)"
+        fi
     fi
 
     # --- crontab NAS: kolektor host-health musi wskazywac istniejacy plik ---
