@@ -685,7 +685,8 @@ def website_get_by_id():
     # cheap metadata-only calls (e.g. /lenie-obsidian-note Step 1a) can still branch
     # on document length without paying for the full text payload.
     # Webpage HTML lives in object storage; clients keep receiving it as text_raw.
-    if not result.get("text_raw") and (include_text or not doc.text):
+    # The HTML wins over a plain-text copy an earlier save may have left in the column.
+    if doc.document_type == "webpage" and (include_text or not doc.text):
         result["text_raw"] = source_html(doc) or result.get("text_raw")
     result["text_length"] = len(doc.text or result.get("text_raw") or "")
     if not include_text:

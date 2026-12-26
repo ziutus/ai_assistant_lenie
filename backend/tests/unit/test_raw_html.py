@@ -57,3 +57,14 @@ def test_storage_outage_never_raises_and_never_invites_an_overwrite():
     storage = Storage(broken=True)
     assert source_html(doc(None), storage) is None
     assert has_source_html(doc(None), storage)
+
+
+def test_saving_a_webpage_does_not_copy_the_text_into_text_raw():
+    from library.db.models import Document
+
+    for document_type, expected in (("webpage", None), ("text", "treść")):
+        document = Document(url="https://example.test/a")
+        document.set_document_type(document_type)
+        document.text = "treść"
+        document.analyze()
+        assert document.text_raw == expected
