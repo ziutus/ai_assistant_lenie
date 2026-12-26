@@ -1,0 +1,33 @@
+# Internet-facing hook, deliberately a separate compose project: its network holds
+# only these two containers, so the tunnel cannot reach the database, Vault or API.
+# Installed by ../nas-hook-install.sh; see docs/deployment/nas/image-hook.md.
+name: lenie-hook
+
+services:
+  lenie-hook:
+    image: python:3.12-alpine
+    container_name: lenie-hook
+    command: ["python", "-B", "/app/server.py"]
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    restart: unless-stopped
+    environment:
+      NAS_HOOK_SECRET: ${NAS_HOOK_SECRET:?}
+    volumes:
+      - ./server.py:/app/server.py:ro
+      - ./requests:/requests
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    container_name: lenie-cloudflared
+    command: ["tunnel", "--no-autoupdate", "run"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: unless-stopped
+    environment:
+      TUNNEL_TOKEN: ${NAS_HOOK_TUNNEL_TOKEN:?}

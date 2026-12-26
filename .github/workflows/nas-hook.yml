@@ -1,0 +1,50 @@
+name: "NAS image hook"
+
+# Tell the NAS that images of a main commit are in GHCR, so it can pre-pull them.
+# Disabled until the repository variable NAS_HOOK_URL is set.
+on:
+  workflow_run:
+    workflows: ["Images (GHCR)"]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  notify:
+    name: Notify NAS
+    runs-on: ubuntu-latest
+    if: >-
+      vars.NAS_HOOK_URL != '' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
+    steps:
+      - name: Send signed request
+        env:
+          HOOK_URL: ${{ vars.NAS_HOOK_URL }}
+          HOOK_SECRET: ${{ secrets.NAS_HOOK_SECRET }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, hmac, json, os, time, urllib.request
+
+          body = json.dumps({"commit": os.environ["COMMIT"]}).encode()
+          timestamp = str(int(time.time()))
+          signature = hmac.new(os.environ["HOOK_SECRET"].encode(), timestamp.encode() + b"." + body, hashlib.sha256)
+          request = urllib.request.Request(
+              os.environ["HOOK_URL"],
+              data=body,
+              headers={
+                  "Content-Type": "application/json",
+                  "User-Agent": "lenie-images-hook",
+                  "X-Lenie-Timestamp": timestamp,
+                  "X-Lenie-Signature": signature.hexdigest(),
+              },
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  print("NAS answered", response.status)
+          except OSError as error:
+              # A NAS that is off must not turn the main branch red.
+              print(f"::warning::NAS hook not delivered: {error}")
+          PY
