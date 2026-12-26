@@ -173,7 +173,7 @@ def _chapter_stage_state(
     model, operation = _CHAPTER_STAGES[stage]
     complete, retry = _checked_chapters(doc, stage, content)
     if retry:
-        return "partial", f"rozdziały do ponowienia: {', '.join(map(str, sorted(retry)))}"
+        return "partial", _retry_note(retry, content)
     positions = set(session.scalars(select(model.chapter_position).where(model.document_id == doc.id).distinct()))
     if complete:
         expected = content or {0}
@@ -216,7 +216,7 @@ def _geopolitics_state(
 ) -> tuple[str, str]:
     complete, retry = _checked_chapters(doc, "geopolitics", content)
     if retry:
-        return "partial", f"rozdziały do ponowienia: {', '.join(map(str, sorted(retry)))}"
+        return "partial", _retry_note(retry, content)
     if complete:
         expected = content or {0}
         state = "done" if complete == expected else "partial"
@@ -361,6 +361,29 @@ def record_combined_checks(doc: Document, position: int, checks: dict[str, bool]
         combined[stage] = {**combined.get(stage, {}), str(position): complete}
     marks[_COMBINED_CHECKS] = combined
     doc.analysis_progress_marks = marks
+
+
+def clear_combined_retry(doc: Document, stage: str, position: int | None = None) -> None:
+    """A later successful run of one analysis settles what the combined analysis left to retry.
+
+    ``position`` None means the whole document was analysed.
+    """
+    marks = doc.analysis_progress_marks
+    if not isinstance(marks, dict):
+        return
+    checks = marks.get(_COMBINED_CHECKS, {}).get(stage, {})
+    keys = list(checks) if position is None else [str(position)]
+    retried = {key: True for key in keys if checks.get(key) is False}
+    if retried:
+        doc.analysis_progress_marks = {
+            **marks, _COMBINED_CHECKS: {**marks[_COMBINED_CHECKS], stage: {**checks, **retried}},
+        }
+
+
+def _retry_note(retry: set[int], content: set[int]) -> str:
+    if not content:
+        return "analiza zbiorcza nie dała poprawnego wyniku, uruchom ponownie"
+    return f"rozdziały do ponowienia: {', '.join(map(str, sorted(retry)))}"
 
 
 def set_stage_mark(doc: Document, stage: str, done: bool) -> None:

@@ -277,3 +277,17 @@ def test_offices_name_the_missing_chapters_too():
     detail = _details(_session(positions={"DocumentOfficeMention": [1]}), doc)["offices"]
 
     assert detail == "sprawdzone rozdziały: 1 z 2, brak: 2 (Drugi)"
+
+
+def test_successful_single_run_settles_the_combined_retry():
+    from types import SimpleNamespace
+
+    from library.analysis_progress import clear_combined_retry
+
+    doc = SimpleNamespace(analysis_progress_marks={"combined_checks": {"events": {"0": False, "1": False}}})
+
+    clear_combined_retry(doc, "events", 0)
+    assert doc.analysis_progress_marks["combined_checks"]["events"] == {"0": True, "1": False}
+
+    clear_combined_retry(doc, "events")
+    assert doc.analysis_progress_marks["combined_checks"]["events"] == {"0": True, "1": True}
