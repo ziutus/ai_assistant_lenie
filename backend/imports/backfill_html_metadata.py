@@ -30,7 +30,6 @@ def main() -> None:
     session = get_session()
     query = select(Document.id).where(
         Document.document_type == "webpage",
-        Document.text_raw.is_not(None),
         or_(Document.byline.is_(None), Document.byline == "", Document.published_on.is_(None)),
     ).order_by(Document.id)
     if args.document_id:

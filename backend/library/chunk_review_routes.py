@@ -47,6 +47,7 @@ from library.db.models import (
     Document, DocumentEmbedding,
 )
 from library.default_models import DEFAULT_LLM_MODEL
+from library.raw_html import source_html
 from library.document_prompt_provenance import set_output_version, set_speaker_version
 
 logger = logging.getLogger(__name__)
@@ -1383,7 +1384,7 @@ def extract_document_author(doc_id: int):
     if biography_text is not None and not isinstance(biography_text, str):
         return jsonify({"status": "error", "message": "biography_text must be a string"}), 400
 
-    names = [] if context_text else extract_article_authors(doc.text_raw, doc.url or "")
+    names = [] if context_text else extract_article_authors(source_html(doc), doc.url or "")
     method = "html" if names else "llm"
     provenance = {}
     if not names:
@@ -1444,7 +1445,7 @@ def extract_document_publication_date(doc_id: int):
     provenance = {}
     method = "relative" if relative_date else "html"
     if not date_str and not context_text:
-        date_str = extract_article_publication_date(doc.text_raw, doc.url or "")
+        date_str = extract_article_publication_date(source_html(doc), doc.url or "")
     if not date_str:
         method = "llm"
     if not date_str:
@@ -1542,9 +1543,8 @@ def page_metadata_suggestions(doc_id: int):
 
     raw_html = None
     source = "unavailable"
-    stored_raw = doc.text_raw or ""
-    if "<" in stored_raw and ">" in stored_raw and ("<html" in stored_raw.lower()
-            or "<body" in stored_raw.lower() or "<!doctype" in stored_raw.lower()):
+    stored_raw = source_html(doc)
+    if stored_raw:
         raw_html, source = stored_raw, "raw_html_stored"
     elif doc.url:
         try:

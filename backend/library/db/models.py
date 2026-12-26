@@ -1040,7 +1040,8 @@ class Document(Base):
         if self.processing_status == StalkerDocumentStatus.EMBEDDING_EXIST.name:
             return None
 
-        if not self.text_raw:
+        # A webpage's raw source is its HTML in object storage; a copy of the text would only hide it.
+        if not self.text_raw and self.document_type != StalkerDocumentType.webpage.name:
             logger.info("This is adding new entry, so raw text is equal to text")
             self.text_raw = self.text
 
