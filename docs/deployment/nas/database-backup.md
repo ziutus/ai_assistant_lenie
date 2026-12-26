@@ -1,9 +1,9 @@
 # NAS database and MinIO backup
 
 [`infra/docker/nas/backup-lenie-db.sh`](../../../infra/docker/nas/backup-lenie-db.sh) runs on the NAS from
-crontab every day at 02:30 and dumps the `lenie-ai` database.
+crontab every day at 02:30 and dumps the `lenie-ai` database to a volume on other disks than the database.
 
-| Path (under `/share/Container/lenie-backups/`) | Content |
+| Path (under `/share/CACHEDEV1_DATA/lenie-backups/db/`) | Content |
 |---|---|
 | `daily/lenie-ai-<stamp>.dump` | `pg_dump -Fc`, last 7 kept |
 | `daily/globals-<stamp>.sql` | roles (`pg_dumpall --globals-only`), last 7 kept |
@@ -22,7 +22,7 @@ not against losing the machine. Vault data is not part of this backup; MinIO has
 ```bash
 ssh admin@192.168.200.7 'mkdir -p /share/Container/lenie-backups'
 scp infra/docker/nas/backup-lenie-db.sh admin@192.168.200.7:/share/Container/lenie-backups/
-ssh admin@192.168.200.7 'sh /share/Container/lenie-backups/backup-lenie-db.sh; tail -1 /share/Container/lenie-backups/backup.log'
+ssh admin@192.168.200.7 'sh /share/Container/lenie-backups/backup-lenie-db.sh; tail -1 /share/CACHEDEV1_DATA/lenie-backups/db/backup.log'
 ```
 
 Schedule it once. QTS keeps `/etc/config/crontab` across reboots:

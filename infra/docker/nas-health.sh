@@ -58,6 +58,7 @@ SWAP_IGNORE_MEM_MB="${NAS_SWAP_IGNORE_MEM_MB:-3072}"   # WORKER_SWAP_IGNORE_MEM_
 KNOWN_BAD_INODES="${NAS_KNOWN_BAD_INODES:-8717332 8717339 8717340}"
 BERT_RECENT_DAYS=3
 DB_BACKUP_MAX_AGE_H=26
+DB_BACKUP_DIR="${DB_BACKUP_DIR:-/share/CACHEDEV1_DATA/lenie-backups/db}"
 MINIO_BACKUP_DIR="${MINIO_BACKUP_DIR:-/share/CACHEDEV1_DATA/lenie-backups/minio}"
 JOB_RUNNING_MAX_MIN=60
 JOB_QUEUED_MAX_MIN=15
@@ -248,8 +249,8 @@ else
         [ -f '"${NAS_DATA_ROOT}"'/vault/config/vault.hcl ] && echo vault_cfg_ok || echo vault_cfg_missing
         [ -f '"${NAS_DATA_ROOT}"'/lenie-env/.env ] && echo env_ok || echo env_missing
         echo "===DBBACKUP===";
-        if [ -d '"${NAS_DATA_ROOT}"'/lenie-backups/daily ]; then
-            f=$(ls -1 '"${NAS_DATA_ROOT}"'/lenie-backups/daily/*.dump 2>/dev/null | sort -r | head -1)
+        if [ -d '"${DB_BACKUP_DIR}"'/daily ]; then
+            f=$(ls -1 '"${DB_BACKUP_DIR}"'/daily/*.dump 2>/dev/null | sort -r | head -1)
             [ -n "$f" ] && echo "$(( $(date +%s) - $(stat -c %Y "$f") )) $(stat -c %s "$f")" || echo "empty"
         fi
         echo "===MINIOBACKUP===";
@@ -365,13 +366,13 @@ else
     # --- kopia bazy (backup-lenie-db.sh, raz na dobe) ---
     DBB=$(sect DBBACKUP)
     if [ -z "$DBB" ]; then
-        info "kopia bazy: brak katalogu lenie-backups/daily (patrz docs/deployment/nas/database-backup.md)"
+        info "kopia bazy: brak katalogu ${DB_BACKUP_DIR}/daily (patrz docs/deployment/nas/database-backup.md)"
     elif [ "$DBB" = "empty" ]; then
-        warn "kopia bazy: brak zrzutu w lenie-backups/daily"
+        warn "kopia bazy: brak zrzutu w ${DB_BACKUP_DIR}/daily"
     else
         read -r DBB_AGE DBB_SIZE <<<"$DBB"
         if [ "$DBB_AGE" -gt $(( DB_BACKUP_MAX_AGE_H * 3600 )) ]; then
-            warn "kopia bazy sprzed $(( DBB_AGE / 3600 )) h (>${DB_BACKUP_MAX_AGE_H} h) - sprawdz cron i lenie-backups/backup.log"
+            warn "kopia bazy sprzed $(( DBB_AGE / 3600 )) h (>${DB_BACKUP_MAX_AGE_H} h) - sprawdz cron i ${DB_BACKUP_DIR}/backup.log"
         else
             ok "kopia bazy sprzed $(( DBB_AGE / 3600 )) h ($(( DBB_SIZE / 1048576 )) MB)"
         fi
