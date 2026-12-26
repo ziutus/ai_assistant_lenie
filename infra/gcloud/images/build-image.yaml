@@ -65,13 +65,20 @@ main:
 send:
   params: [message, priority]
   steps:
+    # A map cannot be written inside an expression, so it is built here.
+    - build_payload:
+        assign:
+          - payload:
+              title: "Lenie: Cloud Build"
+              message: ${message}
+              priority: ${priority}
     - try_send:
         try:
           call: googleapis.workflowexecutions.v1.projects.locations.workflows.executions.create
           args:
             parent: ${"projects/" + sys.get_env("GOOGLE_CLOUD_PROJECT_ID") + "/locations/" + sys.get_env("GOOGLE_CLOUD_LOCATION") + "/workflows/notify"}
             body:
-              argument: '${json.encode_to_string({"title": "Lenie: Cloud Build", "message": message, "priority": priority})}'
+              argument: ${json.encode_to_string(payload)}
         except:
           as: e
           steps:
