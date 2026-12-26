@@ -16,7 +16,12 @@ gcloud infra-manager deployments apply projects/$P/locations/europe-west1/deploy
   --tf-version-constraint=1.16.5 --local-source=infra/gcloud/landing --input-values=project_id=$P
 ```
 
-Publishing the files (from `web_landing_page/`):
+`.github/workflows/landing.yml` builds and publishes on every push to `main` that touches `web_landing_page/`
+(or by hand: `gh workflow run landing.yml`). It signs in through Workload Identity Federation as
+`landing-deploy@`, which only `main` may use; it needs the repository variables `GCP_PROJECT_ID` and
+`GCP_WIF_PROVIDER`.
+
+Publishing by hand (from `web_landing_page/`):
 
 ```bash
 npm ci && npm run build
