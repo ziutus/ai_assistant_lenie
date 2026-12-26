@@ -29,8 +29,10 @@ def execute(session, job: Job, *, storage=None, work_dir: str = "/app/work") -> 
         from library.llm_usage.payloads import delete_expired_llm_payloads
         from library.browse_events import delete_expired_browse_events
         from library.search.audit_repository import delete_expired_interpretations
+        from library.operational_retention import delete_expired_operational_rows
 
-        return {"browse_events": delete_expired_browse_events(),
+        return {**delete_expired_operational_rows(),
+                "browse_events": delete_expired_browse_events(),
                 "interpretations": delete_expired_interpretations(),
                 "llm_payloads": delete_expired_llm_payloads()}
     if job.type in {"feed_check", "feed_check_all"}:
