@@ -1703,3 +1703,15 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** kod (mechanizmy opisane w `backend/library/CLAUDE.md`: `org_nominative.py`, dodatki po dok. #11365, `named_event_detector.py`); istniejące wiersze wymagają naprawy danych i odświeżenia NER.
 - **Test regresyjny:** `backend/tests/unit/test_ner_doc11365.py`; ewaluacja miejsc w `tests/fixtures/place_context_cases.json`.
 - **Status:** implemented
+
+### E133 — „Rafale” nie jest produktem ani niczym innym (dok. #11416, 2026-12-26)
+
+- **Typ encji:** productName (spaCy: persName).
+- **Kategoria:** T27 — produkt/usługa/system bez kategorii encji.
+- **Zdanie źródłowe:** „Porozumienie nie zakłada rozmieszczenia francuskich samolotów bojowych Rafale na terytorium Belgii.”
+- **Objaw:** brak encji dla samolotu.
+- **Przyczyna źródłowa:** spaCy oznacza „Rafale” jako osobę, `person_context_classifier` słusznie ją odrzuca (`not_person`), a `product_detection` zna tylko nazwy z rejestru.
+- **Poprawka:** kod (`library/named_weapon_detector.py`, `entity_service._add_named_weapons()`) i dane (jednoznaczne nazwy w rejestrze produktów). Cała fraza jest formą powierzchniową produktu.
+- **Test regresyjny:** `backend/tests/unit/test_named_weapon_detector.py`.
+- **Status:** żywy bug naprawiony w kodzie.
+

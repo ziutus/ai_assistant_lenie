@@ -449,6 +449,48 @@ def _add_named_vessels(groups, text):
         logger.exception("Failed to detect named vessels; retaining groups")
 
 
+def _add_named_weapons(session, groups, text):
+    """Add weapon names found after an indicator noun, keeping the whole phrase as a surface form.
+
+    A matching person, organization or place group is the same mention mistyped by spaCy and is
+    dropped. A name that belongs to a person of this document ("rakiety Muska") or to a typed
+    organization of the registry ("samoloty Boeinga") is not a weapon.
+    """
+    from copy import deepcopy
+
+    from library.named_weapon_detector import detect_named_weapons
+    from library.organization_registry import resolve_alias
+
+    try:
+        updated = deepcopy(groups)
+        persons = [
+            word.casefold() for key, group in groups.items() if key[0] == "persName"
+            for form in [key[1], *group.get("variants", [])] if len(form.split()) > 1
+            for word in form.split()
+        ]
+        for name, weapon in detect_named_weapons(text).items():
+            folded = name.casefold()
+            if any(folded.startswith(word) and len(folded) - len(word) <= 3 for word in persons if len(word) > 2):
+                continue
+            organization = resolve_alias(session, name)
+            if organization is not None and organization.organization_type:
+                continue
+            group = updated.setdefault(("productName", name), {"count": 0, "variants": [], "raw_lemmas": []})
+            group["count"] = max(group["count"], weapon["count"])
+            group["variants"] = list(dict.fromkeys([*group["variants"], *weapon["variants"]]))
+            group["raw_lemmas"] = [name]
+            for key, candidate in list(updated.items()):
+                if key[0] in {"persName", "orgName", "placeName", "geogName"} and any(
+                    " ".join(value.split()).casefold() == folded
+                    for value in [key[1], *candidate.get("variants", [])]
+                ):
+                    del updated[key]
+        groups.clear()
+        groups.update(updated)
+    except Exception:
+        logger.exception("Failed to detect named weapons; retaining groups")
+
+
 def _merge_lemma_split_places(groups: dict[tuple[str, str], dict]) -> list[tuple[str, str]]:
     """Fold a place group into another one that already lists its name as a surface variant.
 
@@ -998,6 +1040,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         _add_attributed_media(session, groups, text)
         _add_named_events(session, groups, text)
         _add_named_vessels(groups, text)
+        _add_named_weapons(session, groups, text)
         _add_pseudonyms(groups, text)
 
         # "Stanów Zjednoczonych Rosji" (a missing comma) is two countries, not one organization.
