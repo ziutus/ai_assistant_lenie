@@ -18,3 +18,6 @@ Publishing the files (from `web_landing_page/`):
 npm ci && npm run build
 npx firebase-tools@latest deploy --only hosting --project $P
 ```
+
+Firebase CLI keeps its own login, separate from `gcloud` (`npx firebase-tools@latest login:add`). With more than
+one account signed in, pass `--account <project owner>`; the wrong one fails with HTTP 401.
