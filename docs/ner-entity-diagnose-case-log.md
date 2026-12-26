@@ -1703,3 +1703,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** kod (mechanizmy opisane w `backend/library/CLAUDE.md`: `org_nominative.py`, dodatki po dok. #11365, `named_event_detector.py`); istniejące wiersze wymagają naprawy danych i odświeżenia NER.
 - **Test regresyjny:** `backend/tests/unit/test_ner_doc11365.py`; ewaluacja miejsc w `tests/fixtures/place_context_cases.json`.
 - **Status:** implemented
+
+### E133 — baza lotnicza Kleine-Brogel jako zwykłe miejsce (dok. #11416, 2026-12-26)
+
+- **Typ encji:** `placeName`, obiekt infrastruktury.
+- **Fragment źródłowy:** „W bazie lotniczej Kleine-Brogel, położonej…”.
+- **Objaw:** jedna wzmianka o miejscu pod nazwą Kleine-Brogel, bez podtypu bazy lotniczej.
+- **Przyczyna źródłowa:** istniejący mechanizm `facility_service` rozpoznawał m.in. elektrownie i lotniska. Zwrot „w bazie lotniczej” nie należał do jego reguł.
+- **Poprawka:** reguły baz oparte na frazie w tekście, z osobną tożsamością obiektu i liczeniem wzmianek w rozdziałach. W spisie miejsc dostępne są filtry typu i regionu.
+- **Test regresyjny:** `test_facility_service.py` i test mieszanego widoku w `entitiesPanel.test.tsx`.
+- **Status:** implemented
