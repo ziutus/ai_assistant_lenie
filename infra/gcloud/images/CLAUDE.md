@@ -9,7 +9,7 @@ Setup, once per project:
 bash infra/gcloud/bootstrap/images.sh $P
 gcloud infra-manager deployments apply projects/$P/locations/europe-west1/deployments/images \
   --service-account=projects/$P/serviceAccounts/infra-manager@$P.iam.gserviceaccount.com \
-  --local-source=infra/gcloud/images --input-values=project_id=$P
+  --tf-version-constraint=1.16.5 --local-source=infra/gcloud/images --input-values=project_id=$P
 ```
 
 Workflow `build-image` builds one image from a pushed commit and reports it through `notify`
