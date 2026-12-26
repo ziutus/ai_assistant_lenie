@@ -228,6 +228,8 @@ const SelectionEntityMenu = ({ x, y, text, apiUrl, docId, headers, byline, chapt
         border: "1px solid #94a3b8", borderRadius: 8, boxShadow: "0 4px 16px rgba(0,0,0,0.25)", fontSize: "0.9em",
       }}>
       <div style={{ marginBottom: 6 }}>Zaznaczono: <strong>„{text}”</strong></div>
+      <button type="button" role="menuitem" style={{ display: "block", marginBottom: 6 }}
+        onClick={() => void copy()}>📋 Kopiuj</button>
       {chapterPosition != null && !officeMode && <button onClick={openOffices}>To stanowisko…</button>}
       <OfficeError error={officeFailure} />
       {officeMode ? <>
@@ -290,7 +292,6 @@ const SelectionEntityMenu = ({ x, y, text, apiUrl, docId, headers, byline, chapt
               onChange={(event) => setName(event.target.value)} style={{ width: "100%", boxSizing: "border-box" }} />
           </label>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            <button type="button" role="menuitem" onClick={() => void copy()}>📋 Kopiuj</button>
             {CHOICES.map((choice) => (
               <button key={choice.type} type="button" role="menuitem" disabled={busy || !name.trim()}
                 onClick={() => void add(choice.type)}>{choice.label}</button>
