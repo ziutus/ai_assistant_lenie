@@ -13,7 +13,8 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 # Install uv
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+# Docker Hub, not ghcr.io: the fallback build must work when GHCR is down.
+COPY --from=astral/uv:0.9.9 /uv /uvx /bin/
 
 # Copy dependency files
 COPY ner_service/pyproject.toml ner_service/uv.lock ./

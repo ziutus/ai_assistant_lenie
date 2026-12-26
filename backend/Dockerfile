@@ -15,7 +15,8 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 # Install uv
-COPY --from=ghcr.io/astral-sh/uv:0.9.9 /uv /uvx /bin/
+# Docker Hub, not ghcr.io: the fallback build must work when GHCR is down.
+COPY --from=astral/uv:0.9.9 /uv /uvx /bin/
 
 # Copy shared package first (path dependency)
 COPY shared_python/unified-config-loader/ /shared_python/unified-config-loader/
