@@ -41,6 +41,30 @@ resource "google_firebase_hosting_site" "landing" {
   site_id  = var.site_id
 }
 
+variable "domain" {
+  type    = string
+  default = "lenie-ai.eu"
+}
+
+# The DNS records these ask for are added by hand in Cloudflare (DNS only, never proxied).
+# wait_dns_verification stays off so the apply does not hang on records that are not there yet.
+resource "google_firebase_hosting_custom_domain" "www" {
+  provider              = google-beta
+  project               = google_firebase_project.default.project
+  site_id               = google_firebase_hosting_site.landing.site_id
+  custom_domain         = "www.${var.domain}"
+  wait_dns_verification = false
+}
+
+resource "google_firebase_hosting_custom_domain" "apex" {
+  provider              = google-beta
+  project               = google_firebase_project.default.project
+  site_id               = google_firebase_hosting_site.landing.site_id
+  custom_domain         = var.domain
+  redirect_target       = google_firebase_hosting_custom_domain.www.custom_domain
+  wait_dns_verification = false
+}
+
 output "test_url" {
   value = google_firebase_hosting_site.landing.default_url
 }
