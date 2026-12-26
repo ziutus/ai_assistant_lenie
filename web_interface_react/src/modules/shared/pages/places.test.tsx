@@ -77,19 +77,19 @@ it("combines a place type with Europe and drills down to the selected type", asy
   const pipeline = { key: "rurociąg testowy", name: "Rurociąg testowy", kind: "pipeline", documents: 2, mentions: 4 };
   vi.mocked(axios.get).mockImplementation(async (url, config) => {
     if (url.endsWith("/places/detail")) return { data: { ...detail, name: base.name } };
-    const places = config?.params?.kind ? [base] : [base, pipeline];
+    const places = (config?.params as { kind?: string } | undefined)?.kind ? [base] : [base, pipeline];
     return { data: { places, total: places.length } };
   });
   open();
   const table = await screen.findByRole("table");
-  expect(within(table).getByRole("cell", { name: "Baza lotnicza", exact: true })).toBeTruthy();
-  expect(within(table).getByRole("cell", { name: "Rurociąg", exact: true })).toBeTruthy();
+  expect(within(table).getByRole("cell", { name: "Baza lotnicza" })).toBeTruthy();
+  expect(within(table).getByRole("cell", { name: "Rurociąg" })).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Region"), { target: { value: "europe" } });
   fireEvent.change(screen.getByLabelText("Typ miejsca"), { target: { value: "air_base" } });
   await waitFor(() => expect(axios.get).toHaveBeenLastCalledWith("/places", expect.objectContaining({
     params: expect.objectContaining({ kind: "air_base", region: "europe", offset: 0 }),
   })));
-  await waitFor(() => expect(within(table).queryByRole("cell", { name: "Rurociąg", exact: true })).toBeNull());
+  await waitFor(() => expect(within(table).queryByRole("cell", { name: "Rurociąg" })).toBeNull());
   fireEvent.click(within(table).getByRole("button", { name: base.name }));
   await waitFor(() => expect(axios.get).toHaveBeenLastCalledWith("/places/detail", expect.objectContaining({
     params: { name: base.name, kind: "air_base" },

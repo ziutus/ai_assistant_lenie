@@ -1694,5 +1694,5 @@ it("shows a base once alongside an ordinary place and a pipeline in the NER chap
   expect(screen.getByText("×2")).toBeTruthy();
   expect(screen.getByText("×3")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Rurociąg testowy" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Kleine-Brogel", exact: true })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Kleine-Brogel" })).toBeNull();
 });
