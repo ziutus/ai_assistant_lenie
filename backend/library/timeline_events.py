@@ -150,6 +150,9 @@ def _day_range(first: int, last: int, month: int, year: int | None, reference: d
     return _date_result("day", start.year, start, end) if start <= end else None
 
 
+_RELATIVE_YEAR_RE = re.compile(r"(?:w\s+)?(tym|biezacym|ubieglym|zeszlym|minionym|poprzednim)\s+roku")
+
+
 def _relative_date(plain: str, reference: datetime.date) -> dict | None:
     """Expressions counted back from the publication date: "we wtorek", "w listopadzie", "w zeszłym tygodniu".
 
@@ -192,6 +195,10 @@ def _relative_date(plain: str, reference: datetime.date) -> dict | None:
             "month", year, datetime.date(year, month, 1),
             datetime.date(year, month, calendar.monthrange(year, month)[1]),
         )
+    year_match = _RELATIVE_YEAR_RE.fullmatch(plain)
+    if year_match:
+        year = reference.year - (year_match.group(1) not in ("tym", "biezacym"))
+        return _date_result("year", year, datetime.date(year, 1, 1), datetime.date(year, 12, 31))
     return None
 
 
@@ -568,7 +575,8 @@ _REFERENCE_MARKER_RE = re.compile(r"\s*\[(?:link|img)\d+\]")
 
 
 def _comparable_quote_text(value: str) -> str:
-    return _normalize_quote_typography(_REFERENCE_MARKER_RE.sub("", value))
+    # Markdown bold in the text ("**koncepcję … odstraszania,**") is dropped by the model's quote too.
+    return _normalize_quote_typography(_REFERENCE_MARKER_RE.sub("", value).replace("**", ""))
 
 
 def _quote_is_grounded(quote: str, fragment: str) -> bool:
@@ -833,8 +841,10 @@ def validate_fragment_events(
         if normalized_date is None:
             rejected_date += 1
             continue
-        if (not counted_from_text and normalized_date["date_precision"] in ("day", "month")
-                and not re.search(r"\d{4}", date_text)):
+        from_reference = normalized_date["date_precision"] in ("day", "month") or bool(
+            _RELATIVE_YEAR_RE.fullmatch(unidecode(" ".join(date_text.split())).casefold())
+        )
+        if not counted_from_text and from_reference and not re.search(r"\d{4}", date_text):
             stated = month_adjective or re.search(rf"\d|\b(?:{_MONTH_PATTERN})\b", unidecode(date_text).casefold())
             ingested = reference_source == REFERENCE_INGESTED
             if stated:

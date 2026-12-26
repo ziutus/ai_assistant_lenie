@@ -10,7 +10,7 @@ from sqlalchemy import Date, Integer, String, Text, inspect
 from imports import extract_events
 from library import chunk_review_routes, prompt_templates, timeline_events
 from library.db.models import DocumentEvent
-from library.timeline_events import resolve_month_adjective_date, validate_fragment_events
+from library.timeline_events import normalize_date_text, resolve_month_adjective_date, validate_fragment_events
 
 
 def _timeline_prompt(*args, **kwargs):
@@ -924,3 +924,29 @@ def test_quotation_marks_the_model_puts_around_a_quote_are_ignored():
     )
 
     assert events[0]["anchor_quote"] == "W 2023 r. był szczyt"
+
+
+@pytest.mark.parametrize("text, year", [("W tym roku", 2026), ("w bieżącym roku", 2026), ("w ubiegłym roku", 2025)])
+def test_relative_year_is_counted_from_the_reference_date(text, year):
+    result = normalize_date_text(text, datetime.date(2026, 12, 24))
+
+    assert (result["date_precision"], result["event_date"], result["event_date_end"]) == (
+        "year", datetime.date(year, 1, 1), datetime.date(year, 12, 31),
+    )
+
+
+def test_relative_year_needs_a_reference_date():
+    assert normalize_date_text("w tym roku") is None
+
+
+def test_quote_without_the_bold_markers_of_the_text_is_grounded():
+    fragment = "W tym roku promował także **koncepcję tzw. wysuniętego odstraszania,** która dopuszcza rozmieszczenie."
+    candidate = {
+        "date_text": "W tym roku", "description": "Macron promował wysunięte odstraszanie",
+        "quote": "W tym roku promował także koncepcję tzw. wysuniętego odstraszania",
+    }
+
+    events, report = validate_fragment_events([candidate], fragment, 0, reference_date=datetime.date(2026, 12, 24))
+
+    assert report["rejected_without_quote"] == 0
+    assert [(event["date_precision"], event["sort_year"]) for event in events] == [("year", 2026)]
