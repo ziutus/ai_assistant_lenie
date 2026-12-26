@@ -1,7 +1,11 @@
 # Landing page hosting
 
-Firebase Hosting site for `web_landing_page/`. Under test: `www.lenie-ai.eu` is still served by
-AWS S3 + CloudFront (`docs/deployment/aws-landing-page.md`); no custom domain is attached here yet.
+Firebase Hosting site for `web_landing_page/`, serving `www.lenie-ai.eu` (apex redirects to it). DNS records are
+kept by hand in Cloudflare, DNS only: apex `A 199.36.158.100` and `TXT hosting-site=lenie-ai`, `www`
+`CNAME lenie-ai.web.app`. A release also purges the CDN cache.
+
+The former AWS hosting (`docs/deployment/aws-landing-page.md`) still exists as a rollback: point both names back at
+its CloudFront distribution.
 
 Setup, once per project (adding Firebase cannot be undone):
 

@@ -1,6 +1,7 @@
 ﻿# AWS deployment: landing page
 
-The production landing page is a static Next.js export hosted in S3 and served through CloudFront at `https://www.lenie-ai.eu`.
+**Rollback only.** `https://www.lenie-ai.eu` is served by Firebase Hosting (`infra/gcloud/landing/CLAUDE.md`). The S3 and
+CloudFront resources described here still exist, with the content from before the move.
 
 ## Prerequisites
 
