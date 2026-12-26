@@ -37,23 +37,11 @@ function Home() {
                     data-jos_animation='fade'
                 >
                   <Link
-                      href='https://app2.dev.lenie-ai.eu/signup'
-                      className='button rounded-[50px] border-2 border-black bg-black py-4 text-white after:bg-colorOrangyRed hover:border-colorOrangyRed hover:text-white'
-                  >
-                    Get started for free *
-                  </Link>
-                  <Link
                       href='#'
                       className='button rounded-[50px] border-2 border-black bg-transparent py-4 text-black after:bg-colorOrangyRed hover:border-colorOrangyRed hover:text-white'
                   >
                     Learn more
                   </Link>
-                </div>
-                <div className='flex justify-center'>
-                  <p className='jos slide-from-bottom mb-11 max-w-[700px] text-lg font-semibold sm:text-xl xl:max-w-[980px] text-center mt-4'>
-                    * A Application is in PoC (Prove on Concept phase). All users must be approved before can use the
-                    application
-                  </p>
                 </div>
                 </div>
                 <div
