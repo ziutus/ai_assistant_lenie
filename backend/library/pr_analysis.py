@@ -21,6 +21,7 @@ PUBLIC_TYPES = {"webpage", "link", "youtube", "movie"}
 STATUSES = ("proposed", "confirmed", "rejected")
 KINDS = ("version_conflict", "technique", "absent_actor")
 MAX_TEXT_CHARS = 30_000
+MAX_OUTPUT_TOKENS = 4000
 TECHNIQUES = prompt_templates.PR_TECHNIQUES
 
 
@@ -43,6 +44,17 @@ RESPONSE_FORMAT = {
     "type": "json_schema",
     "json_schema": {"name": "version_conflicts", "strict": True, "schema": SCHEMA},
 }
+
+
+def input_size(instructions: str, *, title: str, text: str) -> dict:
+    """Size of one analysis request before it is made; tokens are an estimate (about 3 characters each)."""
+    sent = text[:MAX_TEXT_CHARS]
+    return {
+        "words": len(text.split()), "characters": len(text),
+        "sent_words": len(sent.split()), "sent_characters": len(sent),
+        "estimated_input_tokens": -(-len(render_prompt(instructions, title=title, text=text)) // 3),
+        "max_output_tokens": MAX_OUTPUT_TOKENS,
+    }
 
 
 def render_prompt(instructions: str, *, title: str, text: str) -> str:

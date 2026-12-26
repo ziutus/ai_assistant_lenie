@@ -1127,7 +1127,10 @@ it("does nothing when the whole-document analysis is not confirmed", async () =>
 
 it("asks for the model only after the PR button is clicked and posts on the explicit run button", async () => {
   const model = "openrouter/anthropic/claude-sonnet-5.5";
-  mockApi({ "/pr_analysis/model": {
+  mockApi({ "/document/42/pr_analysis": { latest_analysis: null, signals: [], input: {
+    words: 5000, characters: 35000, sent_words: 4300, sent_characters: 30000,
+    estimated_input_tokens: 11000, max_output_tokens: 4000,
+  } }, "/pr_analysis/model": {
     default_model: model, models: [{ id: model, label: "Claude Sonnet 5.5", currency: "USD",
       input_price_per_million: "3", output_price_per_million: "15" }],
   } });
@@ -1148,6 +1151,10 @@ it("asks for the model only after the PR button is clicked and posts on the expl
   const run = screen.getByRole("button", { name: "Uruchom płatną analizę" });
   await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
   expect(screen.getByText(/\$3 \/ \$15 za 1 mln tok\./)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Podgląd i edycja promptu" }).getAttribute("href"))
+    .toBe("/prompt-templates?variant=pr_analysis&document=42");
+  expect(screen.getByText(/Tokeny wejściowe: ok\. 11.000/).textContent).toMatch(/limit odpowiedzi: 4.?000/);
+  expect(screen.getByText(/Szacowany koszt/).textContent).toContain("wejście ok. 0.0330 USD, najwyżej ok. 0.0930 USD");
   expect(axios.post).not.toHaveBeenCalled();
   fireEvent.click(run);
   expect(axios.post).toHaveBeenCalledWith("/document/42/pr_analysis", { model }, { headers: { "x-api-key": "test-key" } });
@@ -1181,7 +1188,8 @@ it("shows all PR signal kinds, keeps rejected signals behind a toggle, and recor
   vi.mocked(axios.patch).mockResolvedValue({ data: { signal: { ...technique, status: "rejected" } } });
   await open();
   const result = within(await screen.findByRole("region", { name: "Wyniki analizy działań PR" }));
-  expect(result.getByText(/Sonnet · Prompt: pr_analysis-v3/)).toBeTruthy();
+  expect(result.getByRole("link", { name: "Prompt: pr_analysis-v3" }).getAttribute("href"))
+    .toBe("/prompt-templates?variant=pr_analysis&document=42&version=pr_analysis-v3");
   expect(result.getByText("Cytat pierwszej wersji")).toBeTruthy();
   expect(result.getByText("Cytat drugiej wersji")).toBeTruthy();
   expect(result.getByText("Zmiana ramy")).toBeTruthy();
