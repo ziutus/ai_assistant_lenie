@@ -109,3 +109,34 @@ def test_list_endpoint_validates_paging(client):
     with patch("library.place_routes.get_scoped_session", return_value=fake_session()):
         assert client.get("/places?limit=500", headers=API_HEADERS).status_code == 400
         assert client.get("/places/detail", headers=API_HEADERS).status_code == 400
+
+
+def test_places_endpoint_combines_kind_and_region(client):
+    with (
+        patch("library.place_routes.get_scoped_session", return_value=fake_session()),
+        patch("library.place_registry.list_places", return_value=([], 0)) as list_places,
+    ):
+        response = client.get("/places?kind=air_base&region=europe", headers=API_HEADERS)
+
+    assert response.status_code == 200
+    assert list_places.call_args.kwargs["kind"] == "air_base"
+    assert list_places.call_args.kwargs["region"] == "europe"
+
+
+def test_registry_sql_uses_the_same_mention_source_for_kind_filter_and_detail():
+    from sqlalchemy.dialects import postgresql
+
+    from library.place_registry import list_places, place_detail
+
+    session = fake_session()
+    list_places(session, kind="air_base", region="europe")
+    list_query = session.execute.call_args.args[0].compile(dialect=postgresql.dialect())
+    assert "UNION ALL" in str(list_query)
+    assert "JOIN geocode_cache" in str(list_query)
+    assert "infra_geometries.kind" in str(list_query)
+    assert "air_base" in list_query.params.values()
+    assert any("belgia" in value for value in list_query.params.values() if isinstance(value, list))
+    place_detail(session, "Baza lotnicza Kleine-Brogel", kind="air_base")
+    detail_query = session.execute.call_args.args[0].compile(dialect=postgresql.dialect())
+    assert "UNION ALL" in str(detail_query)
+    assert "air_base" in detail_query.params.values()

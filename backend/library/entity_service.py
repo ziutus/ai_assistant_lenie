@@ -1596,7 +1596,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         session.flush()
         from library.facility_service import refresh_document_facilities
 
-        refresh_document_facilities(session, document_id, text)
+        refresh_document_facilities(session, document_id, scoped_text)
         try:
             from library.org_bare_heads import refresh_scoped_mentions
 
@@ -1798,6 +1798,15 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
             registry_concepts_by_key[link.name_key] = {
                 "id": concept.id, "name": concept.name, "surface": link.surface,
             }
+    from library.facility_service import BASE_TYPES
+
+    bases_by_place = {}
+    for link in facilities:
+        if link.facility.facility_type in BASE_TYPES and link.place_entity_id is not None:
+            bases_by_place.setdefault(link.place_entity_id, []).append({
+                "kind": link.facility.facility_type, "count": link.mention_count,
+            })
+
     place_types = {"geogName", "placeName"}
     place_names = [r.entity_text for r in rows if r.entity_type in place_types]
     pipelines_by_query: dict[str, InfraGeometry] = {}
@@ -1824,6 +1833,8 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
         status = row.place_verification_status
         if row.entity_type in place_types:
             item["place_verification_status"] = status
+            if row.id in bases_by_place:
+                item["base_mentions"] = bases_by_place[row.id]
             place_profile = next((place_profiles[k] for k in (name_key(row.entity_text),
                                                               *(name_key(v) for v in (row.variants or [])))
                                   if k in place_profiles), None)
@@ -1850,6 +1861,7 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
                     item["historical"] = historical
         if row.entity_type in place_types and row.entity_text in pipelines_by_query:
             infra = pipelines_by_query[row.entity_text]
+            item["place_kind"] = "pipeline"
             item["pipeline"] = {
                 "kind": infra.kind,
                 "substance": infra.substance,
@@ -1929,9 +1941,20 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
         ]
         if related:
             event["related_organizations"] = related
+    places_by_id = {item["id"]: item for kind in place_types for item in grouped[kind]}
     for link in facilities:
         facility = link.facility
+        place = places_by_id.get(link.place_entity_id)
+        base_fields = {}
+        if facility.facility_type in BASE_TYPES:
+            if place is None or place.get("place_verification_status") == "rejected":
+                continue
+            base_fields = {
+                "place_kind": facility.facility_type,
+                "place_names": [place["text"], *place["variants"]],
+            }
         grouped["facility"].append({
+            **base_fields,
             "id": link.id,
             "relevance": "central",
             "text": facility.canonical_name,
@@ -2002,10 +2025,17 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
     sorted so the reader sidebar is easy to verify against an expected list.
     Original dicts are not mutated (document-level callers keep global counts).
     """
+    from library.facility_service import BASE_TYPES, base_mentions
+
     filtered: dict[str, list[dict]] = {}
     for entity_type, items in grouped.items():
         kept = []
         for item in items:
+            if item.get("place_kind") in BASE_TYPES and entity_type == "facility":
+                forms = base_mentions(text, item["place_kind"], item["place_names"])
+                if forms:
+                    kept.append({**item, "count": len(forms), "chapter_variants": list(dict.fromkeys(forms))})
+                continue
             variants = item.get("variants") or []
             # The canonical name is a needle too: a manual row can list only some forms ("Stany") and
             # would otherwise never match the full name; inflected multi-word forms are found by stem.
@@ -2058,7 +2088,14 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
                     needle for i, needle in enumerate(needles) if i in matched_variant_indexes
                 ]
                 chapter_variants = list(dict.fromkeys([*chapter_variants, *scoped_forms]))
-                kept.append({**item, "count": local_count, "chapter_variants": chapter_variants})
+                local_bases = [
+                    {**base, "count": len(base_mentions(text, base["kind"], [item["text"], *variants]))}
+                    for base in item.get("base_mentions", [])
+                ]
+                local_item = {**item, "count": local_count, "chapter_variants": chapter_variants}
+                if local_bases:
+                    local_item["base_mentions"] = local_bases
+                kept.append(local_item)
         kept.sort(key=lambda i: i["text"])
         filtered[entity_type] = kept
     return filtered

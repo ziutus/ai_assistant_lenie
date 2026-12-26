@@ -30,6 +30,7 @@ import { describeRequestError, type RequestErrorInfo } from "../utils/requestErr
 import {
   entityDescription, placeWithCountry, KIND_COLORS, KIND_LABELS, officePersonEntries, sentenceIndexesForQuote, splitByEntities, type HighlightEntry, type HighlightKind,
 } from "../utils/entityHighlight";
+import { ordinaryPlaceCount } from "../utils/placeKinds";
 import { anonymousSourcePhrases } from "../utils/anonymousSources";
 
 type ChapterType = "TEMAT" | "REKLAMA" | "SZUM" | "ZRODLA";
@@ -74,6 +75,7 @@ function filterEntities(entities: ChapterEntities | undefined, kinds: Set<Highli
     orgName: kinds.has("orgName") ? (entities?.orgName ?? []).filter(keep) : [],
     geogName: kinds.has("place") ? (entities?.geogName ?? []).filter(keep) : [],
     placeName: kinds.has("place") ? (entities?.placeName ?? []).filter(keep) : [],
+    facility: kinds.has("place") ? (entities?.facility ?? []).filter((item) => item.place_kind && keep(item)) : [],
     eventName: kinds.has("event") ? (entities?.eventName ?? []).filter(keep) : [],
     productName: kinds.has("product") ? (entities?.productName ?? []).filter(keep) : [],
     conceptName: kinds.has("concept") ? (entities?.conceptName ?? []).filter(keep) : [],
@@ -94,6 +96,7 @@ function highlightEntries(entities: ChapterEntities): HighlightEntry[] {
   return [
     ...(entities.persName ?? []).map(entry("persName")),
     ...(entities.orgName ?? []).map(entry("orgName")),
+    ...(entities.facility ?? []).map(entry("place")),
     ...(entities.geogName ?? []).map(entry("place")),
     ...(entities.placeName ?? []).map(entry("place")),
     ...(entities.eventName ?? []).map(entry("event")),
@@ -145,7 +148,9 @@ const groupHighlights = (groups: CountryGroup[]): HighlightEntry[] => groups.map
 
 const entityCount = (entities: ChapterEntities) =>
   (entities.persName?.length ?? 0) + (entities.orgName?.length ?? 0)
-  + (entities.geogName?.length ?? 0) + (entities.placeName?.length ?? 0) + (entities.eventName?.length ?? 0)
+  + [...(entities.geogName ?? []), ...(entities.placeName ?? [])]
+    .filter((item) => ordinaryPlaceCount(item) > 0 || !item.base_mentions?.length).length
+  + (entities.facility?.length ?? 0) + (entities.eventName?.length ?? 0)
   + (entities.productName?.length ?? 0) + (entities.conceptName?.length ?? 0) + (entities.ethnicGroup?.length ?? 0);
 
 const allItems = (entities: ChapterEntities | undefined): EntityItem[] =>

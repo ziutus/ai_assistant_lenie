@@ -1675,3 +1675,24 @@ it("keeps the document-level extras under the chapters on the review page", asyn
   expect(await screen.findByText(/Tagi miejsc: miejsce-aden/)).toBeTruthy();
   expect(screen.getByText("Nord Stream")).toBeTruthy();
 });
+
+
+it("shows a base once alongside an ordinary place and a pipeline in the NER chapter", async () => {
+  const baseName = "Baza lotnicza Kleine-Brogel";
+  const groups = {
+    placeName: [
+      { id: 1, text: "Kleine-Brogel", count: 2, base_mentions: [{ kind: "air_base", count: 2 }] },
+      { id: 2, text: "Bruksela", count: 3 },
+      { id: 3, text: "Rurociąg testowy", count: 1, place_kind: "pipeline" },
+    ],
+    facility: [{ id: 1, text: baseName, count: 2, facility_type: "air_base", place_kind: "air_base" }],
+  };
+  render(<MemoryRouter initialEntries={["/ner/11416"]}><EntitiesPanel docId={11416}
+    chapterRenderer={(renderGroups) => renderGroups(groups, { position: 0, title: "", wholeDocument: false })} />
+  </MemoryRouter>);
+  expect(await screen.findByRole("button", { name: baseName })).toBeTruthy();
+  expect(screen.getByText("×2")).toBeTruthy();
+  expect(screen.getByText("×3")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Rurociąg testowy" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Kleine-Brogel" })).toBeNull();
+});

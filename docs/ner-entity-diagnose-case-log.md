@@ -1704,7 +1704,17 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_ner_doc11365.py`; ewaluacja miejsc w `tests/fixtures/place_context_cases.json`.
 - **Status:** implemented
 
-### E133 — „Rafale” nie jest produktem ani niczym innym (dok. #11416, 2026-12-26)
+### E133 — baza lotnicza Kleine-Brogel jako zwykłe miejsce (dok. #11416, 2026-12-26)
+
+- **Typ encji:** `placeName`, obiekt infrastruktury.
+- **Fragment źródłowy:** „W bazie lotniczej Kleine-Brogel, położonej…”.
+- **Objaw:** jedna wzmianka o miejscu pod nazwą Kleine-Brogel, bez podtypu bazy lotniczej.
+- **Przyczyna źródłowa:** istniejący mechanizm `facility_service` rozpoznawał m.in. elektrownie i lotniska. Zwrot „w bazie lotniczej” nie należał do jego reguł.
+- **Poprawka:** reguły baz oparte na frazie w tekście, z osobną tożsamością obiektu i liczeniem wzmianek w rozdziałach. W spisie miejsc dostępne są filtry typu i regionu.
+- **Test regresyjny:** `test_facility_service.py` i test mieszanego widoku w `entitiesPanel.test.tsx`.
+- **Status:** implemented
+
+### E134 — „Rafale” nie jest produktem ani niczym innym (dok. #11416, 2026-12-26)
 
 - **Typ encji:** productName (spaCy: persName).
 - **Kategoria:** T27 — produkt/usługa/system bez kategorii encji.
@@ -1714,4 +1724,3 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** kod (`library/named_weapon_detector.py`, `entity_service._add_named_weapons()`) i dane (jednoznaczne nazwy w rejestrze produktów). Cała fraza jest formą powierzchniową produktu.
 - **Test regresyjny:** `backend/tests/unit/test_named_weapon_detector.py`.
 - **Status:** żywy bug naprawiony w kodzie.
-

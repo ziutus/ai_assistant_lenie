@@ -16,6 +16,32 @@ from sqlalchemy import delete, func, select
 
 from library.db.models import DocumentEntity, DocumentFacility, Facility
 
+BASE_TYPES = {
+    "air_base": "Baza lotnicza",
+    "land_base": "Baza lądowa",
+    "naval_base": "Baza morska",
+    "military_base": "Baza wojskowa",
+}
+_BASE_HEAD = r"\bbaz(?:a|y|ie|ę|ą)\s+"
+_BASE_ADJECTIVES = {
+    "air_base": r"lotnicz(?:a|ej|ą|e)",
+    "land_base": r"lądow(?:a|ej|ą|e)",
+    "naval_base": r"(?:morsk(?:a|iej|ą|ie)|marynarki\s+wojennej)",
+    "military_base": r"wojskow(?:a|ej|ą|e)",
+}
+_BASE_PREFIXES = {
+    kind: re.compile(_BASE_HEAD + adjective + r"\s+", re.IGNORECASE)
+    for kind, adjective in _BASE_ADJECTIVES.items()
+}
+
+
+def base_mentions(text: str, kind: str, names: list[str]) -> list[str]:
+    names_pattern = "|".join(re.escape(name) for name in sorted(set(filter(None, names)), key=len, reverse=True))
+    if not names_pattern:
+        return []
+    return re.findall(_BASE_PREFIXES[kind].pattern + rf"(?:{names_pattern})(?![\w-])", text, re.IGNORECASE)
+
+
 FACILITY_PATTERNS = (
     ("nuclear_power_plant", "Elektrownia jądrowa", re.compile(r"\belektrowni(?:a|ę|i)?\s+jądrow(?:ej|a)\s+", re.IGNORECASE)),
     ("power_plant", "Elektrownia", re.compile(r"\belektrowni(?:a|ę|i)?\s+", re.IGNORECASE)),
@@ -30,6 +56,16 @@ def extract_facility_candidates(text: str, place_entities: list[DocumentEntity])
     result: dict[tuple[str, str], dict] = {}
     for place in place_entities:
         names = [place.entity_text, *(place.variants or [])]
+        for kind, label in BASE_TYPES.items():
+            mentions = base_mentions(text, kind, names)
+            if mentions:
+                result.setdefault((kind, place.entity_text.casefold()), {
+                    "canonical_name": f"{label} {place.entity_text}",
+                    "facility_type": kind,
+                    "place_entity": place,
+                    "raw_mention": mentions[0],
+                    "mention_count": len(mentions),
+                })
         for name in dict.fromkeys(value for value in names if value):
             escaped = re.escape(name)
             for facility_type, display_type, prefix in FACILITY_PATTERNS:
@@ -72,7 +108,8 @@ def refresh_document_facilities(session, document_id: int, text: str) -> list[Do
     links: list[DocumentFacility] = []
     for candidate in extract_facility_candidates(text, list(places)):
         place = candidate["place_entity"]
-        geocode = place.geocode if place.geocode_id else None
+        # The name can resolve to the adjacent settlement. Its point is not evidence for the base.
+        geocode = place.geocode if place.geocode_id and candidate["facility_type"] not in BASE_TYPES else None
         facility = session.scalar(select(Facility).where(
             Facility.canonical_name == candidate["canonical_name"],
             Facility.facility_type == candidate["facility_type"],
@@ -81,7 +118,7 @@ def refresh_document_facilities(session, document_id: int, text: str) -> list[Do
         if facility is None:
             facility = Facility(
                 canonical_name=candidate["canonical_name"], facility_type=candidate["facility_type"],
-                place_name=place.entity_text, geocode_id=place.geocode_id,
+                place_name=place.entity_text, geocode_id=geocode.id if geocode else None,
                 latitude=geocode.lat if geocode and geocode.resolved else None,
                 longitude=geocode.lon if geocode and geocode.resolved else None,
             )

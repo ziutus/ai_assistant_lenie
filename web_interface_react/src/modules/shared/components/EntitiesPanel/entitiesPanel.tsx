@@ -1,3 +1,4 @@
+import { ordinaryPlaceCount, PLACE_KIND_LABELS } from "../../utils/placeKinds";
 import React from "react";
 import CountryDetectionHistory from "../CountryDetectionHistory/countryDetectionHistory";
 import ChapterSourcesPanel from "../ChapterSourcesPanel/chapterSourcesPanel";
@@ -178,10 +179,21 @@ export interface EntityItem {
   organization_links?: { url: string; label: string }[];
   // Rule-detected physical facility, built from a type phrase and a place.
   facility_type?: string;
+  place_kind?: string;
+  base_mentions?: { kind: string; count: number }[];
   place_name?: string | null;
   facility_description?: string | null;
   operator_name?: string | null;
   source_url?: string | null;
+}
+
+function displayedPlaces(places: EntityItem[], facilities: EntityItem[] = []): EntityItem[] {
+  return [
+    ...places.map((item) => ({
+      ...item, count: ordinaryPlaceCount(item),
+    })).filter((item) => item.count > 0 || !item.base_mentions?.length),
+    ...facilities.filter((item) => item.place_kind),
+  ];
 }
 
 export interface EntitiesByType {
@@ -437,6 +449,7 @@ export const EntityChips = ({
               <a href={item.wikipedia_url} target="_blank" rel="noopener noreferrer" title="Artykuł w Wikipedii"
                 aria-label={`Wikipedia: ${displayLabel}`} style={{ textDecoration: "none" }}> 📖</a>
             )}
+            {item.place_kind === "pipeline" && <span style={{ color: "#667" }}> · {PLACE_KIND_LABELS.pipeline}</span>}
             {item.pipeline && <span title={`Rurociąg (${item.pipeline.substance ?? "?"}) — dane © OpenStreetMap`}> 🛢️</span>}
             {(item.organization_description || item.information_source_description) && (
               <span title={item.information_source_description ?? item.organization_description ?? undefined}
@@ -2273,6 +2286,12 @@ const EntitiesPanel = ({
     (item: EntityItem) => [...menuActions(item), ...debugEntries(item, element, entityType, chapter)];
 
   // Same grouping, filters and actions as the document-level chips below, applied to any
+  const placeChipMenu = (item: EntityItem): MenuEntry[] => item.facility_type && item.place_kind
+    ? [{ label: "Otwórz w rejestrze miejsc",
+      to: `/places?${new URLSearchParams({ name: item.text, detail_kind: item.place_kind })}` }]
+    : placeMenuActions(item);
+
+
   // subset of entities (chapter mode). Items keep their ids, so every action still acts on
   // the document's entity rows.
   const renderGroups = (
@@ -2308,7 +2327,8 @@ const EntitiesPanel = ({
           renderChips={(variant) => <EntityChips {...variant} linkOrganizations
             menuActions={withDebugData((item) => organizationMenuActions(item, storedText), "Organizacje", "orgName", storedText)}
             actions={editMode ? editActions("orgName") : undefined} />} />
-        <EntityChips label={"Miejsca"} items={scopedPlaces} menuActions={withDebugData(placeMenuActions, "Miejsca", undefined, storedText)}
+        <EntityChips label={"Miejsca"} items={displayedPlaces(scopedPlaces, source?.facility)}
+          menuActions={withDebugData(placeChipMenu, "Miejsca", undefined, storedText)}
           actions={(item) => <>
             {item.place_verification_status === "needs_review" && item.proposed_geocode_id != null
               && item.proposed_lat != null && item.proposed_lon != null && (
@@ -2319,7 +2339,7 @@ const EntitiesPanel = ({
               <button type="button" className="button" disabled={confirmingPlace !== null}
                 onClick={() => void rejectPlace(item)}>Odrzuć propozycję</button>
             )}
-            {editMode && editActions("placeName")(item)}
+            {editMode && !item.facility_type && editActions("placeName")(item)}
           </>} />
         <EntityChips label={"Nazwy wydarzeń"} items={source?.eventName ?? []}
           menuActions={withDebugData(eventMenuActions, "Nazwy wydarzeń", "eventName", storedText)} />
@@ -2516,7 +2536,7 @@ const EntitiesPanel = ({
         renderChips={(variant) => <EntityChips {...variant} linkOrganizations
           menuActions={withDebugData(organizationMenuActions, "Organizacje", "orgName")}
           actions={editMode ? editActions("orgName") : undefined} />} />
-      <EntityChips label={"Miejsca"} items={places} menuActions={withDebugData(placeMenuActions, "Miejsca")}
+      <EntityChips label={"Miejsca"} items={displayedPlaces(places, facilities)} menuActions={withDebugData(placeChipMenu, "Miejsca")}
         actions={(item) => <>
           {item.place_verification_status === "needs_review" && item.proposed_geocode_id != null
             && item.proposed_lat != null && item.proposed_lon != null && (
@@ -2527,7 +2547,7 @@ const EntitiesPanel = ({
             <button type="button" className="button" disabled={confirmingPlace !== null}
               onClick={() => void rejectPlace(item)}>Odrzuć propozycję</button>
           )}
-          {editMode && editActions("placeName")(item)}
+          {editMode && !item.facility_type && editActions("placeName")(item)}
         </>} />
       </>}
       <RejectedPlaces key={docId} docId={docId} items={rejectedPlaces} />
@@ -2563,7 +2583,7 @@ const EntitiesPanel = ({
           </InfoTip>
         </div>
       )}
-      <EntityChips label={"Obiekty infrastruktury"} items={facilities} />
+      <EntityChips label={"Obiekty infrastruktury"} items={facilities.filter((item) => !item.place_kind)} />
 
       <div style={chapterRenderer ? { position: "sticky", bottom: 0, zIndex: 5, maxHeight: "50vh", overflowY: "auto" } : undefined}>
       {mergeHint && (
