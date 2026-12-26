@@ -22,6 +22,7 @@ from library.db.models import Document
 from library.document_repository import DocumentRepository
 from library.text_functions import split_text_for_embedding
 from library.text_transcript import chapters_text_to_list
+from library.raw_html import has_source_html
 from library.website.website_download_context import download_raw_html, webpage_raw_parse, webpage_text_clean
 from library.storage import ObjectStorage, storage_from_config
 
@@ -179,8 +180,6 @@ class DocumentService:
             doc.ingested_at = ingested_at
         if doc_uuid is not None:
             doc.uuid = doc_uuid
-        if url_type == "webpage":
-            doc.text_raw = html or None
         doc.set_processing_status("URL_ADDED")
         if url_type == "movie" and text:
             self._store_captured_transcript(doc, text)
@@ -351,17 +350,17 @@ class DocumentService:
             raise ValueError("Document for URL does not exist")
         if doc.document_type != "webpage" or not html:
             raise ValueError("Filling source requires a webpage with HTML")
-        if doc.text_raw:
+        storage = self._get_storage()
+        if has_source_html(doc, storage):
             raise ValueError("Document already has raw HTML")
 
-        storage = self._get_storage()
         new_uuid = external_uuid or str(uuid.uuid4())
         if text:
             self._store_file(new_uuid, "txt", text, storage=storage)
         self._store_file(new_uuid, "html", html, storage=storage)
 
         doc.uuid = new_uuid
-        doc.text_raw = html
+        doc.text_raw = None
         from library.html_metadata_fill import fill_metadata_from_html
 
         fill_metadata_from_html(self.session, doc, html)

@@ -450,7 +450,7 @@ class TestAnalyze:
     def test_text_raw_copied_from_text_when_missing(self):
         doc = _make_doc(
             text="hello world",
-            document_type="webpage",
+            document_type="text",
         )
         assert doc.text_raw is None
         doc.analyze()

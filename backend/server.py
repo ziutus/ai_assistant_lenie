@@ -15,6 +15,7 @@ from library.document_service import DocumentService
 from library.document_ingest_service import DocumentIngestService, IngestRequest
 from library.search_service import SearchService
 from library.document_repository import DocumentRepository
+from library.raw_html import source_html
 from library.website.website_paid import website_is_paid
 from library.ai_intent_parser import parse_intent
 from library.models.stalker_document_status import StalkerDocumentStatus
@@ -683,7 +684,11 @@ def website_get_by_id():
     # content — computed before include_text=0 strips the fields below, so
     # cheap metadata-only calls (e.g. /lenie-obsidian-note Step 1a) can still branch
     # on document length without paying for the full text payload.
-    result["text_length"] = len(doc.text or doc.text_raw or "")
+    # Webpage HTML lives in object storage; clients keep receiving it as text_raw.
+    # The HTML wins over a plain-text copy an earlier save may have left in the column.
+    if doc.document_type == "webpage" and (include_text or not doc.text):
+        result["text_raw"] = source_html(doc) or result.get("text_raw")
+    result["text_length"] = len(doc.text or result.get("text_raw") or "")
     if not include_text:
         result.pop("text", None)
         result.pop("text_raw", None)
