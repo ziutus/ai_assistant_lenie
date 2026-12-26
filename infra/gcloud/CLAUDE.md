@@ -9,10 +9,11 @@ This directory previously held an older, unrelated Terraform setup (`cloud-run-s
 ```
 gcloud/
 ├── CLAUDE.md
-├── bootstrap/         # One-time gcloud setup scripts (ingest.sh, ingest-key.sh, images.sh, notify.sh)
+├── bootstrap/         # One-time gcloud setup scripts (ingest.sh, ingest-key.sh, images.sh, notify.sh, landing.sh)
 ├── images/            # Fallback image builds for nas-deploy.sh, Infrastructure Manager
 ├── notify/            # Push notifications (Workflows -> Pushover), Infrastructure Manager
 ├── ingest/            # Cloud ingest buffer, Infrastructure Manager — see ingest/CLAUDE.md
+├── landing/           # Landing page on Firebase Hosting (production), Infrastructure Manager
 ├── terraform/         # VPN relay VM, Cloud DNS, Cloud Function — see terraform/CLAUDE.md
 └── functions/
     └── vpn-relay-control/  # Cloud Function source (start/stop/status), zipped by terraform/function.tf
