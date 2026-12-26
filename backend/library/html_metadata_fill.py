@@ -14,6 +14,7 @@ import re
 
 from library.article_metadata import extract_article_authors, extract_article_publication_date
 from library.author_service import set_document_authors, split_author_names
+from library.raw_html import source_html
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,7 @@ def _is_person_name(name: str) -> bool:
 
 def plan_metadata_from_html(doc, html: str | None = None) -> dict:
     """What would be filled: ``{"authors": [...], "published_on": date}`` (keys only when found)."""
-    html = html or getattr(doc, "text_raw", None)
+    html = html or source_html(doc)
     if not isinstance(html, str) or "</" not in html:
         return {}
     url = getattr(doc, "url", "") or ""
