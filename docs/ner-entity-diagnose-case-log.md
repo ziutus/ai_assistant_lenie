@@ -1713,3 +1713,14 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** reguły baz oparte na frazie w tekście, z osobną tożsamością obiektu i liczeniem wzmianek w rozdziałach. W spisie miejsc dostępne są filtry typu i regionu.
 - **Test regresyjny:** `test_facility_service.py` i test mieszanego widoku w `entitiesPanel.test.tsx`.
 - **Status:** implemented
+
+### E134 — „Rafale” nie jest produktem ani niczym innym (dok. #11416, 2026-12-26)
+
+- **Typ encji:** productName (spaCy: persName).
+- **Kategoria:** T27 — produkt/usługa/system bez kategorii encji.
+- **Zdanie źródłowe:** „Porozumienie nie zakłada rozmieszczenia francuskich samolotów bojowych Rafale na terytorium Belgii.”
+- **Objaw:** brak encji dla samolotu.
+- **Przyczyna źródłowa:** spaCy oznacza „Rafale” jako osobę, `person_context_classifier` słusznie ją odrzuca (`not_person`), a `product_detection` zna tylko nazwy z rejestru.
+- **Poprawka:** kod (`library/named_weapon_detector.py`, `entity_service._add_named_weapons()`) i dane (jednoznaczne nazwy w rejestrze produktów). Cała fraza jest formą powierzchniową produktu.
+- **Test regresyjny:** `backend/tests/unit/test_named_weapon_detector.py`.
+- **Status:** żywy bug naprawiony w kodzie.
