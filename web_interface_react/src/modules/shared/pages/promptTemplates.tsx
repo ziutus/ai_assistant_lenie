@@ -445,7 +445,8 @@ export default function PromptTemplates() {
   const [system, setSystem] = React.useState("");
   const [user, setUser] = React.useState("");
   const [note, setNote] = React.useState("");
-  const [feedItemId, setFeedItemId] = React.useState("");
+  const [feedItemId, setFeedItemId] = React.useState(() => searchParams.get("document") ?? "");
+  const versionParam = searchParams.get("version");
   const [preview, setPreview] = React.useState<Preview | null>(null);
   const [days, setDays] = React.useState(90);
   const [rows, setRows] = React.useState<ComparisonRow[]>([]);
@@ -474,11 +475,14 @@ export default function PromptTemplates() {
       setTemplates(list);
       setBuiltin((data.builtin || {}) as Builtin);
       setVariables((data.variables || {}) as Record<string, string>);
-      const next = list.find(item => item.id === selectId) ?? list.find(item => item.is_active);
+      // `?version=<label>` (a link from a stored result) opens that version instead of the active one.
+      const wanted = selectId === undefined ? versionParam : null;
+      const next = wanted === `${variant}-builtin` ? undefined
+        : list.find(item => item.id === selectId) ?? list.find(item => item.label === wanted) ?? list.find(item => item.is_active);
       setSelectedId(next ? next.id : "builtin");
       loadEditor(next ?? (data.builtin as Builtin | undefined)?.[variant]);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Nie udało się pobrać szablonów"); }
-  }, [apiUrl, headers, variant, task, loadEditor]);
+  }, [apiUrl, headers, variant, task, loadEditor, versionParam]);
 
   const loadComparison = React.useCallback(async () => {
     if (!showComparison) { setRows([]); setRunsConsidered(0); return; }
