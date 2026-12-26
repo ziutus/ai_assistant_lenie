@@ -58,6 +58,7 @@ SWAP_IGNORE_MEM_MB="${NAS_SWAP_IGNORE_MEM_MB:-3072}"   # WORKER_SWAP_IGNORE_MEM_
 KNOWN_BAD_INODES="${NAS_KNOWN_BAD_INODES:-8717332 8717339 8717340}"
 BERT_RECENT_DAYS=3
 DB_BACKUP_MAX_AGE_H=26
+MINIO_BACKUP_DIR="${MINIO_BACKUP_DIR:-/share/CACHEDEV1_DATA/lenie-backups/minio}"
 JOB_RUNNING_MAX_MIN=60
 JOB_QUEUED_MAX_MIN=15
 WORKERS="lenie-worker lenie-document-worker"
@@ -251,6 +252,11 @@ else
             f=$(ls -1 '"${NAS_DATA_ROOT}"'/lenie-backups/daily/*.dump 2>/dev/null | sort -r | head -1)
             [ -n "$f" ] && echo "$(( $(date +%s) - $(stat -c %Y "$f") )) $(stat -c %s "$f")" || echo "empty"
         fi
+        echo "===MINIOBACKUP===";
+        if [ -d '"${MINIO_BACKUP_DIR}"' ]; then
+            f='"${MINIO_BACKUP_DIR}"'/last-ok
+            [ -f "$f" ] && echo "$(( $(date +%s) - $(stat -c %Y "$f") ))" || echo "empty"
+        fi
         echo "===CRON===";
         grep -h "collect-host-health" /etc/config/crontab 2>/dev/null | while read -r line; do
             p=$(echo "$line" | grep -oE "/share/[^ ]*collect-host-health\.sh" | head -1)
@@ -369,6 +375,17 @@ else
         else
             ok "kopia bazy sprzed $(( DBB_AGE / 3600 )) h ($(( DBB_SIZE / 1048576 )) MB)"
         fi
+    fi
+
+    MNB=$(sect MINIOBACKUP)
+    if [ -z "$MNB" ]; then
+        info "kopia MinIO: brak katalogu ${MINIO_BACKUP_DIR} (patrz docs/deployment/nas/database-backup.md)"
+    elif [ "$MNB" = "empty" ]; then
+        warn "kopia MinIO: brak udanej kopii w ${MINIO_BACKUP_DIR}"
+    elif [ "$MNB" -gt $(( DB_BACKUP_MAX_AGE_H * 3600 )) ]; then
+        warn "kopia MinIO sprzed $(( MNB / 3600 )) h (>${DB_BACKUP_MAX_AGE_H} h) - sprawdz cron i backup.log"
+    else
+        ok "kopia MinIO sprzed $(( MNB / 3600 )) h"
     fi
 
     # --- crontab NAS: kolektor host-health musi wskazywac istniejacy plik ---
