@@ -123,6 +123,7 @@ class TestHybridSearch:
             "text-embedding-ada-002",
             limit=20,
             filters=SearchFilters(),
+            include_recipes=False,
         )
 
     @patch("library.search_service.embedding.get_embedding")
@@ -178,6 +179,7 @@ class TestHybridSearch:
             "text-embedding-ada-002",
             limit=50,
             filters=SearchFilters(),
+            include_recipes=False,
         )
 
     @patch("library.search_service.embedding.get_embedding")
@@ -237,6 +239,19 @@ class TestHybridSearch:
         assert result[0]["search_match"] == "text"
         assert result[0]["similarity"] > 0.5
         mock_similar.assert_not_called()
+
+
+class TestRecipesOnRequest:
+    @pytest.mark.parametrize("query, expected", [
+        ("czy politycy mieli problemy z deep fake?", False),
+        ("Przepis na sernik", True),
+        ("co ugotować na obiad", True),
+    ])
+    def test_query_words(self, query, expected):
+        assert SearchService._asks_for_recipes(query, None) is expected
+
+    def test_type_filter_includes_recipes(self):
+        assert SearchService._asks_for_recipes("sernik", SearchFilters(document_types=["recipe"])) is True
 
 
 class TestMergeBestFragment:

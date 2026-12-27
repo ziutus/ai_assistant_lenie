@@ -76,6 +76,7 @@ DOCUMENT_TYPE_LOOKUP = {
     "social_media_post": StalkerDocumentType.social_media_post.name,
     "social": StalkerDocumentType.social_media_post.name,
     "obsidian_note": StalkerDocumentType.obsidian_note.name,
+    "recipe": StalkerDocumentType.recipe.name,
 }
 
 PROCESSING_STATUS_LOOKUP = {
@@ -979,7 +980,7 @@ class Document(Base):
         if mapped_type is None:
             raise ValueError(
                 f"document_type must be one of 'movie', 'webpage', 'text_message', 'text', 'link', 'email', 'social_media_post', "
-                f"'obsidian_note' not >{document_type}<"
+                f"'obsidian_note', 'recipe' not >{document_type}<"
             )
         self.document_type = mapped_type
 
@@ -1162,6 +1163,10 @@ class EmailDocument(Document):
 
 class ObsidianNoteDocument(Document):
     __mapper_args__ = {"polymorphic_identity": "obsidian_note"}
+
+
+class RecipeDocument(Document):
+    __mapper_args__ = {"polymorphic_identity": "recipe"}
 
 
 # ---------------------------------------------------------------------------

@@ -416,7 +416,7 @@ class DocumentRepository:
     # ------------------------------------------------------------------
 
     def get_similar(self, embedding, model: str, limit: int = 3, minimal_similarity: float = 0.30,
-                    filters=None) -> list[dict[str, Any]] | None:
+                    filters=None, include_recipes: bool = True) -> list[dict[str, Any]] | None:
         """Vector similarity search.
 
         ``filters`` (an optional ``library.search.types.SearchFilters``) is
@@ -458,6 +458,8 @@ class DocumentRepository:
             .order_by("distance")
             .limit(limit)
         )
+        if not include_recipes:
+            ranking = ranking.where(Document.document_type != StalkerDocumentType.recipe.name)
         if filters is not None:
             from library.search.sql_filters import build_document_filters
             ranking = ranking.where(*build_document_filters(filters))
