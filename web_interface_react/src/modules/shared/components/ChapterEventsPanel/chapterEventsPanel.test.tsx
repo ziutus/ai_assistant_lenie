@@ -161,7 +161,7 @@ it("promotes a proposal under a corrected title and marks it as registered", asy
   await waitFor(() => expect(screen.getByText(/W rejestrze wydarzeń/)).toBeTruthy());
   expect(mocked.post).toHaveBeenCalledWith(
     "http://api/document_events/77/to_world_event",
-    { title: "Nord Stream 2 wybuchł", kind: "other", participants: [{ type: "country", ref: "polska", role: "location" }] },
+    { title: "Nord Stream 2 wybuchł", kind: "other", status: "confirmed", participants: [{ type: "country", ref: "polska", role: "location" }] },
     expect.anything(),
   );
 });
@@ -179,7 +179,7 @@ it("lets the reviewer state that a new event has no country or person, then send
   fireEvent.click(submit);
 
   await waitFor(() => expect(mocked.post).toHaveBeenCalled());
-  expect(mocked.post.mock.calls[0][1]).toEqual({ title: "Awaria CrowdStrike", kind: "other" });
+  expect(mocked.post.mock.calls[0][1]).toEqual({ title: "Awaria CrowdStrike", kind: "other", status: "confirmed" });
 });
 
 it("attaches the proposal as a source of an existing event the reviewer confirms", async () => {
@@ -374,7 +374,7 @@ it("fills the promote form from the model's proposal and sends it only after Dod
   fireEvent.click(screen.getByRole("button", { name: "Dodaj do rejestru" }));
   await waitFor(() => expect(mocked.post).toHaveBeenCalledTimes(2));
   expect(mocked.post.mock.calls[1][1]).toEqual({
-    title: "Nord Stream 2 wybuchł", kind: "market", participants: [{ type: "country", ref: "polska", role: "actor" }],
+    title: "Nord Stream 2 wybuchł", kind: "market", status: "confirmed", participants: [{ type: "country", ref: "polska", role: "actor" }],
   });
 });
 
