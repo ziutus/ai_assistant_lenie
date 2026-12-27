@@ -218,7 +218,7 @@ def _embed_note(repo: DocumentRepository, doc, model: str) -> int:
 
     created = 0
     index_version = active_index_version()
-    for fragment in fragments(source, version=index_version, title=doc.title):
+    for fragment in fragments(source, version=index_version, title=doc.title, keep_headings=True):
         result = embedding.get_embedding(model=model, text=fragment.embed_text)
         if result.status != "success" or not result.embedding:
             raise RuntimeError(f"Embedding failed for document {doc.id}: {result.status}")
@@ -230,7 +230,7 @@ def _embed_note(repo: DocumentRepository, doc, model: str) -> int:
 
 def _embedding_parts(source: str) -> list[str]:
     """Stored texts the active index version produces for ``source``."""
-    return [fragment.text for fragment in fragments(source, version=active_index_version())]
+    return [fragment.text for fragment in fragments(source, version=active_index_version(), keep_headings=True)]
 
 
 def _has_complete_embeddings(session: Session, doc_id: int, model: str, parts: list[str]) -> bool:

@@ -1327,7 +1327,7 @@ def generate_embeddings_from_run(
 
     from library.config_loader import load_config
     from library.db.models import DocumentEmbedding
-    from library.embedding_chunking import active_index_version, fragments
+    from library.embedding_chunking import active_index_version, fragments_per_part
     from library.article_quality import remove_photo_caption_lines
     from library.models.stalker_document_status import StalkerDocumentStatus
     from library.document_repository import DocumentRepository
@@ -1375,6 +1375,7 @@ def generate_embeddings_from_run(
     skipped_empty = 0
     index_version = active_index_version()
     pieces: list[tuple[DocumentChunk, object]] = []
+    texts: list[tuple[DocumentChunk, str]] = []
     for chunk in eligible:
         text = remove_photo_caption_lines(
             chunk.corrected_text or chunk.original_text or ""
@@ -1382,10 +1383,10 @@ def generate_embeddings_from_run(
         if not text:
             skipped_empty += 1
             continue
-        pieces.extend(
-            (chunk, fragment)
-            for fragment in fragments(text, version=index_version, title=doc.title, topic=chunk.topic)
-        )
+        texts.append((chunk, text))
+    parts = fragments_per_part([(text, chunk.topic) for chunk, text in texts], version=index_version,
+                               title=doc.title)
+    pieces.extend((chunk, fragment) for (chunk, _), part in zip(texts, parts) for fragment in part)
 
     created = 0
     failed = 0

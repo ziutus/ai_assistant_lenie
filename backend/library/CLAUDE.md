@@ -391,7 +391,9 @@ into the embedded text only. `EMBEDDING_INDEX_VERSION` (default 1) selects what 
 (`document_repository._index_version_condition`). `embedding_delete()` without a version removes every version
 (the text changed, so all rows are stale). **Do not set 2 before the whole corpus has version 2 rows**: similarity
 depends strongly on fragment length, so a mixed or partial index ranks migrated documents worse.
-`embedding_index_sources.document_sources()` gives the text a version of a stored document is built from.
+`embedding_index_sources.document_sources()` gives the text a version of a stored document is built from (a video
+without a transcript: its `summary`). A document whose version 2 split is empty (headings and links only) keeps
+the heading lines as text (`keep_headings`, `fragments_per_part`); under 50 characters it stays without rows.
 Build version 2: `embedding_index_backfill.py` (`python -m library.embedding_index_backfill [--apply] [--limit N]
 [--document-id N]`; here, not in `imports/`, because the image has no `imports/`). A document is done when its
 version 2 rows equal what the splitter produces, so runs resume; link rows are copied; no LLM paragraphization.

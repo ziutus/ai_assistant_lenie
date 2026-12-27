@@ -519,7 +519,7 @@ if __name__ == '__main__':
             index_version = active_index_version()
             stored_texts = parts
             if index_version != INDEX_VERSION_LEGACY:
-                packed = fragments(markdown, version=index_version, title=doc.title)
+                packed = fragments(markdown, version=index_version, title=doc.title, keep_headings=True)
                 stored_texts = [fragment.text for fragment in packed]
                 parts_embeddings = [fragment.embed_text for fragment in packed]
 

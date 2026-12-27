@@ -32,7 +32,7 @@ from library import embedding
 from library.config_loader import load_config
 from library.db.engine import get_session
 from library.db.models import Document, DocumentEmbedding, LlmPricing, LlmUsageLog
-from library.embedding_chunking import INDEX_VERSION_LEGACY, INDEX_VERSION_PACKED, active_index_version, fragments
+from library.embedding_chunking import INDEX_VERSION_LEGACY, INDEX_VERSION_PACKED, active_index_version, fragments_per_part
 from library.embedding_index_sources import document_sources
 from library.llm_usage.context import document_usage_context
 
@@ -75,9 +75,11 @@ def plan_document(session: Session, document_id: int, model: str) -> Plan:
     if sources is None:
         rows = [Row(r.text, r.text, r.language or language, r.chunk_id, r.embedding) for r in version1]
     else:
+        parts = fragments_per_part([(s.text, s.topic) for s in sources], version=INDEX_VERSION_PACKED,
+                                   title=doc.title)
         rows = [Row(f.text, f.embed_text, language, source.chunk_id)
-                for source in sources
-                for f in fragments(source.text, version=INDEX_VERSION_PACKED, title=doc.title, topic=source.topic)]
+                for source, part in zip(sources, parts)
+                for f in part]
     complete = Counter((r.chunk_id, r.text) for r in version2) == Counter((r.chunk_id, r.text) for r in rows)
     return Plan(document_id, rows, complete)
 

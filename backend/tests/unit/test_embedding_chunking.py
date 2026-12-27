@@ -10,6 +10,7 @@ from library.embedding_chunking import (
     active_index_version,
     clean_text,
     fragments,
+    fragments_per_part,
     split_sentences,
 )
 from library.lenie_markdown import md_remove_markdown, md_split_for_emb
@@ -185,3 +186,34 @@ class TestChunkBoundaries:
         result = [f.text for chunk in (first, second) for f in _packed(chunk)]
 
         assert result == [first, second]
+
+
+class TestHeadingsOnlyDocument:
+    NOTE = ("## Narzędzia do automatyzacji domowej sieci\nhttps://example.com/a\n\n"
+            "## Konfiguracja routera i punktów dostępowych\nhttps://example.com/b\n")
+
+    def test_headings_are_kept_when_nothing_else_survives(self):
+        assert fragments(self.NOTE, version=2) == []
+
+        [only] = fragments(self.NOTE, version=2, title="Sieć", keep_headings=True)
+
+        assert only.text == "Narzędzia do automatyzacji domowej sieci\nKonfiguracja routera i punktów dostępowych"
+        assert only.embed_text == "Sieć\n\n" + only.text
+
+    def test_short_junk_still_yields_nothing(self):
+        assert fragments("## Linki\nhttps://example.com/a", version=2, keep_headings=True) == []
+
+    def test_a_document_with_a_fragment_is_not_changed(self):
+        text = "## Pusty nagłówek na końcu nie wchodzi\n\n" + "Zdanie o rynku ropy i gazu w Europie. " * 3
+        text += "\n## Nagłówek bez treści, który jest pomijany\n"
+
+        assert fragments(text, version=2, keep_headings=True) == fragments(text, version=2)
+
+    def test_headings_only_part_of_a_document_with_text_stays_empty(self):
+        prose = "Zdanie o rynku ropy i gazu w Europie. " * 3
+
+        kept, dropped = fragments_per_part([(prose, None), (self.NOTE, None)], version=2)
+        [alone] = fragments_per_part([(self.NOTE, None)], version=2)
+
+        assert kept and dropped == []
+        assert len(alone) == 1
