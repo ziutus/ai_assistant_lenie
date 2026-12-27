@@ -74,3 +74,12 @@ def test_linked_concept_item_gets_every_spelling_of_the_document(session):  # no
     _add_concept_spellings(documents, 1, item, concept)
     assert item["variants"] == ["zagranicznej manipulacji informacją i ingerencji", EN]
     assert item["count"] == 4
+
+
+def test_marks_all_three_spellings_in_document_11423_sentence(session):  # noqa: F811
+    text = (
+        "W Szwecji oznacza to przeciwdziałanie FIMI, czyli zagranicznej manipulacji informacją i ingerencji "
+        "(foreign information manipulation and interference)."
+    )
+    surfaces, _ = detection.concept_surfaces(_fimi(session), text)
+    assert surfaces == ["FIMI", "zagranicznej manipulacji informacją i ingerencji", EN]
