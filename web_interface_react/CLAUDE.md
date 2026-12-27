@@ -389,6 +389,10 @@ Reviews `DocumentAnalysisRun` / `DocumentChunk` / `DocumentTopicSection` data (`
 
 ### Entity chip menus
 
+A concept chip that is a hostile action shows who does it to whom under its name (`item.hostile_actions`,
+`utils/hostileActions.ts`: "Rosja → Szwecja (cel niepriorytetowy)", "Rosja → cel niepodany"; the tooltip quotes the
+sentences). The geopolitics button's message lists the same findings with what was proposed.
+
 Person chips with `person_id != null`, a nonempty `canonical_name` and confidence other than `manual_review` use the registry name for visible labels, accessibility labels, mention-menu headers, copy/search actions and alphabetical sorting; all other chips keep `text`, and callbacks, API payloads, highlighting, keys and entity matching retain the original text/variants.
 
 All NER chips are rendered by `EntityChips` and take their actions from a `MenuEntry` dropdown built in

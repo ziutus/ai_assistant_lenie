@@ -9,7 +9,7 @@ a row variant (one mention with the name); the phrase standing alone becomes a q
 
 import re
 
-from library.country_institutions import _from_adjective
+from library.country_adjectives import country_from_adjective
 from library.org_bare_heads import _snippet
 from library.transcript_chapter_boundaries import parse_sections
 
@@ -43,7 +43,7 @@ def find_mentions(rows, text):
         bound, alone = {}, []
         sections.append((body, bound, alone))
         for match in _PHRASE.finditer(body):
-            country = _from_adjective(match[1])
+            country = country_from_adjective(match[1])
             if not country:
                 continue
             named = _named_after(body, match.end(), organizations)

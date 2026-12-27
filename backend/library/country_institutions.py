@@ -25,6 +25,7 @@ from dataclasses import dataclass
 
 from unidecode import unidecode
 
+from library.country_adjectives import country_from_adjective, genitive_country
 from library.country_gazetteer import canonical_country_name, detect_countries
 from library.org_bare_heads import _snippet
 from library.org_descriptors import identity_variants
@@ -159,61 +160,10 @@ def _institutions():
 INSTITUTIONS = _institutions()
 _BY_KEY = {institution.key: institution for institution in INSTITUTIONS}
 
-_ADJECTIVE_STEMS = {
-    "Afganistan": "afgansk", "Albania": "albansk", "Algieria": "algiersk", "Arabia Saudyjska": "saudyjsk",
-    "Argentyna": "argentynsk", "Armenia": "ormiansk", "Australia": "australijsk", "Austria": "austriack",
-    "Azerbejdżan": "azerbejdzansk|azersk", "Bahrajn": "bahrajnsk", "Belgia": "belgijsk", "Białoruś": "bialorusk",
-    "Brazylia": "brazylijsk", "Bułgaria": "bulgarsk", "Chile": "chilijsk", "Chiny": "chinsk",
-    "Chorwacja": "chorwack", "Cypr": "cypryjsk", "Czechy": "czesk", "Dania": "dunsk", "Egipt": "egipsk",
-    "Estonia": "estonsk", "Etiopia": "etiopsk", "Filipiny": "filipinsk", "Finlandia": "finsk",
-    "Francja": "francusk", "Grecja": "greck", "Gruzja": "gruzinsk", "Hiszpania": "hiszpansk",
-    "Holandia": "holendersk|niderlandzk", "Indie": "indyjsk", "Irak": "irack", "Iran": "iransk",
-    "Irlandia": "irlandzk", "Islandia": "islandzk", "Izrael": "izraelsk", "Japonia": "japonsk",
-    "Jemen": "jemensk", "Jordania": "jordansk", "Kanada": "kanadyjsk", "Katar": "katarsk",
-    "Kazachstan": "kazachsk", "Kenia": "kenijsk", "Kolumbia": "kolumbijsk",
-    "Korea Południowa": "poludniowokoreansk", "Korea Północna": "polnocnokoreansk", "Kuba": "kubansk",
-    "Kuwejt": "kuwejck", "Liban": "libansk", "Libia": "libijsk", "Litwa": "litewsk", "Łotwa": "lotewsk",
-    "Maroko": "marokansk", "Meksyk": "meksykansk", "Mołdawia": "moldawsk", "Mongolia": "mongolsk",
-    "Niemcy": "niemieck", "Nigeria": "nigeryjsk", "Norwegia": "norwesk", "Oman": "omansk",
-    "Pakistan": "pakistansk", "Peru": "peruwiansk", "Polska": "polsk", "Portugalia": "portugalsk",
-    "Rosja": "rosyjsk", "Rumunia": "rumunsk", "Serbia": "serbsk", "Słowacja": "slowack",
-    "Słowenia": "slowensk", "Somalia": "somalijsk", "Stany Zjednoczone": "amerykansk", "Sudan": "sudansk",
-    "Syria": "syryjsk", "Szwajcaria": "szwajcarsk", "Szwecja": "szwedzk", "Tajwan": "tajwansk",
-    "Turcja": "tureck", "Ukraina": "ukrainsk", "Uzbekistan": "uzbeck", "Wenezuela": "wenezuelsk",
-    "Węgry": "wegiersk", "Wielka Brytania": "brytyjsk", "Wietnam": "wietnamsk", "Włochy": "wlosk",
-    "Zjednoczone Emiraty Arabskie": "emirack",
-}
-_ENDINGS = r"(?:i|ie|a|iego|iej|iemu|im|imi|ich)"
-_ADJECTIVES = [(re.compile(rf"(?:{stems}){_ENDINGS}"), name) for name, stems in _ADJECTIVE_STEMS.items()]
-# Forms the country gazetteer does not resolve.
-_GENITIVES = {
-    "federacji rosyjskiej": "Rosja", "chrl": "Chiny", "chinskiej republiki ludowej": "Chiny",
-    "zea": "Zjednoczone Emiraty Arabskie", "zjednoczonych emiratow": "Zjednoczone Emiraty Arabskie",
-    "wegier": "Węgry", "bahrajnu": "Bahrajn", "bahrainu": "Bahrajn",
-}
-_INDECLINABLE = {"chile", "peru", "kongo", "usa", "rpa", "chrl", "zea", "izrael"}
 # Adjectives that make it another institution than a national one.
 _OTHER_ADJECTIVES = re.compile(r"(?:europejsk|unijn|regionaln|lokaln|sowieck|radzieck|talibsk|palestynsk)\w*")
 _BETWEEN = re.compile(r"(?:federaln|narodow|centraln)\w*")
 _WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")
-
-
-def _from_adjective(word):
-    folded = unidecode(word).casefold()
-    return next((name for pattern, name in _ADJECTIVES if pattern.fullmatch(folded)), None)
-
-
-def _genitive_country(phrase):
-    folded = unidecode(phrase).casefold()
-    if folded in _GENITIVES:
-        return _GENITIVES[folded]
-    if phrase.endswith(("ę", "ą")):  # an object of the sentence, not "ministry of …"
-        return None
-    name = canonical_country_name(phrase)
-    # A nominative ("… rząd Polska …") is the next phrase, not the owner.
-    if name and unidecode(name).casefold() == folded and folded not in _INDECLINABLE:
-        return None
-    return name
 
 
 def _country_after(text, end):
@@ -229,7 +179,7 @@ def _country_after(text, end):
         start, stop = words[0].start(1), words[count - 1].end()
         if not text[start].isupper():
             break
-        name = _genitive_country(" ".join(text[start:stop].split()))
+        name = genitive_country(" ".join(text[start:stop].split()))
         if name:
             return name, stop, False
     if words:
@@ -254,11 +204,11 @@ def _country_before(text, start):
     word = words[index][0]
     if _OTHER_ADJECTIVES.fullmatch(unidecode(word).casefold()):
         return None, start, True
-    country = _from_adjective(word)
+    country = country_from_adjective(word)
     if not country:
         return None, start, False
     # "rosyjskie i chińskie MSZ" names two.
-    if index >= 2 and words[index - 1][0] in ("i", "oraz") and _from_adjective(words[index - 2][0]):
+    if index >= 2 and words[index - 1][0] in ("i", "oraz") and country_from_adjective(words[index - 2][0]):
         return None, start, True
     return country, offset + words[index].start(), False
 
@@ -266,7 +216,7 @@ def _country_before(text, start):
 def _trailing_adjective(text, end):
     """"wywiad brytyjski," — the adjective after the noun, only when nothing follows that it could describe."""
     match = re.match(r"[ \t]+([^\W\d_]+)(?=\s*(?:[,.;:!?)]|$))", text[end:])
-    country = _from_adjective(match[1]) if match else None
+    country = country_from_adjective(match[1]) if match else None
     return (country, end + match.end()) if country else (None, end)
 
 

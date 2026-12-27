@@ -4,6 +4,7 @@ import L from "leaflet";
 import { GeoJSON, MapContainer, TileLayer } from "react-leaflet";
 import { Link, useSearchParams } from "react-router-dom";
 import "leaflet/dist/leaflet.css";
+import { hostileActionSummary } from "../utils/hostileActions";
 import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
 import { isModelUnavailable, modelOptionText, type ModelOption } from "../utils/modelDetails";
@@ -188,7 +189,7 @@ const Geopolitics = () => {
         : ` Koszt nieznany (model ${d.model} bez ceny w cenniku).`;
       setNotice(`Dokument ${id}: ${d.events_created} nowych wydarzeń, ${d.events_existing} już znanych, ${d.assessments_proposed} propozycji relacji${d.assessments_merged ? ` (+${d.assessments_merged} dowodów dołączono do istniejących)` : ""}.`
         + (d.dated_from_reference ? ` ${d.dated_from_reference} wydarzeń z datą względną dostało datę artykułu (adnotacja w opisie).` : "")
-        + (rejected ? ` Odrzucone przez walidację — ${rejected}.` : "") + cost);
+        + (rejected ? ` Odrzucone przez walidację — ${rejected}.` : "") + hostileActionSummary(d.hostile_actions) + cost);
       setReload((n) => n + 1);
     } catch (reason: any) {
       setError(`Analiza dokumentu nie powiodła się: ${errorText(reason)}`);
@@ -347,7 +348,7 @@ const Geopolitics = () => {
                 <strong>{p.from_country.name_pl} → {p.to_country.name_pl}</strong>{" "}
                 <span style={{ color: "#64748b", fontSize: "0.85em" }}>
                   {axes.find((a) => a.value === p.axis)?.label ?? p.axis} · od {p.valid_from} · pewność {Math.round(p.confidence * 100)}%
-                  {p.detection_method === "llm" ? ` · zaproponował model${p.model ? ` ${p.model}` : ""}${p.prompt_version ? `, prompt ${p.prompt_version}` : ""}` : " · wpisane ręcznie"}
+                  {p.detection_method === "llm" ? ` · zaproponował model${p.model ? ` ${p.model}` : ""}${p.prompt_version ? `, prompt ${p.prompt_version}` : ""}` : p.detection_method === "rule" ? " · wykryte regułą w tekście" : " · wpisane ręcznie"}
                 </span>
                 <div style={{ margin: "4px 0" }}>
                   Proponowana ocena: <strong>{SCORE_WORD[String(p.score)]} ({p.score > 0 ? "+" : ""}{p.score})</strong>
@@ -375,7 +376,7 @@ const Geopolitics = () => {
             {events.map((e) => (
               <li key={e.id} style={{ padding: "8px 10px", marginBottom: 8, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
                 <strong>📅 {formatDates(e)} — {e.title}</strong>{" "}
-                <span style={{ color: "#64748b", fontSize: "0.85em" }}>{STATUS_LABEL[e.status] ?? e.status}{e.detection_method === "llm" ? ` · ${e.model ?? "model"}${e.prompt_version ? `, prompt ${e.prompt_version}` : ""}` : ""}</span>
+                <span style={{ color: "#64748b", fontSize: "0.85em" }}>{STATUS_LABEL[e.status] ?? e.status}{e.detection_method === "llm" ? ` · ${e.model ?? "model"}${e.prompt_version ? `, prompt ${e.prompt_version}` : ""}` : e.detection_method === "rule" ? " · reguła" : ""}</span>
                 {e.description && <div style={{ margin: "4px 0" }}>{e.description}</div>}
                 <div style={{ fontSize: "0.85em", color: "#475569" }}>
                   {e.participants.map(participantLabel).join(", ")}

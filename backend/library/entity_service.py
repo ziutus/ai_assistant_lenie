@@ -1890,6 +1890,7 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
             ), None)
             if item["registry_concept"] is not None:
                 _add_concept_spellings(session, document_id, item, linked_concepts[item["registry_concept"]["id"]])
+            _add_hostile_actions(session, document_id, item)
         link = None
         if row.entity_type == "persName":
             # Exact mention first; otherwise another form of a person already linked to this document.
@@ -2033,6 +2034,26 @@ def _add_concept_spellings(session, document_id: int, item: dict, concept) -> No
     item["count"] = max(item["count"], count)
 
 
+def _add_hostile_actions(session, document_id: int, item: dict) -> None:
+    """Who does it to whom, for a concept that is a hostile action ("rosyjskich ataków informacyjnych").
+
+    Derived from the text on every read and never stored; a country is shown only when the sentence names it.
+    """
+    from library.hostile_action_mentions import detect_hostile_actions
+
+    doc = session.get(Document, document_id)
+    if doc is None:
+        return
+    spellings = {value.casefold() for value in (item["text"], *item["variants"])}
+    found = [
+        {"actors": action.actors, "targets": action.targets, "status": action.status, "quote": action.sentence}
+        for action in detect_hostile_actions(document_ner_text(doc))
+        if action.phrase.casefold() in spellings
+    ]
+    if found:
+        item["hostile_actions"] = found
+
+
 def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[str, list[dict]]:
     """Subset of get_document_entities() output actually mentioned in text.
 
@@ -2121,6 +2142,8 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
                 local_item = {**item, "count": local_count, "chapter_variants": chapter_variants}
                 if local_bases:
                     local_item["base_mentions"] = local_bases
+                if "hostile_actions" in local_item:  # only the sentences of this fragment
+                    local_item["hostile_actions"] = [a for a in local_item["hostile_actions"] if a["quote"] in text]
                 kept.append(local_item)
         kept.sort(key=lambda i: i["text"])
         filtered[entity_type] = kept

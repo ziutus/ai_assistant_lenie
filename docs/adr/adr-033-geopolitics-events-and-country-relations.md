@@ -90,6 +90,13 @@ page in `web_interface_react` (map, proposal queue, events, document analysis) o
 > organizations/persons as participants — see [ADR-034](adr-034-world-events-registry.md). The rules below about
 > assessments, confirmation and the map are unchanged; direct evidence now has to name both countries.
 
+**Rule-based proposals from hostile actions.** Before the model is asked, the same button reads statements such as
+"rosyjskich ataków informacyjnych na Ukrainę" without a model (`library/geopolitics_hostile_actions.py`): a sentence that
+names both countries proposes actor → target on the `security` axis with score −1. Such a statement is a state of affairs
+rather than a dated event, so the event has no date and there is one per (action, actor, target); the assessment starts on
+the document's date and its rationale says so. A sentence without a target, negated, hypothetical or about another year
+proposes nothing. The `rule` value of `detection_method` marks these rows.
+
 ## Not in the MVP
 
 Influence instruments (X, Facebook, TikTok, Starlink, currency, arms, energy) and their use as a separate
