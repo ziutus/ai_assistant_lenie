@@ -7,6 +7,8 @@ import EntitiesPanel, { EntityChips, placeMentionMenu } from "./entitiesPanel";
 import EntityResearchDialog from "./entityResearchDialog";
 import { buildDebugData, type DebugData } from "../../utils/debugData";
 
+// Tested on its own; here it would shift the GET calls these tests count.
+vi.mock("../DocumentRelationProposals/documentRelationProposals", () => ({ default: () => null }));
 vi.mock("axios");
 afterEach(cleanup);
 
@@ -1446,7 +1448,7 @@ it("proposes geopolitical events with the default model, reports the cost and ke
   expect(message).toContain("6 nowych wydarzeń");
   expect(message).toContain("2 propozycji relacji (+4 dowodów dołączono do istniejących)");
   expect(message).toContain("odrzucone przez walidację: 1");
-  expect(message).toContain("Zatwierdź je w Geopolityka → Propozycje");
+  expect(message).toContain("Propozycje do zatwierdzenia są niżej");
   expect(message).toContain("Koszt 0.0042 EUR (szacunek), model Bielik-11B-v3.0-Instruct");
   expect(onBusyChange).toHaveBeenLastCalledWith(false);
   expect((screen.getByRole("button", { name: "Zaproponuj relacje geopolityczne" }) as HTMLButtonElement).disabled).toBe(false);

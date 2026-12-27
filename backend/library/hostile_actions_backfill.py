@@ -36,6 +36,10 @@ def run(session: Session, *, apply: bool, document_ids: list[int] | None = None,
     for document_id in ids:
         try:
             doc = session.get(Document, document_id)
+            # Cheap pre-check on the stored text; most documents name no hostile action at all.
+            if not detect_hostile_actions(f"{doc.text or ''}\n\n{doc.text_md or ''}"):
+                session.expunge_all()
+                continue
             text, _ = analysis_input(session, doc)
             found = [item for item in detect_hostile_actions(text) if _proposable(item)]
             if found:
