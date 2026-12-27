@@ -34,6 +34,7 @@ from library.geopolitics_service import (
     parse_optional_date,
 )
 from library.default_models import DEFAULT_LLM_MODEL
+from library.geopolitics_hostile_actions import propose_from_hostile_actions
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +202,8 @@ def detect_for_document(session, doc_id: int, *, model: str | None = None, user_
     published_text = reference.isoformat() if reference else None
 
     summary = detection_summary(doc_id, model, template.label)
+    # Rules first: "rosyjskich ataków … na X" proposes a relation even when the model sees no dated event.
+    propose_from_hostile_actions(session, doc_id, text, reference=reference, user_id=user_id, summary=summary)
     if not slugs:
         return summary
 
