@@ -9,6 +9,9 @@ import { buildObsidianNoteUrl } from "../utils/obsidian";
 import { toOpenableSourceUrl } from "../utils/sourceUrl";
 import ChannelBadge from "../components/ChannelBadge";
 import SkillHint from "../components/SkillHint";
+import AutomaticDocumentProcessing, {
+  supportsAutomaticProcessing, useDocumentProcessing,
+} from "../components/AutomaticDocumentProcessing";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
 import { hasAnalysisBar } from "../utils/analysisProgress";
 import RequestErrorDetails from "../components/RequestErrorDetails/requestErrorDetails";
@@ -297,21 +300,6 @@ interface SegGroup {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-type AutomaticJob = {
-  automatic: true;
-  status: "queued" | "running" | "done" | "failed";
-  progress: string | null;
-  error: string | null;
-  result: {
-    status: "needs_review" | "reviewed" | "done";
-    reasons: string[];
-    approved: number;
-    skipped_by_type: Record<string, number>;
-    noise_percent: number;
-    embeddings?: { embeddings_created: number };
-  } | null;
-};
 
 const MODELS = [
   "Bielik-11B-v3.2-Instruct",
@@ -690,12 +678,7 @@ const Chunks = () => {
   const [error, setError]           = useRequestError(apiUrl, { Dokument: id });
   const [info, setInfo]             = React.useState("");
   const [applyingCleanup, setApplyingCleanup] = React.useState(false);
-  const [jobStatus, setJobStatus]   = React.useState<string | null>(null);
-  const [jobId, setJobId]           = React.useState<string | null>(null);
-  const [automaticJob, setAutomaticJob] = React.useState<AutomaticJob | null>(null);
-  const [startingAutomatic, setStartingAutomatic] = React.useState(false);
   const [cloudFerroIssue, setCloudFerroIssue] = React.useState<{ status: string; error: string | null } | null>(null);
-  const jobPollRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const [newModel, setNewModel]     = React.useState(MODELS[0]);
   const [newMode, setNewMode]       = React.useState("transcript");
   const [splitOnly, setSplitOnly]   = React.useState(false);
@@ -782,7 +765,7 @@ const Chunks = () => {
       const data = await r.json();
       const list: AnalysisRun[] = data.runs ?? [];
       setRuns(list);
-      if (list.length > 0 && selectedRun === null) setSelectedRun(list[0].id);
+      if (list.length > 0) setSelectedRun(current => current ?? list[0].id);
     } catch (e) {
       setError("Błąd ładowania listy analiz", e);
     }
@@ -997,76 +980,16 @@ const Chunks = () => {
 
   // ── Job polling ──
 
-  const pollJob = React.useCallback((jid: string) => {
-    if (jobPollRef.current) clearInterval(jobPollRef.current);
-    let checking = false;
-    const check = async () => {
-      if (checking) return;
-      checking = true;
-      try {
-        const r = await apiFetch(`${apiUrl}/analysis_job/${jid}`, {
-          headers: { "x-api-key": apiKey ?? "" },
-        });
-        const data = await r.json();
-        if (jobPollRef.current !== timer) return;
-        setJobStatus(data.job?.progress ?? data.job?.status ?? data.status);
-        if (data.job?.automatic) setAutomaticJob(data.job);
-        if (data.job?.status === "done") {
-          if (jobPollRef.current) clearInterval(jobPollRef.current);
-          jobPollRef.current = null;
-          setJobId(null);
-          await fetchRuns();
-          if (data.job.run_id) setSelectedRun(data.job.run_id);
-        } else if (data.job?.status === "failed") {
-          if (jobPollRef.current) clearInterval(jobPollRef.current);
-          jobPollRef.current = null;
-          setJobId(null);
-          setError("Analiza nie powiodła się", new Error(data.job.error ?? ""));
-          if (data.job?.automatic && data.job.run_id) {
-            await fetchRuns();
-            setSelectedRun(data.job.run_id);
-          }
-        }
-      } catch {
-        // A transient connection problem must not detach a persistent job.
-        if (jobPollRef.current === timer) setJobStatus("Oczekiwanie na backend…");
-      } finally {
-        checking = false;
-      }
-    };
-    const timer = setInterval(check, 5000);
-    jobPollRef.current = timer;
-    void check();
-  }, [apiUrl, apiKey, fetchRuns]);
-
-  React.useEffect(() => {
-    if (!id) return;
-    let cancelled = false;
-    setJobId(null);
-    setJobStatus(null);
-    setAutomaticJob(null);
-    (async () => {
-      try {
-        const response = await apiFetch(`${apiUrl}/document/${id}/analysis_job?include_automatic_result=1`, {
-          headers: { "x-api-key": apiKey ?? "" },
-        });
-        const data = await response.json();
-        if (!cancelled && data.job?.id) {
-          if (data.job.automatic) setAutomaticJob(data.job);
-          if (data.job.status === "queued" || data.job.status === "running") {
-            setJobId(data.job.id);
-            setJobStatus(data.job.progress ?? data.job.status);
-            pollJob(data.job.id);
-          }
-        }
-      } catch { /* Existing runs remain usable when queue status is unavailable. */ }
-    })();
-    return () => {
-      cancelled = true;
-      if (jobPollRef.current) clearInterval(jobPollRef.current);
-      jobPollRef.current = null;
-    };
-  }, [id, apiUrl, apiKey, pollJob]);
+  const processing = useDocumentProcessing(apiUrl, apiKey, id, async (job) => {
+    if (job.status === "failed" && !job.automatic) {
+      setError("Analiza nie powiodła się", new Error(job.error ?? ""));
+    }
+    if (job.status === "done" || (job.automatic && job.run_id)) {
+      await fetchRuns();
+      if (job.run_id) setSelectedRun(job.run_id);
+    }
+  });
+  const { jobId, jobStatus, starting } = processing;
 
   React.useEffect(() => {
     if (!jobId) { setCloudFerroIssue(null); return; }
@@ -1087,47 +1010,12 @@ const Chunks = () => {
 
   // ── Analysis ──
 
-  const startAutomatic = async () => {
-    if (!id || jobId || startingAutomatic) return;
-    setStartingAutomatic(true);
-    setError("");
-    const url = `${apiUrl}/document/${id}/process_automatically`;
-    const options = { model: newModel, chunk_size: chunkSize };
-    try {
-      const preview = await apiFetch(url, {
-        method: "POST", headers, body: JSON.stringify({ ...options, dry_run: true }),
-      });
-      const plan = await preview.json();
-      if (!plan.allowed) {
-        setError(plan.reasons?.join(" ") || "Nie można przetworzyć automatycznie", requestFailure(plan));
-        return;
-      }
-      if (!window.confirm(
-        `Automatyczne przetwarzanie użyje płatnych wywołań modelu ${plan.plan.model} i wygeneruje embeddingi po zatwierdzeniu fragmentów. Uruchomić?`,
-      )) return;
-      const response = await apiFetch(url, { method: "POST", headers, body: JSON.stringify(options) });
-      const data = await response.json();
-      if (!data.job_id) {
-        setError("Nie można przetworzyć automatycznie", requestFailure(data));
-        return;
-      }
-      setAutomaticJob({ automatic: true, status: "queued", progress: "Oczekuje w kolejce", result: null, error: null });
-      setJobId(data.job_id);
-      setJobStatus("Oczekuje w kolejce");
-      pollJob(data.job_id);
-    } catch (e) {
-      setError("Nie udało się uruchomić automatycznego przetwarzania", e);
-    } finally {
-      setStartingAutomatic(false);
-    }
-  };
-
   const startAnalysis = async (
     modeOverride?: string, splitOnlyOverride?: boolean, scopeChapterOverride?: number | null,
     recleanOverride?: boolean,
   ) => {
-    if (!id) return;
-    setError(""); setJobStatus("starting");
+    if (!id || jobId || starting) return;
+    setError("");
     const mode = modeOverride ?? newMode;
     // undefined = use the panel selection; null = force whole document
     const scope = scopeChapterOverride !== undefined
@@ -1145,9 +1033,9 @@ const Chunks = () => {
         }),
       });
       const data = await r.json();
-      if (data.job_id) { setJobId(data.job_id); setJobStatus("running"); pollJob(data.job_id); }
-      else { setError("Nie udało się uruchomić analizy", requestFailure(data)); setJobStatus(null); }
-    } catch (e) { setError("Nie udało się uruchomić analizy", e); setJobStatus(null); }
+      if (data.job_id) processing.watchJob({ id: data.job_id, status: "running" });
+      else setError("Nie udało się uruchomić analizy", requestFailure(data));
+    } catch (e) { setError("Nie udało się uruchomić analizy", e); }
   };
 
   const previewReclean = async (save = false) => {
@@ -1967,7 +1855,7 @@ const Chunks = () => {
   const visibleMarkedLineCount = visibleChunks.reduce((sum, c) => sum + (lineEdits[c.id]?.size ?? 0), 0);
   const embeddedCount = tematChunks.filter(c => c.has_embeddings === true).length;
   const reviewReady = tematChunks.length > 0 && unapprovedTematCount === 0 && chunksToAnalyze.length === 0;
-  const workflowBusy = !!jobId || reanalyzingAll || approvingAll || !!embedJobId;
+  const workflowBusy = !!jobId || starting || reanalyzingAll || approvingAll || !!embedJobId;
   const analyzedTematCount = tematChunks.filter(c => c.summary).length;
   const zrodlaCount = chunks.filter(c => c.type === "ZRODLA").length;
   const adsCount = chunks.filter(c => c.type === "REKLAMA").length;
@@ -2719,48 +2607,23 @@ const Chunks = () => {
               </>
             )}
           </span>
-          {(docType === "webpage" || docType === "youtube") && (
-            <button className="button" onClick={startAutomatic} disabled={!!jobId || startingAutomatic || !!embedJobId}>
-              Przetwórz automatycznie
-            </button>
-          )}
-          {runs.length > 0 && <button className="button" onClick={() => startAnalysis()} disabled={!!jobId}
+          {runs.length > 0 && <button className="button" onClick={() => startAnalysis()} disabled={!!jobId || starting}
             title={hasActiveRun ? "Uruchamia dodatkowy, osobny run — nie kontynuuje istniejącej analizy poniżej. Aby ją kontynuować, użyj przycisku w panelu procesu po prawej." : undefined}
             style={{ marginLeft: "auto", fontWeight: 700, padding: "6px 12px" }}>
             {jobId ? `Analiza… (${jobStatus})` : hasActiveRun ? "+ Nowa analiza" : "▶ Rozpocznij analizę"}
           </button>}
         </div>
-        {automaticJob && (
-          <div role="status" style={{ marginTop: 8, color: "#334155" }}>
-            <strong>Przetwarzanie automatyczne</strong>
-            <div>{automaticJob.status === "queued" || automaticJob.status === "running"
-              ? jobStatus || automaticJob.progress : automaticJob.progress}</div>
-            {automaticJob.error && <div>{automaticJob.error}</div>}
-            {automaticJob.result && <>
-              {automaticJob.result.reasons.length > 0 && <ul>
-                {automaticJob.result.reasons.map(reason => <li key={reason}>{reason}</li>)}
-              </ul>}
-              <div>
-                Zatwierdzono {automaticJob.result.approved}. Pominięto{" "}
-                {Object.values(automaticJob.result.skipped_by_type).reduce((sum, count) => sum + count, 0)}.
-                {" "}Reklamy i szum stanowią {automaticJob.result.noise_percent.toLocaleString("pl")}%
-                {" "}znaków we fragmentach.
-              </div>
-              {Object.entries(automaticJob.result.skipped_by_type).length > 0 && (
-                <div>Pominięte typy{" "}
-                  {Object.entries(automaticJob.result.skipped_by_type).map(([type, count]) => `${type} (${count})`).join(", ")}.
-                  {" "}Do indeksu trafiają zatwierdzone fragmenty TEMAT.
-                </div>
-              )}
-              {automaticJob.result.embeddings && <div>Utworzono {automaticJob.result.embeddings.embeddings_created} embeddingów.</div>}
-            </>}
+        {supportsAutomaticProcessing(docType) && (
+          <div style={{ marginTop: 8 }}>
+            <AutomaticDocumentProcessing processing={processing} disabled={!!embedJobId}
+              options={{ model: newModel, chunk_size: chunkSize }} />
           </div>
         )}
         {newMode === "article" && !["MD_SIMPLIFIED", "EMBEDDING_EXIST"].includes(docProcessingStatus) && (
           <div style={{ marginTop: 10, padding: "9px 11px", background: "#fff", border: "1px solid #dbeafe", borderRadius: 6 }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
               <strong style={{ fontSize: "0.84em", color: "#334155" }}>1. Kontrola tekstu i podział</strong>
-              <button className="button" onClick={prepareSplit} disabled={recleaning || !!jobId || !recleanPreview}
+              <button className="button" onClick={prepareSplit} disabled={recleaning || !!jobId || starting || !recleanPreview}
                 title="Utwórz nowy run tylko-podział; jeśli cleaner wykrył różnice, najpierw pokaże podsumowanie i poprosi o potwierdzenie">
                 {recleaning ? "Przygotowuję…" : recleanPreview ? prepareButtonLabel : "Sprawdzam tekst…"}
               </button>
@@ -2845,7 +2708,7 @@ const Chunks = () => {
               Kontrola kompletności i czyszczenie zostały zakończone w poprzednim etapie.
             </span>
             <button className="button" onClick={() => startAnalysis("article", true, null, false)}
-              disabled={!!jobId} style={{ marginLeft: "auto", fontWeight: 700 }}>
+              disabled={!!jobId || starting} style={{ marginLeft: "auto", fontWeight: 700 }}>
               {jobId ? `Dzielę… (${jobStatus})` : "Podziel tekst"}
             </button>
             <NavLink to={`/webpage/${id}`} style={{ fontSize: "0.8em" }}>
@@ -2866,7 +2729,7 @@ const Chunks = () => {
                 oraz korekta STT uruchomisz tylko dla wybranych fragmentów.
               </div>
             </div>
-            <button className="button" onClick={() => startAnalysis("transcript", true)} disabled={!!jobId}
+            <button className="button" onClick={() => startAnalysis("transcript", true)} disabled={!!jobId || starting}
               style={{ marginLeft: "auto", fontWeight: 700 }}>
               {jobId ? `Dzielę… (${jobStatus})` : "▶ Utwórz chunki"}
             </button>
@@ -2915,7 +2778,7 @@ const Chunks = () => {
               {splitPreview.count > 1 && `: ${splitPreview.sizes.slice(0, 6).join(" + ")}${splitPreview.sizes.length > 6 ? " + …" : ""}`})
             </span>
           )}
-          <button className="button" onClick={() => startAnalysis()} disabled={!!jobId}>
+          <button className="button" onClick={() => startAnalysis()} disabled={!!jobId || starting}>
             {jobId ? `Analiza… (${jobStatus})` : hasActiveRun ? "+ Nowa analiza z tymi ustawieniami" : "▶ Rozpocznij analizę z tymi ustawieniami"}
           </button>
           </div>

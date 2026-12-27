@@ -7,6 +7,9 @@ import ChannelBadge from "../components/ChannelBadge";
 import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
 import { ANALYSIS_CHANGED_EVENT, hasAnalysisBar } from "../utils/analysisProgress";
 import { ANALYSES, AnalysisOutcome, DocumentAnalysisButtons, DocumentAnalysisStatus, useChapterAnalyses, type AnalysisKind } from "../components/ChapterAnalyses/chapterAnalyses";
+import AutomaticDocumentProcessing, {
+  supportsAutomaticProcessing, useDocumentProcessing,
+} from "../components/AutomaticDocumentProcessing";
 import { FinishChapterAnalyses, useFinishChapterAnalyses } from "../components/ChapterAnalyses/finishChapterAnalyses";
 import ChapterDescriptionsPanel, { ChapterDescriptionsButton } from "../components/ChapterDescriptionsPanel/chapterDescriptionsPanel";
 import ChapterEventsPanel, { ChapterEventsDetectButton, type DatedEventMark } from "../components/ChapterEventsPanel/chapterEventsPanel";
@@ -721,7 +724,16 @@ const NerChapters = () => {
     window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
   }, []);
   const completion = useFinishChapterAnalyses(apiUrl, apiKey, id, finishCompleted);
-  const analysing = analyses.running !== null || completion.busy;
+  const supportsAutomatic = doc?.loadedFor === id && supportsAutomaticProcessing(doc?.document_type);
+  const processing = useDocumentProcessing(apiUrl, apiKey, supportsAutomatic ? id : undefined, (job) => {
+    if (job.automatic && job.status === "done") {
+      setSectionsVersion((current) => current + 1);
+      setVersion((current) => current + 1);
+      finishCompleted();
+    }
+  });
+  const automaticBusy = processing.starting || (!!processing.jobId && processing.jobId === processing.automaticJob?.id);
+  const analysing = analyses.running !== null || completion.busy || automaticBusy;
   const detectionBusy = panelBusy || eventsBusyFor !== null || analysing;
   // Dated-event proposals per chapter (reported by each ChapterEventsPanel): their quoted sentences get a blue backdrop.
   const [datedMarks, setDatedMarks] = React.useState<Record<number, DatedEventMark[]>>({});
@@ -943,6 +955,12 @@ const NerChapters = () => {
           }}
           disabled={detectionBusy}
           refreshKey={`${version}|${sectionsVersion}|${panelKey}|${panelBusy}|${eventsBusyFor}|${paragraphizing}`} />}
+      {supportsAutomatic && <div role="group" aria-label="Analiza fragmentów i indeksowanie"
+        style={{ margin: "8px 0 12px", padding: "8px 12px", background: "#eff6ff", borderLeft: "3px solid #2563eb" }}>
+        <AutomaticDocumentProcessing processing={processing}
+          disabled={merging || paragraphizing !== null || panelBusy || eventsBusyFor !== null
+            || analyses.running !== null || completion.busy} />
+      </div>}
       {chaptered && <div style={{ fontSize: "0.85em", color: "#64748b", marginBottom: 10 }}>
         Encje są zapisane dla całego dokumentu: poprawka (nazwa, usunięcie, wykluczenie, scalenie) dotyczy wszystkich
         rozdziałów. Rozdziały typu reklama, szum i źródła są pomijane przez NER (typ ustawisz w edytorze albo przyciskiem „Oznacz jako szum” albo „Oznacz jako reklamę”, które usuwają też encje występujące tylko w tym rozdziale).
