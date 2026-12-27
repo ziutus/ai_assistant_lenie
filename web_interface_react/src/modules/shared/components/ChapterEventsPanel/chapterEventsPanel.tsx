@@ -4,7 +4,8 @@ import { Link } from "react-router-dom";
 import ChapterModelPicker, { useChapterModel } from "../ChapterModelPicker/chapterModelPicker";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
 import SkillHint from "../SkillHint";
-import EventReviewControls from "./eventReviewControls";
+import EventReviewControls, { eventContext } from "./eventReviewControls";
+import { copyText } from "../../utils/copyText";
 import { SOURCE_ROLES, SOURCE_TYPES } from "../ChapterSourcesPanel/sourceOptions";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 import { countryLabel, type CountryRef } from "../../utils/countryDisplay";
@@ -51,7 +52,28 @@ const PARTICIPANT_TYPE_LABEL: Record<PickedParticipant["type"], string> = {
   country: "kraj", organization: "organizacja", person: "osoba",
 };
 
+/** The remarks detection appends to a description about where its date came from (`timeline_events.py`). */
+const DATE_ORIGIN_NOTE = /\s*\((?:rok|data) ustalon[ya] (?:z daty|przez model)[^()]*\)/g;
+export const withoutDateNote = (text: string): string => text.replace(DATE_ORIGIN_NOTE, "").trim();
+
+/** What "✨ Zaproponuj (LLM)" returned, kept so that a wrong proposal can be reported. */
+interface ModelAnswer {
+  model?: string;
+  prompt_version?: string;
+  response_text?: string;
+  usage_log_ids?: number[];
+  proposal: unknown;
+  rejected: Record<string, number>;
+}
+
+/** A country taken from a hint says only that the event concerns it: "location" would be a guess. */
+const HINT_ROLE = "subject";
+
 interface PromoteProps {
+  docId: string | number;
+  position: number;
+  documentInfo: { title?: string; published_on?: string | null };
+  onMarked: (comment: string | null) => void;
   apiUrl: string;
   headers: Record<string, string>;
   event: EventProposal;
@@ -64,8 +86,14 @@ interface PromoteProps {
  * ADR-034): either a new event under a title the reviewer corrects here (the transcript often spells names
  * wrongly) or one more source of an event that already exists. Nothing is written before "Dodaj".
  */
-const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps) => {
-  const [title, setTitle] = React.useState(event.description);
+const PromoteForm = ({
+  apiUrl, headers, event, docId, position, documentInfo, onMarked, onDone, onCancel,
+}: PromoteProps) => {
+  const [title, setTitle] = React.useState(() => withoutDateNote(event.description));
+  const [modelAnswer, setModelAnswer] = React.useState<ModelAnswer | null>(null);
+  const [mistake, setMistake] = React.useState(event.review_comment ?? "");
+  const [mistakeNote, setMistakeNote] = React.useState("");
+  const [marking, setMarking] = React.useState(false);
   const [kind, setKind] = React.useState("other");
   const [kinds, setKinds] = React.useState<Kind[]>([]);
   const [candidates, setCandidates] = React.useState<Candidate[]>([]);
@@ -133,10 +161,17 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
           participants: { ref: string; role: string; label: string }[] } | null;
         rejected: Record<string, number>;
         proposal_tokens?: Record<string, string>;
-        usage?: { llm_cost_amount?: string | null; llm_cost_currency?: string | null };
+        model?: string;
+        prompt_version?: string;
+        response_text?: string;
+        usage?: { llm_cost_amount?: string | null; llm_cost_currency?: string | null; usage_log_ids?: number[] };
       }>(`${apiUrl}/document_events/${event.id}/suggest_participants`, llmModel ? { model: llmModel } : {}, { headers });
       const proposal = data.proposal;
       setProposalTokens(data.proposal_tokens);
+      setModelAnswer({
+        model: data.model ?? llmModel, prompt_version: data.prompt_version, response_text: data.response_text,
+        usage_log_ids: data.usage?.usage_log_ids, proposal, rejected: data.rejected ?? {},
+      });
       if (!proposal) {
         setProposalNote("Model nie zwrócił użytecznej odpowiedzi.");
         return;
@@ -164,7 +199,69 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
 
   const addSuggestedCountry = (slug: string, name: string) => {
     if (participants.some((p) => p.type === "country" && p.ref === slug)) return;
-    setParticipants([...participants, { type: "country", ref: slug, role: "location", label: name }]);
+    setParticipants([...participants, { type: "country", ref: slug, role: HINT_ROLE, label: name }]);
+  };
+
+  // Changing a role to one the same participant already has removes the row instead of doubling it.
+  const changeRole = (index: number, role: string) => {
+    const changed = { ...participants[index], role };
+    const doubled = participants.some((p, i) => i !== index && p.type === changed.type && p.ref === changed.ref && p.role === role);
+    setParticipants(participants.flatMap((p, i) => (i !== index ? [p] : doubled ? [] : [changed])));
+  };
+
+  const formState = () => ({
+    title: title.trim(),
+    kind,
+    participants: participants.map(({ type, ref, role, label }) => ({ type, ref, role, label })),
+    no_entities: withoutEntities,
+  });
+
+  // The same mark as "🛠️ Wymaga poprawki LLM", with what the model said and what the form holds now.
+  const markMistake = async () => {
+    if (event.id == null || marking) return;
+    setMarking(true);
+    setError(null);
+    setMistakeNote("");
+    const startedAt = Date.now();
+    try {
+      const { data } = await axios.post<{ review_comment: string | null }>(
+        `${apiUrl}/document_events/${event.id}/review`,
+        { requested: true, comment: mistake, analysis: { proposal: modelAnswer, form: formState() } },
+        { headers },
+      );
+      onMarked(data?.review_comment ?? null);
+      setMistakeNote("Oznaczono do poprawki (skill /lenie-event-fix).");
+    } catch (err) {
+      setError(describeRequestError(err, "Oznaczanie błędu analizy", { startedAt, context: { wpis: event.id } }));
+    } finally {
+      setMarking(false);
+    }
+  };
+
+  const copyReport = async () => {
+    const state = formState();
+    const roleLabel = (code: string) => roles.find((r) => r.code === code)?.label ?? code;
+    const report = [
+      eventContext({
+        docId, position, documentInfo,
+        event: { ...event, id: event.id as number, review_comment: mistake.trim() || null },
+      }),
+      "",
+      "Formularz rejestru (stan teraz):",
+      `Tytuł: ${state.title}`,
+      `Rodzaj: ${kinds.find((k) => k.code === kind)?.label ?? kind} (${kind})`,
+      "Uczestnicy:",
+      ...(state.participants.length > 0
+        ? state.participants.map((p) => `- ${PARTICIPANT_TYPE_LABEL[p.type]}: ${p.label} [${p.ref}] — ${roleLabel(p.role)} (${p.role})`)
+        : [state.no_entities ? "- brak (zaznaczone: nie dotyczy kraju ani osoby)" : "- brak"]),
+      "",
+      modelAnswer
+        ? `Propozycja modelu: ${modelAnswer.model ?? "?"}, prompt ${modelAnswer.prompt_version ?? "?"}`
+          + (modelAnswer.usage_log_ids?.length ? `, llm_usage ${modelAnswer.usage_log_ids.join(", ")}` : "")
+          + `\n${modelAnswer.response_text ?? JSON.stringify(modelAnswer.proposal)}`
+        : "Propozycja modelu: nie uruchomiono w tym formularzu.",
+    ].join("\n");
+    setMistakeNote(await copyText(report) ? "Skopiowano." : "Nie udało się skopiować.");
   };
 
   const addParticipant = () => {
@@ -245,7 +342,7 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
           <button type="button" disabled={proposing || event.id == null || !llmModel} onClick={() => void proposeWithModel()}>
             {proposing ? "Model pracuje…" : "✨ Zaproponuj (LLM)"}
           </button>
-          <select aria-label="Model propozycji" value={llmModel} onChange={(e) => setLlmModel(e.target.value)}>
+          <select aria-label="Model propozycji" style={{ maxWidth: "100%" }} value={llmModel} onChange={(e) => setLlmModel(e.target.value)}>
             {llmModels.map((m) => (
               <option key={m.id} value={m.id} disabled={isModelUnavailable(m)}>{modelOptionText(m)}</option>
             ))}
@@ -260,7 +357,12 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
             <ul aria-label="Wybrani uczestnicy" style={{ margin: "0 0 6px", paddingLeft: 18 }}>
               {participants.map((p, i) => (
                 <li key={`${p.type}-${p.ref}-${p.role}`}>
-                  {PARTICIPANT_TYPE_LABEL[p.type]}: {p.label} ({roles.find((r) => r.code === p.role)?.label ?? p.role}){" "}
+                  {PARTICIPANT_TYPE_LABEL[p.type]}: {p.label}{" "}
+                  <select aria-label={`Rola: ${p.label}`} value={p.role} onChange={(e) => changeRole(i, e.target.value)}>
+                    {roles.length === 0 && <option value={p.role}>{p.role}</option>}
+                    {(p.type === "person" ? roles.filter((r) => r.code !== "location") : roles)
+                      .map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
+                  </select>{" "}
                   <button type="button" aria-label={`Usuń uczestnika ${p.label}`}
                     onClick={() => setParticipants(participants.filter((_, j) => j !== i))}>×</button>
                 </li>
@@ -335,6 +437,20 @@ const PromoteForm = ({ apiUrl, headers, event, onDone, onCancel }: PromoteProps)
           ))}
         </fieldset>
       )}
+      <details open style={{ margin: "4px 0 8px" }}>
+        <summary style={{ cursor: "pointer" }}>Błąd analizy LLM (tytuł, rodzaj, kraje, role, opis wpisu)</summary>
+        <label style={{ display: "block" }}>
+          Co powinno być (opcjonalnie)
+          <textarea value={mistake} maxLength={2000} rows={2} style={{ width: "100%" }}
+            onChange={(e) => setMistake(e.target.value)} />
+        </label>
+        <button type="button" disabled={marking || event.id == null} onClick={() => void markMistake()}
+          title="Zapisuje propozycję modelu, stan formularza i komentarz; poprawkę zrobi później skill /lenie-event-fix">
+          {marking ? "⏳ Zapisuję…" : "🛠️ Oznacz błąd analizy (na później)"}
+        </button>{" "}
+        <button type="button" onClick={() => void copyReport()}>📋 Kopiuj dane dla agenta</button>
+        {mistakeNote && <small role="status" style={{ marginLeft: 6 }}>{mistakeNote}</small>}
+      </details>
       <div style={{ display: "flex", gap: 8 }}>
         <button type="button" disabled={!canSubmit} onClick={() => void submit()}>
           {busy ? "⏳ Zapisuję…" : target !== null ? "Dodaj jako źródło" : "Dodaj do rejestru"}
@@ -379,7 +495,7 @@ interface SourceFormProps {
  * the timeline. The name is the reviewer's to correct; nothing is written before "Zamień na źródło".
  */
 const SourceForm = ({ apiUrl, headers, event, onDone, onCancel }: SourceFormProps) => {
-  const [name, setName] = React.useState(defaultSourceName(event.description));
+  const [name, setName] = React.useState(() => defaultSourceName(withoutDateNote(event.description)));
   const [sourceType, setSourceType] = React.useState("study");
   const [role, setRole] = React.useState("cited");
   const [busy, setBusy] = React.useState(false);
@@ -715,6 +831,10 @@ const ChapterEventsPanel = ({
                   )}
                   {event.id != null && promoting === event.id && (
                     <PromoteForm apiUrl={apiUrl} headers={headers} event={event}
+                      docId={docId} position={position} documentInfo={documentInfo}
+                      onMarked={(comment) => setEvents((current) => (current ?? []).map((entry) => (
+                        entry.id === event.id ? { ...entry, review_requested: true, review_comment: comment } : entry
+                      )))}
                       onDone={(registry) => markPromoted(event.id as number, registry)}
                       onCancel={() => setPromoting(null)} />
                   )}

@@ -421,8 +421,11 @@ def promote_document_event(
         _add_source(session, event, source)
         return event, False
     description = normalize_text(row.description or "")
-    heading = normalize_text(title or "") or (
-        description[:120].rsplit(" ", 1)[0] if len(description) > 120 else description
+    from library.timeline_events import strip_date_origin_note
+
+    wording = strip_date_origin_note(description)
+    heading = strip_date_origin_note(normalize_text(title or "")) or (
+        wording[:120].rsplit(" ", 1)[0] if len(wording) > 120 else wording
     )
     date_text = _timeline_date(row)
     if date_text is None and row.date_text:

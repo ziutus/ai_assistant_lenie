@@ -689,6 +689,16 @@ DATE_FROM_INGESTION_NOTE = " (data ustalona z daty dodania dokumentu do bazy, br
 REFERENCE_PUBLISHED = "published"
 REFERENCE_INGESTED = "ingested"
 KNOWLEDGE_YEAR_NOTE =" (rok ustalony przez model z jego wiedzy, nie odczytany z tekstu)"
+DATE_ORIGIN_NOTES = (
+    YEAR_FROM_REFERENCE_NOTE, DATE_FROM_REFERENCE_NOTE, YEAR_FROM_INGESTION_NOTE, KNOWLEDGE_YEAR_NOTE,
+)
+
+
+def strip_date_origin_note(text: str) -> str:
+    """The wording without the remark about where the date came from: it belongs to the entry, not to a title."""
+    for note in DATE_ORIGIN_NOTES:
+        text = text.replace(note.strip(), "")
+    return " ".join(text.split()).replace(" .", ".")
 _KNOWLEDGE_MIN_YEAR = 500
 _KNOWLEDGE_MAX_YEAR = 2100
 
