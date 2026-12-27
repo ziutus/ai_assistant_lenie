@@ -14,6 +14,8 @@ export interface ProgressStage {
   marked_at: string | null;
   /** Why the stage cannot be worked on yet (an earlier stage must produce its input); the bar then shows it disabled. */
   blocked_reason?: string | null;
+  retry_chapters?: number[];
+  missing_chapters?: number[];
 }
 
 interface Props {
@@ -24,6 +26,8 @@ interface Props {
   page: AnalysisPage;
   /** Changes when the page saved something that may move a stage. */
   refreshKey?: string;
+  onStagesChange?: (stages: ProgressStage[]) => void;
+  hidden?: boolean;
   /** The editor of the document (`/youtube/:id` or `/movie/:id`); unset on the editor itself. */
   editorPath?: string;
   /** Page-owned actions replace manual marking for a stage (e.g. saving reviewed Markdown). */
@@ -40,7 +44,7 @@ const STATE_NAME = { done: "zrobione", partial: "częściowo", todo: "do zrobien
 /** Stages of the text analysis as a row of arrows. A stage worked on elsewhere opens its page at once; one of this page shows the detail and lets the reader mark it. */
 const AnalysisProgressBar = ({
   apiUrl, apiKey, docId, page, refreshKey, editorPath, stageActions, beforeNavigate, beforeMarkDone, disabled = false,
-  nextWhenDone,
+  nextWhenDone, hidden, onStagesChange,
 }: Props) => {
   const navigate = useNavigate();
   const [stages, setStages] = React.useState<ProgressStage[]>([]);
@@ -57,11 +61,13 @@ const AnalysisProgressBar = ({
     setSelected(null);
   }, [docId]);
 
+  React.useEffect(() => { onStagesChange?.(stages); }, [onStagesChange, stages]);
+
   // Also reloaded when the tab gets the focus back: most stages are worked on in another view.
   React.useEffect(() => {
     let cancelled = false;
     const load = () => {
-      const revision = savedRevision.current;
+      const revision = ++savedRevision.current;
       axios.get(url, { headers })
         .then((response) => {
           if (cancelled || revision !== savedRevision.current) return;
@@ -69,7 +75,10 @@ const AnalysisProgressBar = ({
           setError("");
         })
         .catch((cause) => {
-          if (!cancelled && revision === savedRevision.current) setError("Nie udało się pobrać postępu analizy", cause);
+          if (!cancelled && revision === savedRevision.current) {
+            if (onStagesChange) setStages([]);
+            setError("Nie udało się pobrać postępu analizy", cause);
+          }
         });
     };
     load();
@@ -80,7 +89,7 @@ const AnalysisProgressBar = ({
       window.removeEventListener("focus", load);
       window.removeEventListener(ANALYSIS_CHANGED_EVENT, load);
     };
-  }, [url, headers, refreshKey, setError]);
+  }, [url, headers, refreshKey, setError, onStagesChange]);
 
   const mark = async (stage: ProgressStage, done: boolean) => {
     setSaving(true);
@@ -104,6 +113,8 @@ const AnalysisProgressBar = ({
   const shown = stages.find((stage) => stage.key === selected);
   const next = nextWhenDone?.stages.every((key) => stages.some((stage) => stage.key === key && stage.state === "done"))
     ? nextStage(stages, page) : null;
+
+  if (hidden) return null;
 
   return (
     <nav aria-label="Postęp analizy tekstu" style={{ marginBottom: 14 }}>

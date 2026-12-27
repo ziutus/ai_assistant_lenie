@@ -502,7 +502,8 @@ def put_geopolitics_model():
 
 
 @bp.route("/document/<int:doc_id>/geopolitics/detect", methods=["POST"])
-def detect_document_geopolitics(doc_id: int):
+@bp.route("/document/<int:doc_id>/chapter/<int:position>/geopolitics/detect", methods=["POST"])
+def detect_document_geopolitics(doc_id: int, position: int | None = None):
     from library.geopolitics_detect import TASK, detect_for_document
     from library.llm_model_registry import is_selectable
 
@@ -515,10 +516,10 @@ def detect_document_geopolitics(doc_id: int):
 
     try:
         with claim_document(doc_id, "analiza geopolityczna"):
-            summary = detect_for_document(session, doc_id, model=model, user_id=_user_id())
+            summary = detect_for_document(session, doc_id, model=model, user_id=_user_id(), position=position)
             doc = session.get(Document, doc_id)
             if doc is not None:
-                clear_combined_retry(doc, "geopolitics")
+                clear_combined_retry(doc, "geopolitics", position)
             session.commit()
     except DocumentBusy as busy:
         body, status = busy_response(busy)

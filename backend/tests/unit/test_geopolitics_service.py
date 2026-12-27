@@ -608,6 +608,25 @@ def test_detect_survives_garbage_and_skips_llm_without_countries(session, doc, m
     assert detect.detect_for_document(session, 1)["fragments"] == 0 and calls == []
 
 
+def test_retry_geopolitics_reads_only_the_requested_content_chapter(session, doc, monkeypatch):
+    row = session.get(StubDocument, 1)
+    row.text = "## Inny temat\n\nInny fragment.\n\n## Temat\n\nWybrany fragment.\n\n## Sponsor\n\nKup teraz."
+    row.chapter_types = ["TEMAT", "TEMAT", "REKLAMA"]
+    calls = _fake_llm(monkeypatch, [])
+
+    detect.detect_for_document(session, 1, position=2)
+    assert len(calls) == 1
+    assert "Wybrany fragment." in calls[0][0]
+    assert "Inny fragment." not in calls[0][0]
+    with pytest.raises(svc.GeopoliticsError, match="reklama"):
+        detect.detect_for_document(session, 1, position=3)
+    assert len(calls) == 1
+
+    _fake_llm(monkeypatch, "nieczytelna odpowiedź")
+    with pytest.raises(svc.GeopoliticsError, match="nieczytelną odpowiedź"):
+        detect.detect_for_document(session, 1, position=2)
+
+
 def test_detect_uses_the_default_model_and_reports_cost(session, doc, monkeypatch):
     from decimal import Decimal
 

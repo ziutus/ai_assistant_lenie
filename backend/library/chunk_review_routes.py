@@ -39,7 +39,7 @@ from flask import Blueprint, jsonify, request, abort
 from sqlalchemy import func, or_, select, text as sa_text, update as sa_update
 from sqlalchemy.exc import InvalidRequestError
 
-from library.analysis_progress import clear_combined_retry
+from library.analysis_progress import clear_combined_retry, record_combined_checks
 from library.db.engine import get_scoped_session
 from library.db.models import (
     CitedPublication, DocumentAnalysisJob, DocumentAnalysisRun, DocumentChunk, DocumentCitedPublication,
@@ -2509,8 +2509,8 @@ def document_chapter_detect_events(doc_id: int, position: int):
         result = refresh_document_events(
             session, doc, model or None, chapter_position=position, editor_numbering=True, knowledge=knowledge,
         )
-        if _events_run_succeeded(result):
-            clear_combined_retry(doc, "events", position)
+        succeeded = _events_run_succeeded(result)
+        record_combined_checks(doc, position, {"events": succeeded})
         session.commit()
     except ValueError:
         session.rollback()
@@ -2539,6 +2539,7 @@ def document_chapter_detect_events(doc_id: int, position: int):
         "skipped_ignored": result.get("skipped_ignored", 0),
         "publication_sources": result.get("publication_names", []),
         "invalid_json": report.get("invalid_json", 0),
+        "analysis_incomplete": not succeeded,
     })
 
 
@@ -2622,7 +2623,10 @@ def _detect_chapter_stage(doc_id: int, position: int, stage: str):
                 editor_numbering=editor_numbering,
             )
         unreadable = any(report.get("invalid_json") for report in result.get("chapters") or [])
-        if not result.get("kept_previous") and not unreadable:
+        succeeded = not result.get("kept_previous") and not unreadable
+        if editor_numbering:
+            record_combined_checks(doc, position, {stage: succeeded})
+        elif succeeded:
             clear_combined_retry(doc, stage, 0 if scope is None else scope)
         session.commit()
     except ValueError:
@@ -2650,6 +2654,7 @@ def _detect_chapter_stage(doc_id: int, position: int, stage: str):
         "model": result.get("model"),
         stage: result.get("tones" if stage == "tones" else "periods", []),
         "kept_previous": bool(result.get("kept_previous")),
+        "analysis_incomplete": not succeeded,
         "report": {key: value for key, value in report.items() if key not in ("chapter_title", "usage_log_ids")},
     })
 
