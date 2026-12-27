@@ -47,6 +47,7 @@ from library.db.models import (
     Document, DocumentEmbedding,
 )
 from library.default_models import DEFAULT_LLM_MODEL
+from library.embedding_chunking import active_index_version
 from library.raw_html import source_html
 from library.document_prompt_provenance import set_output_version, set_speaker_version
 
@@ -2948,7 +2949,10 @@ def document_readiness(doc_id: int):
         ) or 0
 
     embeddings_count = session.scalar(
-        select(func.count()).select_from(DocumentEmbedding).where(DocumentEmbedding.document_id == doc_id)
+        select(func.count()).select_from(DocumentEmbedding).where(
+            DocumentEmbedding.document_id == doc_id,
+            DocumentEmbedding.index_version == active_index_version(),
+        )
     ) or 0
 
     tags = [t.strip() for t in (doc.tags or "").split(",") if t.strip()]

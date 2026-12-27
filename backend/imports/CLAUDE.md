@@ -801,6 +801,25 @@ These write to the private contact book (personal CRM), independent of the NER p
   ```
 - **`whatsapp_chat_media_local_backfill.py`** — one-off fix script: re-uploads chat_messages media that landed on the wrong storage backend (e.g. a dev-machine shell run with `SECRETS_BACKEND=env` bypasses Vault, where `STORAGE_BACKEND`/MinIO credentials actually live, so `storage_from_config()` silently falls back to `LocalStorage` — see `feedback_dev_machine_storage_backend_mismatch.md`) back to the real one, under the same already-recorded key (keys are backend-independent, so no DB changes are needed — only the bytes need to move). **Must run where `storage_from_config()` resolves to the real backend** — copy the misplaced local directory plus this script into the `lenie-ai-server` container via `docker cp` and run it there (`SECRETS_BACKEND=vault` by default in the container), not from a bare dev-machine shell. `python imports/whatsapp_chat_media_local_backfill.py --dir /tmp/chat_media_backfill --key-prefix chat_media [--apply]`. Kept for reference/re-use if the same class of mistake happens again.
 
+## Search quality and embedding index (read-only)
+
+- `evaluate_search_quality.py` — hit@1, recall@5/10, MRR@10 and the share of short fragments in the top 20 for
+  `tests/fixtures/search_quality_queries.json`, semantic leg and `SearchService` hybrid separately. `--index-version N`
+  measures the rows of one version; `--sample` compares stored version 1 with version 2 built in memory, ranking the
+  expected documents only; `--cache FILE` avoids paying for the same vectors twice; `--max-tokens` caps the cost.
+  Embeddings are paid and not recorded in `llm_usage_logs`. Stored baseline: `docs/search-quality-baseline.json`.
+- `embedding_index_dry_run.py` — fragments, lengths, tokens and cost of building version 2 for the whole corpus.
+  No model calls.
+
+Both open the database with `default_transaction_read_only=on` and work before and after the `index_version`
+migration.
+
+```bash
+cd backend
+PYTHONPATH=. python -X utf8 imports/evaluate_search_quality.py --cache /tmp/vectors.json
+PYTHONPATH=. python -X utf8 imports/embedding_index_dry_run.py
+```
+
 ## Running scripts against the NAS production DB (from a dev machine)
 
 The NAS PostgreSQL is exposed at **`192.168.200.7:5434`**, database name

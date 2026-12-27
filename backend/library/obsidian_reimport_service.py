@@ -51,6 +51,7 @@ from library.config_loader import load_config
 from library.country_gazetteer import count_country_mentions, detect_countries
 from library.content_group_suggestion_service import request_suggestions
 from library.db.models import Document, DocumentEmbedding, Job
+from library.embedding_chunking import active_index_version, fragments
 from library.document_repository import DocumentRepository
 from library.document_service import DocumentService
 from library.job_queue import heartbeat
@@ -216,19 +217,20 @@ def _embed_note(repo: DocumentRepository, doc, model: str) -> int:
         doc.language = "pl"
 
     created = 0
-    for cleaned in _embedding_parts(source):
-        result = embedding.get_embedding(model=model, text=cleaned)
+    index_version = active_index_version()
+    for fragment in fragments(source, version=index_version, title=doc.title):
+        result = embedding.get_embedding(model=model, text=fragment.embed_text)
         if result.status != "success" or not result.embedding:
             raise RuntimeError(f"Embedding failed for document {doc.id}: {result.status}")
-        repo.embedding_add(doc.id, result.embedding, doc.language, cleaned, cleaned, model)
+        repo.embedding_add(doc.id, result.embedding, doc.language, fragment.text, fragment.text, model,
+                           index_version=index_version)
         created += 1
     return created
 
 
 def _embedding_parts(source: str) -> list[str]:
-    from library.lenie_markdown import md_remove_markdown, md_split_for_emb
-
-    return [cleaned for part in md_split_for_emb(source) if (cleaned := md_remove_markdown(part).strip())]
+    """Stored texts the active index version produces for ``source``."""
+    return [fragment.text for fragment in fragments(source, version=active_index_version())]
 
 
 def _has_complete_embeddings(session: Session, doc_id: int, model: str, parts: list[str]) -> bool:
@@ -237,6 +239,7 @@ def _has_complete_embeddings(session: Session, doc_id: int, model: str, parts: l
     stored = session.scalars(select(DocumentEmbedding.text).where(
         DocumentEmbedding.document_id == doc_id,
         DocumentEmbedding.model == model,
+        DocumentEmbedding.index_version == active_index_version(),
         DocumentEmbedding.embedding.is_not(None),
     )).all()
     return Counter(stored) == Counter(parts)
