@@ -51,8 +51,16 @@ def active_index_version() -> int:
     return int(value)
 
 
-def fragments(text: str, *, version: int, title: str | None = None, topic: str | None = None) -> list[Fragment]:
-    """Split one text (a whole document or ONE chunk) for the given index version."""
+def fragments(text: str, *, version: int, title: str | None = None, topic: str | None = None,
+              keep_headings: bool = False) -> list[Fragment]:
+    """Split one text (a whole document or ONE chunk) for the given index version.
+
+    ``keep_headings`` is the last resort of version 2 for a whole document: a
+    heading without a body is dropped, so a note made of headings and links
+    would get nothing. When nothing else survives, heading lines count as text.
+    Pass it only when ``text`` is the whole document; for several parts use
+    ``fragments_per_part``.
+    """
     if version == INDEX_VERSION_LEGACY:
         return [
             Fragment(cleaned, cleaned)
@@ -61,8 +69,31 @@ def fragments(text: str, *, version: int, title: str | None = None, topic: str |
         ]
     if version != INDEX_VERSION_PACKED:
         raise ValueError(f"Unknown embedding index version: {version}")
+    cleaned = clean_text(text)
+    result = _packed_fragments(_sections(cleaned), title, topic)
+    if not result and keep_headings:
+        lines = [line for raw in cleaned.split("\n") if (line := raw.strip().lstrip("#>").strip())]
+        result = _packed_fragments([(None, ["\n".join(lines)])], title, topic)
+    return result
+
+
+def fragments_per_part(parts: list[tuple[str, str | None]], *, version: int,
+                       title: str | None = None) -> list[list[Fragment]]:
+    """Fragments of each (text, topic) part of ONE document.
+
+    Headings are kept as text only when no part of the document yields anything.
+    """
+    result = [fragments(text, version=version, title=title, topic=topic) for text, topic in parts]
+    if not any(result):
+        result = [fragments(text, version=version, title=title, topic=topic, keep_headings=True)
+                  for text, topic in parts]
+    return result
+
+
+def _packed_fragments(sections: list[tuple[str | None, list[str]]], title: str | None,
+                      topic: str | None) -> list[Fragment]:
     result = []
-    for heading, body in _merge_short(_pack_sections(_sections(clean_text(text)))):
+    for heading, body in _merge_short(_pack_sections(sections)):
         if len(body) < MIN_FRAGMENT_CHARS:
             continue
         context = [c.strip()[:_CONTEXT_CHARS] for c in (title, topic or heading) if c and c.strip()]

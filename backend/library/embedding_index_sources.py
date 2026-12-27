@@ -48,6 +48,9 @@ def document_sources(session: Session, doc: Document, model: str) -> list[Source
             for c in chunks
         ]
     text = doc.text_md or doc.text or ""
+    if not text.strip():
+        # A video without a transcript: version 1 embedded its description.
+        text = doc.summary or ""
     if doc.document_type == "webpage":
         text = strip_image_markers(text)
     return [Source(text)]

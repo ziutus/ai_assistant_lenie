@@ -386,7 +386,7 @@ def _embed_document_from_markdown(session, websites, doc, model):
 
     created = 0
     index_version = active_index_version()
-    for fragment in fragments(source, version=index_version, title=doc.title):
+    for fragment in fragments(source, version=index_version, title=doc.title, keep_headings=True):
         result = embedding.get_embedding(model=model, text=fragment.embed_text)
         if result.status != "success" or not result.embedding:
             print(f"WARNING: embedding failed for document {doc.id}: {result.status}")

@@ -42,7 +42,7 @@ from library.api.cloudferro.sherlock.sherlock_embedding import sherlock_create_e
 from library.config_loader import load_config  # noqa: E402
 from library.db.engine import get_session  # noqa: E402
 from library.db.models import Document, DocumentEmbedding  # noqa: E402
-from library.embedding_chunking import INDEX_VERSION_LEGACY, INDEX_VERSION_PACKED, fragments  # noqa: E402
+from library.embedding_chunking import INDEX_VERSION_LEGACY, INDEX_VERSION_PACKED, fragments_per_part  # noqa: E402
 from library.embedding_index_sources import document_sources  # noqa: E402
 from library.models.embedding_result import EmbeddingResult  # noqa: E402
 from library.search.types import SearchFilters  # noqa: E402
@@ -172,9 +172,9 @@ def evaluate_sample(session, queries, embedder, model) -> dict:
         if sources is None:  # links keep their single title + summary row
             built += [(doc.id, row) for row in version1 if row[0] == doc.id]
             continue
-        for source in sources:
-            built += [(doc.id, f) for f in fragments(
-                source.text, version=INDEX_VERSION_PACKED, title=doc.title, topic=source.topic)]
+        for part in fragments_per_part(
+                [(s.text, s.topic) for s in sources], version=INDEX_VERSION_PACKED, title=doc.title):
+            built += [(doc.id, f) for f in part]
     texts = [f.embed_text for _, f in built if not isinstance(f, tuple)]
     vectors = iter(embedder(texts))
     version2 = [f if isinstance(f, tuple) else (document_id, len(f.text), next(vectors))

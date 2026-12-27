@@ -22,7 +22,7 @@ import library.document_repository as document_repository  # noqa: E402
 from library.config_loader import load_config  # noqa: E402
 from library.db.engine import get_session  # noqa: E402
 from library.db.models import Document, DocumentEmbedding  # noqa: E402
-from library.embedding_chunking import INDEX_VERSION_LEGACY, INDEX_VERSION_PACKED, fragments  # noqa: E402
+from library.embedding_chunking import INDEX_VERSION_LEGACY, INDEX_VERSION_PACKED, fragments_per_part  # noqa: E402
 from library.embedding_index_sources import document_sources  # noqa: E402
 
 CHARS_PER_TOKEN = 3.54  # measured on the NAS corpus, docs/embedding-quality-review.md
@@ -68,8 +68,9 @@ def main() -> None:
             else:
                 name = ("approved chunks" if sources[0].chunk_id is not None
                         else "Obsidian notes" if doc.document_type == "obsidian_note" else "whole documents")
-                new = [f for s in sources for f in fragments(
-                    s.text, version=INDEX_VERSION_PACKED, title=doc.title, topic=s.topic)]
+                new = [f for part in fragments_per_part(
+                    [(s.text, s.topic) for s in sources], version=INDEX_VERSION_PACKED, title=doc.title)
+                    for f in part]
             group = groups[name]
             group["documents"] += 1
             group["version1_rows"] += old_rows
