@@ -79,6 +79,15 @@ def test_blocks_existing_embeddings_active_jobs_and_manual_chunk_edits(api, inde
     session.add.assert_not_called()
 
 
+def test_blocks_a_manual_embedding_job(api, monkeypatch):
+    client, session, _ = api
+    monkeypatch.setattr(routes, "_embedding_jobs", {"manual": {"document_id": 42, "status": "running"}})
+    response = client.post(URL, json={"dry_run": True})
+    assert not response.json["allowed"]
+    assert response.json["reasons"] == ["Dokument ma aktywne zadanie."]
+    session.add.assert_not_called()
+
+
 def chunk(position, kind, size, status="pending"):
     return DocumentChunk(position=position, type=kind, original_text="a" * size, status=status)
 
@@ -103,6 +112,7 @@ def test_approval_report_and_embedding_checkpoint_can_resume(monkeypatch):
     ])
     session = MagicMock()
     session.get.side_effect = lambda model, *args, **kwargs: doc if model is Document else job
+    session.scalars.return_value.all.return_value = run.chunks
     embeddings = MagicMock(side_effect=RuntimeError("indexing interrupted"))
     monkeypatch.setattr(analysis, "generate_embeddings_from_run", embeddings)
     with pytest.raises(RuntimeError, match="interrupted"):
@@ -128,6 +138,7 @@ def test_failed_chunk_leaves_everything_for_manual_review(monkeypatch):
     ])
     session = MagicMock()
     session.get.side_effect = lambda model, *args, **kwargs: doc if model is Document else job
+    session.scalars.return_value.all.return_value = run.chunks
     embeddings = MagicMock()
     monkeypatch.setattr(analysis, "generate_embeddings_from_run", embeddings)
     automatic.complete_automatic_run(session, run, "job", MagicMock())

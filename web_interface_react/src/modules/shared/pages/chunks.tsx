@@ -999,12 +999,16 @@ const Chunks = () => {
 
   const pollJob = React.useCallback((jid: string) => {
     if (jobPollRef.current) clearInterval(jobPollRef.current);
+    let checking = false;
     const check = async () => {
+      if (checking) return;
+      checking = true;
       try {
         const r = await apiFetch(`${apiUrl}/analysis_job/${jid}`, {
           headers: { "x-api-key": apiKey ?? "" },
         });
         const data = await r.json();
+        if (jobPollRef.current !== timer) return;
         setJobStatus(data.job?.progress ?? data.job?.status ?? data.status);
         if (data.job?.automatic) setAutomaticJob(data.job);
         if (data.job?.status === "done") {
@@ -1025,16 +1029,21 @@ const Chunks = () => {
         }
       } catch {
         // A transient connection problem must not detach a persistent job.
-        setJobStatus("Oczekiwanie na backend…");
+        if (jobPollRef.current === timer) setJobStatus("Oczekiwanie na backend…");
+      } finally {
+        checking = false;
       }
     };
+    const timer = setInterval(check, 5000);
+    jobPollRef.current = timer;
     void check();
-    jobPollRef.current = setInterval(check, 5000);
   }, [apiUrl, apiKey, fetchRuns]);
 
   React.useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    setJobId(null);
+    setJobStatus(null);
     setAutomaticJob(null);
     (async () => {
       try {

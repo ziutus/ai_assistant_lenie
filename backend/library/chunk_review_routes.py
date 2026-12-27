@@ -36,7 +36,7 @@ import uuid
 from collections import Counter
 from datetime import date, datetime
 
-from flask import Blueprint, abort, g, jsonify, request
+from flask import Blueprint, jsonify, request, abort
 from sqlalchemy import func, or_, select, text as sa_text, update as sa_update
 from sqlalchemy.exc import InvalidRequestError
 
@@ -296,11 +296,11 @@ def start_analysis_worker() -> None:
         ).start()
 
 
-def _start_embedding_job(run_id: int) -> str:
+def _start_embedding_job(run_id: int, document_id: int) -> str:
     """Start background indexing for a reviewed run and return its job id."""
     job_id = uuid.uuid4().hex[:8]
     _embedding_jobs[job_id] = {
-        "status": "running", "run_id": run_id, "result": None,
+        "status": "running", "run_id": run_id, "document_id": document_id, "result": None,
         "error": None, "progress": "Startowanie...",
     }
 
@@ -634,6 +634,8 @@ def _enqueue_chunk_analysis(session, doc_id, parameters):
 @bp.route("/document/<int:doc_id>/process_automatically", methods=["POST"])
 def process_document_automatically(doc_id: int):
     """Preview or queue whole-document chunk analysis, review and indexing."""
+    from flask import g
+
     auth = getattr(g, "auth", None)
     if auth is None or auth.kind not in {"user", "service"}:
         abort(403, "User or service API key required")
@@ -654,7 +656,10 @@ def process_document_automatically(doc_id: int):
     if doc is None:
         abort(404, f"Document {doc_id} not found")
     mode = automatic.MODES.get(doc.document_type)
-    reasons = automatic.processing_blocks(session, doc)
+    indexing_active = any(
+        job["document_id"] == doc_id and job["status"] == "running" for job in _embedding_jobs.copy().values()
+    )
+    reasons = automatic.processing_blocks(session, doc, indexing_active=indexing_active)
     plan = {
         "mode": mode, "model": model, "chunk_size": chunk_size,
         "steps": ["analyze_chunks", "review_chunks", "generate_embeddings"] if mode else [],
@@ -3696,6 +3701,8 @@ def update_run(run_id: int):
     if "status" in data:
         if data["status"] not in ALLOWED_RUN_STATUSES:
             return jsonify({"status": "error", "message": f"Invalid run status: {data['status']}"}), 400
+        if _lock_for_manual_indexing(session, run.document_id):
+            return jsonify(status="error", message="Trwa automatyczne przetwarzanie dokumentu."), 409
         run.status = data["status"]
         try:
             session.commit()
@@ -3715,7 +3722,7 @@ def update_run(run_id: int):
                 )
             ) or 0
             if approved_count:
-                embedding_job_id = _start_embedding_job(run_id)
+                embedding_job_id = _start_embedding_job(run_id, run.document_id)
 
     return jsonify({
         "status": "success",
@@ -4036,9 +4043,17 @@ def generate_embeddings(run_id: int):
     if run is None:
         abort(404, f"Run {run_id} not found")
 
-    job_id = _start_embedding_job(run_id)
+    if _lock_for_manual_indexing(session, run.document_id):
+        return jsonify(status="error", message="Trwa automatyczne przetwarzanie dokumentu."), 409
+    job_id = _start_embedding_job(run_id, run.document_id)
 
     return jsonify({"status": "started", "job_id": job_id, "run_id": run_id})
+
+
+def _lock_for_manual_indexing(session, document_id):
+    session.get(Document, document_id, with_for_update={"key_share": True})
+    job = automatic.active_analysis_job(session, document_id)
+    return job is not None and (job.parameters or {}).get("automatic") is True
 
 
 @bp.route("/embedding_job/<job_id>", methods=["GET"])

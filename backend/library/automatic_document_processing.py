@@ -25,7 +25,7 @@ def active_analysis_job(session, document_id):
     ).first()
 
 
-def processing_blocks(session, doc, *, own_job_id=None):
+def processing_blocks(session, doc, *, own_job_id=None, indexing_active=False):
     from library.document_analysis_service import _extract_text
 
     reasons = []
@@ -46,7 +46,7 @@ def processing_blocks(session, doc, *, own_job_id=None):
         Job.parameters["document_id"].as_string() == str(doc.id),
         Job.status.in_((*ACTIVE, "cancel_requested")),
     ).limit(1))
-    if (active is not None and active.id != own_job_id) or generic_job is not None:
+    if indexing_active or (active is not None and active.id != own_job_id) or generic_job is not None:
         reasons.append("Dokument ma aktywne zadanie.")
 
     runs = select(DocumentAnalysisRun.id).where(
@@ -87,6 +87,18 @@ def _lock_unchanged_document(session, job):
         raise ValueError("Tekst lub rozdziały zmieniły się podczas przetwarzania.")
 
 
+def _lock_review_chunks(session, run):
+    session.refresh(run)
+    chunks = session.scalars(
+        select(DocumentChunk).where(DocumentChunk.run_id == run.id)
+        .order_by(DocumentChunk.position).with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    ).all()
+    if any(chunk.updated_at != chunk.created_at for chunk in chunks):
+        raise ValueError("Fragmenty zostały zmienione podczas automatycznego przetwarzania.")
+    return chunks
+
+
 def review_report(chunks):
     failed = [chunk.position for chunk in chunks if chunk.status == "needs_reanalysis"]
     total = sum(len(chunk.original_text) for chunk in chunks)
@@ -124,7 +136,7 @@ def complete_automatic_run(session, run, job_id, progress):
     report = (job.parameters or {}).get("result")
     if report is None:
         _lock_unchanged_document(session, job)
-        chunks = run.chunks
+        chunks = _lock_review_chunks(session, run)
         report = review_report(chunks)
         if report["status"] == "reviewed":
             approved = [chunk for chunk in chunks if chunk.type == "TEMAT"]
@@ -141,6 +153,10 @@ def complete_automatic_run(session, run, job_id, progress):
         return "Przetwarzanie zatrzymane do ręcznego przeglądu."
     if "embeddings" not in report:
         _lock_unchanged_document(session, job)
+        chunks = _lock_review_chunks(session, run)
+        approved_count = sum(chunk.type == "TEMAT" and chunk.status == "approved" for chunk in chunks)
+        if run.status != "reviewed" or approved_count != report["approved"]:
+            raise ValueError("Wynik przeglądu zmienił się przed indeksowaniem.")
         progress("Zatwierdzono fragmenty. Rozpoczynam generowanie embeddingów.")
 
         def save_embeddings(result):
