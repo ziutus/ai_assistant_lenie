@@ -3,14 +3,15 @@
 # Installation and restore: docs/deployment/nas/database-backup.md
 #
 # Writes $BACKUP_DIR/daily/lenie-ai-<stamp>.dump (custom format) plus the roles
-# (globals-<stamp>.sql), copies Sunday's dump to weekly/, and keeps KEEP_DAILY /
+# (globals-<stamp>.sql) on a volume on other disks than the database, copies Sunday's dump to weekly/, and keeps KEEP_DAILY /
 # KEEP_WEEKLY files. Old files are removed only after a new dump passed the check.
 #
 # POSIX sh / BusyBox only: no bashisms.
 set -eu
 umask 077
 
-BACKUP_DIR="${BACKUP_DIR:-/share/Container/lenie-backups}"
+VOLUME="${VOLUME:-/share/CACHEDEV1_DATA}"
+BACKUP_DIR="${BACKUP_DIR:-$VOLUME/lenie-backups/db}"
 DB_CONTAINER="${DB_CONTAINER:-lenie-ai-db}"
 DB_NAME="${DB_NAME:-lenie-ai}"
 DB_USER="${DB_USER:-postgres}"
@@ -22,6 +23,8 @@ LOG="$BACKUP_DIR/backup.log"
 LOCK="$BACKUP_DIR/.lock"
 STAMP=$(date +%Y%m%d-%H%M)
 
+# Without the volume the path would be created on the NAS ramdisk.
+grep -q " $VOLUME " /proc/mounts || { echo "volume $VOLUME is not mounted" >&2; exit 1; }
 mkdir -p "$BACKUP_DIR/daily" "$BACKUP_DIR/weekly"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
