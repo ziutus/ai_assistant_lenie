@@ -22,7 +22,7 @@ function isActive(job: CompletionJob | null | undefined) {
 }
 
 export function useFinishChapterAnalyses(
-  apiUrl: string, apiKey: string | null | undefined, docId: string, onFinished: () => void,
+  apiUrl: string, apiKey: string | null | undefined, docId: string | undefined, onFinished: () => void,
 ) {
   const url = `${apiUrl}/document/${docId}/analysis_progress/finish`;
   const headers = React.useMemo(() => ({ "x-api-key": apiKey ?? "" }), [apiKey]);
