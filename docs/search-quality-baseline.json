@@ -1,6 +1,6 @@
 {
   "date": "2026-12-27",
-  "commit": "9cba338e",
+  "commit": "3b92635d",
   "model": "BAAI/bge-multilingual-gemma2",
   "queries": 100,
   "documents": 79,
@@ -14,7 +14,7 @@
       "recall@10": 0.76,
       "mrr@10": 0.559,
       "top20_below_50": 0.005,
-      "top20_below_200": 0.758,
+      "top20_below_200": 0.757,
       "by_kind": {
         "detail": {
           "queries": 59,
@@ -38,8 +38,8 @@
       "recall@5": 0.72,
       "recall@10": 0.78,
       "mrr@10": 0.573,
-      "top20_below_50": 0.01,
-      "top20_below_200": 0.701,
+      "top20_below_50": 0.012,
+      "top20_below_200": 0.7,
       "by_kind": {
         "detail": {
           "queries": 59,
@@ -189,7 +189,7 @@
       "query": "technologia starożytnego Egiptu sprzed faraonów",
       "document_id": 379,
       "kind": "topic",
-      "semantic_rank": 88,
+      "semantic_rank": 50,
       "hybrid_rank": null
     },
     {
@@ -315,7 +315,7 @@
       "query": "człowiek Orbana pracuje w chińskiej firmie",
       "document_id": 9246,
       "kind": "topic",
-      "semantic_rank": 57,
+      "semantic_rank": 56,
       "hybrid_rank": null
     },
     {
@@ -630,7 +630,7 @@
       "query": "komputer samochodu pokazuje nieprawdziwe zużycie paliwa",
       "document_id": 9104,
       "kind": "detail",
-      "semantic_rank": 75,
+      "semantic_rank": 39,
       "hybrid_rank": 2
     },
     {
@@ -760,6 +760,6 @@
       "hybrid_rank": 4
     }
   ],
-  "paid_tokens": 1807,
-  "paid_pln_net": 0.0009
+  "paid_tokens": 0,
+  "paid_pln_net": 0.0
 }
