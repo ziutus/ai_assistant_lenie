@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
+# Bash started from PowerShell may resolve System32 first: Windows ssh.exe gets NAS paths
+# rewritten to C:/Program Files/Git/... and timeout.exe is a different program.
+[ -x /usr/bin/ssh ] && PATH="/usr/bin:$PATH"
+
 # ============================================================================
 # NAS Deploy Script - Build, push to registry, and deploy via Docker Compose
 # Usage:
