@@ -75,7 +75,7 @@ INSERT INTO public.document_types (name) VALUES
 ON CONFLICT (name) DO NOTHING;
 
 -- embedding_models (7 rows)
--- Source: backend/database/init/04-create-table.sql HNSW indexes + sequential scan models
+-- Source: embedding models supported by backend/library/embedding.py
 CREATE TABLE IF NOT EXISTS public.embedding_models (
     id SERIAL PRIMARY KEY,
     name VARCHAR UNIQUE NOT NULL

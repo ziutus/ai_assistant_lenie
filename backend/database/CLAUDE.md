@@ -107,12 +107,12 @@ Vector embeddings for document chunks used in similarity search.
 | `language` | `varchar(10)` | Language of the embedded text |
 | `text` | `text` | Translated/processed text that was embedded |
 | `text_original` | `text` | Original text before translation |
-| `embedding` | `vector` | Vector embedding (dimensionless — supports multiple models with different dimensions) |
+| `embedding` | `halfvec` | Vector embedding, 16-bit floats (dimensionless — supports multiple models with different dimensions) |
 | `model` | `varchar(100) NOT NULL` | Embedding model used |
 | `chunk_id` | `integer` | FK → `document_chunks.id` (`ON DELETE SET NULL`), NULL for embeddings generated directly from the document (fallback path when no reviewed chunk run exists) |
 | `created_at` | `timestamp` | Row creation timestamp |
 
-**Indexes:** `document_id`, `model`, HNSW partial indexes on `embedding` per model (cosine similarity). Each embedding model has its own partial index to support different vector dimensions.
+**Indexes:** `document_id`, `model`, `chunk_id`. No vector index: similarity search is an exact scan (ADR-020).
 
 ### Table: `public.document_analysis_runs`
 
@@ -565,7 +565,7 @@ Connection configured via environment variables: `POSTGRESQL_HOST`, `POSTGRESQL_
 ## Known Issues
 
 - The `langauge` typo in `document_embeddings` was fixed — column renamed to `language` (migration: `08-fix-language-typo.sql`).
-- The `embedding` column uses dimensionless `vector` type to support multiple embedding models with different dimensions (e.g. OpenAI ada-002: 1536, Titan v2: 1024, BAAI/bge-multilingual-gemma2: 3584). Each model has a dedicated HNSW partial index. When adding a new embedding model, create a new partial index in `04-create-table.sql`.
+- The `embedding` column uses the dimensionless `halfvec` type, so models with different dimensions share the table. There is no vector index (ADR-020).
 
 ### Contact photo metadata
 

@@ -296,6 +296,9 @@ gemma2 albo > 1 s → indeks HNSW po rzutowaniu `halfvec(3584)` (pgvector ≥ 0.
 wymiarów dla halfvec; wymaga zmiany wyrażenia w `get_similar()` na identyczne z indeksem —
 `embedding::halfvec(3584) <=> zapytanie::halfvec(3584)` — i akceptacji fp16).
 
+**Aktualizacja 2026-12-27:** kolumna `embedding` ma typ `halfvec`, a nieużywane indeksy `idx_emb_*`
+są usunięte. HNSW nadal brak — pomiary i warunki w [ADR-020](adr/adr-020-search-indexing-deferred.md).
+
 **Porządki wykonane w Etapie 12:** usunięty `/website_similar` (slack_bot zmigrowany na jawny
 wariant `POST /search` — bez wywołania LLM) wraz z `SearchService.search_similar()`;
 `/ai_parse_intent` ZOSTAJE (slack_bot aktywnie używa go do klasyfikacji komend DM — warunek

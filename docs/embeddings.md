@@ -18,7 +18,7 @@ Embeddings are stored in the `public.document_embeddings` table:
 | `language` | `varchar(10)` | Language of the embedded text. (Column was originally created with the typo `langauge`; renamed to `language` by `init/08-fix-language-typo.sql`) |
 | `text` | `text` | Source-language text that was embedded |
 | `text_original` | `text` | Source text retained for compatibility and display |
-| `embedding` | `vector` | The vector embedding — dimensionless, supports any model |
+| `embedding` | `halfvec` | The vector embedding (16-bit floats) — dimensionless, supports any model |
 | `model` | `varchar(100) NOT NULL` | Name of the embedding model used |
 | `created_at` | `timestamp DEFAULT CURRENT_TIMESTAMP` | When the embedding row was created. (The 11g rename `created_at → ingested_at` was applied only to the `documents` table — other tables keep their own `created_at`) |
 
@@ -26,7 +26,7 @@ Schema file: [`backend/database/init/04-create-table.sql`](../backend/database/i
 
 ## Multi-Model Support
 
-The `embedding` column uses pgvector's dimensionless `vector` type (no fixed dimension). This allows storing embeddings from different models with different vector sizes in the same table.
+The `embedding` column uses pgvector's dimensionless `halfvec` type (16-bit floats, no fixed dimension). This allows storing embeddings from different models with different vector sizes in the same table.
 
 ### Supported Models
 
@@ -50,40 +50,13 @@ słowniku DB, aby istniejące wektory można było odczytać, ale anglojęzyczny
 
 ## Indexing Strategy
 
-Each embedding model produces vectors of a different dimension. pgvector indexes require a fixed dimension, so the database uses **HNSW partial indexes** — one per model:
+There is no vector index: a similarity query is an exact sequential scan over the rows of one model, which takes about half a second for ~11.7k vectors of 3584 dimensions on the NAS. `halfvec` halves the storage compared with `vector` and returned the same top 20 results for 200 test queries.
 
-```sql
-CREATE INDEX idx_emb_ada002
-  ON public.document_embeddings USING hnsw ((embedding::vector(1536)) vector_cosine_ops)
-  WHERE model = 'text-embedding-ada-002';
-
-CREATE INDEX idx_emb_bge_m3
-  ON public.document_embeddings USING hnsw ((embedding::vector(1024)) vector_cosine_ops)
-  WHERE model = 'BAAI/bge-m3';
-```
-
-**Why HNSW partial indexes?**
-
-- **HNSW** (Hierarchical Navigable Small World) — faster than IVFFlat, works well with any dataset size, no need to pre-populate data before creating the index.
-- **Partial indexes** (`WHERE model = '...'`) — each index covers only rows for one model. This is required because pgvector cannot build a single index over vectors of different dimensions.
-- Similarity queries already filter by `model`, so PostgreSQL automatically uses the correct partial index.
-- The dimensionless `vector` column requires an explicit cast (`embedding::vector(N)`) in the index definition.
-
-**Limitation:** pgvector 0.8.1 HNSW supports max **2000 dimensions** for `vector_cosine_ops`. Models with larger vectors (`BAAI/bge-multilingual-gemma2`: 3584, `intfloat/e5-mistral-7b-instruct`: 4096) use sequential scan instead. This is acceptable for small-to-medium datasets.
+An HNSW index was measured and not added: it answers in 50-100 ms but misses about 2% of the top 20 (up to 70% for single queries), and with filters it needs `hnsw.iterative_scan = relaxed_order` or it returns only a few rows. The thresholds for revisiting this are in [ADR-020](adr/adr-020-search-indexing-deferred.md). An index must be built over `embedding::halfvec(N)` (up to 4000 dimensions) and `get_similar()` must use the same expression.
 
 ### Adding a New Model
 
-When adding support for a new embedding model:
-
-1. Add the model to `embedding_models` set in [`backend/library/embedding.py`](../backend/library/embedding.py)
-2. Add a new HNSW partial index in [`backend/database/init/04-create-table.sql`](../backend/database/init/04-create-table.sql) — remember the explicit cast for models with ≤2000 dimensions:
-   ```sql
-   CREATE INDEX IF NOT EXISTS idx_emb_<short_name>
-     ON public.document_embeddings USING hnsw ((embedding::vector(N)) vector_cosine_ops)
-     WHERE model = '<model-name>';
-   ```
-   Models with more than 2000 dimensions cannot get an HNSW index (see Limitation below) — note that in the comment at the end of the CREATE INDEX block instead.
-3. For existing databases, run the `CREATE INDEX` statement manually.
+Add the model to the `embedding_models` set in [`backend/library/embedding.py`](../backend/library/embedding.py). The column accepts any dimension, so no schema change is needed.
 
 ## Similarity Search
 

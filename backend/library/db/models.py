@@ -44,7 +44,7 @@ from library.contact_channels import sync_contact_channels
 from library.publisher_domain import normalize_publisher_domain, registrable_domain
 from library.url_normalization import canonicalize_url
 
-from pgvector.sqlalchemy import Vector
+from pgvector.sqlalchemy import HALFVEC
 
 from library.db.engine import Base
 from library.models.stalker_document_status import StalkerDocumentStatus
@@ -1180,7 +1180,7 @@ class DocumentEmbedding(Base):
     language: Mapped[str | None] = mapped_column(String(10))
     text: Mapped[str | None] = mapped_column(Text)
     text_original: Mapped[str | None] = mapped_column(Text)
-    embedding: Mapped[list | None] = mapped_column(Vector(), nullable=True)
+    embedding: Mapped[list | None] = mapped_column(HALFVEC(), nullable=True)
     model: Mapped[str] = mapped_column(
         String(100), ForeignKey("embedding_models.name"), nullable=False,
     )
