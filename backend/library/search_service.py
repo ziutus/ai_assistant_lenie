@@ -118,11 +118,14 @@ class SearchService:
         lap("embedding")
         if trace is not None:
             trace["execution"]["embedding_status"] = embedding_result.status
+        include_recipes = self._asks_for_recipes(query, filters)
+        if trace is not None:
+            trace["execution"]["include_recipes"] = include_recipes
         semantic = []
         if embedding_result.status == "success" and embedding_result.embedding:
             semantic = self.repo.get_similar(
                 embedding_result.embedding, model, limit=candidate_limit, filters=filters,
-                include_recipes=self._asks_for_recipes(query, filters),
+                include_recipes=include_recipes,
             ) or []
         elif not lexical:
             raise RuntimeError(f"Embedding generation failed: {embedding_result.status}")

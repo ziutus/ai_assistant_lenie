@@ -329,7 +329,7 @@ nie zmienia wyniku wyszukiwania.
 | `user_comment`, `interpretation_feedback` | oczekiwanie użytkownika i ocena interpretacji |
 | `request` | surowe pytanie albo jawne kryteria, `limit`, `offset`, `origin_trace_id` |
 | `interpretation` | model, wersja prompta, surowa odpowiedź, sparsowane zapytanie, fallback, błąd, czas (`null` dla zapytań jawnych) |
-| `execution` | faktycznie wykonana fraza i filtry, model embeddingów i jego status, `candidate_limit`, `lexical_truncated`, błąd |
+| `execution` | faktycznie wykonana fraza i filtry, model embeddingów i jego status, `candidate_limit`, `lexical_truncated`, `include_recipes` (czy przepisy brały udział w wyszukiwaniu semantycznym), błąd |
 | `lexical`, `semantic` | kandydaci z fragmentem; semantyczni z `embedding_id` i podobieństwem |
 | `ranking` | wynik scalania: `similarity`, składniki, `reason` (który wzór dał ocenę), `shown_position` (`null` = nie pokazano) |
 | `returned`, `timings_ms` | identyfikatory pokazanych dokumentów i czasy etapów |

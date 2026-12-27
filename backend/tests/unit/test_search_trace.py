@@ -136,6 +136,7 @@ def test_search_service_records_candidates_ranking_and_timings():
     assert trace["ranking"][1]["reason"] == "text_score" and trace["ranking"][1]["coverage"] == 1.0
     assert trace["semantic"][0]["embedding_id"] == 77
     assert trace["execution"]["embedding_model"] == "model-x"
+    assert trace["execution"]["include_recipes"] is False
     assert trace["execution"]["filters"] == {"languages": ["pl"]}
     assert set(trace["timings_ms"]) == {"lexical", "embedding", "semantic", "merge"}
 

@@ -1,13 +1,13 @@
 """Search traces: one record per search execution, kept 30 days.
 
 Revision ID: e7b3a9c41f25
-Revises: c5d9e2f4a817
+Revises: d7e1a4b9c362
 """
 
 from alembic import op
 
 revision = "e7b3a9c41f25"
-down_revision = "c5d9e2f4a817"
+down_revision = "d7e1a4b9c362"
 branch_labels = None
 depends_on = None
 
