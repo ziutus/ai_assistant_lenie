@@ -3455,6 +3455,25 @@ class SearchInterpretationLog(Base):
         )
 
 
+class SearchTrace(Base):
+    """What one search execution did (library/search/trace.py). Rows expire after 30 days."""
+
+    __tablename__ = "search_traces"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    interpretation_log_id: Mapped[int | None] = mapped_column(
+        ForeignKey("search_interpretation_logs.id", ondelete="SET NULL"),
+    )
+    trace: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    expires_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime, nullable=False, server_default=sa_text("NOW() + INTERVAL '30 days'"),
+    )
+
+    __table_args__ = (Index("idx_search_traces_expires", "expires_at"),)
+
+
 class DocumentBrowseEvent(Base):
     """UI-driven executions; independent audit transaction and 90-day retention."""
 

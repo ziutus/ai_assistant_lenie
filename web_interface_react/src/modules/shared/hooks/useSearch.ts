@@ -30,7 +30,21 @@ export interface SearchInterpretation {
   model_confidence: string;
 }
 
+export interface SearchTraceSummary {
+  natural_query: string | null;
+  executed_query: string | null;
+  kind: "hybrid" | "filter_only" | "clarification" | null;
+  embedding_model: string | null;
+  embedding_status: string | null;
+  lexical_count: number;
+  semantic_count: number;
+  timings_ms: Record<string, number>;
+}
+
 export interface SearchResponse {
+  trace_id?: number | null;
+  trace_summary?: SearchTraceSummary;
+  model?: string | null;
   search_id: number | null;
   interpretation: SearchInterpretation;
   status: string;
@@ -64,6 +78,8 @@ export const useSearch = () => {
   const [results, setResults] = React.useState<any[] | null>(null);
   const [searchResponse, setSearchResponse] = React.useState<SearchResponse | null>(null);
   const [originSearchId, setOriginSearchId] = React.useState<number | null>(null);
+  // Trace of the last natural search: a corrected (explicit) re-search points back to it.
+  const originTraceRef = React.useRef<number | null>(null);
   const [feedbackMessage, setFeedbackMessage] = React.useState("");
   const { apiKey, apiUrl } = React.useContext(AuthorizationContext);
 
@@ -80,6 +96,7 @@ export const useSearch = () => {
       );
       setSearchResponse(response.data);
       setOriginSearchId(response.data.search_id);
+      originTraceRef.current = response.data.trace_id ?? null;
       for (const key of [...SEARCH_FILTER_KEYS, "sort"] as const) telemetry.origins[key] = "ai";
       setResults(response.data.results ?? []);
     } catch (error: any) {
@@ -93,13 +110,17 @@ export const useSearch = () => {
 
   const handleExplicitSearch = React.useCallback(async (
     criteria: SearchInterpretation, limit: string, offset = 0, context?: BrowseContext,
+    fromNaturalSearch = false,
   ) => {
+    if (!fromNaturalSearch) originTraceRef.current = null;
+    const originTraceId = originTraceRef.current;
     setIsLoading(true);
     setIsError(false);
     setMessage("");
     try {
       const response = await axios.post<SearchResponse>(`${apiUrl}/search`,
         { ...buildExplicitSearchPayload(criteria, limit), ...(offset ? { offset } : {}),
+          ...(originTraceId ? { origin_trace_id: originTraceId } : {}),
           telemetry: context ?? telemetry.next(offset ? "page_change" : "submit", "explicit") }, {
           headers: { "Content-Type": "application/json", "x-api-key": `${apiKey}` },
         });
@@ -141,6 +162,7 @@ export const useSearch = () => {
     setMessage("");
     setIsError(false);
     setOriginSearchId(null);
+    originTraceRef.current = null;
     setFeedbackMessage("");
   }, []);
 
