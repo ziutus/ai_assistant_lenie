@@ -11,6 +11,24 @@ Core library for Project Lenie providing document processing, LLM abstraction, e
   replays, using the original transcript. Reader vetoes, existing rows and scoped exclusions win; refresh failures
   roll back to a savepoint. `plan_concept_mentions` provides the read-only backfill preview; no LLM or network.
 
+- **`country_adjectives.py`** — `country_from_adjective("rosyjskich")` and `genitive_country("Federacji Rosyjskiej")`,
+  a closed list shared by `country_institutions`, `country_state_mentions` and `hostile_action_mentions`.
+  `detect_country_adjectives(text)` lists the countries a text names by adjective (compounds "rosyjsko-ukraiński"
+  count both; a capitalised adjective inside a proper name, "Polska", languages and set phrases are skipped).
+  Read-time only: `chapter_entities` and `chapter/<pos>/entities` return it as `country_adjectives`; no tags.
+  Not covered yet: counting them for `kraj-*` tags (`docs/country-adjective-detection.md`, stage 2).
+
+- **`hostile_action_mentions.py`, `geopolitics_hostile_actions.py`** — "rosyjskich ataków informacyjnych" (also
+  cyberattacks, hybrid attacks, disinformation and influence campaigns; closed lexicon): actor from the adjective or
+  genitive, target only from an explicit construction (`na X`, `X jest celem …`), negated / hypothetical sentences
+  flagged, "nie jest priorytetowym celem" = lower-priority target. No LLM. The geopolitics detection turns a mention
+  with a target into ONE undated event per (action, actor, target) and a `proposed` security assessment of -1
+  (`detection_method='rule'`, start = document date, not for another year); later documents add a source and a
+  rejected proposal is not raised again. `get_document_entities` shows actor → target on a matching concept
+  (`hostile_actions`, derived on read). Not covered: verbs ("Rosja atakuje"), targets named by an adjective,
+  the combined chapter analysis. Listed by `GET /geopolitics/hostile_actions`; stored documents are scanned
+  with `python -m library.hostile_actions_backfill [--apply]` (dry run by default). Tests: `test_hostile_action_mentions.py`.
+
 - **`content_period.py`** — `historical_periods(session, doc, names)`: ranges from `document_time_periods` of the chapters that mention a name, only when one ended at least 10 years before publication (then recent ones add "czasy bieżące"). Passed to `confirm_person_with_llm()` only as a second question after it answered NONE (given up front it swapped correct people of today for older namesakes), and to the ambiguous-organization context, so the periods stage runs before countries and NER. Contemporary texts keep the previous prompt. Tests: `test_content_period.py`.
 
 - **`person_mention_gazetteer.py`** — closed, case-sensitive Xi Jinping supplement for missed Polish forms.
@@ -312,6 +330,23 @@ This is the *reverse* direction from `Document.obsidian_note_paths`/`DocumentChu
 
 ### LLM Abstraction (`ai.py`)
 
+**Complete missing chapter analyses.** `POST /document/<id>/analysis_progress/finish` accepts a
+service or user API key. Send `{"dry_run": true}` for the read-only `plan` (analysis, label, editor
+chapter numbers). An empty body queues that plan and answers `202` with `job_id` and `status`, or
+`200` with a null job ID when there is no work. Clients can send the preview's `plan` to get
+`409` if it changed before confirmation. The plan uses the same chapter progress as
+`GET /document/<id>/analysis_progress`: periods, events, tone, offices, and geopolitics only for retries.
+PR analysis and historical-knowledge event extraction are excluded.
+
+`GET /document/<id>/analysis_progress/finish` returns the pending count and the latest job.
+`GET /jobs/<job_id>` reads a specific run. Concurrent starts for the same document reuse its active
+job. The worker commits each chapter outcome together with its analysis and resumes after restart.
+An interrupted in-flight call is reported as a failure and is not automatically billed again.
+Outcomes include the reason for failures or skips. Costs are grouped by currency from
+`llm_usage_logs.queue_job_id` with `unknown_calls` reported separately. Migration
+`c91f8e24b673` adds the job type and usage link. The NAS worker must include
+`finish_chapter_analysis` in its configured types.
+
 Document orchestrators set `document_usage_context(document_id)`, which preserves the enclosing `analysis_job_id`/`analysis_run_id` and is a no-op for a missing or already active document id. It covers analysis tagging/search terms, standalone country detection, place/person resolution, entity refresh, event/organization descriptions (including context copied into arena threads), chapter entity descriptions and standalone search-term generation.
 
 **Operational retention.** `operational_retention.py` runs in the same `retention_sweep`: finished `jobs` of the scheduled types older than 30 days (the newest of each type stays), `ner_refresh` rows of `document_relationship_removals` and `external_service_events` older than 90 days. Do not add a job type whose finished `idempotency_key` marks work as done (`document_prepare`, `channel_auto_analysis`).
@@ -368,6 +403,23 @@ Supported models:
 - **AWS Bedrock**: amazon.titan-embed-text-v1, amazon.titan-embed-text-v2:0
 - **OpenAI**: text-embedding-ada-002
 - **CloudFerro**: BAAI/bge-multilingual-gemma2
+
+### Embedding index versions (`embedding_chunking.py`)
+
+`fragments(text, version=, title=, topic=)` is the one splitter of all writers (chunk runs, batch pipeline,
+Obsidian reimport, `document_md_decode.py`, recipe import). Version 1 = `md_split_for_emb`; version 2 = sentences
+packed to ~1200 characters (max 1600), noise removed, fragments under 50 characters skipped, title and topic put
+into the embedded text only. `EMBEDDING_INDEX_VERSION` (default 1) selects what writers produce and search reads
+(`document_repository._index_version_condition`). `embedding_delete()` without a version removes every version
+(the text changed, so all rows are stale). **Do not set 2 before the whole corpus has version 2 rows**: similarity
+depends strongly on fragment length, so a mixed or partial index ranks migrated documents worse.
+`embedding_index_sources.document_sources()` gives the text a version of a stored document is built from (a video
+without a transcript: its `summary`). A document whose version 2 split is empty (headings and links only) keeps
+the heading lines as text (`keep_headings`, `fragments_per_part`); under 50 characters it stays without rows.
+Build version 2: `embedding_index_backfill.py` (`python -m library.embedding_index_backfill [--apply] [--limit N]
+[--document-id N]`; here, not in `imports/`, because the image has no `imports/`). A document is done when its
+version 2 rows equal what the splitter produces, so runs resume; link rows are copied; no LLM paragraphization.
+Measurement: `imports/evaluate_search_quality.py`, `imports/embedding_index_dry_run.py`.
 
 ### Text Processing
 

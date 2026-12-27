@@ -6,6 +6,7 @@ import logging
 from pprint import pprint
 
 from library.api.cloudferro.sherlock.sherlock_embedding import sherlock_create_embeddings
+from library.embedding_chunking import INDEX_VERSION_LEGACY, active_index_version, fragments
 from library.article_pipeline import ensure_raw_markdown
 from library.document_prepare import calculate_reduction
 from library.lenie_markdown import get_images_with_links_md, links_correct, process_markdown_and_extract_links, \
@@ -515,6 +516,13 @@ if __name__ == '__main__':
                 print(part)
                 parts_embeddings.append(part)
 
+            index_version = active_index_version()
+            stored_texts = parts
+            if index_version != INDEX_VERSION_LEGACY:
+                packed = fragments(markdown, version=index_version, title=doc.title, keep_headings=True)
+                stored_texts = [fragment.text for fragment in packed]
+                parts_embeddings = [fragment.embed_text for fragment in packed]
+
             if interactive:
                 print("Naciśnij Enter, aby zakończyć program...")
                 input()
@@ -531,9 +539,10 @@ if __name__ == '__main__':
                         document_id=doc.id,
                         embedding=embedd["embedding"],
                         language=doc.language,
-                        text=parts[embedd["index"]],
-                        text_original=parts[embedd["index"]],
+                        text=stored_texts[embedd["index"]],
+                        text_original=stored_texts[embedd["index"]],
                         model="BAAI/bge-multilingual-gemma2",
+                        index_version=index_version,
                     )
                 session.commit()
 

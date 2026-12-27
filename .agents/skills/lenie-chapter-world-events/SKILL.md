@@ -149,7 +149,7 @@ Per approved entry, in order, stopping at the first error and reporting it:
 
 ```
 POST /geo_events
-{ "title": "...", "kind": "<code>", "event_date": "YYYY-MM-DD" | "YYYY-MM" | "YYYY" | omitted,
+{ "title": "...", "status": "confirmed", "kind": "<code>", "event_date": "YYYY-MM-DD" | "YYYY-MM" | "YYYY" | omitted,
   "description": "<one sentence, Polish; the original date wording for an undated event>",
   "participants": [ { "type": "country", "ref": "<slug>", "role": "<role>" },
                     { "type": "person", "ref": <person id>, "role": "<role>" } ],
@@ -157,8 +157,9 @@ POST /geo_events
 ```
 
 The answer has `created` and the `event` (with `id` and `version`). `created: false` means an equal event already
-existed and the source was attached to it - report that, it is not an error. The registry returns the event as
-`proposed`; do not send `status`.
+existed and the source was attached to it - report that, it is not an error. Send `"status": "confirmed"` (also
+for a new series): the user's approval of the plan is the confirmation, they should not confirm the same event
+twice in `/world-events`. An entry the user did not approve is not written at all.
 
 **Attach to an existing event** - cite the passage with `POST /geo_events/<id>/sources`
 (`{ "document_id": <id>, "quote": "<verbatim quote>" }`; citing the same passage twice is harmless). Then add only
@@ -172,8 +173,9 @@ stop instead of re-posting the event (that would risk a duplicate).
 `PATCH /geo_events/<id>` with `parent_id` and `expected_version` for an attach that has no parent yet). Propose a new
 series (`"is_series": true`, no date) only with the user's approval.
 
-Never set the status: confirming or rejecting an event is the reader's decision in `/world-events`
-("Zatwierdź" / "Odrzuć"). Never delete or rewrite existing events or sources.
+Never change the status of an event that already existed (attach, or `created: false`): confirming or rejecting it
+is the reader's decision in `/world-events` ("Zatwierdź" / "Odrzuć"). Never delete or rewrite existing events or
+sources.
 
 ## Step 5 - verify and report
 
@@ -186,7 +188,7 @@ say so. Report in Polish:
 - what was dropped and why, what was already in the registry;
 - open questions (unsure duplicates, inferred countries the user may want to drop);
 - one link per event, `http://192.168.200.7:3000/world-events?id=<id>` (a single-event view; never `?q=<title>`,
-  a title is a fragile address), and a reminder that the events are `proposed` until confirmed.
+  a title is a fragile address). New events are confirmed; name any attached event that is still `proposed`.
 
 If the user later wants a title, kind or date changed, use `PATCH /geo_events/<id>` with `expected_version` from
 the last read (a 409 means somebody changed it - re-read and retry).

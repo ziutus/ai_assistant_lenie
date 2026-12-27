@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axios from "axios";
 import { MemoryRouter } from "react-router-dom";
-import ChapterEventsPanel, { ChapterEventsDetectButton } from "./chapterEventsPanel";
+import ChapterEventsPanel, { ChapterEventsDetectButton, withoutDateNote } from "./chapterEventsPanel";
 
 vi.mock("axios");
 const mocked = vi.mocked(axios, true);
@@ -161,7 +161,7 @@ it("promotes a proposal under a corrected title and marks it as registered", asy
   await waitFor(() => expect(screen.getByText(/W rejestrze wydarzeń/)).toBeTruthy());
   expect(mocked.post).toHaveBeenCalledWith(
     "http://api/document_events/77/to_world_event",
-    { title: "Nord Stream 2 wybuchł", kind: "other", participants: [{ type: "country", ref: "polska", role: "location" }] },
+    { title: "Nord Stream 2 wybuchł", kind: "other", status: "confirmed", participants: [{ type: "country", ref: "polska", role: "location" }] },
     expect.anything(),
   );
 });
@@ -179,7 +179,7 @@ it("lets the reviewer state that a new event has no country or person, then send
   fireEvent.click(submit);
 
   await waitFor(() => expect(mocked.post).toHaveBeenCalled());
-  expect(mocked.post.mock.calls[0][1]).toEqual({ title: "Awaria CrowdStrike", kind: "other" });
+  expect(mocked.post.mock.calls[0][1]).toEqual({ title: "Awaria CrowdStrike", kind: "other", status: "confirmed" });
 });
 
 it("attaches the proposal as a source of an existing event the reviewer confirms", async () => {
@@ -374,7 +374,7 @@ it("fills the promote form from the model's proposal and sends it only after Dod
   fireEvent.click(screen.getByRole("button", { name: "Dodaj do rejestru" }));
   await waitFor(() => expect(mocked.post).toHaveBeenCalledTimes(2));
   expect(mocked.post.mock.calls[1][1]).toEqual({
-    title: "Nord Stream 2 wybuchł", kind: "market", participants: [{ type: "country", ref: "polska", role: "actor" }],
+    title: "Nord Stream 2 wybuchł", kind: "market", status: "confirmed", participants: [{ type: "country", ref: "polska", role: "actor" }],
   });
 });
 
@@ -400,4 +400,66 @@ it("offers the countries of the entry and the document as buttons, selects none,
   expect(screen.queryByLabelText("Typ uczestnika")).toBeNull(); // folded once something is selected
   fireEvent.click(screen.getByRole("button", { name: /Dodaj kolejny kraj/ }));
   expect(screen.getByLabelText("Typ uczestnika")).toBeTruthy();
+});
+
+it("lets the reviewer change a role, report the model's mistake and copy the data", async () => {
+  mockGets([]);
+  const baseGet = mocked.get.getMockImplementation()!;
+  mocked.get.mockImplementation(async (url: string, ...rest: unknown[]) => {
+    if (url.endsWith("/world_events/participants/model")) {
+      return { data: { default_model: "m-cheap", models: [{ id: "m-cheap", label: "Tani model" }] } };
+    }
+    if (url.endsWith("/geo_event_roles")) {
+      return { data: { roles: [{ code: "location", label: "miejsce" }, { code: "affected", label: "dotknięty" }, { code: "subject", label: "podmiot" }] } };
+    }
+    if (url.endsWith("/country_suggestions")) return { data: { in_entry: [{ slug: "szwecja", name: "Szwecja" }], in_document: [] } };
+    return (baseGet as (u: string, ...r: unknown[]) => Promise<unknown>)(url, ...rest);
+  });
+  mocked.post.mockImplementation(async (url: string) => {
+    if (url.endsWith("/suggest_participants")) {
+      return {
+        data: {
+          proposal: { title: "Spotkanie", kind: null, no_entities: false, participants: [{ ref: "szwecja", role: "location", label: "Szwecja" }] },
+          rejected: {}, model: "m-cheap", prompt_version: "world_event_participants-builtin",
+          response_text: "surowa odpowiedź", usage: { usage_log_ids: [5] },
+        },
+      };
+    }
+    return { data: { review_comment: "Szwecja nie jest miejscem" } };
+  });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
+  await renderOpen();
+
+  fireEvent.click(await screen.findByRole("button", { name: /Zaproponuj \(LLM\)/ }));
+  fireEvent.change(await screen.findByLabelText("Rola: Szwecja"), { target: { value: "affected" } });
+  fireEvent.change(screen.getByLabelText(/Co powinno być/), { target: { value: "Szwecja nie jest miejscem" } });
+  fireEvent.click(screen.getByRole("button", { name: /Oznacz błąd analizy/ }));
+
+  await waitFor(() => expect(mocked.post).toHaveBeenCalledTimes(2));
+  expect(mocked.post.mock.calls[1][0]).toBe("http://api/document_events/77/review");
+  expect(mocked.post.mock.calls[1][1]).toMatchObject({
+    requested: true, comment: "Szwecja nie jest miejscem",
+    analysis: {
+      proposal: { model: "m-cheap", prompt_version: "world_event_participants-builtin", proposal: { participants: [{ role: "location" }] } },
+      form: { title: "Spotkanie", participants: [{ ref: "szwecja", role: "affected" }] },
+    },
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: /Kopiuj dane dla agenta/ }));
+  await waitFor(() => expect(writeText).toHaveBeenCalled());
+  const report = writeText.mock.calls[0][0] as string;
+  expect(report).toContain("#77");
+  expect(report).toContain("Szwecja [szwecja] — dotknięty (affected)");
+  expect(report).toContain("prompt world_event_participants-builtin, llm_usage 5");
+  expect(report).toContain("Uwaga czytelnika: Szwecja nie jest miejscem");
+  expect(report).not.toContain("x-api-key");
+});
+
+it("keeps the remark about the date source out of the event title", () => {
+  expect(withoutDateNote("Spotkanie we Lwowie (rok ustalony z daty publikacji dokumentu, nie podany w tekście)"))
+    .toBe("Spotkanie we Lwowie");
+  expect(withoutDateNote("Szczyt (rok ustalony przez model z jego wiedzy, nie odczytany z tekstu)")).toBe("Szczyt");
+  expect(withoutDateNote("Spotkanie (drugie)")).toBe("Spotkanie (drugie)");
 });

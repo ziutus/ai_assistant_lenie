@@ -9,8 +9,6 @@ vi.mock("../context/authorizationContext", async () => {
   const { createContext } = await import("react");
   return { AuthorizationContext: createContext({ apiUrl: "", apiKey: "test-key" }) };
 });
-// The stage bar loads its own data (covered by its own tests).
-vi.mock("../components/AnalysisProgressBar/analysisProgressBar", () => ({ default: () => null }));
 // The real panel owns the action menus and dialogs (covered by its own tests); here it only
 // reports its first load and hands the page a renderGroups() that lists the entity names.
 vi.mock("../components/EntitiesPanel/entitiesPanel", async () => {
@@ -88,6 +86,8 @@ function mockApi(overrides: Record<string, unknown> = {}) {
     if (url.endsWith("/chapter_entities")) return { data: { ...entities, sections: entities.sections.map(section =>
       position === undefined || section.position === position ? section : { ...section, entities: emptyGroups }) } };
     if (url.endsWith("/website_get")) return { data: { title: "Film testowy", document_type: "youtube" } };
+    if (url.endsWith("/analysis_progress/finish")) return { data: { count: 0, job: null } };
+    if (url.endsWith("/analysis_progress")) return { data: { stages: [] } };
     if (url.endsWith("/pr_analysis")) return { data: { latest_analysis: null, signals: [] } };
     if (url.endsWith("/pr_analysis/model")) return { data: { models: [], default_model: null, saved: false } };
     if (url.endsWith("/ner_channel_glossary/applications")) return { data: { author: null, entries: [], applications: [] } };
@@ -113,9 +113,64 @@ it("has no shortcut links past the stage bar; only types without the bar link to
     expect(screen.queryByRole("link", { name: "Błędy transkrypcji →" })).toBeNull();
     const chunks = screen.queryByRole("link", { name: "Chunki →" });
     expect(chunks?.getAttribute("href") ?? null).toBe(document_type === "text" ? "/chunks/42" : null);
+    expect(!!screen.queryByRole("button", { name: "Przetwórz automatycznie" }))
+      .toBe(document_type === "youtube" || document_type === "webpage");
     expect(vi.mocked(axios.get).mock.calls.some(([url]) => url.endsWith("/transcript_spellcheck/model"))).toBe(false);
     cleanup();
   }
+});
+
+it("shows the Polish refusal from the automatic preview without confirming or queuing", async () => {
+  const confirm = vi.spyOn(window, "confirm");
+  const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => new Response(JSON.stringify(
+    url.endsWith("/process_automatically")
+      ? { allowed: false, reasons: ["Dokument ma już embeddingi."] }
+      : { job: null },
+  )));
+  vi.stubGlobal("fetch", fetchMock);
+  await open();
+  fireEvent.click(await screen.findByRole("button", { name: "Przetwórz automatycznie" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Dokument ma już embeddingi.");
+  expect(confirm).not.toHaveBeenCalled();
+  expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/process_automatically"))
+    .map(([, request]) => JSON.parse(String(request?.body)))).toEqual([{ dry_run: true }]);
+});
+
+it("resumes a queued automatic job and refreshes the NER chapters and entity counts on completion", async () => {
+  let resolveStatus!: (response: Response) => void;
+  const status = new Promise<Response>(resolve => { resolveStatus = resolve; });
+  const job = { id: "shared-job", automatic: true, status: "running", progress: "Generuję embeddingi." };
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url === "/analysis_job/shared-job") return status;
+    return new Response(JSON.stringify(url.includes("/analysis_job?") ? { job } : {}));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  mockApi({ "/document/42/analysis_progress/finish": { count: 1, job: null } });
+  await open();
+  const panel = screen.getByRole("group", { name: "Analiza fragmentów i indeksowanie" });
+  expect(await within(panel).findByText(job.progress)).toBeTruthy();
+  expect((within(panel).getByRole("button") as HTMLButtonElement).disabled).toBe(true);
+  expect(panel.contains(screen.getByRole("button", { name: "Dokończ brakujące analizy (1)" }))).toBe(false);
+  const chapters = screen.getByRole("navigation", { name: "Rozdziały" });
+  expect(within(chapters).getByText("(2)")).toBeTruthy();
+
+  mockApi({
+    "/document/42/chapter_sections": { sections: [{ ...sections[0], title: "Nowy wstęp" }, ...sections.slice(1)] },
+    "/document/42/chapter_entities": {
+      ...entities, sections: [{ ...entities.sections[0], entities: {
+        ...entities.sections[0].entities, geogName: [],
+      } }, ...entities.sections.slice(1)],
+    },
+  });
+  resolveStatus(new Response(JSON.stringify({ job: {
+    ...job, status: "done", progress: "Automatyczne przetwarzanie zakończone.",
+    result: { approved: 1, reasons: [], skipped_by_type: { REKLAMA: 2, SZUM: 1 }, noise_percent: 28.5,
+      embeddings: { embeddings_created: 3 } },
+  } })));
+  expect(await within(panel).findByText("Utworzono 3 embeddingów.")).toBeTruthy();
+  const newChapter = await within(chapters).findByRole("link", { name: "#1 Nowy wstęp" });
+  await waitFor(() => expect(newChapter.parentElement?.textContent).toContain("(1)"));
+  expect(fetchMock.mock.calls.some(([url]) => url.endsWith("/process_automatically"))).toBe(false);
 });
 
 it("offers tone, period and highlighted passages in the right column of each content chapter", async () => {
@@ -926,7 +981,8 @@ it("refetches only scoped entities after a panel edit without reloading sentence
   vi.mocked(axios.get).mockClear();
   fireEvent.click(screen.getByRole("button", { name: "zmień encje" }));
   await waitFor(() => expect(entityCalls()).toHaveLength(1));
-  expect(vi.mocked(axios.get).mock.calls).toEqual([
+  const chapterCalls = vi.mocked(axios.get).mock.calls.filter(([url]) => /chapter_(sections|entities)$/.test(url));
+  expect(chapterCalls).toEqual([
     ["/document/42/chapter_entities", { headers: { "x-api-key": "test-key" }, params: { position: 1 } }],
   ]);
   expect(screen.getAllByRole("region")).toHaveLength(1);
@@ -1229,6 +1285,53 @@ it("runs all analyses with one request per content chapter and excludes PR analy
   expect(vi.mocked(axios.post).mock.calls[3][1]).toEqual({ id: "42" });
 });
 
+it("previews the backend plan and confirms it before enqueueing", async () => {
+  const url = "/document/42/analysis_progress/finish";
+  const plan = [
+    { analysis: "events", label: "Wydarzenia", chapters: [1, 3] },
+    { analysis: "geopolitics", label: "Geopolityka", chapters: [3] },
+  ];
+  mockApi({ [url]: { count: 3, job: null } });
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  vi.stubGlobal("confirm", confirm);
+  vi.mocked(axios.post).mockResolvedValueOnce({ data: { plan } }).mockResolvedValueOnce({ data: { plan } })
+    .mockResolvedValueOnce({ data: { job_id: "job-42", status: "queued" } });
+  await open();
+  const button = await screen.findByRole("button", { name: "Dokończ brakujące analizy (3)" });
+  fireEvent.click(button);
+  await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining(
+    "Wydarzenia — rozdziały 1, 3\nGeopolityka — rozdziały 3",
+  )));
+  expect(vi.mocked(axios.post).mock.calls.map(([path, body]) => [path, body])).toEqual([[url, { dry_run: true }]]);
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  await waitFor(() => expect(axios.post).toHaveBeenLastCalledWith(url, { plan }, expect.anything()));
+  expect(vi.mocked(axios.post).mock.calls.every(([path]) => path === url)).toBe(true);
+});
+
+it("restores active completion on entry and renders the outcome and charges together", async () => {
+  const url = "/document/42/analysis_progress/finish";
+  const event = { analysis: "events", label: "Wydarzenia", chapter: 1 };
+  const geo = { analysis: "geopolitics", label: "Geopolityka", chapter: 3 };
+  const success = { ...event, status: "succeeded" };
+  mockApi({ [url]: { count: 0, job: { job_id: "job-42", status: "running",
+    progress: { total: 2, outcomes: [success], current: geo } } } });
+  await open();
+  expect(await screen.findByText(/Dokańczanie analiz: 1 z 2.*Geopolityka, rozdział 3/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Dokończ brakujące/ })).toBeNull();
+
+  mockApi({ [url]: { count: 1, job: { job_id: "job-42", status: "done", result: { total: 2,
+    outcomes: [success, { ...geo, status: "failed", error: "Dostawca modelu nie odpowiedział." }],
+    cost: { amounts: [{ amount: "0.001", currency: "USD" }], unknown_calls: 0 },
+  } } } });
+  fireEvent.focus(window);
+  const summary = await screen.findByText(/udane: 1.*błędy: 1.*koszt: 0.001 USD/);
+  fireEvent.click(summary);
+  expect(screen.getByText("Geopolityka, rozdział 3 — Dostawca modelu nie odpowiedział.")).toBeTruthy();
+  expect(screen.getByText("Wydarzenia, rozdział 1 — ukończono")).toBeTruthy();
+  await screen.findByRole("button", { name: "Dokończ brakujące analizy (1)" });
+});
+
 it("goes on with the chapter analyses when country detection and NER fail", async () => {
   vi.stubGlobal("confirm", vi.fn(() => true));
   vi.mocked(axios.post).mockImplementation(async (url: string) => {
@@ -1359,4 +1462,17 @@ it("renders a bold bullet list as separate lines without asterisks", async () =>
   await waitFor(() => expect(region.querySelectorAll("strong").length).toBeGreaterThan(1));
   expect(region.textContent).toContain("• Tusk był.\n• Nic więcej.");
   expect(region.textContent).not.toContain("**");
+});
+
+it("marks a country adjective weaker than a country and lists it in the countries row", async () => {
+  const withAdjective = { ...entities, sections: entities.sections.map((section) => section.position !== 3 ? section : ({
+    ...section, country_adjectives: [{ name: "Szwecja", variants: ["własnych"], count: 1 }],
+  })) };
+  mockApi({ "/document/42/chapter_entities": withAdjective });
+  await open();
+  const chapter = screen.getByRole("region", { name: "#3 Pusty" });
+  expect(within(chapter).getByLabelText("Państwa rozdziału").textContent).toContain("Szwecja");
+  const mark = chapter.querySelector("mark") as HTMLElement;
+  expect(mark.getAttribute("title")).toBe("Szwecja (Państwa) — przymiotnik");
+  expect(mark.style.borderBottom).toContain("dotted");
 });

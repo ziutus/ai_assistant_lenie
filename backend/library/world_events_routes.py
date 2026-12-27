@@ -11,13 +11,13 @@ Endpoints (x-api-key required via the global before_request; writes are blocked 
   POST /world_events/mentions/reject                 — {name, event_id}: do not suggest this event for this name
   POST /world_events/mentions/unlink                 — {name, event_id, document_id?}
   POST /world_events/from_mention                    — {name, kind?, event_date?, description?}: create + link
-  POST /document_events/<id>/to_world_event          — {event_id?, title?, kind?}: timeline entry -> event / source
+  POST /document_events/<id>/to_world_event          — {event_id?, title?, kind?, status?: confirmed}: timeline entry -> event / source
   POST /document_events/<id>/suggest_participants    — {model?}: LLM proposal of kind, title, countries and roles (stores nothing)
   GET/PUT /world_events/participants/model           — models offered for it (with prices) and the household default
   GET  /document_events/<id>/country_suggestions     — countries named in the entry / most mentioned in its document
   POST /document_events/<id>/ignore                  — {ignored?: true}: dismiss a proposal that is no event (false
                                                        restores it); a re-detection keeps it hidden
-  POST /document_events/<id>/review                  — {requested?, comment?}: mark / unmark for a fix
+  POST /document_events/<id>/review                  — {requested?, comment?, analysis?}: mark / unmark for a fix
   GET  /document_events/review_queue                 — marked entries with chapter context
   PATCH /document_events/<id>                        — approved date / wording fix, {resolved: true}
   POST /document_events/<id>/to_information_source   — {name?, source_type?, role?}: the entry is a publication
@@ -385,6 +385,7 @@ def timeline_entry_to_event(document_event_id: int):
             title=data.get("title"),
             kind=data.get("kind") or "other",
             participants=participants,
+            status="confirmed" if data.get("status") == "confirmed" else "proposed",
             user_id=_user_id(),
         )
         if created and data.get("proposal_tokens"):
@@ -495,7 +496,8 @@ def timeline_entry_review(document_event_id: int):
     session = get_scoped_session()
     data = request.get_json(silent=True) or {}
     try:
-        row = request_review(session, document_event_id, bool(data.get("requested", True)), data.get("comment"))
+        row = request_review(session, document_event_id, bool(data.get("requested", True)), data.get("comment"),
+                             data.get("analysis"))
         body = {"id": row.id, "review_requested": row.review_requested_at is not None,
                 "review_comment": row.review_comment}
         session.commit()

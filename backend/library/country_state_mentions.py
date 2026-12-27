@@ -4,7 +4,7 @@ import re
 from collections import Counter
 from unicodedata import category
 
-from library.country_institutions import _from_adjective
+from library.country_adjectives import country_from_adjective
 
 
 _STATE_ENDINGS = r"(?:o|a|u|em|ie)"
@@ -49,7 +49,7 @@ def detect_country_state_mentions(text: str, raw_entities: list[dict] | None = N
                     continue
             if any(start < raw_end and raw_start < end for raw_start, raw_end in spans):
                 continue
-            country = _from_adjective(adjective)
+            country = country_from_adjective(adjective)
             if country is not None:
                 surface = " ".join(match[0].split())
                 found.setdefault(country, Counter())[surface] += 1

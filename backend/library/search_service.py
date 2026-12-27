@@ -20,6 +20,7 @@ from library.config_loader import load_config
 from library.search.trace import filters_to_dict, snippet
 from library.search.types import SearchFilters, SearchSort
 from library.document_repository import DocumentRepository
+from library.embedding_chunking import active_index_version
 import library.embedding as embedding
 
 logger = logging.getLogger(__name__)
@@ -32,7 +33,9 @@ class SearchService:
     Raises RuntimeError for embedding generation failures.
     """
 
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, index_version: int | None = None):
+        """``index_version`` overrides the active embedding index (evaluation only)."""
+        self.index_version = index_version
         self.session = session
         self.repo = DocumentRepository(session)
 
@@ -108,7 +111,8 @@ class SearchService:
         model = self._get_model()
         if trace is not None:
             trace["execution"].update(candidate_limit=candidate_limit, embedding_model=model,
-                                      lexical_truncated=len(lexical) >= candidate_limit)
+                                      lexical_truncated=len(lexical) >= candidate_limit,
+                                      index_version=self.index_version or active_index_version())
             tokens = [t for t in query.casefold().split() if len(t) >= 3]
             trace["lexical"] = [{
                 "rank": rank, "document_id": item["document_id"], "title": item.get("title"),
@@ -126,6 +130,7 @@ class SearchService:
             semantic = self.repo.get_similar(
                 embedding_result.embedding, model, limit=candidate_limit, filters=filters,
                 include_recipes=include_recipes,
+                **({"index_version": self.index_version} if self.index_version else {}),
             ) or []
         elif not lexical:
             raise RuntimeError(f"Embedding generation failed: {embedding_result.status}")

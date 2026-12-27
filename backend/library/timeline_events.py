@@ -13,7 +13,7 @@ from unidecode import unidecode
 from library import prompt_templates
 from library.ai import ai_ask
 from library.config_loader import load_config
-from library.db.models import DocumentEvent, NerTemporalCandidate
+from library.db.models import DocumentEvent, GeoEventSource, NerTemporalCandidate
 from library.llm_usage.report import combine_usage_reports, usage_report
 from library.text_functions import detect_chapters
 from library.default_models import DEFAULT_LLM_MODEL
@@ -689,6 +689,16 @@ DATE_FROM_INGESTION_NOTE = " (data ustalona z daty dodania dokumentu do bazy, br
 REFERENCE_PUBLISHED = "published"
 REFERENCE_INGESTED = "ingested"
 KNOWLEDGE_YEAR_NOTE =" (rok ustalony przez model z jego wiedzy, nie odczytany z tekstu)"
+DATE_ORIGIN_NOTES = (
+    YEAR_FROM_REFERENCE_NOTE, DATE_FROM_REFERENCE_NOTE, YEAR_FROM_INGESTION_NOTE, KNOWLEDGE_YEAR_NOTE,
+)
+
+
+def strip_date_origin_note(text: str) -> str:
+    """The wording without the remark about where the date came from: it belongs to the entry, not to a title."""
+    for note in DATE_ORIGIN_NOTES:
+        text = text.replace(note.strip(), "")
+    return " ".join(text.split()).replace(" .", ".")
 _KNOWLEDGE_MIN_YEAR = 500
 _KNOWLEDGE_MAX_YEAR = 2100
 
@@ -1038,16 +1048,27 @@ def refresh_document_events(
     return store_document_events(session, doc, result, chapter_position=chapter_position)
 
 
+def events_run_succeeded(result: dict) -> bool:
+    """False when nothing usable came out of the answer."""
+    report = (result.get("chapters") or [{}])[0]
+    if result.get("kept_previous") or report.get("invalid_json"):
+        return False
+    rejected = report.get("rejected_without_quote", 0) or report.get("rejected_without_date", 0)
+    return bool(result.get("events") or result.get("publication_sources")) or not rejected
+
+
 def store_document_events(session, doc, result: dict, *, chapter_position: int | None = None) -> dict:
     """Store already validated timeline events and publication sources.
 
     When part of a model answer was unreadable and there are earlier proposals, nothing is changed
     (``kept_previous``): a partial result must not delete them.
     """
-    scope = [
-        DocumentEvent.document_id == doc.id, DocumentEvent.ignored_at.is_(None),
-        DocumentEvent.review_requested_at.is_(None),
-    ]
+    protected = or_(
+        DocumentEvent.ignored_at.is_not(None),
+        DocumentEvent.review_requested_at.is_not(None),
+        select(GeoEventSource.id).where(GeoEventSource.document_event_id == DocumentEvent.id).exists(),
+    )
+    scope = [DocumentEvent.document_id == doc.id, ~protected]
     if chapter_position is not None:
         scope.append(DocumentEvent.chapter_position == chapter_position)
     if (any(report.get("invalid_json") for report in result.get("chapters", []))
@@ -1055,11 +1076,9 @@ def store_document_events(session, doc, result: dict, *, chapter_position: int |
         logger.warning("timeline doc=%s: unreadable model answer, previous events kept", doc.id)
         result.update(kept_previous=True, events=[], rows=[], publication_names=[], skipped_ignored=0)
         return result
-    # Proposals the reader dismissed or marked for a fix stay as they are, and a new proposal about the same passage
-    # is not stored again.
+    # Keep dismissed, promoted and flagged proposals and suppress new copies of those passages.
     ignored = session.scalars(select(DocumentEvent).where(
-        DocumentEvent.document_id == doc.id,
-        or_(DocumentEvent.ignored_at.is_not(None), DocumentEvent.review_requested_at.is_not(None)),
+        DocumentEvent.document_id == doc.id, protected,
     )).all()
     ignored_passages = [passage_key(row.anchor_quote or row.description) for row in ignored]
     kept = [event for event in result["events"] if not is_ignored_passage(event, ignored_passages)]

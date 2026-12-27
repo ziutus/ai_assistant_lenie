@@ -24,6 +24,10 @@ def _word_pattern(word: str) -> str:
         elif lower.endswith(("y", "i", "e")):
             forms.update(word[:-1] + ending for ending in ("y", "i", "e", "ego", "emu", "ym", "im", "ych", "ich",
                                                           "ymi", "imi", "a", "ą", "ej"))
+            if lower.endswith(("ki", "gi")):
+                # Also a masculine plural noun ("ataki" → atak, ataku, ataków); on an adjective these
+                # endings only add non-words.
+                forms.update(word[:-1] + ending for ending in ("", "u", "iem", "owi", "ów", "om", "ami", "ach"))
         elif lower.endswith("a"):
             forms.update(word[:-1] + ending for ending in ("y", "i", "ę", "ą", "o", "om", "ami", "ach"))
             if lower.endswith(("ska", "cka", "dzka")):

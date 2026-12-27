@@ -20,6 +20,7 @@ Embeddings are stored in the `public.document_embeddings` table:
 | `text_original` | `text` | Source text retained for compatibility and display |
 | `embedding` | `halfvec` | The vector embedding (16-bit floats) — dimensionless, supports any model |
 | `model` | `varchar(100) NOT NULL` | Name of the embedding model used |
+| `index_version` | `smallint NOT NULL DEFAULT 1` | Splitter that produced the row; see "Index versions" below |
 | `created_at` | `timestamp DEFAULT CURRENT_TIMESTAMP` | When the embedding row was created. (The 11g rename `created_at → ingested_at` was applied only to the `documents` table — other tables keep their own `created_at`) |
 
 Schema file: [`backend/database/init/04-create-table.sql`](../backend/database/init/04-create-table.sql)
@@ -90,8 +91,24 @@ Since the project primarily collects Polish-language content, choosing the right
 
 For more details on Polish embedding benchmarks, see [PL-MTEB: Polish Massive Text Embedding Benchmark](https://arxiv.org/abs/2405.10138) and [MMTEB: Massive Multilingual Text Embedding Benchmark](https://arxiv.org/abs/2502.13595).
 
+## Index versions
+
+`EMBEDDING_INDEX_VERSION` (default 1) selects which rows search reads and which splitter writers use
+(`backend/library/embedding_chunking.py`): 1 splits Markdown without merging short pieces; 2 packs sentences
+to about 1200 characters, removes noise and embeds the title and section with the text (stored text stays
+without them). Version 2 must not be switched on before every document has version 2 rows.
+
+Version 2 rows are built by `python -m library.embedding_index_backfill` (in the backend container): dry run
+by default, `--apply` builds, a repeated run resumes and rebuilds documents edited meanwhile. Version 1 rows
+stay. Switch only after it reports nothing pending, then restart the backend and workers.
+
+Retrieval quality is measured with `backend/imports/evaluate_search_quality.py` on
+`backend/tests/fixtures/search_quality_queries.json`; the current result is
+[search-quality-baseline.json](search-quality-baseline.json) (stored vectors) and
+[search-quality-sample-v2.json](search-quality-sample-v2.json) (version 1 against version 2 on a sample).
+
 ## Relationship to Documents
 
 - Each document (`documents`) can have **multiple embedding rows** — one per text chunk (for long documents split into parts) or one per model.
 - Deleting a document (`documents`) automatically deletes all its embeddings via `ON DELETE CASCADE`.
-- The `embedding_delete(model)` method removes all embeddings for a specific document and model before re-generating them (idempotent update).
+- The `embedding_delete(document_id, model)` method removes all embeddings of a document and model, in every index version, before re-generating them (idempotent update).

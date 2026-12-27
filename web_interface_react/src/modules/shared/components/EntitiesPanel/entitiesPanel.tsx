@@ -26,6 +26,8 @@ import OrganizationCountryForm from "./organizationCountryForm";
 import OrganizationGroups from "./organizationGroups";
 import type { OrganizationSeat } from "../../utils/organizationCountry";
 import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
+import { hostileActionLines, hostileActionSummary, type HostileAction } from "../../utils/hostileActions";
+import DocumentRelationProposals from "../DocumentRelationProposals/documentRelationProposals";
 
 type CountryMode = "none" | "local" | "remote";
 type CountryModeStatus = { global_mode: CountryMode; document_mode: CountryMode | null; local_available: boolean };
@@ -103,6 +105,8 @@ export interface EntityItem {
   registry_event?: { id: number; title: string; status: string; surface: string } | null;
   // The registry concept a conceptName chip is linked to for this document (null = not linked yet).
   registry_concept?: { id: number; name: string; surface: string; expansion_pl?: string | null; expansion_en?: string | null } | null;
+  // Who attacks whom, when the concept is a hostile action and the sentence names the countries.
+  hostile_actions?: HostileAction[];
   // Original NER category. Required when a combined "Miejsca" chip is
   // excluded, so a placeName rule does not turn into a wildcard rule.
   entity_type?: "persName" | "orgName" | "geogName" | "placeName";
@@ -492,6 +496,10 @@ export const EntityChips = ({
               );
             })()}
             {item.count > 1 && <span style={{ color: "#667" }}> ×{item.count}</span>}
+            {hostileActionLines(item.hostile_actions ?? []).map((line) => (
+              <span key={line.text} title={line.title} data-testid="hostile-action"
+                style={{ display: "block", fontSize: "0.85em", color: "#7a2e2e" }}>{line.text}</span>
+            ))}
             {actions && actions(item)}
           </>
         );
@@ -748,6 +756,7 @@ const EntitiesPanel = ({
   // The automatic-detection settings stay hidden until "Wykryj państwa" is pressed for this document.
   const [countrySettingsDocId, setCountrySettingsDocId] = React.useState<number | string>();
   const [isProposingGeopolitics, setIsProposingGeopolitics] = React.useState(false);
+  const [relationProposalsKey, setRelationProposalsKey] = React.useState(0);
   const [fetchedCountries, setFetchedCountries] = React.useState<CountryTag[]>([]);
   const countries = providedCountries ?? fetchedCountries;
   const [enrichmentJob, setEnrichmentJob] = React.useState<EntityEnrichmentJob | null>(null);
@@ -1019,7 +1028,7 @@ const EntitiesPanel = ({
   };
 
   // Asks the household's default model for geopolitical events of this document (ADR-033). It only creates
-  // proposals; the reader confirms them on /geopolitics, so nothing reaches the map from here.
+  // proposals; the reader confirms them below the button or on /geopolitics.
   const handleProposeGeopolitics = async () => {
     if (!docId) return;
     setIsProposingGeopolitics(true);
@@ -1030,16 +1039,18 @@ const EntitiesPanel = ({
         `${apiUrl}/document/${docId}/geopolitics/detect`, {}, { headers: jsonHeaders, timeout: 180000 },
       );
       window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
+      setRelationProposalsKey((n) => n + 1);
       const d = response.data;
       const rejected = Object.values((d.rejected ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0);
       const cost = d.usage?.llm_cost_amount != null
         ? ` Koszt ${Number(d.usage.llm_cost_amount).toFixed(4)} ${d.usage.llm_cost_currency ?? ""}${d.usage.llm_cost_status === "estimated" ? " (szacunek)" : ""}, model ${d.model}.`
         : ` Model ${d.model}, koszt nieznany.`;
+      const hostile = hostileActionSummary(d.hostile_actions);
       setMessage(d.events_created + d.events_existing === 0
-        ? `Geopolityka: model nie znalazł wydarzeń do zapisania${rejected ? ` (odrzucone przez walidację: ${rejected})` : ""}.${cost}`
+        ? `Geopolityka: model nie znalazł wydarzeń do zapisania${rejected ? ` (odrzucone przez walidację: ${rejected})` : ""}.${hostile}${cost}`
         : `Geopolityka: ${d.events_created} nowych wydarzeń, ${d.events_existing} już znanych, ${d.assessments_proposed} propozycji relacji`
           + `${d.assessments_merged ? ` (+${d.assessments_merged} dowodów dołączono do istniejących)` : ""}`
-          + `${rejected ? `, odrzucone przez walidację: ${rejected}` : ""}. Zatwierdź je w Geopolityka → Propozycje.${cost}`);
+          + `${rejected ? `, odrzucone przez walidację: ${rejected}` : ""}. Propozycje do zatwierdzenia są niżej.${hostile}${cost}`);
     } catch (error: any) {
       console.error("Error proposing geopolitics", error);
       const reason = error.response?.data?.message
@@ -2501,6 +2512,7 @@ const EntitiesPanel = ({
           <RequestErrorDetails details={messageDetails} />
         </div>
       )}
+      {docId && <DocumentRelationProposals apiUrl={apiUrl} apiKey={apiKey ?? ""} docId={docId} refreshKey={relationProposalsKey} disabled={externalDisabled} />}
       {docId && countrySettingsDocId === docId && <CountryModeControls key={`${apiUrl}:${apiKey}:${docId}`} docId={docId} />}
       {docId && <CountryDetectionHistory docId={docId} apiUrl={apiUrl} apiKey={apiKey} detectionId={detectionId} />}
       {nerUnavailableAt && (

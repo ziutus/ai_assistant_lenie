@@ -1268,6 +1268,8 @@ def create_job():
     session = get_scoped_session()
     body = request.get_json(silent=True) or {}
     typ = body.get("type")
+    if typ == "finish_chapter_analysis":
+        abort(400, "Use the document analysis completion endpoint")
     parameters = body.get("parameters") or {}
     if not isinstance(parameters, dict):
         abort(400, "parameters must be an object")
@@ -1315,6 +1317,8 @@ def retry_job(job_id):
     job = session.get(Job, job_id)
     if job is None:
         abort(404)
+    if job.type == "finish_chapter_analysis":
+        abort(409, "Start a new run from the document analysis completion endpoint")
     try:
         retry(session, job)
     except RuntimeError as exc:
@@ -1329,6 +1333,8 @@ def cancel_job(job_id):
     job = session.get(Job, job_id)
     if job is None:
         abort(404)
+    if job.type == "finish_chapter_analysis":
+        abort(409, "Chapter analysis completion cannot be cancelled through this endpoint")
     try:
         cancel(session, job)
     except RuntimeError as exc:

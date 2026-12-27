@@ -51,7 +51,8 @@ _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     ),
     ("Francja", ("franc*",)),
     ("Wielka Brytania", ("wielk* brytani*", "brytyj*", "zjednoczon* krolestw*")),
-    ("Włochy", ("wloch*", "wlos*")),
+    # Not wlos*: it matched "włosy" (hair).
+    ("Włochy", ("wloch*", "wlosk*", "wloscy", "wlosi", "wloszech", "wloszk*")),
     ("Hiszpania", ("hiszpan*",)),
     ("Portugalia", ("portugal*",)),
     ("Holandia", ("holand*", "niderland*")),
@@ -60,7 +61,8 @@ _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     ("Austria", ("austri*",)),
     ("Szwecja", ("szwecj*", "szwedz*")),
     ("Norwegia", ("norweg*", "norwesk*")),
-    ("Dania", ("dani*", "dunsk*", "dunczy*")),
+    # Not dani*: it matched "Daniel" and "danie".
+    ("Dania", ("dania", "danii", "dunsk*", "dunczy*")),
     ("Finlandia", ("finland*", "fins*")),
     ("Islandia", ("island*",)),
     ("Irlandia", ("irland*",)),
@@ -193,7 +195,8 @@ _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     ("Madagaskar", ("madagaskar*",)),
     ("Mauritius", ("mauritius*",)),
     ("Seszele", ("seszel*",)),
-    ("Komory", ("komor*",)),
+    # Not komor*: it matched "komórka" and "komornik".
+    ("Komory", ("komory", "komorow", "komoryj*")),
     ("Botswana", ("botswan*",)),
     ("Namibia", ("namibi*",)),
     ("Eswatini", ("eswatini", "suazi*")),

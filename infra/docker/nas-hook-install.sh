@@ -9,6 +9,10 @@
 #   ./nas-hook-install.sh --remove    # stop containers and drop the cron job
 set -euo pipefail
 
+# Bash started from PowerShell may resolve System32 first: Windows ssh.exe gets NAS paths
+# rewritten to C:/Program Files/Git/... and timeout.exe is a different program.
+[ -x /usr/bin/ssh ] && PATH="/usr/bin:$PATH"
+
 NAS_HOST="192.168.200.7"
 NAS_USER="admin"
 NAS_DOCKER="/share/CACHEDEV2_DATA/.qpkg/container-station/bin/docker"

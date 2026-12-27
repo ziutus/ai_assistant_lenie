@@ -10,6 +10,7 @@ Endpoints:
   GET  /document/<doc_id>/chapters           — table of contents (H1/H2 headers, or TEMAT chunk topics as fallback)
   GET  /document/<doc_id>/chapter/<position> — one chapter's text (reader view)
   POST /document/<doc_id>/analyze_chunks     — create a new analysis run
+  POST /document/<doc_id>/process_automatically — preview or queue analysis, review and indexing
   GET  /analysis_run/<run_id>/chunks         — run data (chunks + segments;
                                                lite/section_id/positions/offset/limit for books)
   POST /analysis_run/<run_id>/extract_speakers
@@ -39,7 +40,8 @@ from flask import Blueprint, jsonify, request, abort
 from sqlalchemy import func, or_, select, text as sa_text, update as sa_update
 from sqlalchemy.exc import InvalidRequestError
 
-from library.analysis_progress import clear_combined_retry
+from library import automatic_document_processing as automatic
+from library.analysis_progress import clear_combined_retry, record_combined_checks
 from library.db.engine import get_scoped_session
 from library.db.models import (
     CitedPublication, DocumentAnalysisJob, DocumentAnalysisRun, DocumentChunk, DocumentCitedPublication,
@@ -47,6 +49,7 @@ from library.db.models import (
     Document, DocumentEmbedding,
 )
 from library.default_models import DEFAULT_LLM_MODEL
+from library.embedding_chunking import active_index_version
 from library.raw_html import source_html
 from library.document_prompt_provenance import set_output_version, set_speaker_version
 
@@ -75,6 +78,8 @@ def _analysis_job_dict(job: DocumentAnalysisJob) -> dict:
         "chunk_count": job.chunk_count, "ad_count": job.ad_count,
         "topic_section_count": job.topic_section_count, "progress": job.progress,
         "error": job.error,
+        "automatic": bool(params.get("automatic")),
+        "result": params.get("result"),
         "created_at": job.created_at.isoformat() if job.created_at else None,
         "started_at": job.started_at.isoformat() if job.started_at else None,
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
@@ -211,7 +216,10 @@ def _analysis_worker() -> None:
                         reuse_existing_entities=reuse_existing_entities,
                     )
                     document_enriched = True
-                run = service.create_run(
+                # Automatic runs persist their run id in the same commit as
+                # the chunks. A restart can pick up at the review boundary.
+                checkpoint = work.get(DocumentAnalysisJob, job_id).run_id if params.get("automatic") else None
+                run = work.get(DocumentAnalysisRun, checkpoint) if checkpoint else service.create_run(
                     doc_id=doc_id,
                     model=params["model"], chunk_size=params["chunk_size"],
                     no_synthesis=params["no_synthesis"],
@@ -221,7 +229,11 @@ def _analysis_worker() -> None:
                     scope_chapter=params.get("scope_chapter"),
                     document_enriched=document_enriched,
                     reuse_existing_entities=reuse_existing_entities,
+                    **({"automatic_job_id": job_id} if params.get("automatic") else {}),
                 )
+                automatic_progress = automatic.complete_automatic_run(
+                    work, run, job_id, lambda msg: _update_analysis_job(job_id, progress=msg),
+                ) if params.get("automatic") else None
             auto_finalized = False
             if params.get("auto_finalize_single"):
                 chunks = work.scalars(
@@ -238,8 +250,7 @@ def _analysis_worker() -> None:
                     and len(chunks) == 1
                     and chunks[0].type == "TEMAT"
                 ):
-                    chunks[0].status = "approved"
-                    run.status = "reviewed"
+                    automatic.approve_and_close_review(run, chunks)
                     work.commit()
                     from library.document_analysis_service import generate_embeddings_from_run
 
@@ -255,7 +266,7 @@ def _analysis_worker() -> None:
                 job_id, status="done", run_id=run.id,
                 chunk_count=len(run.chunks), ad_count=ad_count,
                 topic_section_count=len(run.topic_sections),
-                progress=(
+                progress=automatic_progress or (
                     "Gotowe automatycznie: 1 zatwierdzony chunk i embedding"
                     if auto_finalized
                     else f"Gotowe: {len(run.chunks)} chunków, {len(run.topic_sections)} sekcji"
@@ -263,6 +274,7 @@ def _analysis_worker() -> None:
                 finished_at=datetime.utcnow(),
             )
         except Exception as exc:
+            work.rollback()
             logger.exception("background analysis failed for doc %s", doc_id)
             _update_analysis_job(
                 job_id, status="failed", error=str(exc),
@@ -284,11 +296,11 @@ def start_analysis_worker() -> None:
         ).start()
 
 
-def _start_embedding_job(run_id: int) -> str:
+def _start_embedding_job(run_id: int, document_id: int) -> str:
     """Start background indexing for a reviewed run and return its job id."""
     job_id = uuid.uuid4().hex[:8]
     _embedding_jobs[job_id] = {
-        "status": "running", "run_id": run_id, "result": None,
+        "status": "running", "run_id": run_id, "document_id": document_id, "result": None,
         "error": None, "progress": "Startowanie...",
     }
 
@@ -576,7 +588,7 @@ def analyze_document_chunks(doc_id: int):
             return jsonify({"status": "error", "message": "scope_chapter requires article mode"}), 400
 
     session = get_scoped_session()
-    doc = session.get(Document, doc_id)
+    doc = session.get(Document, doc_id, with_for_update={"key_share": True})
     if doc is None:
         abort(404, f"Document {doc_id} not found")
     # An explicit NER refresh is an earlier review step. It stays valid until
@@ -589,36 +601,78 @@ def analyze_document_chunks(doc_id: int):
             "status": "error",
             "message": "Document has embeddings. Reopen it for editing before starting a new analysis.",
         }), 409
-    active = session.scalars(
-        select(DocumentAnalysisJob).where(
-            DocumentAnalysisJob.document_id == doc_id,
-            DocumentAnalysisJob.status.in_(("queued", "running")),
-        ).order_by(DocumentAnalysisJob.created_at.desc()).limit(1)
-    ).first()
+    active = automatic.active_analysis_job(session, doc_id)
     if active is not None:
         return jsonify({
             "status": "already_active", "job_id": active.id, "doc_id": doc_id,
             "job": _analysis_job_dict(active),
         })
 
+    return _enqueue_chunk_analysis(session, doc_id, {
+        "model": model, "chunk_size": chunk_size,
+        "no_synthesis": no_synthesis, "mode": mode,
+        "split_only": split_only,
+        "auto_finalize_single": auto_finalize_single,
+        "enrich_document": enrich_document,
+        "reuse_existing_entities": reuse_existing_entities,
+        "reclean": reclean, "scope_chapter": scope_chapter,
+    })
+
+
+def _enqueue_chunk_analysis(session, doc_id, parameters):
     job_id = uuid.uuid4().hex
     session.add(DocumentAnalysisJob(
-        id=job_id, document_id=doc_id, status="queued",
-        parameters={
-            "model": model, "chunk_size": chunk_size,
-            "no_synthesis": no_synthesis, "mode": mode,
-            "split_only": split_only,
-            "auto_finalize_single": auto_finalize_single,
-            "enrich_document": enrich_document,
-            "reuse_existing_entities": reuse_existing_entities,
-            "reclean": reclean, "scope_chapter": scope_chapter,
-        },
+        id=job_id, document_id=doc_id, status="queued", parameters=parameters,
         progress="Oczekuje w kolejce",
     ))
     session.commit()
     start_analysis_worker()
     _analysis_worker_wakeup.set()
     return jsonify({"status": "queued", "job_id": job_id, "doc_id": doc_id})
+
+
+@bp.route("/document/<int:doc_id>/process_automatically", methods=["POST"])
+def process_document_automatically(doc_id: int):
+    """Preview or queue whole-document chunk analysis, review and indexing."""
+    from flask import g
+
+    auth = getattr(g, "auth", None)
+    if auth is None or auth.kind not in {"user", "service"}:
+        abort(403, "User or service API key required")
+    data = request.get_json(silent=True) if request.get_data(cache=True) else {}
+    if (not isinstance(data, dict) or set(data) - {"dry_run", "model", "chunk_size"}
+            or type(data.get("dry_run", False)) is not bool):
+        abort(400, "Oczekiwano obiektu JSON z opcjonalnymi polami dry_run, model i chunk_size.")
+    dry_run = data.get("dry_run", False)
+    model = data.get("model", DEFAULT_LLM_MODEL)
+    chunk_size = data.get("chunk_size", 5000)
+    if not isinstance(model, str) or not model.strip() or len(model) > 100:
+        abort(400, "Podaj poprawną nazwę modelu.")
+    if type(chunk_size) is not int or not 500 <= chunk_size <= 20000:
+        abort(400, "Rozmiar fragmentu musi być liczbą całkowitą od 500 do 20 000.")
+
+    session = get_scoped_session()
+    doc = session.get(Document, doc_id, with_for_update=None if dry_run else {"key_share": True})
+    if doc is None:
+        abort(404, f"Document {doc_id} not found")
+    mode = automatic.MODES.get(doc.document_type)
+    indexing_active = any(
+        job["document_id"] == doc_id and job["status"] == "running" for job in _embedding_jobs.copy().values()
+    )
+    reasons = automatic.processing_blocks(session, doc, indexing_active=indexing_active)
+    plan = {
+        "mode": mode, "model": model, "chunk_size": chunk_size,
+        "steps": ["analyze_chunks", "review_chunks", "generate_embeddings"] if mode else [],
+        "max_noise_percent": automatic.MAX_NOISE_PERCENT,
+    }
+    if dry_run:
+        return jsonify(doc_id=doc_id, dry_run=True, allowed=not reasons, plan=plan, reasons=reasons)
+    if reasons:
+        return jsonify(status="error", message=" ".join(reasons), reasons=reasons), 409
+    return _enqueue_chunk_analysis(session, doc_id, {
+        "automatic": True, "mode": mode, "model": model, "chunk_size": chunk_size,
+        "no_synthesis": True, "split_only": False, "reclean": False,
+    }), 202
 
 
 @bp.route("/transcript_chapters/model", methods=["GET", "PUT"])
@@ -883,6 +937,7 @@ def document_chapter_sections(doc_id: int):
 @bp.route("/document/<int:doc_id>/chapter_entities", methods=["GET"])
 def document_editor_chapter_entities(doc_id: int):
     """Stored entities with local counts and editor chapter numbering."""
+    from library.country_adjectives import detect_country_adjectives
     from library.country_group_gazetteer import detect_country_groups
     from library.entity_service import filter_entities_to_text, get_document_entities
     from library.transcript_chapter_boundaries import describe_sections, parse_sections
@@ -910,6 +965,8 @@ def document_editor_chapter_entities(doc_id: int):
                          else {key: [] for key in grouped}),
             # Named groups of states ("państwa bałtyckie"), found in the chapter text itself.
             "country_groups": detect_country_groups(section.body) if is_content else [],
+            # Countries named by an adjective ("rosyjskich"), read from the text, never stored.
+            "country_adjectives": detect_country_adjectives(section.body) if is_content else [],
         })
     return jsonify({
         "status": "success", "doc_id": doc_id, "sections": sections,
@@ -2278,6 +2335,7 @@ def document_chapter_entities(doc_id: int, position: int):
     map/persons/places reflect the chapter being read instead of the whole
     material.
     """
+    from library.country_adjectives import detect_country_adjectives
     from library.country_gazetteer import detect_countries
     from library.entity_service import (
         apply_channel_glossary_text,
@@ -2316,6 +2374,7 @@ def document_chapter_entities(doc_id: int, position: int):
         "chapter_total": chapter_total,
         "entities": entities,
         "countries": countries,
+        "country_adjectives": detect_country_adjectives(chapter_text),
         "entities_checked_at": doc.entities_checked_at.isoformat() if doc.entities_checked_at else None,
     })
 
@@ -2463,15 +2522,6 @@ def _event_to_dict(row) -> dict:
     }
 
 
-def _events_run_succeeded(result: dict) -> bool:
-    """False when nothing usable came out of the answer: unreadable, or every proposal rejected."""
-    report = (result.get("chapters") or [{}])[0]
-    if result.get("kept_previous") or report.get("invalid_json"):
-        return False
-    rejected = report.get("rejected_without_quote", 0) or report.get("rejected_without_date", 0)
-    return bool(result.get("events") or result.get("publication_sources")) or not rejected
-
-
 @bp.route("/document/<int:doc_id>/chapter/<int:position>/detect_events", methods=["POST"])
 def document_chapter_detect_events(doc_id: int, position: int):
     """Detect dated events in ONE chapter and store them as proposals (``document_events``).
@@ -2481,7 +2531,7 @@ def document_chapter_detect_events(doc_id: int, position: int):
     the model supply the year of a historical event the text only names ("Monachium 38"): such a proposal says so
     in its description. Meant for a model that knows history (a frontier model).
     """
-    from library.timeline_events import KEPT_EVENTS_MESSAGE, refresh_document_events
+    from library.timeline_events import KEPT_EVENTS_MESSAGE, events_run_succeeded, refresh_document_events
 
     data = request.get_json(silent=True) or {}
     model = data.get("model")
@@ -2503,8 +2553,8 @@ def document_chapter_detect_events(doc_id: int, position: int):
         result = refresh_document_events(
             session, doc, model or None, chapter_position=position, editor_numbering=True, knowledge=knowledge,
         )
-        if _events_run_succeeded(result):
-            clear_combined_retry(doc, "events", position)
+        succeeded = events_run_succeeded(result)
+        record_combined_checks(doc, position, {"events": succeeded})
         session.commit()
     except ValueError:
         session.rollback()
@@ -2533,6 +2583,7 @@ def document_chapter_detect_events(doc_id: int, position: int):
         "skipped_ignored": result.get("skipped_ignored", 0),
         "publication_sources": result.get("publication_names", []),
         "invalid_json": report.get("invalid_json", 0),
+        "analysis_incomplete": not succeeded,
     })
 
 
@@ -2616,7 +2667,10 @@ def _detect_chapter_stage(doc_id: int, position: int, stage: str):
                 editor_numbering=editor_numbering,
             )
         unreadable = any(report.get("invalid_json") for report in result.get("chapters") or [])
-        if not result.get("kept_previous") and not unreadable:
+        succeeded = not result.get("kept_previous") and not unreadable
+        if editor_numbering:
+            record_combined_checks(doc, position, {stage: succeeded})
+        elif succeeded:
             clear_combined_retry(doc, stage, 0 if scope is None else scope)
         session.commit()
     except ValueError:
@@ -2644,6 +2698,7 @@ def _detect_chapter_stage(doc_id: int, position: int, stage: str):
         "model": result.get("model"),
         stage: result.get("tones" if stage == "tones" else "periods", []),
         "kept_previous": bool(result.get("kept_previous")),
+        "analysis_incomplete": not succeeded,
         "report": {key: value for key, value in report.items() if key not in ("chapter_title", "usage_log_ids")},
     })
 
@@ -2948,7 +3003,10 @@ def document_readiness(doc_id: int):
         ) or 0
 
     embeddings_count = session.scalar(
-        select(func.count()).select_from(DocumentEmbedding).where(DocumentEmbedding.document_id == doc_id)
+        select(func.count()).select_from(DocumentEmbedding).where(
+            DocumentEmbedding.document_id == doc_id,
+            DocumentEmbedding.index_version == active_index_version(),
+        )
     ) or 0
 
     tags = [t.strip() for t in (doc.tags or "").split(",") if t.strip()]
@@ -3057,6 +3115,66 @@ def document_analysis_progress(doc_id: int):
     if doc is None:
         abort(404, f"Document {doc_id} not found")
     return jsonify({"status": "success", "doc_id": doc_id, "stages": analysis_progress(session, doc)})
+
+
+@bp.route("/document/<int:doc_id>/analysis_progress/finish", methods=["GET", "POST"])
+def finish_document_analysis(doc_id: int):
+    """Preview or queue chapter completion, or read the document's latest completion job."""
+    from flask import g
+
+    from library import finish_chapter_analysis as completion
+    from library.job_queue import enqueue
+
+    auth = getattr(g, "auth", None)
+    if auth is None or auth.kind not in {"user", "service"}:
+        abort(403, "User or service API key required")
+    session = get_scoped_session()
+    body = {}
+    if request.method == "POST" and request.get_data(cache=True):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) - {"dry_run", "plan"}
+                or not isinstance(body.get("dry_run", False), bool)):
+            abort(400, "Expected a JSON object with optional boolean dry_run and plan from preview")
+    start = request.method == "POST" and not body.get("dry_run")
+    # Serialize enqueue requests for this document. The preview and status paths are read-only.
+    doc = session.get(Document, doc_id, with_for_update={"key_share": True} if start else None)
+    if doc is None:
+        abort(404, f"Document {doc_id} not found")
+
+    if request.method == "GET":
+        job = completion.latest_job(session, doc_id)
+        active = job is not None and job.status in completion.ACTIVE
+        result = job.result if job is not None else None
+        if job is not None and not active and result is None:
+            result = {**(job.progress or {}), "cost": completion.job_cost(session, job.id)}
+        return jsonify({
+            "count": 0 if active else sum(len(item["chapters"]) for item in completion.current_plan(session, doc)),
+            "job": {
+                "job_id": job.id, "status": job.status, "progress": job.progress,
+                "result": result, "error": job.error,
+            } if job is not None else None,
+        })
+
+    if start:
+        analysis_job = automatic.active_analysis_job(session, doc_id)
+        if analysis_job is not None and (analysis_job.parameters or {}).get("automatic") is True:
+            return jsonify(status="error", message="Trwa automatyczne przetwarzanie dokumentu."), 409
+        active = completion.latest_job(session, doc_id, active_only=True)
+        if active is not None:
+            return jsonify(job_id=active.id, status=active.status), 202
+    plan = completion.current_plan(session, doc)
+    if not start:
+        return jsonify(doc_id=doc_id, dry_run=True, plan=plan)
+    if "plan" in body and body["plan"] != plan:
+        return jsonify(status="error", message="Plan się zmienił. Pobierz go ponownie.", plan=plan), 409
+    if not plan:
+        return jsonify(job_id=None, status="done", plan=[])
+    job = enqueue(
+        session, completion.JOB_TYPE,
+        {"document_id": doc_id, "input_digest": completion.input_digest(doc), "plan": plan},
+        user_id=auth.user_id if auth.kind == "user" else None,
+    )
+    return jsonify(job_id=job.id, status=job.status), 202
 
 
 @bp.route("/document/<int:doc_id>/analysis_progress/<stage>", methods=["PUT"])
@@ -3272,12 +3390,14 @@ def get_document_analysis_job(doc_id: int):
     session = get_scoped_session()
     if session.get(Document, doc_id) is None:
         abort(404, f"Document {doc_id} not found")
-    job = session.scalars(
-        select(DocumentAnalysisJob).where(
-            DocumentAnalysisJob.document_id == doc_id,
-            DocumentAnalysisJob.status.in_(("queued", "running")),
-        ).order_by(DocumentAnalysisJob.created_at.desc()).limit(1)
-    ).first()
+    job = automatic.active_analysis_job(session, doc_id)
+    if job is None and request.args.get("include_automatic_result") == "1":
+        job = session.scalars(
+            select(DocumentAnalysisJob).where(
+                DocumentAnalysisJob.document_id == doc_id,
+                DocumentAnalysisJob.parameters["automatic"].as_boolean().is_(True),
+            ).order_by(DocumentAnalysisJob.created_at.desc()).limit(1)
+        ).first()
     start_analysis_worker()
     if job is not None:
         _analysis_worker_wakeup.set()
@@ -3581,6 +3701,8 @@ def update_run(run_id: int):
     if "status" in data:
         if data["status"] not in ALLOWED_RUN_STATUSES:
             return jsonify({"status": "error", "message": f"Invalid run status: {data['status']}"}), 400
+        if _lock_for_manual_indexing(session, run.document_id):
+            return jsonify(status="error", message="Trwa automatyczne przetwarzanie dokumentu."), 409
         run.status = data["status"]
         try:
             session.commit()
@@ -3600,7 +3722,7 @@ def update_run(run_id: int):
                 )
             ) or 0
             if approved_count:
-                embedding_job_id = _start_embedding_job(run_id)
+                embedding_job_id = _start_embedding_job(run_id, run.document_id)
 
     return jsonify({
         "status": "success",
@@ -3921,9 +4043,17 @@ def generate_embeddings(run_id: int):
     if run is None:
         abort(404, f"Run {run_id} not found")
 
-    job_id = _start_embedding_job(run_id)
+    if _lock_for_manual_indexing(session, run.document_id):
+        return jsonify(status="error", message="Trwa automatyczne przetwarzanie dokumentu."), 409
+    job_id = _start_embedding_job(run_id, run.document_id)
 
     return jsonify({"status": "started", "job_id": job_id, "run_id": run_id})
+
+
+def _lock_for_manual_indexing(session, document_id):
+    session.get(Document, document_id, with_for_update={"key_share": True})
+    job = automatic.active_analysis_job(session, document_id)
+    return job is not None and (job.parameters or {}).get("automatic") is True
 
 
 @bp.route("/embedding_job/<job_id>", methods=["GET"])

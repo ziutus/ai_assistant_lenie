@@ -34,6 +34,7 @@ from library.geopolitics_service import (
     parse_optional_date,
 )
 from library.default_models import DEFAULT_LLM_MODEL
+from library.geopolitics_hostile_actions import propose_from_hostile_actions
 
 logger = logging.getLogger(__name__)
 
@@ -133,16 +134,16 @@ def preview_variables(session, document_id: int | None) -> tuple[dict, int | Non
     return prompt_variables(fragment, slugs, reference.isoformat() if reference else None), doc.id
 
 
-def parse_response(raw: str) -> list[dict]:
+def parse_response(raw: str, *, strict: bool = False) -> list[dict]:
     """Tolerate code fences and prose around the JSON array; anything unusable gives []."""
     text = (raw or "").strip()
     start, end = text.find("["), text.rfind("]")
-    if start < 0 or end <= start:
-        return []
     try:
-        data = json.loads(text[start : end + 1])
+        data = json.loads(text[start : end + 1]) if start >= 0 and end > start else None
     except (ValueError, TypeError):
-        return []
+        data = None
+    if strict and (not isinstance(data, list) or any(not isinstance(item, dict) for item in data)):
+        raise GeopoliticsError("Model zwrócił nieczytelną odpowiedź", 422)
     return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
 
 
@@ -185,11 +186,24 @@ def store_fragment_candidates(session, candidates, haystack, summary, *, referen
         )
 
 
-def detect_for_document(session, doc_id: int, *, model: str | None = None, user_id: int | None = None) -> dict:
+def detect_for_document(
+    session, doc_id: int, *, model: str | None = None, user_id: int | None = None, position: int | None = None,
+) -> dict:
     doc = Document.get_by_id(session, doc_id)
     if doc is None:
         raise GeopoliticsError("Document not found", 404)
     text, slugs = analysis_input(session, doc)
+    if position is not None:
+        from library.timeline_events import _editor_chapter
+        from library.transcript_chapter_boundaries import resolve_chapter_types
+
+        try:
+            text = _editor_chapter(doc, position)["text"]
+        except ValueError as exc:
+            raise GeopoliticsError("Brak rozdziału lub tekstu do analizy") from exc
+        types = resolve_chapter_types(doc.text or doc.text_md or "", doc.chapter_types)
+        if position and types[position - 1] != "TEMAT":
+            raise GeopoliticsError("Rozdział jest oznaczony jako reklama, szum lub źródło")
     if not text.strip():
         raise GeopoliticsError(
             "Document has no text content to analyse (all chapters are advertisement, noise or sources)"
@@ -201,6 +215,8 @@ def detect_for_document(session, doc_id: int, *, model: str | None = None, user_
     published_text = reference.isoformat() if reference else None
 
     summary = detection_summary(doc_id, model, template.label)
+    # Rules first: "rosyjskich ataków … na X" proposes a relation even when the model sees no dated event.
+    propose_from_hostile_actions(session, doc_id, text, reference=reference, user_id=user_id, summary=summary)
     if not slugs:
         return summary
 
@@ -231,7 +247,7 @@ def detect_for_document(session, doc_id: int, *, model: str | None = None, user_
             **extra,
         )
         _add_usage(summary, usage_report(getattr(response, "usage", None)).as_dict())
-        store_fragment_candidates(session, parse_response(response.response_text), haystack, summary,
+        store_fragment_candidates(session, parse_response(response.response_text, strict=position is not None), haystack, summary,
                                   reference=reference, user_id=user_id,
                                   reference_source=event_reference_source(doc))
     return summary

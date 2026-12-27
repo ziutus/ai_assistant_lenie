@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy import Float, and_, delete, exists, func, literal, or_, select
 from sqlalchemy.orm import Session, aliased
 
+from library.embedding_chunking import active_index_version
 from library.db.models import (
     ContentGroup, DocumentAnalysisRun, DocumentChunk, Document, DocumentEmbedding, DocumentGroupMembership,
     DocumentLink,
@@ -17,6 +18,11 @@ logger = logging.getLogger(__name__)
 
 # Semantic search skips shorter fragments of documents that have longer ones.
 MIN_SEMANTIC_FRAGMENT_CHARS = 50
+
+
+def _index_version_condition(entity, index_version: int | None = None):
+    """Restrict embedding rows to one index version (default: the active one)."""
+    return entity.index_version == (index_version or active_index_version())
 
 
 class DocumentRepository:
@@ -117,6 +123,7 @@ class DocumentRepository:
         if without_embedding:
             stmt = stmt.where(~select(DocumentEmbedding.id).where(
                 DocumentEmbedding.document_id == Document.id,
+                _index_version_condition(DocumentEmbedding),
             ).exists())
 
         topic_group_ids = topic_group_ids or []
@@ -416,8 +423,11 @@ class DocumentRepository:
     # ------------------------------------------------------------------
 
     def get_similar(self, embedding, model: str, limit: int = 3, minimal_similarity: float = 0.30,
-                    filters=None, include_recipes: bool = True) -> list[dict[str, Any]] | None:
+                    filters=None, include_recipes: bool = True,
+                    index_version: int | None = None) -> list[dict[str, Any]] | None:
         """Vector similarity search.
+
+        Reads one embedding index version: ``index_version`` or the active one.
 
         ``filters`` (an optional ``library.search.types.SearchFilters``) is
         applied via ``library.search.sql_filters.build_document_filters()``
@@ -441,6 +451,7 @@ class DocumentRepository:
             ~exists().where(
                 sibling.document_id == DocumentEmbedding.document_id,
                 sibling.model == model,
+                _index_version_condition(sibling, index_version),
                 func.length(func.trim(sibling.text)) >= MIN_SEMANTIC_FRAGMENT_CHARS,
             ),
         )
@@ -454,7 +465,8 @@ class DocumentRepository:
                 DocumentEmbedding.embedding.cosine_distance(embedding).label("distance"),
             )
             .outerjoin(Document, DocumentEmbedding.document_id == Document.id)
-            .where(DocumentEmbedding.model == model, informative)
+            .where(DocumentEmbedding.model == model,
+                   _index_version_condition(DocumentEmbedding, index_version), informative)
             .order_by("distance")
             .limit(limit)
         )
@@ -654,8 +666,10 @@ class DocumentRepository:
     # Embedding CRUD
     # ------------------------------------------------------------------
 
-    def embedding_add(self, document_id, embedding, language, text, text_original, model, chunk_id=None) -> None:
+    def embedding_add(self, document_id, embedding, language, text, text_original, model, chunk_id=None,
+                      index_version=None) -> None:
         emb = DocumentEmbedding(
+            index_version=index_version or active_index_version(),
             document_id=document_id,
             language=language,
             text=text,
@@ -666,11 +680,18 @@ class DocumentRepository:
         )
         self.session.add(emb)
 
-    def embedding_delete(self, document_id: int, model: str) -> None:
+    def embedding_delete(self, document_id: int, model: str, index_version: int | None = None) -> None:
+        """Delete a document's embeddings for ``model``.
+
+        Without ``index_version`` every version goes: callers replace content, so
+        rows of an inactive version would describe the old text.
+        """
         stmt = delete(DocumentEmbedding).where(
             DocumentEmbedding.document_id == document_id,
             DocumentEmbedding.model == model,
         )
+        if index_version is not None:
+            stmt = stmt.where(DocumentEmbedding.index_version == index_version)
         self.session.execute(stmt)
 
     # ------------------------------------------------------------------
@@ -688,6 +709,7 @@ class DocumentRepository:
                 and_(
                     Document.id == DocumentEmbedding.document_id,
                     DocumentEmbedding.model == embedding_model,
+                    _index_version_condition(DocumentEmbedding),
                 ),
             )
             .where(

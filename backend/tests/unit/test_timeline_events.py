@@ -521,6 +521,7 @@ def test_document_event_orm_model():
         "ignored_at",
         "review_requested_at",
         "review_comment",
+        "review_details",
         "created_at",
     }
     assert isinstance(columns["event_date"].type, Date)
