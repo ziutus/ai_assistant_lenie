@@ -304,7 +304,8 @@ def test_numbering_editor_keeps_the_position_and_asks_for_editor_numbering(clien
     """`/ner/:id` numbers the preamble 0; the body says so and the position must reach the extractor untouched."""
     sess = MagicMock()
     # Headings only in text_md: reader numbering would start at 1 and refuse chapter 0.
-    sess.get.side_effect = lambda model, pk: Document(id=5, text="Cały tekst.", text_md=TEXT_MD_WITH_HEADING)
+    doc = Document(id=5, text="Cały tekst.", text_md=TEXT_MD_WITH_HEADING)
+    sess.get.return_value = doc
     monkeypatch.setattr(crr, "get_scoped_session", lambda: sess)
     monkeypatch.setattr(cam, "default_model", lambda s, *_: "m")
     seen = {}
@@ -318,6 +319,8 @@ def test_numbering_editor_keeps_the_position_and_asks_for_editor_numbering(clien
     assert r.status_code == 200
     assert seen["chapter_position"] == 0
     assert seen["editor_numbering"] is True
+    stage = "tones" if path == "detect_tone" else "time_periods"
+    assert doc.analysis_progress_marks["combined_checks"][stage] == {"0": True}
 
 
 @pytest.mark.parametrize(("path", "module", "func"), [

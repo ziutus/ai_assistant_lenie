@@ -4,8 +4,9 @@ import AnalysisProblems from "./analysisProblems";
 import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
 import { problemReport, type ChapterProblem } from "./problemReport";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
+import type { ProgressStage } from "../AnalysisProgressBar/analysisProgressBar";
 
-export type AnalysisKind = "events" | "tone" | "period" | "offices" | "combined";
+export type AnalysisKind = "events" | "tone" | "period" | "offices" | "geopolitics" | "combined";
 
 interface AnalysisDefinition {
   label: string;
@@ -23,7 +24,7 @@ export const ANALYSES: Record<AnalysisKind, AnalysisDefinition> = {
   combined: {
     label: "Uruchom wszystkie analizy", operation: "Wspólna analiza", path: "analyse_all", body: {}, timeout: 600000,
     title: "Po kolei: okresy historyczne, państwa, NER (osoby, miejsca, organizacje), potem wydarzenia, ton, "
-      + "stanowiska i relacje geopolityczne.",
+      + "stanowiska i relacje geopolityczne. Pomija analizę działań PR.",
     usesModel: true,
   },
   events: {
@@ -46,7 +47,16 @@ export const ANALYSES: Record<AnalysisKind, AnalysisDefinition> = {
       + "(daty i Wikidata, bez modelu językowego)",
     usesModel: false,
   },
+  geopolitics: {
+    label: "Relacje geopolityczne", operation: "Relacje geopolityczne", path: "geopolitics/detect", body: {},
+    title: "Ponawia tworzenie propozycji relacji geopolitycznych dla rozdziału", timeout: 180000, usesModel: true,
+  },
 };
+
+interface AnalysisTarget {
+  kind: AnalysisKind;
+  positions: number[];
+}
 
 /** `"all"` = every content chapter of the document, a number = that one chapter. */
 export type AnalysisScope = "all" | number;
@@ -88,12 +98,12 @@ export function useChapterAnalyses(
   apiUrl: string, apiKey: string | undefined, docId: string | undefined, onChanged: (kind: AnalysisKind) => void,
 ) {
   const [running, setRunning] = React.useState<AnalysisState | null>(null);
-  const [result, setResult] = React.useState<AnalysisResult | null>(null);
+  const [results, setResults] = React.useState<AnalysisResult[]>([]);
   // The run in progress; leaving the document or "Przerwij" cancels it between two requests.
   const current = React.useRef<{ cancelled: boolean } | null>(null);
 
   React.useEffect(() => {
-    setResult(null);
+    setResults([]);
     setRunning(null);
     return () => {
       if (current.current) current.current.cancelled = true;
@@ -101,14 +111,31 @@ export function useChapterAnalyses(
     };
   }, [docId]);
 
-  const run = async (
-    kind: AnalysisKind, scope: AnalysisScope, positions: number[], options: { chaptersOnly?: boolean } = {},
+  const runTargets = async (
+    targets: AnalysisTarget[], scope: AnalysisScope, { chaptersOnly = false, preserveResults = false } = {},
   ) => {
-    if (current.current || !docId || positions.length === 0) return;
-    const definition = ANALYSES[kind];
+    if (current.current || !docId || !targets.some(({ positions }) => positions.length)) return;
     const token = { cancelled: false };
     current.current = token;
-    setResult(null);
+    setResults((previous) => preserveResults
+      ? previous.filter((result) => result.scope !== scope || !targets.some(({ kind }) => kind === result.kind))
+      : []);
+    for (const { kind, positions } of targets) {
+      if (token.cancelled || current.current !== token) break;
+      await runTarget(kind, scope, positions, token, chaptersOnly, docId);
+    }
+    if (current.current === token) {
+      current.current = null;
+      setRunning(null);
+      window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
+    }
+  };
+
+  const runTarget = async (
+    kind: AnalysisKind, scope: AnalysisScope, positions: number[], token: { cancelled: boolean },
+    chaptersOnly: boolean, docId: string,
+  ) => {
+    const definition = ANALYSES[kind];
     let succeeded = 0;
     let unreadable = 0;
     let failuresInARow = 0;
@@ -138,7 +165,7 @@ export function useChapterAnalyses(
         return false;
       }
     };
-    if (kind === "combined" && scope === "all" && !options.chaptersOnly) {
+    if (kind === "combined" && scope === "all" && !chaptersOnly) {
       // Periods first: NER uses them to tell apart people and organizations in historical texts.
       let periodFailures = 0;
       for (const [index, position] of positions.entries()) {
@@ -179,12 +206,16 @@ export function useChapterAnalyses(
         if (data?.kept_previous) {
           unreadable += 1;
           problems.push({ position, summary: "nieczytelna odpowiedź modelu (poprzedni wynik bez zmian)" });
+        } else if (data?.analysis_incomplete) {
+          incompleteChapters += 1;
+          problems.push({ position, summary: "analiza nie dała poprawnego wyniku" });
         }
         if (kind === "events") found += data?.events?.length ?? 0;
         if (kind === "offices") {
           found += data?.items?.length ?? 0;
           warnings.push(...(data?.warnings ?? []));
         }
+        if (kind === "geopolitics") geopoliticalProposals += data?.assessments_proposed ?? 0;
         if (kind === "combined") {
           found += data.events_found;
           llmCalls += data.llm_calls;
@@ -219,11 +250,10 @@ export function useChapterAnalyses(
     }
     // A cancelled run of another document must not report on the one now shown.
     if (current.current !== token) return;
-    current.current = null;
-    setRunning(null);
-    const parts = [`${definition.operation}: gotowe rozdziały ${succeeded - incompleteChapters} z ${positions.length}`];
+    const parts = [`${definition.operation}: gotowe rozdziały ${succeeded - incompleteChapters - unreadable} z ${positions.length}`];
     if (kind === "events") parts.push(`znalezione wydarzenia: ${found}`);
     if (kind === "offices") parts.push(`stanowiska: ${found}`);
+    if (kind === "geopolitics") parts.push(`nowe propozycje: ${geopoliticalProposals}`);
     if (kind === "combined") {
       parts.push(`zapytania do modelu: ${llmCalls}`, `wydarzenia: ${found}`,
         `nowe propozycje relacji geopolitycznych: ${geopoliticalProposals}`);
@@ -235,31 +265,33 @@ export function useChapterAnalyses(
     if (failed.length) parts.push(`błąd w rozdziałach: ${failed.join(", ")}`);
     if (token.cancelled) parts.push("przerwano na życzenie");
     const note = [`${parts.join("; ")}.`, ...warnings].join(" ");
-    setResult({
-      kind, scope, error, incomplete: incompleteChapters > 0, note, problems,
+    setResults((previous) => [...previous, {
+      kind, scope, error, incomplete: incompleteChapters + unreadable > 0, note, problems,
       report: problems.length
         ? problemReport({ operation: definition.operation, docId, apiUrl, note, problems, now: new Date() })
         : "",
-    });
+    }]);
     if (succeeded > 0 || periodsDone > 0 || nerDone || ((addedCountries as string[] | null)?.length ?? 0) > 0) {
       onChanged(kind);
-      window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
     }
   };
 
   const cancel = () => { if (current.current) current.current.cancelled = true; };
 
-  return { running, result, run, cancel };
+  const run = (kind: AnalysisKind, scope: AnalysisScope, positions: number[],
+    options?: { chaptersOnly?: boolean; preserveResults?: boolean }) =>
+    runTargets([{ kind, positions }], scope, options);
+
+  return { running, results, run, runTargets, cancel };
 }
 
 /** What came out of the last run of this scope (a chapter's own, or the whole document's). */
 export const AnalysisOutcome = ({ analyses, scope }: {
   analyses: ReturnType<typeof useChapterAnalyses>; scope: AnalysisScope;
 }) => {
-  const { result, running, run } = analyses;
-  if (!result || result.scope !== scope) return null;
-  return (
-    <>
+  const { results, running, run } = analyses;
+  return results.filter((result) => result.scope === scope).map((result) => (
+    <React.Fragment key={result.kind}>
       <p role="status" style={{ color: result.error || result.incomplete ? "#92400e" : "#166534",
         margin: "4px 0", fontSize: "0.85em" }}>
         {result.note}
@@ -267,10 +299,10 @@ export const AnalysisOutcome = ({ analyses, scope }: {
       {result.problems.length > 0 && (
         <AnalysisProblems problems={result.problems} report={result.report} disabled={running !== null}
           onRetry={() => void run(result.kind, scope, result.problems.map((problem) => problem.position),
-            { chaptersOnly: true })} />
+            { chaptersOnly: true, preserveResults: true })} />
       )}
-    </>
-  );
+    </React.Fragment>
+  ));
 };
 
 interface DocumentButtonsProps {
@@ -280,13 +312,48 @@ interface DocumentButtonsProps {
   disabled: boolean;
 }
 
+const COMPLETION_STAGES = [
+  ["time_periods", "period"], ["events", "events"], ["tones", "tone"], ["offices", "offices"], ["geopolitics", "geopolitics"],
+] as const;
+
+export const CompleteMissingAnalyses = ({ stages, positions, analyses, disabled }: Omit<DocumentButtonsProps, "kinds"> & {
+  stages: ProgressStage[];
+}) => {
+  const targets = COMPLETION_STAGES.map(([key, kind]) => {
+    const stage = stages.find((item) => item.key === key);
+    const pending = new Set([
+      ...(stage?.retry_chapters ?? []),
+      ...(kind === "geopolitics" ? [] : stage?.missing_chapters ?? []),
+    ]);
+    return { kind, positions: positions.filter((position) => pending.has(position)) };
+  }).filter((target) => target.positions.length);
+  const count = targets.reduce((total, target) => total + target.positions.length, 0);
+  if (!count) return null;
+
+  const start = () => {
+    const list = targets.map(({ kind, positions }) => {
+      const chapters = positions.map((position) => position === 0 ? "0 (wstęp lub cały tekst)" : position);
+      return `${ANALYSES[kind].operation} — rozdziały ${chapters.join(", ")}`;
+    });
+    if (!window.confirm(
+      `Uruchomić brakujące analizy?\n\n${list.join("\n")}\n\nAnalizy korzystające z modelu mogą naliczyć koszt.`,
+    )) return;
+    void analyses.runTargets(targets, "all");
+  };
+  return (
+    <button className="button" type="button" disabled={disabled || analyses.running !== null} onClick={start}>
+      Dokończ brakujące analizy ({count})
+    </button>
+  );
+};
+
 /** Whole-document analysis buttons on `/ner/:id`; the host places them among its other document actions. */
 export const DocumentAnalysisButtons = ({ kinds, positions, analyses, disabled }: DocumentButtonsProps) => {
   const { running, run } = analyses;
   const start = (kind: AnalysisKind) => {
     const { operation, usesModel } = ANALYSES[kind];
     const modelNote = kind === "combined"
-      ? "Kolejno: okresy historyczne, państwa i NER (bez reklam i szumu), potem wspólne zapytanie do modelu dla każdego fragmentu tekstu (możliwy koszt). Relacje pozostaną propozycjami. "
+      ? "Kolejno: okresy historyczne, państwa i NER (bez reklam i szumu), potem wspólne zapytanie do modelu dla każdego fragmentu tekstu (możliwy koszt). Relacje pozostaną propozycjami. Analiza działań PR jest pomijana. "
       : usesModel ? "Każdy rozdział to wywołanie modelu (możliwy koszt). " : "";
     if (!window.confirm(
       `${operation} dla całego dokumentu: ${positions.length} rozdz., po kolei (reklama, szum i źródła są pomijane). `

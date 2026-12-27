@@ -262,6 +262,25 @@ def test_a_complete_chapter_stage_lists_nothing_missing():
     assert "brak" not in detail
 
 
+def test_missing_and_retry_chapters_are_disjoint_and_include_only_content():
+    extra_sections = "\n\n## Szum\n\nszum\n\n## Źródła\n\nźródła\n\n## Pusty\n"
+    doc = _doc(text=CHAPTERED + extra_sections,
+               chapter_types=["TEMAT", "TEMAT", "REKLAMA", "SZUM", "ZRODLA", "TEMAT"])
+    for position in (1, 3, 4, 5, 6):
+        ap.record_combined_checks(doc, position, {"events": False, "geopolitics": False})
+    ap.record_combined_checks(doc, 2, {"tones": True})
+    ap.record_offices_check(doc, 1)
+
+    stages = {s["key"]: s for s in ap.analysis_progress(_session(positions={"DocumentEvent": [1]}), doc)}
+    assert stages["events"]["retry_chapters"] == [1]
+    assert stages["events"]["missing_chapters"] == [2]
+    assert stages["tones"]["missing_chapters"] == [1]
+    assert stages["time_periods"]["missing_chapters"] == [1, 2]
+    assert stages["offices"]["missing_chapters"] == [2]
+    assert stages["geopolitics"]["retry_chapters"] == [1]
+    assert stages["geopolitics"]["missing_chapters"] == []
+
+
 def test_missing_chapters_are_shortened_on_a_long_text():
     text = "\n\n".join(f"## R{n}\n\ntekst" for n in range(1, 13))
 

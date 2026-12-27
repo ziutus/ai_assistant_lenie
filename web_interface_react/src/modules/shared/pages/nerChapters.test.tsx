@@ -9,8 +9,6 @@ vi.mock("../context/authorizationContext", async () => {
   const { createContext } = await import("react");
   return { AuthorizationContext: createContext({ apiUrl: "", apiKey: "test-key" }) };
 });
-// The stage bar loads its own data (covered by its own tests).
-vi.mock("../components/AnalysisProgressBar/analysisProgressBar", () => ({ default: () => null }));
 // The real panel owns the action menus and dialogs (covered by its own tests); here it only
 // reports its first load and hands the page a renderGroups() that lists the entity names.
 vi.mock("../components/EntitiesPanel/entitiesPanel", async () => {
@@ -88,6 +86,7 @@ function mockApi(overrides: Record<string, unknown> = {}) {
     if (url.endsWith("/chapter_entities")) return { data: { ...entities, sections: entities.sections.map(section =>
       position === undefined || section.position === position ? section : { ...section, entities: emptyGroups }) } };
     if (url.endsWith("/website_get")) return { data: { title: "Film testowy", document_type: "youtube" } };
+    if (url.endsWith("/analysis_progress")) return { data: { stages: [] } };
     if (url.endsWith("/pr_analysis")) return { data: { latest_analysis: null, signals: [] } };
     if (url.endsWith("/pr_analysis/model")) return { data: { models: [], default_model: null, saved: false } };
     if (url.endsWith("/ner_channel_glossary/applications")) return { data: { author: null, entries: [], applications: [] } };
@@ -926,7 +925,8 @@ it("refetches only scoped entities after a panel edit without reloading sentence
   vi.mocked(axios.get).mockClear();
   fireEvent.click(screen.getByRole("button", { name: "zmień encje" }));
   await waitFor(() => expect(entityCalls()).toHaveLength(1));
-  expect(vi.mocked(axios.get).mock.calls).toEqual([
+  const chapterCalls = vi.mocked(axios.get).mock.calls.filter(([url]) => /chapter_(sections|entities)$/.test(url));
+  expect(chapterCalls).toEqual([
     ["/document/42/chapter_entities", { headers: { "x-api-key": "test-key" }, params: { position: 1 } }],
   ]);
   expect(screen.getAllByRole("region")).toHaveLength(1);
@@ -1227,6 +1227,44 @@ it("runs all analyses with one request per content chapter and excludes PR analy
   ]);
   expect(vi.mocked(axios.post).mock.calls[2][1]).toEqual({ trigger: "combined_analysis" });
   expect(vi.mocked(axios.post).mock.calls[3][1]).toEqual({ id: "42" });
+});
+
+it("loads missing analyses on entry and confirms and runs only the selected stages and chapters", async () => {
+  const stages = [
+    { key: "time_periods", missing_chapters: [3] },
+    { key: "events", retry_chapters: [1, 2], missing_chapters: [1] },
+    { key: "tones", missing_chapters: [3] },
+    { key: "offices", missing_chapters: [1, 2] },
+    { key: "geopolitics", retry_chapters: [3], missing_chapters: [1] },
+    { key: "pr_analysis", retry_chapters: [1] },
+  ].map((stage) => ({ label: stage.key, state: "partial", ...stage }));
+  mockApi({ "/document/42/analysis_progress": { stages } });
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  vi.stubGlobal("confirm", confirm);
+  vi.mocked(axios.post).mockImplementation(async (url: string) => {
+    if (url.endsWith("/detect_events")) return { data: { analysis_incomplete: true } };
+    return { data: {} };
+  });
+  await open();
+  const button = await screen.findByRole("button", { name: "Dokończ brakujące analizy (5)" });
+  fireEvent.click(button);
+  expect(axios.post).not.toHaveBeenCalled();
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining(
+    "Ocena okresu historycznego — rozdziały 3\nWykrywanie wydarzeń — rozdziały 1\nOcena tonu — rozdziały 3"
+    + "\nWykrywanie stanowisk — rozdziały 1\nRelacje geopolityczne — rozdziały 3",
+  ));
+  mockApi({ "/document/42/analysis_progress": { stages: [stages[1]] } });
+  fireEvent.click(button);
+  await screen.findByRole("button", { name: "Dokończ brakujące analizy (1)" });
+  expect(vi.mocked(axios.post).mock.calls.map(([url]) => url)).toEqual([
+    "/document/42/chapter/3/detect_time_period",
+    "/document/42/chapter/1/detect_events",
+    "/document/42/chapter/3/detect_tone",
+    "/document/42/chapter/1/offices/detect",
+    "/document/42/chapter/3/geopolitics/detect",
+  ]);
+  const problems = screen.getByRole("region", { name: "Problemy analizy" });
+  expect(problems.textContent).toContain("Rozdział 1: analiza nie dała poprawnego wyniku");
 });
 
 it("goes on with the chapter analyses when country detection and NER fail", async () => {
