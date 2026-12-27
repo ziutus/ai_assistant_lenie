@@ -299,6 +299,9 @@ wymiarów dla halfvec; wymaga zmiany wyrażenia w `get_similar()` na identyczne 
 **Aktualizacja 2026-12-27:** kolumna `embedding` ma typ `halfvec`, a nieużywane indeksy `idx_emb_*`
 są usunięte. HNSW nadal brak — pomiary i warunki w [ADR-020](adr/adr-020-search-indexing-deferred.md).
 
+`get_similar()` najpierw wybiera identyfikatory najbliższych fragmentów (z filtrami), a dopiero dla nich
+dociąga dokumenty. Przy scalaniu dokument dostaje ocenę i cytat swojego najlepszego fragmentu.
+
 **Porządki wykonane w Etapie 12:** usunięty `/website_similar` (slack_bot zmigrowany na jawny
 wariant `POST /search` — bez wywołania LLM) wraz z `SearchService.search_similar()`;
 `/ai_parse_intent` ZOSTAJE (slack_bot aktywnie używa go do klasyfikacji komend DM — warunek

@@ -170,8 +170,12 @@ class SearchService:
 
         for item in semantic:
             document_id = item["document_id"]
+            score = float(item.get("similarity") or 0.0)
+            best = merged.get(document_id)
+            if best is not None and best["semantic_similarity"] >= score:
+                continue
             candidate = dict(item)
-            candidate["semantic_similarity"] = float(item.get("similarity") or 0.0)
+            candidate["semantic_similarity"] = score
             candidate["text_score"] = 0.0
             merged[document_id] = candidate
 

@@ -430,13 +430,27 @@ class DocumentRepository:
         if embedding is None:
             return None
 
-        similarity = (
-            literal(1) - func.cast(
-                DocumentEmbedding.embedding.cosine_distance(embedding),
-                Float,
+        # Rank ids first and fetch the details only for the winners: joining the
+        # documents (and measuring their full text) for every row above the
+        # threshold made the query pay for thousands of rows it then dropped.
+        ranking = (
+            select(
+                DocumentEmbedding.id.label("embedding_id"),
+                DocumentEmbedding.embedding.cosine_distance(embedding).label("distance"),
             )
-        ).label("similarity")
+            .outerjoin(Document, DocumentEmbedding.document_id == Document.id)
+            .where(DocumentEmbedding.model == model)
+            .order_by("distance")
+            .limit(limit)
+        )
+        if filters is not None:
+            from library.search.sql_filters import build_document_filters
+            ranking = ranking.where(*build_document_filters(filters))
+        ranked = ranking.subquery("ranked")
 
+        # The rows are ranked by distance, so applying the threshold after the
+        # limit returns the same rows as applying it before.
+        similarity = (literal(1) - func.cast(ranked.c.distance, Float)).label("similarity")
         stmt = (
             select(
                 DocumentEmbedding.document_id,
@@ -456,22 +470,13 @@ class DocumentRepository:
                 DocumentEmbedding.chunk_id,
                 DocumentChunk.obsidian_note_paths,
             )
+            .select_from(ranked)
+            .join(DocumentEmbedding, DocumentEmbedding.id == ranked.c.embedding_id)
             .outerjoin(Document, DocumentEmbedding.document_id == Document.id)
             .outerjoin(DocumentChunk, DocumentEmbedding.chunk_id == DocumentChunk.id)
-            .where(DocumentEmbedding.model == model)
-            .where(
-                literal(1) - func.cast(
-                    DocumentEmbedding.embedding.cosine_distance(embedding),
-                    Float,
-                ) > minimal_similarity
-            )
-            .order_by(DocumentEmbedding.embedding.cosine_distance(embedding))
-            .limit(limit)
+            .where(literal(1) - func.cast(ranked.c.distance, Float) > minimal_similarity)
+            .order_by(ranked.c.distance)
         )
-
-        if filters is not None:
-            from library.search.sql_filters import build_document_filters
-            stmt = stmt.where(*build_document_filters(filters))
 
         rows = self.session.execute(stmt).all()
         return [

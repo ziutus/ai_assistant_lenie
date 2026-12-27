@@ -164,6 +164,23 @@ class TestGetSimilarORM:
         compiled = str(stmt.compile(compile_kwargs={"literal_binds": False}))
         assert "join" in compiled.lower() or "JOIN" in compiled
 
+    def test_ranks_ids_before_joining_details(self):
+        """The limit applies to a ranking subquery, not to the joined rows."""
+        from library.search.types import SearchFilters
+        repo, session = _create_repo_with_session([])
+
+        repo.get_similar([0.1, 0.2], model="m", limit=7,
+                         filters=SearchFilters(collection_name="c", subject_period_start_year=1900))
+
+        sql = str(session.execute.call_args[0][0].compile())
+        ranking = sql[sql.index("FROM (SELECT"):sql.index(") AS ranked")]
+        assert "ORDER BY distance" in ranking
+        assert "LIMIT" in ranking
+        assert "collections" in ranking
+        assert "document_time_periods" in ranking
+        assert "length(" not in ranking and "document_chunks" not in ranking
+        assert sql.rstrip().endswith("ORDER BY ranked.distance")
+
     def test_no_commit_called(self):
         repo, session = _create_repo_with_session([_make_row()])
 

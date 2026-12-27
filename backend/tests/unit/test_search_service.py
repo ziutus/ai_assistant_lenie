@@ -239,6 +239,22 @@ class TestHybridSearch:
         mock_similar.assert_not_called()
 
 
+class TestMergeBestFragment:
+    def test_document_keeps_its_best_fragment(self):
+        service = SearchService(_make_session())
+        fragments = [
+            {"document_id": 1, "id": "best", "similarity": 0.80},
+            {"document_id": 2, "id": "other", "similarity": 0.60},
+            {"document_id": 1, "id": "worst", "similarity": 0.40},
+        ]
+
+        for semantic in (fragments, fragments[::-1]):
+            merged = service._merge_results("xyz", [], semantic, 10)
+
+            assert [(row["document_id"], row["id"]) for row in merged] == [(1, "best"), (2, "other")]
+            assert merged[0]["similarity"] == 0.80
+
+
 class TestSearchByFilters:
     """Stage 6 session B: filter-only listing, no embedding generated."""
 
