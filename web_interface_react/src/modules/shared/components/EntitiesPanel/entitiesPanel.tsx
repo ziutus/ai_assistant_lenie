@@ -8,7 +8,8 @@ import { Link } from "react-router-dom";
 import { AuthorizationContext } from "../../context/authorizationContext";
 import { copyText } from "../../utils/copyText";
 import { DEBUG_DATA_LABEL, type DebugData } from "../../utils/debugData";
-import { entityDescription, KIND_LABELS } from "../../utils/entityHighlight";
+import { conceptExpansions, entityDescription, KIND_LABELS } from "../../utils/entityHighlight";
+import ConceptRegistryDialog from "../ConceptRegistryDialog/conceptRegistryDialog";
 import { describeRequestError } from "../../utils/requestError";
 import { probeBackend } from "../../utils/backendProbe";
 import { attributionBadge, type AttributionCounts } from "../../utils/sourceAttribution";
@@ -101,7 +102,7 @@ export interface EntityItem {
   /** Event names only: the registry event this name is linked to for this document (null = not linked). */
   registry_event?: { id: number; title: string; status: string; surface: string } | null;
   // The registry concept a conceptName chip is linked to for this document (null = not linked yet).
-  registry_concept?: { id: number; name: string; surface: string } | null;
+  registry_concept?: { id: number; name: string; surface: string; expansion_pl?: string | null; expansion_en?: string | null } | null;
   // Original NER category. Required when a combined "Miejsca" chip is
   // excluded, so a placeName rule does not turn into a wildcard rule.
   entity_type?: "persName" | "orgName" | "geogName" | "placeName";
@@ -515,6 +516,7 @@ export const EntityChips = ({
               ?? historicalTitle ?? personTitle
               ?? sourceTitleOf(item)
               ?? item.organization_description
+              ?? conceptExpansions(item.registry_concept)
               ?? facilityTitle
               ?? (item.place_verification_status === "needs_review" ? "Wymaga potwierdzenia" : undefined)
               ?? (item.verified === true ? item.display_name : item.verified === false ? "Geokoder nie potwierdził tego miejsca" : undefined),
@@ -678,7 +680,7 @@ const EntitiesPanel = ({
   // A click on a highlighted mention in the text (the /ner/:id page): opens the same action menu a
   // chip has, at the click point. The host passes a fresh object per click and clears it on close.
   mentionMenu?: {
-    item: EntityItem; kind: "persName" | "orgName" | "place"; x: number; y: number; chapterPersons?: EntityItem[];
+    item: EntityItem; kind: "persName" | "orgName" | "place" | "concept"; x: number; y: number; chapterPersons?: EntityItem[];
     storedText?: StoredDescriptionText;
   } | null;
   onMentionMenuClose?: () => void;
@@ -1660,6 +1662,10 @@ const EntitiesPanel = ({
     }
   };
 
+  // A concept being linked to the registry, for hosts without a form of their own (the reader, /entities/:id).
+  const [registeringConcept, setRegisteringConcept] = React.useState<EntityItem | null>(null);
+  const linkConcept = onLinkConcept ?? ((item: EntityItem) => setRegisteringConcept(item));
+
   // The name stays a concept mark in this document; only its link to the registry concept is removed.
   const unlinkConceptName = async (item: EntityItem) => {
     const linked = item.registry_concept;
@@ -2091,9 +2097,9 @@ const EntitiesPanel = ({
     ...(item.registry_concept ? [
       { label: `🔗 W rejestrze: #${item.registry_concept.id} ${item.registry_concept.name}`,
         to: `/concepts?id=${item.registry_concept.id}`, newTab: true },
-      ...(onLinkConcept ? [{ label: "Zmień powiązanie z rejestrem…", action: () => { resetFlows(); onLinkConcept(item); } }] : []),
+      { label: "Zmień powiązanie z rejestrem…", action: () => { resetFlows(); linkConcept(item); } },
       { label: "Odłącz od pojęcia z rejestru", action: () => { resetFlows(); void unlinkConceptName(item); } },
-    ] : onLinkConcept ? [{ label: "Dodaj do rejestru pojęć…", action: () => { resetFlows(); onLinkConcept(item); } }] : []),
+    ] : [{ label: "Dodaj do rejestru pojęć…", action: () => { resetFlows(); linkConcept(item); } }]),
     { label: "Popraw nazwę", action: () => {
       resetFlows(); setManualRenameFor(item); setManualRenameText(item.text);
     } },
@@ -2357,10 +2363,12 @@ const EntitiesPanel = ({
     ...baseMenuEntries(entityLabel(mentionMenu.item)),
     ...(mentionMenu.kind === "persName" ? personMenuActions(mentionMenu.item, mentionMenu.chapterPersons, mentionMenu.storedText)
       : mentionMenu.kind === "orgName" ? organizationMenuActions(mentionMenu.item, mentionMenu.storedText)
+        : mentionMenu.kind === "concept" ? conceptMenuActions(mentionMenu.item)
         : placeMenuActions(mentionMenu.item)),
     ...debugEntries(mentionMenu.item,
       `Wzmianka w tekście (${KIND_LABELS[mentionMenu.item.is_country ? "country" : mentionMenu.kind]})`,
-      mentionMenu.kind === "place" ? undefined : mentionMenu.kind, mentionMenu.storedText),
+      mentionMenu.kind === "place" ? undefined : mentionMenu.kind === "concept" ? "conceptName" : mentionMenu.kind,
+      mentionMenu.storedText),
   ];
   const mentionItemStyle: React.CSSProperties = { display: "block", width: "100%", textAlign: "left",
     padding: "6px 8px", boxSizing: "border-box", background: "transparent", border: 0, cursor: "pointer" };
@@ -2386,6 +2394,13 @@ const EntitiesPanel = ({
       {researchFor && <EntityResearchDialog {...researchFor} docId={docId} apiUrl={apiUrl} headers={jsonHeaders}
         onClose={() => setResearchFor(null)}
         onSaved={() => { setResearchFor(null); setMessage("Zapisano uzupełnienie w rejestrze."); fetchEntities(); }} />}
+      {registeringConcept && docId && (
+        <ConceptRegistryDialog key={registeringConcept.id ?? registeringConcept.text} name={registeringConcept.text}
+          docId={docId} apiUrl={apiUrl} headers={jsonHeaders} onClose={() => setRegisteringConcept(null)}
+          current={registeringConcept.registry_concept
+            ? { id: registeringConcept.registry_concept.id, surface: registeringConcept.registry_concept.surface } : null}
+          onDone={(text) => { setRegisteringConcept(null); setMessage(text); fetchEntities(); }} />
+      )}
       {mentionMenu && mentionEntries.length > 0 && (
         <div role="menu" ref={mentionMenuRef} aria-label={`Działania: ${entityLabel(mentionMenu.item)}`}
           style={{ position: "fixed", zIndex: 30, minWidth: 230, maxWidth: "calc(100vw - 16px)", maxHeight: mentionPlace?.maxHeight ?? "70vh",
@@ -2549,6 +2564,8 @@ const EntitiesPanel = ({
           )}
           {editMode && !item.facility_type && editActions("placeName")(item)}
         </>} />
+      <EntityChips label={"Pojęcia i ideologie"} items={entities?.conceptName ?? []}
+        menuActions={withDebugData(conceptMenuActions, "Pojęcia i ideologie", "conceptName")} />
       </>}
       <RejectedPlaces key={docId} docId={docId} items={rejectedPlaces} />
       {docId && (

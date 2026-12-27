@@ -5488,12 +5488,15 @@ class Concept(Base):
 
 class ConceptAlias(Base):
     """A name a concept is known by. ``name_key`` is the identity (NFC, spaces, casefold); ``search_key`` folds
-    accents and punctuation for trigram search and carries no identity."""
+    accents and punctuation for trigram search and carries no identity. ``expansion_lang`` marks the row that
+    holds the Polish or English expansion of an abbreviation; the API shows it as its own field, not as an alias."""
 
     __tablename__ = "concept_aliases"
     __table_args__ = (
         UniqueConstraint("concept_id", "name_key", name="uq_concept_aliases"),
+        UniqueConstraint("concept_id", "expansion_lang", name="uq_concept_aliases_expansion"),
         CheckConstraint("name_key <> ''", name="ck_concept_aliases_key"),
+        CheckConstraint("expansion_lang IN ('pl', 'en')", name="ck_concept_aliases_expansion_lang"),
         Index("idx_concept_aliases_name_key", "name_key"),
     )
 
@@ -5502,6 +5505,7 @@ class ConceptAlias(Base):
     alias: Mapped[str] = mapped_column(Text, nullable=False)
     name_key: Mapped[str] = mapped_column(Text, nullable=False)
     search_key: Mapped[str] = mapped_column(Text, nullable=False)
+    expansion_lang: Mapped[str | None] = mapped_column(String(2))
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
     concept: Mapped["Concept"] = relationship(back_populates="aliases")

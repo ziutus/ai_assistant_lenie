@@ -648,8 +648,10 @@ const NerChapters = () => {
       ...(raw?.geogName ?? []).map((item) => ({ ...item, entity_type: "geogName" as const })),
       ...(raw?.placeName ?? []).map((item) => ({ ...item, entity_type: "placeName" as const })),
     ];
-    const candidates: { item: EntityItem; kind: "persName" | "orgName" | "place" }[] = segment.kind === "persName"
+    const candidates: { item: EntityItem; kind: "persName" | "orgName" | "place" | "concept" }[] = segment.kind === "persName"
       ? (raw?.persName ?? []).map((item) => ({ item, kind: "persName" as const }))
+      : segment.kind === "concept"
+        ? (raw?.conceptName ?? []).map((item) => ({ item, kind: "concept" as const }))
       : segment.kind === "orgName"
         ? (raw?.orgName ?? []).filter((item) => !item.is_country).map((item) => ({ item, kind: "orgName" as const }))
         : segment.kind === "place"
@@ -1172,7 +1174,7 @@ const NerChapters = () => {
                                     ? { onContextMenu: describeFromText(entities.eventName?.find((item) => itemName(item) === segment.label)) }
                                     : segment.kind === "office" || segment.kind === "anonymous" ? {} : { onClick: openMentionMenu(section, segment) })}
                                   style={{
-                                    cursor: segment.kind === "event" || segment.kind === "product" || segment.kind === "concept" || segment.kind === "glossary" || segment.kind === "office" || segment.kind === "anonymous" ? undefined : "pointer",
+                                    cursor: segment.kind === "event" || segment.kind === "product" || segment.kind === "glossary" || segment.kind === "office" || segment.kind === "anonymous" ? undefined : "pointer",
                                     background: focused ? "#fde047" : KIND_COLORS[segment.kind], padding: "0 2px", borderRadius: 3,
                                     ...(swapped && segment.kind !== "glossary" ? { borderBottom: GLOSSARY_UNDERLINE } : {}),
                                     ...(focused ? { outline: "2px solid #d97706" } : {}),

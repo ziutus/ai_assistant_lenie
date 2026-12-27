@@ -3,6 +3,7 @@ import axios from "axios";
 import { Link, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
+import { conceptExpansions } from "../utils/entityHighlight";
 
 // The registry of concepts and ideologies ("Ciemne oświecenie"): a canonical entry with a description and names,
 // plus the documents whose marked mentions (conceptName, /ner/:id) are linked to it. Tab "Nazwy do powiązania"
@@ -12,9 +13,13 @@ interface ConceptDocument { id: number; title: string | null; surfaces: string[]
 interface ConceptAlias { id: number; alias: string }
 interface Concept {
   id: number; name: string; description: string | null; aliases: ConceptAlias[];
+  expansion_pl?: string | null; expansion_en?: string | null;
   document_count?: number; documents?: ConceptDocument[];
 }
-interface Suggestion { reason: string; score: number; concept: { id: number; name: string; description: string | null } }
+interface Suggestion {
+  reason: string; score: number;
+  concept: { id: number; name: string; description: string | null; expansion_pl?: string | null; expansion_en?: string | null };
+}
 interface UnlinkedGroup {
   name: string; name_key: string; mentions: number; document_count: number;
   documents: { id: number; title: string | null; mentions: number }[]; suggestions: Suggestion[];
@@ -30,6 +35,8 @@ const ConceptCard = ({ concept, apiUrl, headers, onChanged }: {
   const [editing, setEditing] = React.useState(false);
   const [name, setName] = React.useState(concept.name);
   const [description, setDescription] = React.useState(concept.description ?? "");
+  const [expansionPl, setExpansionPl] = React.useState(concept.expansion_pl ?? "");
+  const [expansionEn, setExpansionEn] = React.useState(concept.expansion_en ?? "");
   const [newAlias, setNewAlias] = React.useState("");
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -43,6 +50,8 @@ const ConceptCard = ({ concept, apiUrl, headers, onChanged }: {
   const save = () => run(async () => {
     await axios.patch(`${apiUrl}/concepts/${concept.id}`, {
       name: name.trim(), description: description.trim() || null, ...(newAlias.trim() && { aliases: [newAlias.trim()] }),
+      ...(expansionPl.trim() !== (concept.expansion_pl ?? "") && { expansion_pl: expansionPl.trim() || null }),
+      ...(expansionEn.trim() !== (concept.expansion_en ?? "") && { expansion_en: expansionEn.trim() || null }),
     }, { headers });
     setEditing(false);
     setNewAlias("");
@@ -52,6 +61,9 @@ const ConceptCard = ({ concept, apiUrl, headers, onChanged }: {
     <li style={box}>
       <strong>💡 {concept.name}</strong>{" "}
       <span style={{ color: "#64748b", fontSize: "0.85em" }}>#{concept.id} · {concept.document_count ?? 0} dok.</span>
+      {!editing && ([["PL", concept.expansion_pl], ["EN", concept.expansion_en]] as const).map(([lang, text]) => text && (
+        <div key={lang} style={{ margin: "2px 0" }}>Rozwinięcie {lang}: <em lang={lang.toLowerCase()}>{text}</em></div>
+      ))}
       {!editing && (
         <div style={{ margin: "4px 0", color: concept.description ? undefined : "#94a3b8", whiteSpace: "pre-wrap" }}>
           {concept.description || "Brak opisu — dodaj go przyciskiem „Edytuj”."}
@@ -61,6 +73,14 @@ const ConceptCard = ({ concept, apiUrl, headers, onChanged }: {
         <div style={{ margin: "6px 0" }}>
           <label style={{ display: "block" }}>Nazwa
             <input type="text" value={name} onChange={(event) => setName(event.target.value)}
+              style={{ width: "100%", padding: "4px 6px", boxSizing: "border-box" }} />
+          </label>
+          <label style={{ display: "block", marginTop: 6 }}>Rozwinięcie polskie
+            <input type="text" value={expansionPl} onChange={(event) => setExpansionPl(event.target.value)}
+              style={{ width: "100%", padding: "4px 6px", boxSizing: "border-box" }} />
+          </label>
+          <label style={{ display: "block", marginTop: 6 }}>Rozwinięcie angielskie
+            <input type="text" value={expansionEn} onChange={(event) => setExpansionEn(event.target.value)}
               style={{ width: "100%", padding: "4px 6px", boxSizing: "border-box" }} />
           </label>
           <label style={{ display: "block", marginTop: 6 }}>Opis
@@ -103,6 +123,7 @@ const ConceptCard = ({ concept, apiUrl, headers, onChanged }: {
             <button type="button" className="button" disabled={busy || !name.trim()} onClick={() => void save()}>Zapisz</button>
             <button type="button" className="button" disabled={busy} onClick={() => {
               setEditing(false); setName(concept.name); setDescription(concept.description ?? ""); setNewAlias("");
+              setExpansionPl(concept.expansion_pl ?? ""); setExpansionEn(concept.expansion_en ?? "");
             }}>Anuluj</button>
           </>
         ) : (
@@ -151,7 +172,8 @@ const UnlinkedRow = ({ group, apiUrl, headers, onChanged }: {
       </div>
       {group.suggestions.map((suggestion) => (
         <div key={suggestion.concept.id} style={{ margin: "4px 0" }}>
-          Czy to „{suggestion.concept.name}” (#{suggestion.concept.id}
+          Czy to „{suggestion.concept.name}”
+          {conceptExpansions(suggestion.concept) && ` — ${conceptExpansions(suggestion.concept)}`} (#{suggestion.concept.id}
           {suggestion.reason === "alias" ? ", ta sama nazwa" : `, podobna nazwa ${suggestion.score}`})?{" "}
           <button type="button" className="button" disabled={busy} onClick={() => void link(suggestion.concept.id)}>Tak, powiąż</button>{" "}
           <button type="button" className="button" disabled={busy} onClick={() => void run(() => axios.post(

@@ -31,6 +31,7 @@ from library import org_nominative
 from library.media_heads import add_media_head_variants
 from library.org_descriptors import identity_variants
 from library.content_period import historical_periods
+from library.entity_text import document_ner_text
 from library.ner_channel_glossary import GlossaryEntry, apply_glossary, restore_original_variants
 from library.ner_client import NERServiceUnavailable, aggregate_entities_detailed, extract_entities, is_available
 from library.ner_normalization import normalize_ner_text, strip_content_markers, strip_markdown_emphasis
@@ -1787,7 +1788,9 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
                 "id": event.id, "title": event.title, "status": event.status, "surface": link.surface,
             }
     registry_concepts_by_key: dict[str, dict] = {}
+    linked_concepts: dict = {}
     if any(r.entity_type == "conceptName" for r in rows):
+        from library.concept_service import expansions_of
         from library.db.models import Concept, ConceptMentionLink
 
         for link, concept in session.execute(
@@ -1795,8 +1798,9 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
             .join(Concept, Concept.id == ConceptMentionLink.concept_id)
             .where(ConceptMentionLink.document_id == document_id, ConceptMentionLink.status == "confirmed")
         ).all():
+            linked_concepts[concept.id] = concept
             registry_concepts_by_key[link.name_key] = {
-                "id": concept.id, "name": concept.name, "surface": link.surface,
+                "id": concept.id, "name": concept.name, "surface": link.surface, **expansions_of(concept),
             }
     from library.facility_service import BASE_TYPES
 
@@ -1884,6 +1888,8 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
                 for key in (event_name_key(row.entity_text), *(event_name_key(v) for v in (row.variants or [])))
                 if key in registry_concepts_by_key
             ), None)
+            if item["registry_concept"] is not None:
+                _add_concept_spellings(session, document_id, item, linked_concepts[item["registry_concept"]["id"]])
         link = None
         if row.entity_type == "persName":
             # Exact mention first; otherwise another form of a person already linked to this document.
@@ -2005,6 +2011,26 @@ def _is_acronym(needle: str) -> bool:
     """Two or more capital letters, optionally with digits or hyphens (NATO, GRU, UNHCR)."""
     letters = [char for char in needle if char.isalpha()]
     return len(letters) >= 2 and all(char.isupper() for char in letters) and " " not in needle
+
+
+def _add_concept_spellings(session, document_id: int, item: dict, concept) -> None:
+    """Let a linked concept mark every name it has in the text, including the inflected expansions.
+
+    Read-time only: a manual row keeps what the reader marked, and a concept registered (or given an expansion)
+    after the mention was marked is still highlighted without re-running NER.
+    """
+    from library.concept_detection import concept_surfaces
+
+    doc = session.get(Document, document_id)
+    if doc is None:
+        return
+    surfaces, count = concept_surfaces(concept, document_ner_text(doc))
+    known = {value.casefold() for value in (item["text"], *item["variants"])}
+    for surface in surfaces:
+        if surface.casefold() not in known:
+            known.add(surface.casefold())
+            item["variants"] = [*item["variants"], surface]
+    item["count"] = max(item["count"], count)
 
 
 def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[str, list[dict]]:

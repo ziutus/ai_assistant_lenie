@@ -126,6 +126,12 @@ def plan_concept_mentions(session, document_id: int, text: str) -> list[ConceptM
     return matches
 
 
+def concept_surfaces(concept: Concept, text: str) -> tuple[list[str], int]:
+    """Every spelling of one concept (names and expansions, inflected) found in ``text``, and their number."""
+    match = next(iter(find_concept_mentions(text, [concept])), None)
+    return (match.surfaces, match.mention_count) if match else ([], 0)
+
+
 def apply_concept_mentions(session, document_id: int, text: str) -> list[DocumentEntity]:
     """Add canonical NER rows and confirmed links, without committing the caller's transaction."""
     rows = []

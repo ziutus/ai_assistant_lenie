@@ -1696,3 +1696,29 @@ it("shows a base once alongside an ordinary place and a pipeline in the NER chap
   expect(screen.getByRole("button", { name: "Rurociąg testowy" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Kleine-Brogel" })).toBeNull();
 });
+
+it("lists concepts with a menu outside chapter mode (reader) and opens its own registry dialog", async () => {
+  vi.mocked(axios.get).mockImplementation(async url => ({ data: url.endsWith("enrichment_job") ? { job: null }
+    : url.endsWith("/concepts/candidates") ? { candidates: [] }
+    : { entities: { persName: [], orgName: [], geogName: [], placeName: [],
+      conceptName: [{ id: 91, text: "FIMI", count: 2, registry_concept: null }] } } }));
+  render(<MemoryRouter><EntitiesPanel docId={11423} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "FIMI" }));
+  fireEvent.click(screen.getByText("Dodaj do rejestru pojęć…"));
+  expect(await screen.findByRole("dialog", { name: "Rejestr pojęć: FIMI" })).toBeTruthy();
+  expect(screen.getByLabelText(/Rozwinięcie polskie/)).toBeTruthy();
+  await act(async () => {});
+});
+
+it("opens the concept menu for a mention clicked in the text", async () => {
+  const item = { id: 91, text: "FIMI", count: 2,
+    registry_concept: { id: 9, name: "FIMI", surface: "FIMI", expansion_pl: "zagraniczna manipulacja" } };
+  vi.mocked(axios.get).mockImplementation(async url => ({ data: url.endsWith("enrichment_job") ? { job: null }
+    : { entities: { persName: [], orgName: [], geogName: [], placeName: [], conceptName: [] } } }));
+  render(<MemoryRouter><EntitiesPanel docId={11423} onLinkConcept={() => {}}
+    mentionMenu={{ item, kind: "concept", x: 10, y: 10 }} /></MemoryRouter>);
+  const menu = await screen.findByRole("menu", { name: "Działania: FIMI" });
+  for (const label of ["🔗 W rejestrze: #9 FIMI", "Zmień powiązanie z rejestrem…", "Odłącz od pojęcia z rejestru",
+    "Popraw nazwę", "× Usuń encję"]) expect(within(menu).getByText(label)).toBeTruthy();
+  await act(async () => {});
+});
