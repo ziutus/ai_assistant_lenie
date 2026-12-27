@@ -23,6 +23,7 @@ interface SearchAnswerPanelProps {
   initialQuestion: string;
   sources: SearchSource[];
   renderResults: (getSourceSelection?: GetSearchSourceSelection) => React.ReactNode;
+  traceId?: number | null;
 }
 
 function meetsThreshold(source: SearchSource, minimum: number | null) {
@@ -33,7 +34,7 @@ function validThreshold(minimum: number | null) {
   return minimum == null || (Number.isInteger(minimum) && minimum >= 0 && minimum <= 100);
 }
 
-export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: SearchAnswerPanelProps) {
+export function SearchAnswerPanel({ initialQuestion, sources, renderResults, traceId }: SearchAnswerPanelProps) {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const [options, setOptions] = React.useState<ModelOptions | null>(null);
   const [question, setQuestion] = React.useState(initialQuestion);
@@ -108,6 +109,7 @@ export function SearchAnswerPanel({ initialQuestion, sources, renderResults }: S
       const { data } = await axios.post<Answer>(`${apiUrl}/search/answer`, {
         question: question.trim(), model,
         document_ids: selectedIds,
+        ...(traceId ? { trace_id: traceId } : {}),
       }, { headers, timeout: 120000 });
       setAnswer(data);
     } catch (failure) {

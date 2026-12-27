@@ -163,4 +163,5 @@ def answer(session, question: str, document_ids: list[int], model: str) -> dict:
         "paragraphs": paragraphs,
         "sources": [{"id": source["id"], "title": source["title"]} for source in sources],
         "skipped_source_ids": skipped,
+        "prompt_version": prompt.label,
     }

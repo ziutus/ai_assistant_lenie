@@ -61,14 +61,20 @@ export function placeWithCountry(name: string, item: { is_country?: boolean; dis
 }
 
 // The stored description of an entity, whichever registry it comes from (used by mention tooltips).
+// "rozwinięcie polskie · English expansion" of a concept linked to the registry (FIMI).
+export function conceptExpansions(concept?: { expansion_pl?: string | null; expansion_en?: string | null } | null): string | undefined {
+  return [concept?.expansion_pl, concept?.expansion_en].filter(Boolean).join(" · ") || undefined;
+}
+
 export function entityDescription(item: {
   description?: string | null; person_description?: string | null;
   person_long_description_excerpt?: string | null;
   organization_description?: string | null; facility_description?: string | null;
+  registry_concept?: { expansion_pl?: string | null; expansion_en?: string | null } | null;
 }): string | undefined {
   return item.description || item.person_description?.trim() || item.person_long_description_excerpt
     || item.organization_description
-    || item.facility_description || undefined;
+    || item.facility_description || conceptExpansions(item.registry_concept);
 }
 
 export interface HighlightEntry {

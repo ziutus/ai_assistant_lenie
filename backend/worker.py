@@ -30,10 +30,12 @@ def execute(session, job: Job, *, storage=None, work_dir: str = "/app/work") -> 
         from library.browse_events import delete_expired_browse_events
         from library.search.audit_repository import delete_expired_interpretations
         from library.operational_retention import delete_expired_operational_rows
+        from library.search.trace import delete_expired_traces
 
         return {**delete_expired_operational_rows(),
                 "browse_events": delete_expired_browse_events(),
                 "interpretations": delete_expired_interpretations(),
+                "search_traces": delete_expired_traces(),
                 "llm_payloads": delete_expired_llm_payloads()}
     if job.type in {"feed_check", "feed_check_all"}:
         # A manual check imports new items of auto_import feeds right away instead of waiting for feed_daily;

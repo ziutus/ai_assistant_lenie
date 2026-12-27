@@ -296,6 +296,12 @@ gemma2 albo > 1 s → indeks HNSW po rzutowaniu `halfvec(3584)` (pgvector ≥ 0.
 wymiarów dla halfvec; wymaga zmiany wyrażenia w `get_similar()` na identyczne z indeksem —
 `embedding::halfvec(3584) <=> zapytanie::halfvec(3584)` — i akceptacji fp16).
 
+**Aktualizacja 2026-12-27:** kolumna `embedding` ma typ `halfvec`, a nieużywane indeksy `idx_emb_*`
+są usunięte. HNSW nadal brak — pomiary i warunki w [ADR-020](adr/adr-020-search-indexing-deferred.md).
+
+`get_similar()` najpierw wybiera identyfikatory najbliższych fragmentów (z filtrami), a dopiero dla nich
+dociąga dokumenty. Przepisy (typ `recipe`) wchodzą do wyników po znaczeniu tylko, gdy pytanie o nie prosi (słowo kulinarne albo filtr typu); dopasowanie słów działa dla nich zawsze. Fragmenty krótsze niż 50 znaków są pomijane, chyba że dokument nie ma dłuższych. Przy scalaniu dokument dostaje ocenę i cytat swojego najlepszego fragmentu.
+
 **Porządki wykonane w Etapie 12:** usunięty `/website_similar` (slack_bot zmigrowany na jawny
 wariant `POST /search` — bez wywołania LLM) wraz z `SearchService.search_similar()`;
 `/ai_parse_intent` ZOSTAJE (slack_bot aktywnie używa go do klasyfikacji komend DM — warunek
@@ -307,3 +313,37 @@ exit code 2 przy alercie — nadaje się na cron).
 **Aktualizacja 2026-07-22:** `slack_bot` usunięty z repo (niepotrzebny do utrzymania,
 zarchiwizowany na tagu `archive/slack-bot`) — `/ai_parse_intent` nie ma już znanych
 konsumentów; do rozważenia usunięcie endpointu w osobnym PR.
+
+## Ślad wyszukiwania
+
+Każde wykonanie `POST /search` (interpretowane i jawne) zapisuje wiersz `search_traces`;
+jego numer (`trace_id`) widać na `/search` obok przycisku „Kopiuj dla agenta”. Moduł:
+`backend/library/search/trace.py`. Śledzenie nie wywołuje żadnego modelu, a nieudany zapis
+nie zmienia wyniku wyszukiwania.
+
+- `GET /search/traces/<id>` zwraca cały ślad.
+- `PUT /search/traces/<id>/comment` (`{"comment": …}`, do 2000 znaków) zapisuje, czego oczekiwał użytkownik.
+
+| Pole | Zawartość |
+|---|---|
+| `user_comment`, `interpretation_feedback` | oczekiwanie użytkownika i ocena interpretacji |
+| `request` | surowe pytanie albo jawne kryteria, `limit`, `offset`, `origin_trace_id` |
+| `interpretation` | model, wersja prompta, surowa odpowiedź, sparsowane zapytanie, fallback, błąd, czas (`null` dla zapytań jawnych) |
+| `execution` | faktycznie wykonana fraza i filtry, model embeddingów i jego status, `candidate_limit`, `lexical_truncated`, `include_recipes` (czy przepisy brały udział w wyszukiwaniu semantycznym), błąd |
+| `lexical`, `semantic` | kandydaci z fragmentem; semantyczni z `embedding_id` i podobieństwem |
+| `ranking` | wynik scalania: `similarity`, składniki, `reason` (który wzór dał ocenę), `shown_position` (`null` = nie pokazano) |
+| `returned`, `timings_ms` | identyfikatory pokazanych dokumentów i czasy etapów |
+| `answers` | do 3 ostatnich prób `/search/answer`: pytanie, model, wersja prompta, źródła, treść lub błąd |
+| `origin` | dla ponownego wyszukiwania po korekcie: ślad pierwotnego pytania |
+
+Kolejność diagnozy: (1) czy `execution.query` i `filters` odpowiadają pytaniu (model mógł je
+zmienić, patrz `interpretation`); (2) czy oczekiwany dokument jest w `lexical`/`semantic`
+(przy `lexical_truncated` starsze dopasowania leksykalne są odcięte, bo SQL bierze najnowsze);
+(3) w `ranking` porównaj składniki oceny z dokumentami powyżej.
+
+Retencja 30 dni (`retention_sweep`). Listy kandydatów mają po 40 pozycji, fragmenty 200 znaków,
+cały rekord do ok. 120 kB (`truncated: true`, gdy przycięto). Dla dokumentów prywatnych
+i usuniętych odczyt zwraca tylko identyfikatory i oceny (`redacted: true`), a treść odpowiedzi
+opartej na takim źródle jest pomijana, bo ślad czyta zwykle agent na zewnętrznym modelu.
+Sam payload modelu w `/search/answer` nadal nie jest zapisywany (`store_payload=False`):
+zawierałby fragmenty źródeł, także prywatnych przy modelu lokalnym.

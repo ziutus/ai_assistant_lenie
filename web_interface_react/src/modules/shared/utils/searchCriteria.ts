@@ -20,6 +20,7 @@ export const DOCUMENT_TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: "text_message", label: "SMS" },
   { value: "email", label: "E-mail" },
   { value: "social_media_post", label: "Post w social media" },
+  { value: "recipe", label: "Przepis" },
 ];
 
 export const emptySearchCriteria = (query = ""): SearchInterpretation => ({

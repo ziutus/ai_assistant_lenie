@@ -44,7 +44,7 @@ from library.contact_channels import sync_contact_channels
 from library.publisher_domain import normalize_publisher_domain, registrable_domain
 from library.url_normalization import canonicalize_url
 
-from pgvector.sqlalchemy import Vector
+from pgvector.sqlalchemy import HALFVEC
 
 from library.db.engine import Base
 from library.models.stalker_document_status import StalkerDocumentStatus
@@ -76,6 +76,7 @@ DOCUMENT_TYPE_LOOKUP = {
     "social_media_post": StalkerDocumentType.social_media_post.name,
     "social": StalkerDocumentType.social_media_post.name,
     "obsidian_note": StalkerDocumentType.obsidian_note.name,
+    "recipe": StalkerDocumentType.recipe.name,
 }
 
 PROCESSING_STATUS_LOOKUP = {
@@ -979,7 +980,7 @@ class Document(Base):
         if mapped_type is None:
             raise ValueError(
                 f"document_type must be one of 'movie', 'webpage', 'text_message', 'text', 'link', 'email', 'social_media_post', "
-                f"'obsidian_note' not >{document_type}<"
+                f"'obsidian_note', 'recipe' not >{document_type}<"
             )
         self.document_type = mapped_type
 
@@ -1164,6 +1165,10 @@ class ObsidianNoteDocument(Document):
     __mapper_args__ = {"polymorphic_identity": "obsidian_note"}
 
 
+class RecipeDocument(Document):
+    __mapper_args__ = {"polymorphic_identity": "recipe"}
+
+
 # ---------------------------------------------------------------------------
 # DocumentEmbedding — vector embeddings for document chunks
 # ---------------------------------------------------------------------------
@@ -1180,7 +1185,7 @@ class DocumentEmbedding(Base):
     language: Mapped[str | None] = mapped_column(String(10))
     text: Mapped[str | None] = mapped_column(Text)
     text_original: Mapped[str | None] = mapped_column(Text)
-    embedding: Mapped[list | None] = mapped_column(Vector(), nullable=True)
+    embedding: Mapped[list | None] = mapped_column(HALFVEC(), nullable=True)
     model: Mapped[str] = mapped_column(
         String(100), ForeignKey("embedding_models.name"), nullable=False,
     )
@@ -3455,6 +3460,25 @@ class SearchInterpretationLog(Base):
         )
 
 
+class SearchTrace(Base):
+    """What one search execution did (library/search/trace.py). Rows expire after 30 days."""
+
+    __tablename__ = "search_traces"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    interpretation_log_id: Mapped[int | None] = mapped_column(
+        ForeignKey("search_interpretation_logs.id", ondelete="SET NULL"),
+    )
+    trace: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    expires_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime, nullable=False, server_default=sa_text("NOW() + INTERVAL '30 days'"),
+    )
+
+    __table_args__ = (Index("idx_search_traces_expires", "expires_at"),)
+
+
 class DocumentBrowseEvent(Base):
     """UI-driven executions; independent audit transaction and 90-day retention."""
 
@@ -5483,12 +5507,15 @@ class Concept(Base):
 
 class ConceptAlias(Base):
     """A name a concept is known by. ``name_key`` is the identity (NFC, spaces, casefold); ``search_key`` folds
-    accents and punctuation for trigram search and carries no identity."""
+    accents and punctuation for trigram search and carries no identity. ``expansion_lang`` marks the row that
+    holds the Polish or English expansion of an abbreviation; the API shows it as its own field, not as an alias."""
 
     __tablename__ = "concept_aliases"
     __table_args__ = (
         UniqueConstraint("concept_id", "name_key", name="uq_concept_aliases"),
+        UniqueConstraint("concept_id", "expansion_lang", name="uq_concept_aliases_expansion"),
         CheckConstraint("name_key <> ''", name="ck_concept_aliases_key"),
+        CheckConstraint("expansion_lang IN ('pl', 'en')", name="ck_concept_aliases_expansion_lang"),
         Index("idx_concept_aliases_name_key", "name_key"),
     )
 
@@ -5497,6 +5524,7 @@ class ConceptAlias(Base):
     alias: Mapped[str] = mapped_column(Text, nullable=False)
     name_key: Mapped[str] = mapped_column(Text, nullable=False)
     search_key: Mapped[str] = mapped_column(Text, nullable=False)
+    expansion_lang: Mapped[str | None] = mapped_column(String(2))
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
     concept: Mapped["Concept"] = relationship(back_populates="aliases")

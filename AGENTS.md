@@ -12,6 +12,12 @@
   (klucz użytkownika) i `LENIE_OBSIDIAN_VAULT` (katalog vaulta). Nie wypisuj ich wartości
   i nie zapisuj w repozytorium.
 
+## „Przeanalizuj wyszukiwanie #123”
+
+Numer to identyfikator śladu wyszukiwania. Odczytaj go przez `GET /search/traces/123`
+(API NAS, nagłówek `x-api-key`; sam odczyt, zgoda niepotrzebna) i nie zgaduj, co system
+zrobił. Opis pól i kolejność diagnozy: [docs/search-hybrid.md](docs/search-hybrid.md#ślad-wyszukiwania).
+
 ## Konwencje
 
 - **Każdy prompt do LLM, bez wyjątku, trafia do wersjonowanych `prompt_templates`** (edycja na `/prompt-templates`), a każdy zapisany wynik przechowuje wersję prompta, żeby dało się porównywać skuteczność wersji. Nowego prompta nie zapisuj na sztywno w kodzie; zmieniając istniejący zaszyty prompt, przenieś go do tabeli. Przed pracą z LLM przeczytaj [docs/llm-features-howto.md](docs/llm-features-howto.md) (§3).

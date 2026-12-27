@@ -164,6 +164,42 @@ class TestGetSimilarORM:
         compiled = str(stmt.compile(compile_kwargs={"literal_binds": False}))
         assert "join" in compiled.lower() or "JOIN" in compiled
 
+    def test_ranks_ids_before_joining_details(self):
+        """The limit applies to a ranking subquery, not to the joined rows."""
+        from library.search.types import SearchFilters
+        repo, session = _create_repo_with_session([])
+
+        repo.get_similar([0.1, 0.2], model="m", limit=7,
+                         filters=SearchFilters(collection_name="c", subject_period_start_year=1900))
+
+        sql = str(session.execute.call_args[0][0].compile())
+        ranking = sql[sql.index("FROM (SELECT"):sql.index(") AS ranked")]
+        assert "ORDER BY distance" in ranking
+        assert "LIMIT" in ranking
+        assert "collections" in ranking
+        assert "document_time_periods" in ranking
+        assert "coalesce" not in ranking and "document_chunks" not in ranking
+        assert sql.rstrip().endswith("ORDER BY ranked.distance")
+
+    def test_short_fragments_are_skipped_unless_nothing_longer_exists(self):
+        repo, session = _create_repo_with_session([])
+
+        repo.get_similar([0.1, 0.2], model="m")
+
+        sql = str(session.execute.call_args[0][0].compile())
+        ranking = sql[sql.index("FROM (SELECT"):sql.index(") AS ranked")]
+        assert "length(trim(document_embeddings.text)) >=" in ranking
+        assert "NOT (EXISTS" in ranking
+        assert "document_embeddings_1.document_id = document_embeddings.document_id" in ranking
+
+    def test_recipes_can_be_left_out_of_the_ranking(self):
+        repo, session = _create_repo_with_session([])
+
+        repo.get_similar([0.1], model="m", include_recipes=False)
+
+        sql = str(session.execute.call_args[0][0].compile())
+        assert "documents.document_type !=" in sql[sql.index("FROM (SELECT"):sql.index(") AS ranked")]
+
     def test_no_commit_called(self):
         repo, session = _create_repo_with_session([_make_row()])
 

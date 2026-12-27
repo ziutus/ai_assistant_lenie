@@ -123,6 +123,7 @@ class TestHybridSearch:
             "text-embedding-ada-002",
             limit=20,
             filters=SearchFilters(),
+            include_recipes=False,
         )
 
     @patch("library.search_service.embedding.get_embedding")
@@ -178,6 +179,7 @@ class TestHybridSearch:
             "text-embedding-ada-002",
             limit=50,
             filters=SearchFilters(),
+            include_recipes=False,
         )
 
     @patch("library.search_service.embedding.get_embedding")
@@ -237,6 +239,35 @@ class TestHybridSearch:
         assert result[0]["search_match"] == "text"
         assert result[0]["similarity"] > 0.5
         mock_similar.assert_not_called()
+
+
+class TestRecipesOnRequest:
+    @pytest.mark.parametrize("query, expected", [
+        ("czy politycy mieli problemy z deep fake?", False),
+        ("Przepis na sernik", True),
+        ("co ugotować na obiad", True),
+    ])
+    def test_query_words(self, query, expected):
+        assert SearchService._asks_for_recipes(query, None) is expected
+
+    def test_type_filter_includes_recipes(self):
+        assert SearchService._asks_for_recipes("sernik", SearchFilters(document_types=["recipe"])) is True
+
+
+class TestMergeBestFragment:
+    def test_document_keeps_its_best_fragment(self):
+        service = SearchService(_make_session())
+        fragments = [
+            {"document_id": 1, "id": "best", "similarity": 0.80},
+            {"document_id": 2, "id": "other", "similarity": 0.60},
+            {"document_id": 1, "id": "worst", "similarity": 0.40},
+        ]
+
+        for semantic in (fragments, fragments[::-1]):
+            merged = service._merge_results("xyz", [], semantic, 10)
+
+            assert [(row["document_id"], row["id"]) for row in merged] == [(1, "best"), (2, "other")]
+            assert merged[0]["similarity"] == 0.80
 
 
 class TestSearchByFilters:
