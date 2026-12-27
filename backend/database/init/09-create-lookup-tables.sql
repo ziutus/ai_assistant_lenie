@@ -71,7 +71,8 @@ INSERT INTO public.document_types (name) VALUES
     ('text_message'),
     ('text'),
     ('email'),
-    ('social_media_post')
+    ('social_media_post'),
+    ('recipe')
 ON CONFLICT (name) DO NOTHING;
 
 -- embedding_models (7 rows)

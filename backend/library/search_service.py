@@ -122,6 +122,7 @@ class SearchService:
         if embedding_result.status == "success" and embedding_result.embedding:
             semantic = self.repo.get_similar(
                 embedding_result.embedding, model, limit=candidate_limit, filters=filters,
+                include_recipes=self._asks_for_recipes(query, filters),
             ) or []
         elif not lexical:
             raise RuntimeError(f"Embedding generation failed: {embedding_result.status}")
@@ -159,6 +160,21 @@ class SearchService:
     # Occurrences of a query token in a document needed for "full" per-token
     # coverage credit (see _token_coverage()).
     _TOKEN_SATURATION = 2
+
+    # Words that show the reader is looking for something to cook.
+    _RECIPE_QUERY = re.compile(
+        r"\b(przepis|recipe|kulinar|jadłospis|ugotow|upiec|obiad|kolacj|śniadani|deser)", re.IGNORECASE,
+    )
+
+    @classmethod
+    def _asks_for_recipes(cls, query: str, filters) -> bool:
+        """Recipes are semantic noise for other questions, so they are searched only on request.
+
+        Lexical search is unaffected: a literal match such as "sernik" is intentional.
+        """
+        if filters is not None and "recipe" in (filters.document_types or ()):
+            return True
+        return bool(cls._RECIPE_QUERY.search(query))
 
     @staticmethod
     def _normalise(value: str | None) -> str:

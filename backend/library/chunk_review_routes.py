@@ -2902,6 +2902,7 @@ _READINESS_REQUIRED_BY_TYPE = {
     "social_media_post": {"content", "embeddings", "ner", "tags"},
     "text_message": {"content", "embeddings"},
     "obsidian_note": {"content", "embeddings"},
+    "recipe": {"content", "embeddings"},
 }
 _READINESS_OPTIONAL_BY_TYPE = {"obsidian_note": {"ner", "tags"}}
 _READINESS_DEFAULT_REQUIRED = {"content", "embeddings", "ner", "tags"}

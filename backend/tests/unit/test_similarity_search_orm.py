@@ -192,6 +192,14 @@ class TestGetSimilarORM:
         assert "NOT (EXISTS" in ranking
         assert "document_embeddings_1.document_id = document_embeddings.document_id" in ranking
 
+    def test_recipes_can_be_left_out_of_the_ranking(self):
+        repo, session = _create_repo_with_session([])
+
+        repo.get_similar([0.1], model="m", include_recipes=False)
+
+        sql = str(session.execute.call_args[0][0].compile())
+        assert "documents.document_type !=" in sql[sql.index("FROM (SELECT"):sql.index(") AS ranked")]
+
     def test_no_commit_called(self):
         repo, session = _create_repo_with_session([_make_row()])
 
