@@ -158,6 +158,23 @@ it("edits only the PR instructions and previews the complete prompt for a docume
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/comparison"))).toBe(false);
 });
 
+it("opens the linked version with the document id prefilled", async () => {
+  const version = (id: number, is_active: boolean) => ({
+    id, task: "pr_analysis", variant: "pr_analysis", version: id, label: `pr_analysis-v${id}`,
+    system_template: null, user_template: `PR wersja ${id}`, is_active, note: null,
+  });
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json({
+    templates: [version(2, true), version(1, false)], variables: {},
+    builtin: { pr_analysis: { system_template: null, user_template: "PR wbudowany" } },
+  }))));
+  render(<MemoryRouter initialEntries={["/prompt-templates?variant=pr_analysis&document=11416&version=pr_analysis-v1"]}>
+    <PromptTemplates />
+  </MemoryRouter>);
+
+  expect(await screen.findByDisplayValue("PR wersja 1")).toBeTruthy();
+  expect((screen.getByLabelText("na dokumencie nr") as HTMLInputElement).value).toBe("11416");
+});
+
 it("edits the search system prompt and previews a sample query with the user template fixed", async () => {
   const searchListing = {
     templates: [],

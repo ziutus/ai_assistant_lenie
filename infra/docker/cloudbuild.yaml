@@ -1,0 +1,23 @@
+# Fallback image build used by nas-deploy.sh when GHCR does not answer (or with --cloud-build).
+# Same Dockerfiles and build args as .github/workflows/images.yml; the source is `git archive HEAD`.
+# Resources: ../gcloud/images/
+steps:
+  - name: gcr.io/cloud-builders/docker
+    env: ["DOCKER_BUILDKIT=1"]
+    args:
+      - build
+      - --build-arg
+      - UV_EXTRA_ARGS=${_UV_EXTRA_ARGS}
+      - -t
+      - ${_IMAGE}
+      - -f
+      - ${_DOCKERFILE}
+      - .
+images: ["${_IMAGE}"]
+substitutions:
+  _IMAGE: ""
+  _DOCKERFILE: ""
+  _UV_EXTRA_ARGS: "--extra docker" # the backend Dockerfile default; other images ignore it
+timeout: 1800s
+options:
+  logging: CLOUD_LOGGING_ONLY # required with a user-specified service account

@@ -81,6 +81,10 @@ jobs:
     if: needs.changes.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # Google Cloud login, used only when GHCR fails
     strategy:
       fail-fast: false
       matrix:
@@ -93,13 +97,26 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      # Build and push are separate steps: only a GHCR failure may start the Google Cloud fallback,
+      # never a broken Dockerfile.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          build-args: ${{ matrix.build-args }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+
+      - id: ghcr_login
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ${{ matrix.dockerfile }}
@@ -111,4 +128,24 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'latest' }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+
+      # Setup: infra/gcloud/images/CLAUDE.md. The job stays red; the image is in Artifact Registry.
+      - id: gcp_auth
+        if: ${{ failure() && vars.GCP_WIF_PROVIDER != '' && (steps.ghcr_login.outcome == 'failure' || steps.push.outcome == 'failure') }}
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: images-github@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - if: ${{ failure() && steps.gcp_auth.outcome == 'success' }}
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Build in Google Cloud instead
+        if: ${{ failure() && steps.gcp_auth.outcome == 'success' }}
+        env:
+          SERVICE: ${{ matrix.name }}
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          gcloud workflows run build-image --location=europe-west1 \
+            --data="$(jq -cn --arg s "$SERVICE" --arg c "$COMMIT" '{service: $s, commit: $c}')"

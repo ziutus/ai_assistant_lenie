@@ -1,9 +1,11 @@
 import React from "react";
 import axios from "axios";
+import { Link } from "react-router-dom";
 import ChapterModelPicker, { useChapterModel } from "../ChapterModelPicker/chapterModelPicker";
 import CollapsibleSection from "../CollapsibleSection/collapsibleSection";
+import { NewTabMark } from "../NewTabMark";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
-import { isModelUnavailable } from "../../utils/modelDetails";
+import { isModelUnavailable, type ModelOption } from "../../utils/modelDetails";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
 
 const description = "Drogi model do zadań specjalnych. Nie jest uruchamiany przez „Uruchom wszystkie analizy”.";
@@ -61,7 +63,36 @@ function costText(cost: Cost | null | undefined): string {
   return `Koszt: ${Number(cost.amount).toFixed(4)} ${cost.currency ?? ""}${estimated}${tokens}`;
 }
 
+interface InputSize {
+  words: number;
+  characters: number;
+  sent_words: number;
+  sent_characters: number;
+  estimated_input_tokens: number;
+  max_output_tokens: number;
+}
+
+function RequestSize({ size, model }: { size: InputSize; model: ModelOption | undefined }) {
+  const number = (value: number) => value.toLocaleString("pl-PL");
+  const maxOutput = Math.min(size.max_output_tokens, model?.max_output_tokens ?? size.max_output_tokens);
+  const { input_price_per_million: inputPrice, output_price_per_million: outputPrice, currency } = model ?? {};
+  const inputCost = inputPrice != null ? size.estimated_input_tokens * Number(inputPrice) / 1_000_000 : null;
+  const maxCost = inputCost != null && outputPrice != null ? inputCost + maxOutput * Number(outputPrice) / 1_000_000 : null;
+  return (
+    <div style={{ margin: "4px 0 8px", fontSize: "0.9em" }}>
+      <div>Tekst: {number(size.words)} słów, {number(size.characters)} znaków
+        {size.sent_characters < size.characters &&
+          <> · wysyłane: {number(size.sent_words)} słów, {number(size.sent_characters)} znaków</>}</div>
+      <div>Tokeny wejściowe: ok. {number(size.estimated_input_tokens)} (z instrukcją) · limit odpowiedzi: {number(maxOutput)} tokenów</div>
+      {inputCost != null && maxCost != null
+        ? <div>Szacowany koszt: wejście ok. {inputCost.toFixed(4)} {currency}, najwyżej ok. {maxCost.toFixed(4)} {currency} z pełną odpowiedzią</div>
+        : <div>Szacowany koszt: brak ceny modelu</div>}
+    </div>
+  );
+}
+
 interface Result {
+  input?: InputSize | null;
   latest_analysis: { id: number; model: string; created_at: string; reference_date: string;
     reference_date_source: string; truncated: boolean; prompt_version: string; cost?: Cost | null } | null;
   signals: Signal[];
@@ -121,6 +152,7 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
   const headers = React.useMemo(() => ({ "x-api-key": apiKey ?? "" }), [apiKey]);
   const url = `${apiUrl}/document/${docId}/pr_analysis`;
   const [result, setResult] = React.useState<Result | null>(null);
+  const [size, setSize] = React.useState<InputSize | null>(null);
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
@@ -136,7 +168,7 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
     setLoaded(false);
     setError(null);
     axios.get<Result>(url, { headers })
-      .then(({ data }) => { if (active) setResult(data); })
+      .then(({ data }) => { if (active) { setResult(data); setSize(data.input ?? null); } })
       .catch((cause) => {
         if (active) setError(describeRequestError(cause, "Pobieranie analizy działań PR", { startedAt }));
       })
@@ -181,6 +213,9 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
   const latest = result?.latest_analysis;
   const signals = result?.signals ?? [];
   const rejectedCount = signals.filter(({ status }) => status === "rejected").length;
+  // The editor opens on the given version and with this document ready for the preview.
+  const promptPath = (version?: string) => `/prompt-templates?variant=pr_analysis&document=${docId}`
+    + (version ? `&version=${encodeURIComponent(version)}` : "");
   const results = (latest || error || busy) && (
     <section aria-label="Wyniki analizy działań PR">
       {busy && <p role="status">Trwa operacja analizy działań PR…</p>}
@@ -189,7 +224,9 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
         title={`Analiza działań PR (${signals.length - rejectedCount})`} style={{ marginTop: 12, marginBottom: 0 }}>
         <p>
           {new Date(latest.created_at).toLocaleString("pl-PL")} · {latest.model}
-          {latest.prompt_version && <> · Prompt: {latest.prompt_version}</>}
+          {latest.prompt_version && <> · <Link to={promptPath(latest.prompt_version)} target="_blank" rel="noreferrer">
+            Prompt: {latest.prompt_version}<NewTabMark to={promptPath(latest.prompt_version)} />
+          </Link></>}
           <br />Data odniesienia: {latest.reference_date} ({referenceLabels[latest.reference_date_source]})
           <br />{costText(latest.cost)}
         </p>
@@ -237,7 +274,13 @@ export default function PrAnalysisPanel({ apiUrl, apiKey, docId, enabled, disabl
           <small>{description}</small>
           <ChapterModelPicker state={modelState} ariaLabel="Model do analizy działań PR" initiallyOpen
             disabled={busy} externalText="tekst dokumentu" />
+          <div style={{ margin: "4px 0 8px" }}>
+            <Link to={promptPath()} target="_blank" rel="noreferrer">
+              Podgląd i edycja promptu<NewTabMark to={promptPath()} />
+            </Link>
+          </div>
           {!modelState.loading && !modelState.error && !selected && <div>Brak dostępnego modelu.</div>}
+          {size && <RequestSize size={size} model={selected} />}
           <button type="button" disabled={disabled || busy || !selected || modelState.loading} onClick={() => void run()}>
             Uruchom płatną analizę
           </button>{" "}

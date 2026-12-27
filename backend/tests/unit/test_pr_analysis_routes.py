@@ -66,6 +66,21 @@ def test_refuses_private_and_non_public_documents(client, setup, kind, private):
     assert written == []
 
 
+def test_get_reports_request_size_before_a_run(client, setup):
+    doc = setup[0]
+
+    size = client.get(URL).get_json()["input"]
+
+    assert size["words"] == size["sent_words"] == len(doc.text_md.split())
+    assert size["characters"] == size["sent_characters"] == len(doc.text_md)
+    assert size["estimated_input_tokens"] > len(doc.text_md) // 3
+    assert size["max_output_tokens"] == 4000
+    setup[2].assert_not_called()
+
+    doc.is_private = True
+    assert client.get(URL).get_json()["input"] is None
+
+
 def test_invalid_model_is_rejected(client, setup):
     assert client.post(URL, json={"model": "ordinary"}).status_code == 400
     setup[2].assert_not_called()

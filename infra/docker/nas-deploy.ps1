@@ -12,7 +12,7 @@
 #   .\nas-deploy.ps1 -ListDeploys                 # rejestr agentow na NAS
 #   .\nas-deploy.ps1 -MarkDone                    # wpis wlasnego brancha: przetestowane
 #   .\nas-deploy.ps1 -MarkDone -MarkDoneName NAZWA
-#   .\nas-deploy.ps1 -Service backend -SkipBuild | -LocalBuild | -ComposeOnly | -SyncCompose
+#   .\nas-deploy.ps1 -Service backend -SkipBuild | -CloudBuild | -LocalBuild | -ComposeOnly | -SyncCompose
 #   .\nas-deploy.ps1 -PreflightOnly | -SkipPreflight | -ForceUnlock | -AckOverwrite | -NoImplied
 #   .\nas-deploy.ps1 --dowolna-flaga-z-nas-deploy.sh   # nieznane argumenty ida dalej bez zmian
 # ============================================================================
@@ -24,6 +24,7 @@ param(
     [switch]$SkipBuild,
     [switch]$FromGhcr,
     [switch]$LocalBuild,
+    [switch]$CloudBuild,
     [switch]$ComposeOnly,
     [switch]$SyncCompose,
     [switch]$PreflightOnly,
@@ -44,6 +45,7 @@ $flags = @()
 if ($SkipBuild)     { $flags += "--skip-build" }
 if ($FromGhcr)      { $flags += "--from-ghcr" }
 if ($LocalBuild)    { $flags += "--local-build" }
+if ($CloudBuild)    { $flags += "--cloud-build" }
 if ($ComposeOnly)   { $flags += "--compose-only" }
 if ($SyncCompose)   { $flags += "--sync-compose" }
 if ($PreflightOnly) { $flags += "--preflight-only" }

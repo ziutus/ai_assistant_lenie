@@ -317,15 +317,6 @@ const Navbar = ({ mobileMenu, setMobileMenu, color }: NavbarProps) => {
                   <li className='sub-menu--item'>
                     <Link href='/not-found'>404 Not Found</Link>
                   </li>
-                  <li className='sub-menu--item'>
-                    <Link href='/login'>Login</Link>
-                  </li>
-                  <li className='sub-menu--item'>
-                    <Link href='/signup'>Signup</Link>
-                  </li>
-                  <li className='sub-menu--item'>
-                    <Link href='/reset-password'>Reset Password</Link>
-                  </li>
                 </ul>
               </li>
             </ul>

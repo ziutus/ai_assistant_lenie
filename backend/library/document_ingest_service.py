@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from library.document_service import DocumentService, ExistingDocumentError
+from library.raw_html import has_source_html
 from library.storage import ObjectStorage
 from library.document_processing_service import ensure_document_prepare_job
 
@@ -139,6 +140,6 @@ class DocumentIngestService:
                 doc.id,
                 "already_exists",
                 job.id if job else None,
-                missing_raw_html=not bool(getattr(doc, "text_raw", None)),
+                missing_raw_html=not has_source_html(doc),
                 existing_document_type=getattr(doc, "document_type", None),
             )

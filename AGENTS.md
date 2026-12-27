@@ -190,7 +190,7 @@ poprawkę kodu i drugie wdrożenie; wcześniejszy PR oszczędza ten drugi obieg.
   Gdy użytkownik napisze, że jest w domu, a sprawdzenie temu przeczy, zapytaj,
   zamiast wdrażać. Wynik sprawdzenia zapisz w raporcie jednym zdaniem.
 
-## Obrazy: domyślnie z GHCR, lokalny Docker awaryjnie
+## Obrazy: z GHCR, zapasowo Cloud Build, na końcu lokalny Docker
 
 `nas-deploy.sh` domyślnie bierze obrazy backendu (także `worker` i `cloud-bridge`),
 `document-worker`, frontendu, `ner-service`, `lenie-mcp` i `whatsapp-bridge` z GHCR,
@@ -198,10 +198,12 @@ gdzie buduje je workflow `Images`. Nie buduj ich lokalnie.
 
 - Przed wdrożeniem wypchnij commit, miej otwarty PR (draft wystarczy) i poczekaj,
   aż przejdą sprawdzenia `Image (...)` (`gh pr checks <nr> --watch`).
-- W przypadku problemów (GitHub Actions lub GHCR nie działa, build w CI pada z przyczyn
-  niezależnych od kodu, pilna poprawka lub branch bez PR) użyj starej metody z lokalnym
-  Dockerem: `--local-build` (PowerShell `-LocalBuild`). Napisz w raporcie, że jej użyłeś
-  i dlaczego. Błąd w kodzie napraw, zamiast go tak obchodzić.
+- Gdy `ghcr.io` nie odpowiada, skrypt sam buduje obrazy w Google Cloud Build
+  (zasoby: `infra/gcloud/images/`). Gdy nie działa GitHub Actions, build w CI pada z przyczyn
+  niezależnych od kodu, poprawka jest pilna albo branch nie ma PR, użyj `--cloud-build`
+  (PowerShell `-CloudBuild`). Lokalny Docker (`--local-build`) dopiero gdy Cloud Build też
+  zawodzi. Napisz w raporcie, której drogi użyłeś i dlaczego. Błąd w kodzie napraw, zamiast
+  go tak obchodzić.
 - `db` i `app2` skrypt nadal buduje lokalnie.
 
 ## Skrypty bash i PowerShell mają te same funkcje

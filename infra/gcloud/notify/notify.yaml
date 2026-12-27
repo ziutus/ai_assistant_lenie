@@ -1,0 +1,22 @@
+# Push notification through Pushover. Input: {"title": "...", "message": "...", "priority": 0}
+# New channels or filtering go here; callers only send this input.
+main:
+  params: [input]
+  steps:
+    - read_secrets:
+        assign:
+          - token: ${googleapis.secretmanager.v1.projects.secrets.versions.accessString("pushover-token")}
+          - user: ${googleapis.secretmanager.v1.projects.secrets.versions.accessString("pushover-user")}
+    - send:
+        call: http.post
+        args:
+          url: https://api.pushover.net/1/messages.json
+          body:
+            token: ${token}
+            user: ${user}
+            title: ${default(map.get(input, "title"), "Lenie")}
+            message: ${input.message}
+            priority: ${default(map.get(input, "priority"), 0)}
+        result: response
+    - done:
+        return: ${response.code}

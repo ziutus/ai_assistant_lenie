@@ -51,7 +51,7 @@ Main document storage. Each row represents a collected web resource (article, vi
 | `title` | `text` | Original title |
 | `title_english` | `text` | English translation of title |
 | `text` | `text` | Cleaned text content |
-| `text_raw` | `text` | Raw extracted text before cleanup |
+| `text_raw` | `text` | Raw capture before cleanup (transcripts with timestamps, e-mail bodies). Webpage HTML is in object storage as `{uuid}.html` (`library/raw_html.py`); only older rows still hold it here, and `/website_get` returns it as `text_raw` either way |
 | `text_english` | `text` | English translation of text |
 | `text_md` | `text` | Markdown version of text |
 | `text_extracted` | `text` | Raw LLM article extraction output (pre `clean_article_text()`), diagnostic only — not exposed via API |

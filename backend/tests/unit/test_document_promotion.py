@@ -53,7 +53,7 @@ def test_promotes_link_with_supplied_html():
 
     assert result is doc
     assert doc.document_type == "webpage"
-    assert doc.text_raw == "<html><body>hi</body></html>"
+    assert doc.text_raw is None  # the HTML lives in object storage only
     assert doc.processing_status == "NEED_CLEAN_MD"
     assert storage.objects["uuid-42.html"] == b"<html><body>hi</body></html>"
     link_match.assert_called_once()
@@ -71,7 +71,8 @@ def test_downloads_html_when_none_supplied():
             session, storage, doc, downloader=downloader, paid_check=lambda _u: False,
         )
     downloader.assert_called_once_with(doc.url)
-    assert doc.text_raw == "<html>downloaded</html>"
+    assert doc.text_raw is None  # the HTML lives in object storage only
+    assert storage.objects["uuid-42.html"] == b"<html>downloaded</html>"
 
 
 def test_supplied_html_skips_downloader():
@@ -128,7 +129,7 @@ def test_already_webpage_with_html_reattaches_source():
                     processing_error_code="ERROR_DOWNLOAD")
     promote_link_to_webpage(session, storage, doc, html="<p>fresh</p>")
     assert doc.text_md is None and doc.text_extracted is None
-    assert doc.text_raw == "<p>fresh</p>"
+    assert doc.text_raw is None  # the HTML lives in object storage only
     assert doc.processing_error_code is None
     assert doc.processing_status == "NEED_CLEAN_MD"
     assert storage.objects["uuid-42.html"] == b"<p>fresh</p>"

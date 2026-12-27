@@ -294,6 +294,28 @@ release_lock() {
     fi
 }
 
+# --- Powiadomienie push (Google Workflows -> Pushover) ------------------------
+# Wlaczane przez LENIE_NOTIFY_WORKFLOW=notify. Zasoby: infra/gcloud/notify/.
+# Blad wysylki nigdy nie zmienia wyniku wdrozenia.
+json_escape() {
+    local s
+    s=$(printf '%s' "$1" | tr '\n\r\t' '   ')
+    s=${s//\\/\\\\}
+    printf '%s' "${s//\"/\\\"}"
+}
+
+notify_result() {
+    local rc="$1" title message priority=0
+    [ -n "${LENIE_NOTIFY_WORKFLOW:-}" ] || return 0
+    title="Lenie: wdrozenie gotowe"
+    if [ "$rc" -ne 0 ]; then title="Lenie: wdrozenie NIEUDANE"; priority=1; fi
+    message="Serwisy:$(printf ' %s' $SERVICES). Powod: ${AGENT_REASON:-brak}"
+    gcloud workflows execute "$LENIE_NOTIFY_WORKFLOW" \
+        --location "${LENIE_GCP_REGION:-europe-west1}" ${LENIE_GCP_PROJECT:+--project "$LENIE_GCP_PROJECT"} \
+        --data "{\"title\":\"$(json_escape "$title")\",\"message\":\"$(json_escape "$message")\",\"priority\":${priority}}" \
+        >/dev/null 2>&1 || warn "Nie udalo sie wyslac powiadomienia (workflow ${LENIE_NOTIFY_WORKFLOW})"
+}
+
 # --- Obrazy z GHCR (--from-ghcr) ----------------------------------------------
 # Obraz buduje workflow images.yml; NAS pobiera go i wypycha do wlasnego rejestru,
 # wiec compose, migracje i rejestr agentow dzialaja jak przy buildzie lokalnym.
@@ -335,6 +357,69 @@ ghcr_image_exists() {
         "https://ghcr.io/v2/${repo}/manifests/$2"
 }
 
+# --- Zapas: Cloud Build + Artifact Registry (--cloud-build) -------------------
+# Uzywany, gdy GHCR nie odpowiada. Zasoby: infra/gcloud/images/.
+GCP_REGION="${LENIE_GCP_REGION:-europe-west1}"
+GCP_PROJECT="${LENIE_GCP_PROJECT:-}"
+AR_HOST="${GCP_REGION}-docker.pkg.dev"
+
+# GHCR zdrowe odpowiada 401 bez tokenu; brak odpowiedzi lub 5xx to awaria.
+ghcr_is_down() {
+    local code
+    code=$(curl -s -m 15 -o /dev/null -w '%{http_code}' https://ghcr.io/v2/) || true
+    [[ "$code" == 000 || "$code" == 5* ]]
+}
+
+cloud_image_ref() {
+    echo "${AR_HOST}/${GCP_PROJECT}/lenie-images/${SVC_IMAGE[$1]%:*}:${GHCR_TAG[$1]}"
+}
+
+# Buduje brakujace obrazy z `git archive HEAD` (tylko zacommitowane pliki).
+cloud_build_images() {
+    local svc paths dirty head tmp ref extra
+    local wanted=""
+    for svc in $SERVICES; do if has_ghcr_image "$svc"; then wanted=1; fi; done
+    [ -n "$wanted" ] || return 0
+    command -v gcloud >/dev/null || error "Brak gcloud. Uzyj --local-build."
+    [ -n "$GCP_PROJECT" ] || GCP_PROJECT=$(gcloud config get-value project 2>/dev/null | tr -d '\r')
+    [ -n "$GCP_PROJECT" ] || error "Ustaw LENIE_GCP_PROJECT albo 'gcloud config set project'."
+    head=$(git -C "$PROJECT_ROOT" rev-parse HEAD)
+    tmp=$(mktemp -d)
+    git -C "$PROJECT_ROOT" archive --format=tar.gz -o "${tmp}/source.tar.gz" HEAD
+    for svc in $SERVICES; do
+        has_ghcr_image "$svc" || continue
+        read -ra paths <<<"${GHCR_PATHS[$svc]} .dockerignore"
+        dirty=$(git -C "$PROJECT_ROOT" status --porcelain -- "${paths[@]}")
+        [ -z "$dirty" ] || error "Niezacommitowane zmiany w zrodlach ${svc} nie trafilyby na NAS. Zacommituj albo uzyj --local-build."
+        GHCR_TAG[$svc]="$head"
+        ref=$(cloud_image_ref "$svc")
+        if gcloud artifacts docker images describe "$ref" --project "$GCP_PROJECT" >/dev/null 2>&1; then
+            ok "Obraz w Artifact Registry: ${svc} ${head:0:8}"; continue
+        fi
+        extra="--extra docker"
+        [ "$svc" != "document-worker" ] || extra="--extra docker --extra markdown"
+        log "Cloud Build: ${svc} ${head:0:8}..."
+        gcloud builds submit "${tmp}/source.tar.gz" \
+            --project "$GCP_PROJECT" --region "$GCP_REGION" \
+            --config "${PROJECT_ROOT}/infra/docker/cloudbuild.yaml" \
+            --service-account "projects/${GCP_PROJECT}/serviceAccounts/images-build@${GCP_PROJECT}.iam.gserviceaccount.com" \
+            --gcs-source-staging-dir "gs://${GCP_PROJECT}-images-source/source" \
+            --substitutions "_IMAGE=${ref},_DOCKERFILE=${SVC_DOCKERFILE[$svc]},_UV_EXTRA_ARGS=${extra}" \
+            || error "Cloud Build nieudany dla ${svc}. Ostatnia opcja: --local-build."
+    done
+    rm -rf "$tmp"
+}
+
+# NAS loguje sie krotkotrwalym tokenem tego komputera; nic nie zostaje na NAS.
+pull_from_cloud() {
+    local svc="$1" ref target
+    ref=$(cloud_image_ref "$svc")
+    target="${SVC_REGISTRY_IMAGE[$svc]}"
+    log "NAS: pobieranie ${ref} i publikacja jako ${target}..."
+    gcloud auth print-access-token | tr -d '\r' | nas_ssh "c=\$(mktemp -d) && trap 'rm -rf \$c' EXIT && ${NAS_DOCKER} --config \$c login -u oauth2accesstoken --password-stdin https://${AR_HOST} >/dev/null && ${NAS_DOCKER} --config \$c pull -q ${ref} && ${NAS_DOCKER} tag ${ref} ${target} && ${NAS_DOCKER} push -q ${target} && ${NAS_DOCKER} rmi ${ref} >/dev/null"
+    ok "Obraz ${target} w registry (z Artifact Registry)"
+}
+
 # Ustala GHCR_TAG[usluga] (SHA commita) i sprawdza, ze obrazy istnieja.
 # Wolane przed polaczeniem z NAS, zeby brak obrazu nie zajmowal blokady.
 resolve_ghcr_tag() {
@@ -353,7 +438,7 @@ resolve_ghcr_tag() {
         done
         [ -n "${GHCR_TAG[$svc]:-}" ] || missing="${missing} ${svc}"
     done
-    [ -z "$missing" ] || error "Brak obrazow w GHCR dla:${missing}. Wypchnij branch z otwartym PR i poczekaj na workflow Images (gh pr checks). Gdy GitHub/GHCR nie dziala: --local-build."
+    [ -z "$missing" ] || error "Brak obrazow w GHCR dla:${missing}. Wypchnij branch z otwartym PR i poczekaj na workflow Images (gh pr checks). Gdy GitHub Actions nie dziala: --cloud-build (ostatnia opcja: --local-build)."
 }
 
 pull_from_ghcr() {
@@ -506,7 +591,7 @@ deploy_service() {
     fi
 
     if [ "$FROM_GHCR" = "true" ] && has_ghcr_image "$svc"; then
-        pull_from_ghcr "$svc"
+        if [ "$CLOUD_BUILD" = "true" ]; then pull_from_cloud "$svc"; else pull_from_ghcr "$svc"; fi
         return
     fi
 
@@ -538,7 +623,8 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
     echo "  --skip-build      Skip Docker build, push existing local image"
     echo "  --from-ghcr       Default: backend (worker, cloud-bridge), document-worker, frontend, ner-service,"
     echo "                    lenie-mcp, whatsapp-bridge use images built by GitHub Actions; db, app2 build locally"
-    echo "  --local-build     Fallback: build everything with local Docker"
+    echo "  --cloud-build     Fallback: build with Google Cloud Build (automatic when ghcr.io is down)"
+    echo "  --local-build     Last resort: build everything with local Docker"
     echo "  --compose-only    Only run compose up on NAS (no build/push)"
     echo "  --sync-compose    Copy compose.nas.yaml to NAS before deploying"
     echo "  --preflight-only  Only run the NAS health preflight (kernel oops, Docker, RAID, data, Vault), then exit"
@@ -571,6 +657,7 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
 # --- Main ---
 SKIP_BUILD="false"
 FROM_GHCR="true"      # domyslnie; --local-build wraca do lokalnego buildu
+CLOUD_BUILD="false"
 COMPOSE_ONLY="false"
 SYNC_COMPOSE="false"
 SKIP_PREFLIGHT="false"
@@ -588,6 +675,7 @@ while [[ $# -gt 0 ]]; do
         --skip-build)    SKIP_BUILD="true"; shift ;;
         --from-ghcr)     FROM_GHCR="true"; shift ;;
         --local-build)   FROM_GHCR="false"; shift ;;
+        --cloud-build)   CLOUD_BUILD="true"; shift ;;
         --compose-only)  COMPOSE_ONLY="true"; shift ;;
         --sync-compose)  SYNC_COMPOSE="true"; shift ;;
         --skip-preflight) SKIP_PREFLIGHT="true"; shift ;;
@@ -670,7 +758,11 @@ echo -e "${GREEN}  Compose only: ${COMPOSE_ONLY}${NC}"
 echo -e "${GREEN}============================================${NC}"
 
 if [ "$FROM_GHCR" = "true" ] && [ "$PREFLIGHT_ONLY" != "true" ]; then
-    resolve_ghcr_tag
+    if [ "$CLOUD_BUILD" != "true" ] && ghcr_is_down; then
+        warn "GHCR nie odpowiada - obrazy zbuduje Google Cloud Build"
+        CLOUD_BUILD="true"
+    fi
+    [ "$CLOUD_BUILD" = "true" ] || resolve_ghcr_tag
 fi
 
 check_nas_connection
@@ -679,12 +771,19 @@ if [ "$PREFLIGHT_ONLY" = "true" ]; then
     exit 0
 fi
 
+# Od tego miejsca kazde zakonczenie (takze nieudany Cloud Build) jest zglaszane.
+trap 'rc=$?; release_lock; notify_result "$rc"' EXIT
+trap 'exit 130' INT TERM
+
+# Przed blokada, zeby dlugi build nie wstrzymywal innych wdrozen.
+if [ "$FROM_GHCR" = "true" ] && [ "$CLOUD_BUILD" = "true" ]; then
+    cloud_build_images
+fi
+
 # Jedna instancja naraz (takze z innej maszyny/agenta). Zdejmowana przy wyjsciu,
 # takze po error()/Ctrl+C; po twardym zabiciu zostaje - patrz --force-unlock.
 agent_init
 AGENT_SERVICES="$SERVICES"
-trap release_lock EXIT
-trap 'exit 130' INT TERM
 acquire_lock
 
 # Rejestr agentow: nie nadpisuj po cichu zmiany innego agenta, ktora wdrozono, a
