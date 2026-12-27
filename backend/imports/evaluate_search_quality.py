@@ -123,8 +123,10 @@ def evaluate_database(session, queries, embedder, model, index_version) -> tuple
 
     semantic_ranks, hybrid_ranks, semantic_lengths, hybrid_lengths, details = [], [], [], [], []
     for query in queries:
-        rows = repo.get_similar(vectors[query["query"]], model, limit=RANKING_ROWS,
-                                index_version=index_version) or []
+        # Like SearchService: recipes are searched semantically only when the query asks for them.
+        rows = repo.get_similar(
+            vectors[query["query"]], model, limit=RANKING_ROWS, index_version=index_version,
+            include_recipes=search_service.SearchService._asks_for_recipes(query["query"], SearchFilters())) or []
         semantic_ranks.append(rank_of(query["document_id"], [r["document_id"] for r in rows]))
         semantic_lengths += [len((r["text"] or "").strip()) for r in rows[:TOP]]
         hybrid = service.search(query["query"], SearchFilters(), limit=TOP)

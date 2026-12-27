@@ -98,6 +98,10 @@ For more details on Polish embedding benchmarks, see [PL-MTEB: Polish Massive Te
 to about 1200 characters, removes noise and embeds the title and section with the text (stored text stays
 without them). Version 2 must not be switched on before every document has version 2 rows.
 
+Version 2 rows are built by `python -m library.embedding_index_backfill` (in the backend container): dry run
+by default, `--apply` builds, a repeated run resumes and rebuilds documents edited meanwhile. Version 1 rows
+stay. Switch only after it reports nothing pending, then restart the backend and workers.
+
 Retrieval quality is measured with `backend/imports/evaluate_search_quality.py` on
 `backend/tests/fixtures/search_quality_queries.json`; the current result is
 [search-quality-baseline.json](search-quality-baseline.json) (stored vectors) and
