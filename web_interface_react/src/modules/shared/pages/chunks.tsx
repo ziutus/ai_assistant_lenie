@@ -298,6 +298,21 @@ interface SegGroup {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
+type AutomaticJob = {
+  automatic: true;
+  status: "queued" | "running" | "done" | "failed";
+  progress: string | null;
+  error: string | null;
+  result: {
+    status: "needs_review" | "reviewed" | "done";
+    reasons: string[];
+    approved: number;
+    skipped_by_type: Record<string, number>;
+    noise_percent: number;
+    embeddings?: { embeddings_created: number };
+  } | null;
+};
+
 const MODELS = [
   "Bielik-11B-v3.2-Instruct",
   "gpt-4o-mini",
@@ -677,6 +692,8 @@ const Chunks = () => {
   const [applyingCleanup, setApplyingCleanup] = React.useState(false);
   const [jobStatus, setJobStatus]   = React.useState<string | null>(null);
   const [jobId, setJobId]           = React.useState<string | null>(null);
+  const [automaticJob, setAutomaticJob] = React.useState<AutomaticJob | null>(null);
+  const [startingAutomatic, setStartingAutomatic] = React.useState(false);
   const [cloudFerroIssue, setCloudFerroIssue] = React.useState<{ status: string; error: string | null } | null>(null);
   const jobPollRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const [newModel, setNewModel]     = React.useState(MODELS[0]);
@@ -989,6 +1006,7 @@ const Chunks = () => {
         });
         const data = await r.json();
         setJobStatus(data.job?.progress ?? data.job?.status ?? data.status);
+        if (data.job?.automatic) setAutomaticJob(data.job);
         if (data.job?.status === "done") {
           if (jobPollRef.current) clearInterval(jobPollRef.current);
           jobPollRef.current = null;
@@ -1000,6 +1018,10 @@ const Chunks = () => {
           jobPollRef.current = null;
           setJobId(null);
           setError("Analiza nie powiodła się", new Error(data.job.error ?? ""));
+          if (data.job?.automatic && data.job.run_id) {
+            await fetchRuns();
+            setSelectedRun(data.job.run_id);
+          }
         }
       } catch {
         // A transient connection problem must not detach a persistent job.
@@ -1013,16 +1035,20 @@ const Chunks = () => {
   React.useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    setAutomaticJob(null);
     (async () => {
       try {
-        const response = await apiFetch(`${apiUrl}/document/${id}/analysis_job`, {
+        const response = await apiFetch(`${apiUrl}/document/${id}/analysis_job?include_automatic_result=1`, {
           headers: { "x-api-key": apiKey ?? "" },
         });
         const data = await response.json();
         if (!cancelled && data.job?.id) {
-          setJobId(data.job.id);
-          setJobStatus(data.job.progress ?? data.job.status);
-          pollJob(data.job.id);
+          if (data.job.automatic) setAutomaticJob(data.job);
+          if (data.job.status === "queued" || data.job.status === "running") {
+            setJobId(data.job.id);
+            setJobStatus(data.job.progress ?? data.job.status);
+            pollJob(data.job.id);
+          }
         }
       } catch { /* Existing runs remain usable when queue status is unavailable. */ }
     })();
@@ -1051,6 +1077,41 @@ const Chunks = () => {
   }, [jobId, apiUrl, apiKey]);
 
   // ── Analysis ──
+
+  const startAutomatic = async () => {
+    if (!id || jobId || startingAutomatic) return;
+    setStartingAutomatic(true);
+    setError("");
+    const url = `${apiUrl}/document/${id}/process_automatically`;
+    const options = { model: newModel, chunk_size: chunkSize };
+    try {
+      const preview = await apiFetch(url, {
+        method: "POST", headers, body: JSON.stringify({ ...options, dry_run: true }),
+      });
+      const plan = await preview.json();
+      if (!plan.allowed) {
+        setError(plan.reasons?.join(" ") || "Nie można przetworzyć automatycznie", requestFailure(plan));
+        return;
+      }
+      if (!window.confirm(
+        `Automatyczne przetwarzanie użyje płatnych wywołań modelu ${plan.plan.model} i wygeneruje embeddingi po zatwierdzeniu fragmentów. Uruchomić?`,
+      )) return;
+      const response = await apiFetch(url, { method: "POST", headers, body: JSON.stringify(options) });
+      const data = await response.json();
+      if (!data.job_id) {
+        setError("Nie można przetworzyć automatycznie", requestFailure(data));
+        return;
+      }
+      setAutomaticJob({ automatic: true, status: "queued", progress: "Oczekuje w kolejce", result: null, error: null });
+      setJobId(data.job_id);
+      setJobStatus("Oczekuje w kolejce");
+      pollJob(data.job_id);
+    } catch (e) {
+      setError("Nie udało się uruchomić automatycznego przetwarzania", e);
+    } finally {
+      setStartingAutomatic(false);
+    }
+  };
 
   const startAnalysis = async (
     modeOverride?: string, splitOnlyOverride?: boolean, scopeChapterOverride?: number | null,
@@ -2649,12 +2710,43 @@ const Chunks = () => {
               </>
             )}
           </span>
+          {(docType === "webpage" || docType === "youtube") && (
+            <button className="button" onClick={startAutomatic} disabled={!!jobId || startingAutomatic || !!embedJobId}>
+              Przetwórz automatycznie
+            </button>
+          )}
           {runs.length > 0 && <button className="button" onClick={() => startAnalysis()} disabled={!!jobId}
             title={hasActiveRun ? "Uruchamia dodatkowy, osobny run — nie kontynuuje istniejącej analizy poniżej. Aby ją kontynuować, użyj przycisku w panelu procesu po prawej." : undefined}
             style={{ marginLeft: "auto", fontWeight: 700, padding: "6px 12px" }}>
             {jobId ? `Analiza… (${jobStatus})` : hasActiveRun ? "+ Nowa analiza" : "▶ Rozpocznij analizę"}
           </button>}
         </div>
+        {automaticJob && (
+          <div role="status" style={{ marginTop: 8, color: "#334155" }}>
+            <strong>Przetwarzanie automatyczne</strong>
+            <div>{automaticJob.status === "queued" || automaticJob.status === "running"
+              ? jobStatus || automaticJob.progress : automaticJob.progress}</div>
+            {automaticJob.error && <div>{automaticJob.error}</div>}
+            {automaticJob.result && <>
+              {automaticJob.result.reasons.length > 0 && <ul>
+                {automaticJob.result.reasons.map(reason => <li key={reason}>{reason}</li>)}
+              </ul>}
+              <div>
+                Zatwierdzono {automaticJob.result.approved}. Pominięto{" "}
+                {Object.values(automaticJob.result.skipped_by_type).reduce((sum, count) => sum + count, 0)}.
+                {" "}Reklamy i szum stanowią {automaticJob.result.noise_percent.toLocaleString("pl")}%
+                {" "}znaków we fragmentach.
+              </div>
+              {Object.entries(automaticJob.result.skipped_by_type).length > 0 && (
+                <div>Pominięte typy{" "}
+                  {Object.entries(automaticJob.result.skipped_by_type).map(([type, count]) => `${type} (${count})`).join(", ")}.
+                  {" "}Do indeksu trafiają zatwierdzone fragmenty TEMAT.
+                </div>
+              )}
+              {automaticJob.result.embeddings && <div>Utworzono {automaticJob.result.embeddings.embeddings_created} embeddingów.</div>}
+            </>}
+          </div>
+        )}
         {newMode === "article" && !["MD_SIMPLIFIED", "EMBEDDING_EXIST"].includes(docProcessingStatus) && (
           <div style={{ marginTop: 10, padding: "9px 11px", background: "#fff", border: "1px solid #dbeafe", borderRadius: 6 }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>

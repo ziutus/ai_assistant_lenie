@@ -28,7 +28,7 @@ const refreshedAnswer = {
   chapter_position: 3, question_header: "Kiedy zawarto umowę?", answer_summary: "Zawarto ją w czerwcu.", evidence: "w czerwcu",
 };
 
-function renderCompletedRun({ withAnswers = false, reviewed = true } = {}) {
+function renderCompletedRun({ withAnswers = false, reviewed = true, automatic = false } = {}) {
   let answers = withAnswers ? initialAnswers : [];
   const chunk = {
     id: 11, position: 1, type: "TEMAT", status: "approved", topic: "Temat testowy",
@@ -36,10 +36,19 @@ function renderCompletedRun({ withAnswers = false, reviewed = true } = {}) {
     obsidian_note_paths: [], obsidian_note_not_needed: false,
   };
   const run = { id: 7, status: reviewed ? "reviewed" : "created", mode: "article", chunk_count: 1 };
+  const automaticJob = {
+    id: "automatic-job", automatic: true, status: "done", run_id: 7, progress: "Automatyczne przetwarzanie zakończone.",
+    result: { status: "done", reasons: [], approved: 1, skipped_by_type: { REKLAMA: 2, SZUM: 1 },
+      noise_percent: 28.5, embeddings: { embeddings_created: 3 } },
+  };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
     let data: unknown = {};
     if (path === "/analysis_runs") data = { runs: [run] };
+    if (path === "/document/42/analysis_job" && automatic) data = { job: automaticJob };
+    if (path === "/document/42/process_automatically") data = JSON.parse(String(init?.body)).dry_run
+      ? { allowed: true, plan: { model: "model-testowy" } } : { job_id: automaticJob.id };
+    if (path === "/analysis_job/automatic-job") data = { job: automaticJob };
     if (path === "/document/42/control_questions") data = { status: "success", control_questions: answers };
     if (path === "/document/42/enrich" && init?.method === "POST") {
       answers = [refreshedAnswer];
@@ -71,6 +80,29 @@ function renderCompletedRun({ withAnswers = false, reviewed = true } = {}) {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("Completed chunk review", () => {
+  it("shows grouped counts and indexing results after reopening /chunks", async () => {
+    renderCompletedRun({ automatic: true });
+    const report = (await screen.findByText("Przetwarzanie automatyczne")).parentElement!;
+    expect(within(report).getByText(/Zatwierdzono 1\. Pominięto 3/)).toBeTruthy();
+    expect(within(report).getByText(/REKLAMA \(2\), SZUM \(1\)/)).toBeTruthy();
+    expect(within(report).getByText("Utworzono 3 embeddingów.")).toBeTruthy();
+  });
+
+  it("previews the plan before asking for confirmation and only queues after approval", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const fetchMock = renderCompletedRun();
+    const button = await screen.findByRole("button", { name: "Przetwórz automatycznie" });
+    fireEvent.click(button);
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("płatnych")));
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(button);
+    await screen.findByText("Utworzono 3 embeddingów.");
+    const requests = fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/process_automatically"));
+    expect(requests.map(([, request]) => Boolean(JSON.parse(String(request?.body)).dry_run))).toEqual([
+      true, true, false,
+    ]);
+  });
+
   it("marks and unmarks a chunk without losing the completed panel after a PATCH with null embeddings", async () => {
     const fetchMock = renderCompletedRun();
     await screen.findByText(completed);

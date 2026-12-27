@@ -69,7 +69,10 @@ def _load_segments(text_raw: str | None) -> list[dict]:
         return []
     try:
         segs = json.loads(text_raw.strip())
-        if isinstance(segs, list) and segs and "start" in segs[0]:
+        if isinstance(segs, list) and segs and all(
+            isinstance(segment, dict) and "start" in segment and isinstance(segment.get("text"), str)
+            for segment in segs
+        ):
             return segs
     except (ValueError, KeyError, IndexError):
         pass
@@ -245,7 +248,9 @@ def _slice_chapter(text: str, scope_chapter: int) -> tuple[str, str]:
     return text[match["char_start"]:match["char_end"]].strip(), match["title"]
 
 
-def _typed_h2_chunks(text: str, stored_types, chunk_size: int) -> list[tuple[str, str, str]]:
+def _typed_h2_chunks(
+    text: str, stored_types, chunk_size: int, *, remove_fillers: bool = True,
+) -> list[tuple[str, str, str]]:
     """Preserve edited H2 boundaries and types; cap each chapter independently."""
     from library.chunk_llm_analysis import remove_speech_fillers
     from library.text_functions import split_text_into_sentence_chunks
@@ -260,7 +265,8 @@ def _typed_h2_chunks(text: str, stored_types, chunk_size: int) -> list[tuple[str
         capacity = chunk_size - len(prefix)
         if capacity < 1:
             raise ValueError("chunk_size must exceed the chapter heading length")
-        body = remove_speech_fillers(section.body).strip() if kind == "TEMAT" else section.body.strip()
+        body = remove_speech_fillers(section.body) if kind == "TEMAT" and remove_fillers else section.body
+        body = body.strip()
         pieces = [body] if len(body) <= capacity else split_text_into_sentence_chunks(body, capacity)
         for number, piece in enumerate(pieces):
             # Only a chapter's first piece carries its heading, as in _chapter_chunks_from_text().
@@ -576,6 +582,7 @@ class DocumentAnalysisService:
         scope_chapter: int | None = None,
         document_enriched: bool = False,
         reuse_existing_entities: bool = False,
+        automatic_job_id: str | None = None,
     ) -> DocumentAnalysisRun:
         """Create a new analysis run for an existing document and persist to DB.
 
@@ -595,6 +602,8 @@ class DocumentAnalysisService:
             scope_chapter: 1-based chapter position (as returned by detect_chapters /
                           GET /document/<id>/chapters) — analyze only that chapter;
                           run.scope is set to the chapter title. Article mode only.
+            automatic_job_id: Checkpoint this run for automatic review. Keep failed
+                          chunks for manual review and skip document enrichments.
 
         Returns:
             Persisted DocumentAnalysisRun with .chunks and .topic_sections populated.
@@ -604,7 +613,7 @@ class DocumentAnalysisService:
             RuntimeError: LLM call failed or DB commit failed.
         """
         from library.chunk_llm_analysis import (
-            analyze_article_chunk, analyze_chunk, assign_speakers, load_transcript_prompts,
+            analyze_article_chunk, analyze_chunk, analyze_chunk_semantic, assign_speakers, load_transcript_prompts,
             extract_speaker_info, monologue_speaker_from_byline, remove_speech_fillers,
         )
         from library.text_functions import split_markdown_into_chunks, split_text_into_sentence_chunks
@@ -617,6 +626,7 @@ class DocumentAnalysisService:
         if reclean and is_transcript:
             raise ValueError("reclean requires article mode")
         proposal_only = split_only
+        automatic = automatic_job_id is not None
         speaker_provenance = {}
 
         def log(msg: str) -> None:
@@ -630,6 +640,12 @@ class DocumentAnalysisService:
         doc = Document.get_by_id(session, doc_id)
         if doc is None:
             raise ValueError(f"Document {doc_id} not found")
+        if automatic:
+            from library.automatic_document_processing import processing_blocks, source_digest
+
+            if reasons := processing_blocks(session, doc, own_job_id=automatic_job_id):
+                raise ValueError(" ".join(reasons))
+            original_source = source_digest(doc)
 
         # 2. Extract text (article mode prefers text_md — headers drive the split)
         text, text_field = _extract_text(doc, prefer_md=not is_transcript)
@@ -645,7 +661,7 @@ class DocumentAnalysisService:
         # ingested_at — never overwrites an already-known date. getattr()
         # throughout: fixture/fake Document doubles in tests don't define
         # these columns, mirroring the existing doc.url lookup above.
-        if not is_transcript and getattr(doc, "published_on", None) is None:
+        if not automatic and not is_transcript and getattr(doc, "published_on", None) is None:
             from library.article_cleaner import resolve_relative_publication_date
 
             resolved = resolve_relative_publication_date(text, getattr(doc, "ingested_at", None))
@@ -690,7 +706,7 @@ class DocumentAnalysisService:
             #    unless the caller already provided them
             if speakers is None:
                 speakers = []
-                if is_multi_speaker and not split_only and not has_h2:
+                if is_multi_speaker and not automatic and not split_only and not has_h2:
                     intro_text = text[800:2400].strip()
                     try:
                         speakers = extract_speaker_info(intro_text, model, provenance=speaker_provenance)
@@ -712,7 +728,7 @@ class DocumentAnalysisService:
                 log(f"labeled speaker turns: [{speakers[0]['name']}] / [{speakers[1]['name']}]")
 
             # 6. Remove speech fillers before splitting (cheaper than asking LLM)
-            if not has_h2:
+            if not has_h2 and not automatic:
                 text = remove_speech_fillers(text)
 
             # 7. Split into chunks — chapter-aware when the video has a YouTube
@@ -727,7 +743,9 @@ class DocumentAnalysisService:
             chunk_texts = None
             if has_h2:
                 # User-edited boundaries win over speaker rebuilding and sentence rebalancing.
-                typed_chunks = _typed_h2_chunks(text, getattr(doc, "chapter_types", None), chunk_size)
+                typed_chunks = _typed_h2_chunks(
+                    text, getattr(doc, "chapter_types", None), chunk_size, remove_fillers=not automatic,
+                )
                 chunk_texts = [chunk[0] for chunk in typed_chunks]
             elif not speaker_labels_applied and getattr(doc, "chapter_list", None):
                 from library.text_transcript import chapters_text_to_list
@@ -816,7 +834,7 @@ class DocumentAnalysisService:
         else:
             chunk_texts_iter = chunk_texts
 
-        templates = load_transcript_prompts(model) if is_transcript and chunk_texts_iter and (
+        templates = load_transcript_prompts(model) if not automatic and is_transcript and chunk_texts_iter and (
             not typed_chunks or any(kind == "TEMAT" for _, kind, _ in typed_chunks)
         ) else None
 
@@ -843,6 +861,9 @@ class DocumentAnalysisService:
                     "rewrite_ratio": None,
                 }
             if is_transcript:
+                if automatic:
+                    result = analyze_chunk_semantic(chunk_text, model, speakers=speakers or None, strict=True)
+                    return {**result, "corrected_text": None}
                 return analyze_chunk(
                     chunk_text, model,
                     position=i + 1, total=total,
@@ -854,6 +875,10 @@ class DocumentAnalysisService:
                     next_context=(_sentence_head(chunk_texts[i + 1]) if i < total - 1 and (
                         not typed_chunks or typed_chunks[i + 1][1] == "TEMAT"
                     ) else ""),
+                )
+            if automatic:
+                return analyze_article_chunk(
+                    chunk_text, model, position=i + 1, total=total, template=article_template, strict=True,
                 )
             return analyze_article_chunk(chunk_text, model, position=i + 1, total=total, template=article_template)
 
@@ -892,6 +917,9 @@ class DocumentAnalysisService:
                         results[i] = future.result()
                         log(f"chunk {i + 1}/{total} done ({len(chunk_texts_iter[i]):,} chars)")
                     except Exception as exc:
+                        if automatic:
+                            logger.warning("automatic analysis failed for chunk %d/%d: %s", i + 1, total, exc)
+                            continue
                         if first_error is None or i < first_error[0]:
                             first_error = (i, exc)
                 if first_error is not None:
@@ -901,25 +929,28 @@ class DocumentAnalysisService:
         for i, chunk_text in enumerate(chunk_texts_iter):
             result = results[i]
             versions = dict(result.get("prompt_versions") or {})
-            if typed_chunks:
+            fixed_type = typed_chunks and (not automatic or typed_chunks[i][1] != "TEMAT")
+            if fixed_type:
                 versions.pop("type", None)
             sections.append({
-                "type": typed_chunks[i][1] if typed_chunks else result["type"],
-                "topic": result["topic"],
+                "type": typed_chunks[i][1] if fixed_type else result.get("type", "TEMAT"),
+                "topic": result.get("topic"),
                 "original": chunk_text,
-                "text": result["corrected_text"],
-                "ratio": result["rewrite_ratio"],
-                "summary": result["summary"],
+                "text": result.get("corrected_text"),
+                "ratio": result.get("rewrite_ratio"),
+                "summary": result.get("summary"),
                 "prompt_versions": versions,
+                "analysis_failed": not result,
             })
 
         # 10. Group chunks into logical topic sections (skip LLM grouping for
         #     split_only, and for a single chunk — nothing to group, and asking
         #     the LLM to merge one fragment into "usually 5-10 sections" tends to
         #     come back with no valid group, silently starving 11b's tagging input)
-        topic_groups, grouping_version = (([], None) if proposal_only or len(sections) <= 1 or (typed_chunks and not any(
-            s["type"] == "TEMAT" for s in sections
-        )) else _merge_topics(sections, model, mode=mode))
+        group_topics = not (automatic or proposal_only or len(sections) <= 1) and (
+            not typed_chunks or any(s["type"] == "TEMAT" for s in sections)
+        )
+        topic_groups, grouping_version = _merge_topics(sections, model, mode=mode) if group_topics else ([], None)
         if topic_groups:
             grouping_inputs = _chunk_input_versions(sections, "type", "topic")
             if grouping_version:
@@ -972,7 +1003,7 @@ class DocumentAnalysisService:
         # 11. Optional synthesis
         synthesis = ""
         synthesis_inputs = []
-        if not no_synthesis and not proposal_only:
+        if not automatic and not no_synthesis and not proposal_only:
             log("generating synthesis...")
             synthesis, synthesis_version = _synthesize(sections, doc.title or f"Dokument {doc_id}", model, mode=mode)
             if synthesis:
@@ -988,7 +1019,7 @@ class DocumentAnalysisService:
         #      output exists yet.
         from library.llm_usage.context import document_usage_context
 
-        if not proposal_only:
+        if not automatic and not proposal_only:
             with document_usage_context(doc.id):
                 summarized_sections = [ts for ts in topic_sections_data if ts["summary"]]
                 tagging_text = synthesis or "\n\n".join(ts["summary"] for ts in summarized_sections)
@@ -1088,7 +1119,7 @@ class DocumentAnalysisService:
         #      clobber the whole document's). ``reuse_existing_entities`` means
         #      the user already ran the explicit entity stage on this unchanged
         #      document; do not make it (and its place/person follow-ups) pay twice.
-        if scope is None and not document_enriched:
+        if not automatic and scope is None and not document_enriched:
             if reuse_existing_entities:
                 log("entities: reusing earlier document-level NER result")
             else:
@@ -1148,6 +1179,15 @@ class DocumentAnalysisService:
         #     abandoned attempt once this one lands — supersede it so its
         #     pending chunks stop counting as missing Obsidian notes (same
         #     transaction as the new run, so a failed commit changes nothing).
+        if automatic:
+            from library.db.models import DocumentAnalysisJob
+
+            session.refresh(doc, with_for_update={"key_share": True})
+            if source_digest(doc) != original_source:
+                raise ValueError("Tekst lub rozdziały zmieniły się podczas analizy.")
+            if reasons := processing_blocks(session, doc, own_job_id=automatic_job_id):
+                raise ValueError(" ".join(reasons))
+            job = session.get(DocumentAnalysisJob, automatic_job_id)
         for stale_run in supersede_unfinished_runs(session, doc_id, scope):
             log(f"superseded unfinished run_id={stale_run.id} (same scope, never reviewed)")
 
@@ -1184,7 +1224,11 @@ class DocumentAnalysisService:
                 seg_start=seg_start,
                 seg_end=seg_end,
                 rewrite_ratio=s["ratio"],
-                status="approved" if typed_chunks and typed_chunks[i][1] != "TEMAT" else "pending",
+                status=(
+                    "needs_reanalysis" if s.get("analysis_failed")
+                    else "approved" if not automatic and typed_chunks and typed_chunks[i][1] != "TEMAT"
+                    else "pending"
+                ),
             )
             session.add(created_chunk)
             created_chunks.append(created_chunk)
@@ -1211,6 +1255,9 @@ class DocumentAnalysisService:
             logger.exception("cited-publication extraction failed, continuing")
 
         try:
+            if automatic:
+                job.run_id = run.id
+                job.parameters = {**job.parameters, "source_digest": original_source}
             session.commit()
         except Exception as exc:
             session.rollback()
@@ -1304,6 +1351,7 @@ EMBEDDING_BATCH_SIZE = 32
 
 def generate_embeddings_from_run(
     session, run_id: int, progress_fn: Callable[[str], None] | None = None,
+    *, checkpoint: Callable[[dict], None] | None = None,
 ) -> dict:
     """Generate embeddings from a run's approved TEMAT chunks.
 
@@ -1322,6 +1370,9 @@ def generate_embeddings_from_run(
 
     Re-running deletes this run's previously chunk-linked embeddings first, so
     it is safe to call again after a chunk is re-approved or edited.
+
+    With a checkpoint, commit the entire index and queue result together.
+    Any failure leaves the transaction for the caller to roll back.
     """
     from sqlalchemy import delete, select
 
@@ -1346,15 +1397,16 @@ def generate_embeddings_from_run(
     if doc is None:
         raise ValueError(f"Document {run.document_id} not found")
 
-    try:
-        paragraph_summary = paragraphize_run_transcript_chunks(session, run_id, progress_fn=progress_fn)
-        if paragraph_summary["chunks_changed"]:
-            log(
-                f"paragraphized {paragraph_summary['chunks_changed']}/{paragraph_summary['chunks_processed']} "
-                f"chunks before embedding ({paragraph_summary['paragraphs_added']} paragraph breaks added)"
-            )
-    except Exception:
-        logger.exception("transcript paragraphization failed for run %s, continuing with embedding generation", run_id)
+    if checkpoint is None:
+        try:
+            paragraph_summary = paragraphize_run_transcript_chunks(session, run_id, progress_fn=progress_fn)
+            if paragraph_summary["chunks_changed"]:
+                log(
+                    f"paragraphized {paragraph_summary['chunks_changed']}/{paragraph_summary['chunks_processed']} "
+                    f"chunks before embedding ({paragraph_summary['paragraphs_added']} paragraph breaks added)"
+                )
+        except Exception:
+            logger.exception("transcript paragraphization failed for run %s, continuing with embedding generation", run_id)
 
     model = load_config().require("EMBEDDING_MODEL")
     websites = DocumentRepository(session)
@@ -1367,7 +1419,8 @@ def generate_embeddings_from_run(
     chunk_ids = [c.id for c in all_chunks]
     if chunk_ids:
         session.execute(delete(DocumentEmbedding).where(DocumentEmbedding.chunk_id.in_(chunk_ids)))
-        session.commit()
+        if checkpoint is None:
+            session.commit()
 
     if not doc.language:
         doc.language = "pl"
@@ -1395,6 +1448,7 @@ def generate_embeddings_from_run(
         batch = pieces[start:start + EMBEDDING_BATCH_SIZE]
         log(f"batch {batch_number}/{total_batches} ({len(batch)} fragments, {created} embeddings stored)...")
         results = embedding.get_embeddings(model, [piece.embed_text for _, piece in batch])
+        failed += max(0, len(batch) - len(results))
         for (chunk, piece), result in zip(batch, results):
             if result.status != "success" or not result.embedding:
                 failed += 1
@@ -1414,15 +1468,10 @@ def generate_embeddings_from_run(
                 index_version=index_version,
             )
             created += 1
-        session.commit()
+        if checkpoint is None:
+            session.commit()
 
-    if created:
-        doc.processing_status = StalkerDocumentStatus.EMBEDDING_EXIST.name
-
-    session.commit()
-    log(f"done: {created} embeddings created from {len(eligible)} chunks")
-
-    return {
+    result = {
         "run_id": run_id,
         "document_id": doc.id,
         "model": model,
@@ -1431,3 +1480,13 @@ def generate_embeddings_from_run(
         "embeddings_created": created,
         "embeddings_failed": failed,
     }
+    if checkpoint is not None:
+        if failed or skipped_empty or not created:
+            raise ValueError(f"Indeksowanie niekompletne. Nieudane embeddingi: {failed}, puste fragmenty: {skipped_empty}.")
+        checkpoint(result)
+    if created:
+        doc.processing_status = StalkerDocumentStatus.EMBEDDING_EXIST.name
+
+    session.commit()
+    log(f"done: {created} embeddings created from {len(eligible)} chunks")
+    return result
