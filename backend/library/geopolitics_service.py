@@ -1123,14 +1123,19 @@ def decide_assessment(
     return row
 
 
-def list_proposals(session, *, limit: int = 50) -> list[dict]:
-    """Pending assessments with the current confirmed one they would replace."""
-    rows = session.scalars(
-        select(CountryRelationAssessment)
-        .where(CountryRelationAssessment.status == "proposed")
-        .order_by(CountryRelationAssessment.created_at.desc())
-        .limit(limit)
-    ).all()
+def list_proposals(session, *, document_id: int | None = None, limit: int = 50) -> list[dict]:
+    """Pending assessments with the current confirmed one they would replace.
+
+    ``document_id`` keeps the proposals resting on an event that cites that document.
+    """
+    query = select(CountryRelationAssessment).where(CountryRelationAssessment.status == "proposed")
+    if document_id is not None:
+        query = query.where(CountryRelationAssessment.id.in_(
+            select(CountryRelationEvidence.assessment_id)
+            .join(GeoEventSource, GeoEventSource.event_id == CountryRelationEvidence.event_id)
+            .where(GeoEventSource.document_id == document_id)
+        ))
+    rows = session.scalars(query.order_by(CountryRelationAssessment.created_at.desc()).limit(limit)).all()
     out = []
     for row in rows:
         current = session.scalar(
@@ -1147,6 +1152,55 @@ def list_proposals(session, *, limit: int = 50) -> list[dict]:
         item["current"] = assessment_to_dict(current) if current else None
         out.append(item)
     return out
+
+
+def list_hostile_actions(
+    session, *, country_id: int | None = None, limit: int = 20, offset: int = 0,
+) -> tuple[list[dict], int]:
+    """Hostile actions of states found by the text rule (``detection_method='rule'``), newest first.
+
+    One item per (action, actor, target) with the citing documents and the relation assessments resting on it.
+    ``country_id`` keeps the actions in which that country takes part, as actor or as target.
+    """
+    query = select(GeoEvent).where(GeoEvent.detection_method == "rule")
+    if country_id is not None:
+        query = query.where(
+            GeoEvent.id.in_(select(GeoEventParticipant.event_id).where(GeoEventParticipant.country_id == country_id))
+        )
+    total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
+    events = session.scalars(query.order_by(GeoEvent.id.desc()).limit(limit).offset(offset)).all()
+
+    document_ids = {s.document_id for e in events for s in e.sources}
+    titles = dict(session.execute(select(Document.id, Document.title).where(Document.id.in_(document_ids))).all())
+    assessments: dict[int, list[dict]] = {}
+    rows = session.execute(
+        select(CountryRelationEvidence.event_id, CountryRelationAssessment)
+        .join(CountryRelationAssessment, CountryRelationAssessment.id == CountryRelationEvidence.assessment_id)
+        .where(CountryRelationEvidence.event_id.in_([e.id for e in events]))
+        .order_by(CountryRelationAssessment.id)
+    ).all()
+    for event_id, row in rows:
+        assessments.setdefault(event_id, []).append(assessment_to_dict(row))
+
+    items = []
+    for event in events:
+        data = event_to_dict(event)
+        by_role: dict[str, list[dict]] = {"actor": [], "target": []}
+        for participant in data["participants"]:
+            if participant["type"] == "country" and participant["role"] in by_role:
+                by_role[participant["role"]].append(participant["country"])
+        items.append({
+            "event_id": event.id,
+            # The rule titles an event "<action>: <actor> → <target>".
+            "action": event.title.split(":", 1)[0],
+            "title": event.title,
+            "status": event.status,
+            "actors": by_role["actor"],
+            "targets": by_role["target"],
+            "sources": [{**source, "document_title": titles.get(source["document_id"])} for source in data["sources"]],
+            "assessments": assessments.get(event.id, []),
+        })
+    return items, total
 
 
 def relations_at(

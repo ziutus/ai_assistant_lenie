@@ -16,7 +16,8 @@ read_only keys there):
   GET  /country_relations?country=&at=&axis=&direction=from|to
   POST /country_relations                      — {from, to, axis, score, valid_from, ...}
   GET  /country_relations/<id>/history
-  GET  /geopolitics/proposals                  — pending assessments with the one they replace
+  GET  /geopolitics/proposals?document_id=     — pending assessments with the one they replace
+  GET  /geopolitics/hostile_actions?country=&limit=&offset= — rule-found hostile actions of states
   POST /geopolitics/proposals/<id>/decision    — {decision: approve|reject, expected_version?}
   POST /document/<id>/geopolitics/detect       — LLM proposes events/relations; stores proposals only
 """
@@ -46,6 +47,7 @@ from library.geopolitics_service import (
     event_to_dict,
     list_countries,
     list_events,
+    list_hostile_actions,
     list_proposals,
     relations_at,
     remove_alias,
@@ -419,7 +421,27 @@ def get_relation_history(assessment_id: int):
 
 @bp.route("/geopolitics/proposals", methods=["GET"])
 def get_proposals():
-    return jsonify({"status": "success", "proposals": list_proposals(get_scoped_session())})
+    document_id = _int_arg("document_id", 0, 2_000_000_000) or None
+    return jsonify({"status": "success", "proposals": list_proposals(get_scoped_session(), document_id=document_id)})
+
+
+@bp.route("/geopolitics/hostile_actions", methods=["GET"])
+def get_hostile_actions():
+    session = get_scoped_session()
+    try:
+        country_id = None
+        if request.args.get("country"):
+            ref = request.args["country"]
+            country_id = resolve_country(session, int(ref) if ref.isdigit() else ref).id
+    except GeopoliticsError as exc:
+        return _error(exc)
+    items, total = list_hostile_actions(
+        session,
+        country_id=country_id,
+        limit=_int_arg("limit", 20, 200) or 20,
+        offset=_int_arg("offset", 0, 1_000_000),
+    )
+    return jsonify({"status": "success", "total": total, "actions": items})
 
 
 @bp.route("/geopolitics/proposals/<int:assessment_id>/decision", methods=["POST"])

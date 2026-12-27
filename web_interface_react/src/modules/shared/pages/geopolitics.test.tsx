@@ -140,3 +140,24 @@ it("saves the chosen model as the household default", async () => {
   expect((await screen.findByRole("status")).textContent).toContain("Zapisano domyślny model");
   expect(screen.getByRole("button", { name: "Przywróć domyślny serwera" })).toBeTruthy();
 });
+
+it("lists hostile actions with their relation proposal and citing article", async () => {
+  const base = vi.mocked(axios.get).getMockImplementation()!;
+  vi.mocked(axios.get).mockImplementation(async (url: string, config?: any) => url.endsWith("/geopolitics/hostile_actions")
+    ? { data: { total: 1, actions: [{
+      event_id: 7, action: "Cyberataki", title: "Cyberataki: Brazylia → Stany Zjednoczone", status: "proposed",
+      actors: [BRA], targets: [USA], assessments: [{ ...assessment, axis: "security" }],
+      sources: [{ id: 3, document_id: 77, document_title: "Artykuł", quote: "cyberataki na USA", stance: "supports", chapter_position: 0 }],
+    }] } }
+    : base(url, config));
+  vi.mocked(axios.post).mockResolvedValue({ data: { status: "success" } });
+  render(<MemoryRouter initialEntries={["/geopolitics?tab=hostile"]}><Geopolitics /></MemoryRouter>);
+  const list = await screen.findByRole("list", { name: "Wrogie działania" });
+  expect(list.textContent).toContain("Brazylia → Stany Zjednoczone");
+  expect(list.textContent).toContain("Cyberataki");
+  expect(within(list).getByRole("link", { name: "Artykuł" }).getAttribute("href")).toBe("/ner/77/0");
+  fireEvent.click(within(list).getByRole("button", { name: "Odrzuć" }));
+  await waitFor(() => expect(axios.post).toHaveBeenCalledWith(
+    "/geopolitics/proposals/5/decision", { decision: "reject", expected_version: 1 }, { headers: { "x-api-key": "test-key" } },
+  ));
+});
