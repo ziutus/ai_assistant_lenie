@@ -305,6 +305,8 @@ const PromoteForm = ({
         : {
           title: title.trim(),
           kind,
+          // The reader's "Dodaj do rejestru" is the decision: no second approval in /world-events.
+          status: "confirmed",
           ...(proposalTokens && { proposal_tokens: proposalTokens }),
           ...(participants.length > 0
             ? { participants: participants.map(({ type, ref, role }) => ({ type, ref, role })) }
