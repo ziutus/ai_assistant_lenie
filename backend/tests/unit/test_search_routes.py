@@ -13,6 +13,11 @@ from library.search.types import (
 import library.search_routes as routes
 
 
+@pytest.fixture(autouse=True)
+def no_trace_writes(monkeypatch):
+    monkeypatch.setattr(routes, "save_trace", lambda trace, **kwargs: None)
+
+
 @pytest.fixture()
 def client():
     app = flask.Flask(__name__)

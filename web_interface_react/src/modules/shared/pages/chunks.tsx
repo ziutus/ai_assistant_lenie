@@ -330,6 +330,7 @@ const DOC_TYPE_LABELS: Record<string, string> = {
   email: "e-mail",
   text: "tekst",
   text_message: "wiadomość",
+  recipe: "przepis",
   social_media_post: "post społecznościowy",
 };
 

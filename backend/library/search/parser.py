@@ -128,6 +128,7 @@ class SearchQueryParseResult:
     error_message: str | None
     llm_latency_ms: int | None
     usage: object | None  # UsageRecord from library.llm_usage.recorder; duck-typed here
+    prompt_version: str | None = None
 
 
 def _strip_code_fence(raw: str) -> str:
@@ -343,6 +344,7 @@ def parse_search_query(raw_query: str, *, model: str | None = None) -> SearchQue
             error_message=str(exc),
             llm_latency_ms=llm_latency_ms,
             usage=None,
+            prompt_version=prompt_version,
         )
 
     llm_latency_ms = int((time.monotonic() - started) * 1000)
@@ -371,6 +373,7 @@ def parse_search_query(raw_query: str, *, model: str | None = None) -> SearchQue
             error_message="LLM response was not parsable JSON",
             llm_latency_ms=llm_latency_ms,
             usage=response.usage,
+            prompt_version=prompt_version,
         )
 
     try:
@@ -400,6 +403,7 @@ def parse_search_query(raw_query: str, *, model: str | None = None) -> SearchQue
             error_message=str(exc),
             llm_latency_ms=llm_latency_ms,
             usage=response.usage,
+            prompt_version=prompt_version,
         )
 
     status = InterpretationStatus.AMBIGUOUS if parsed.clarification_required else InterpretationStatus.PARSED
@@ -435,4 +439,5 @@ def parse_search_query(raw_query: str, *, model: str | None = None) -> SearchQue
         error_message=None,
         llm_latency_ms=llm_latency_ms,
         usage=response.usage,
+        prompt_version=prompt_version,
     )

@@ -5,13 +5,13 @@ reads one version (EMBEDDING_INDEX_VERSION, default 1). Existing rows become
 version 1. A constant default does not rewrite the table.
 
 Revision ID: e2b7c49a1d63
-Revises: c5d9e2f4a817
+Revises: e7b3a9c41f25
 """
 
 from alembic import op
 
 revision = "e2b7c49a1d63"
-down_revision = "c5d9e2f4a817"
+down_revision = "e7b3a9c41f25"
 branch_labels = None
 depends_on = None
 

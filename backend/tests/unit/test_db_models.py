@@ -31,6 +31,7 @@ from library.db.models import (  # noqa: E402
     SocialMediaPostDocument,
     EmailDocument,
     ObsidianNoteDocument,
+    RecipeDocument,
 )
 
 
@@ -308,6 +309,7 @@ class TestSTISubclasses:
         (SocialMediaPostDocument, "social_media_post"),
         (EmailDocument, "email"),
         (ObsidianNoteDocument, "obsidian_note"),
+        (RecipeDocument, "recipe"),
     ])
     def test_polymorphic_identity(self, cls, identity):
         mapper = inspect(cls).mapper
@@ -316,13 +318,13 @@ class TestSTISubclasses:
     def test_subclasses_do_not_define_own_tablename(self):
         for cls in [LinkDocument, YouTubeDocument, MovieDocument,
                     WebpageDocument, TextMessageDocument, TextDocument,
-                    SocialMediaPostDocument, EmailDocument, ObsidianNoteDocument]:
+                    SocialMediaPostDocument, EmailDocument, ObsidianNoteDocument, RecipeDocument]:
             assert "__tablename__" not in cls.__dict__, f"{cls.__name__} should not define __tablename__"
 
-    def test_nine_subclasses_registered(self):
+    def test_ten_subclasses_registered(self):
         mapper = inspect(Document).mapper
-        # 9 subclasses in polymorphic_map (base has no identity)
-        assert len(mapper.polymorphic_map) == 9
+        # 10 subclasses in polymorphic_map (base has no identity)
+        assert len(mapper.polymorphic_map) == 10
 
 
 # ---------------------------------------------------------------------------

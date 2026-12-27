@@ -114,7 +114,7 @@ def apply_import(recipes, *, source: str, embed: bool) -> None:
             try:
                 doc = service.create_document(
                     url=recipe_url(recipe),
-                    url_type="text",
+                    url_type="recipe",
                     title=recipe.title,
                     note=f"Książka „{BOOK_TITLE}”, s. {pages}",
                     source=source,

@@ -76,6 +76,7 @@ DOCUMENT_TYPE_LOOKUP = {
     "social_media_post": StalkerDocumentType.social_media_post.name,
     "social": StalkerDocumentType.social_media_post.name,
     "obsidian_note": StalkerDocumentType.obsidian_note.name,
+    "recipe": StalkerDocumentType.recipe.name,
 }
 
 PROCESSING_STATUS_LOOKUP = {
@@ -979,7 +980,7 @@ class Document(Base):
         if mapped_type is None:
             raise ValueError(
                 f"document_type must be one of 'movie', 'webpage', 'text_message', 'text', 'link', 'email', 'social_media_post', "
-                f"'obsidian_note' not >{document_type}<"
+                f"'obsidian_note', 'recipe' not >{document_type}<"
             )
         self.document_type = mapped_type
 
@@ -1162,6 +1163,10 @@ class EmailDocument(Document):
 
 class ObsidianNoteDocument(Document):
     __mapper_args__ = {"polymorphic_identity": "obsidian_note"}
+
+
+class RecipeDocument(Document):
+    __mapper_args__ = {"polymorphic_identity": "recipe"}
 
 
 # ---------------------------------------------------------------------------
@@ -3455,6 +3460,25 @@ class SearchInterpretationLog(Base):
             f"SearchInterpretationLog(id={self.id!r}, status={self.status!r}, "
             f"fallback_used={self.fallback_used!r}, created_at={self.created_at!r})"
         )
+
+
+class SearchTrace(Base):
+    """What one search execution did (library/search/trace.py). Rows expire after 30 days."""
+
+    __tablename__ = "search_traces"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    interpretation_log_id: Mapped[int | None] = mapped_column(
+        ForeignKey("search_interpretation_logs.id", ondelete="SET NULL"),
+    )
+    trace: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    expires_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime, nullable=False, server_default=sa_text("NOW() + INTERVAL '30 days'"),
+    )
+
+    __table_args__ = (Index("idx_search_traces_expires", "expires_at"),)
 
 
 class DocumentBrowseEvent(Base):

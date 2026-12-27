@@ -14,7 +14,7 @@ import axios from "axios";
 import DocumentEditorSwitch from "../components/DocumentEditorSwitch";
 import ArticlePreparationPanel from "../components/ArticlePreparationPanel/articlePreparationPanel";
 
-const Webpage = ({ content = false, documentType = "webpage" }: { content?: boolean; documentType?: "webpage" | "text" }) => {
+const Webpage = ({ content = false, documentType = "webpage" }: { content?: boolean; documentType?: "webpage" | "text" | "recipe" }) => {
   const { id } = useParams();
   const { selectedDocumentType, selectedDocumentState, apiKey, apiUrl } = React.useContext(AuthorizationContext);
   const [reopening, setReopening] = React.useState(false);

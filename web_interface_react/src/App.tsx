@@ -109,6 +109,8 @@ function App() {
                   <Route path="/webpage/:id/content" element={<Webpage key="webpage-content" content />} />
                   <Route path="/text/:id?" element={<DocumentEditorWithGroups><Webpage key="text" documentType="text" /></DocumentEditorWithGroups>} />
                   <Route path="/text/:id/content" element={<Webpage key="text-content" content documentType="text" />} />
+                  <Route path="/recipe/:id?" element={<DocumentEditorWithGroups><Webpage key="recipe" documentType="recipe" /></DocumentEditorWithGroups>} />
+                  <Route path="/recipe/:id/content" element={<Webpage key="recipe-content" content documentType="recipe" />} />
                   <Route path="/link/:id?" element={<DocumentEditorWithGroups><Link /></DocumentEditorWithGroups>} />
                   <Route path="/movie/:id?" element={<DocumentEditorWithGroups><Movie /></DocumentEditorWithGroups>} />
                   <Route path="/movie/:id/content" element={<Movie key="movie-content" content />} />
