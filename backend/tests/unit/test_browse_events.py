@@ -152,13 +152,15 @@ def test_retention_and_job():
 
     with patch("library.operational_retention.delete_expired_operational_rows", return_value={"jobs": 5}), \
             patch("library.browse_events.delete_expired_browse_events", return_value=2) as browse, \
-            patch("library.llm_usage.payloads.delete_expired_llm_payloads", return_value=4):
+            patch("library.llm_usage.payloads.delete_expired_llm_payloads", return_value=4), \
+            patch("library.search.trace.delete_expired_traces", return_value=6):
         with patch("library.search.audit_repository.delete_expired_interpretations", return_value=3) as interpretations:
             assert worker.execute(session, SimpleNamespace(type="retention_sweep")) == {
                 "jobs": 5,
                 "browse_events": 2,
                 "interpretations": 3,
                 "llm_payloads": 4,
+                "search_traces": 6,
             }
     browse.assert_called_once()
     interpretations.assert_called_once()

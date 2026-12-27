@@ -11,11 +11,13 @@ Session is passed in by the caller, not created here.
 
 import logging
 import re
+from time import perf_counter
 import unicodedata
 
 from sqlalchemy.orm import Session
 
 from library.config_loader import load_config
+from library.search.trace import filters_to_dict, snippet
 from library.search.types import SearchFilters, SearchSort
 from library.document_repository import DocumentRepository
 import library.embedding as embedding
@@ -74,6 +76,7 @@ class SearchService:
         limit: int = 20,
         offset: int = 0,
         sort: SearchSort = SearchSort.RELEVANCE,
+        trace: dict | None = None,
     ) -> list[dict]:
         """Execute the stage-8 explicit contract with arbitrary filters.
 
@@ -83,25 +86,63 @@ class SearchService:
         ranking deterministically.
         """
         sort = SearchSort(sort)
+        if trace is not None:
+            trace["execution"] = {
+                "kind": "filter_only" if query is None else "hybrid", "query": query,
+                "filters": filters_to_dict(filters), "sort": sort.value,
+            }
         if query is None:
             return self.search_by_filters(filters, limit=limit, offset=offset, sort=sort)
+        timings = trace.setdefault("timings_ms", {}) if trace is not None else {}
+        started = perf_counter()
+
+        def lap(stage):
+            nonlocal started
+            now = perf_counter()
+            timings[stage] = round((now - started) * 1000)
+            started = now
 
         candidate_limit = max((limit + offset) * 5, 20)
         lexical = self.repo.search_text(query, limit=candidate_limit, filters=filters)
+        lap("lexical")
         model = self._get_model()
+        if trace is not None:
+            trace["execution"].update(candidate_limit=candidate_limit, embedding_model=model,
+                                      lexical_truncated=len(lexical) >= candidate_limit)
+            tokens = [t for t in query.casefold().split() if len(t) >= 3]
+            trace["lexical"] = [{
+                "rank": rank, "document_id": item["document_id"], "title": item.get("title"),
+                "snippet": snippet(item.get("text_for_scoring") or item.get("text"), tokens),
+            } for rank, item in enumerate(lexical, start=1)]
         embedding_result = embedding.get_embedding(model=model, text=query)
+        lap("embedding")
+        if trace is not None:
+            trace["execution"]["embedding_status"] = embedding_result.status
+        include_recipes = self._asks_for_recipes(query, filters)
+        if trace is not None:
+            trace["execution"]["include_recipes"] = include_recipes
         semantic = []
         if embedding_result.status == "success" and embedding_result.embedding:
             semantic = self.repo.get_similar(
                 embedding_result.embedding, model, limit=candidate_limit, filters=filters,
-                include_recipes=self._asks_for_recipes(query, filters),
+                include_recipes=include_recipes,
             ) or []
         elif not lexical:
             raise RuntimeError(f"Embedding generation failed: {embedding_result.status}")
         else:
             logger.warning("Embedding generation failed; returning lexical results: %s",
                            embedding_result.status)
-        merged = self._merge_results(query, lexical, semantic, limit + offset)
+        lap("semantic")
+        explain = [] if trace is not None else None
+        merged = self._merge_results(query, lexical, semantic, limit + offset, explain=explain)
+        lap("merge")
+        if trace is not None:
+            trace["semantic"] = [{
+                "rank": rank, "embedding_id": item.get("id"), "chunk_id": item.get("chunk_id"),
+                "document_id": item["document_id"], "similarity": round(float(item.get("similarity") or 0), 6),
+                "title": item.get("title"), "snippet": snippet(item.get("text")),
+            } for rank, item in enumerate(semantic, start=1)]
+            trace["ranking"] = explain
         if sort is SearchSort.PUBLISHED_DESC:
             merged.sort(key=lambda item: (item.get("published_on") is not None,
                                           item.get("published_on") or ""), reverse=True)
@@ -178,11 +219,16 @@ class SearchService:
             return 0.0
         return sum(min(1.0, body.count(t) / cls._TOKEN_SATURATION) for t in tokens) / len(tokens)
 
-    def _merge_results(self, query: str, lexical: list[dict], semantic: list[dict], limit: int) -> list[dict]:
-        """Combine signals and keep only the best fragment for each document."""
+    def _merge_results(self, query: str, lexical: list[dict], semantic: list[dict], limit: int,
+                       *, explain: list | None = None) -> list[dict]:
+        """Combine signals and keep only the best fragment for each document.
+
+        ``explain`` receives the whole ranking, also below ``limit``, with what each position comes from.
+        """
         query_norm = self._normalise(query)
         tokens = {t for t in query_norm.split() if len(t) >= 3}
         merged: dict[int, dict] = {}
+        signals: dict[int, dict] = {}
 
         for item in semantic:
             document_id = item["document_id"]
@@ -224,6 +270,10 @@ class SearchService:
             text_score = min(1.0, 0.70 * coverage + 0.35 * title_coverage
                              + 0.20 * phrase_in_body + 0.35 * phrase_in_title)
 
+            signals[document_id] = {
+                "coverage": round(coverage, 3), "title_coverage": round(title_coverage, 3),
+                "phrase_in_title": phrase_in_title, "phrase_in_body": phrase_in_body,
+            }
             candidate = merged.get(document_id, dict(item))
             candidate["text_score"] = text_score
             candidate.setdefault("semantic_similarity", 0.0)
@@ -244,4 +294,17 @@ class SearchService:
             candidate.pop("note", None)
             candidate.pop("text_for_scoring", None)
 
-        return sorted(merged.values(), key=lambda row: row["similarity"], reverse=True)[:limit]
+        ranked = sorted(merged.values(), key=lambda row: row["similarity"], reverse=True)
+        if explain is not None:
+            for rank, row in enumerate(ranked, start=1):
+                text_score, semantic_score = row.get("text_score", 0.0), row.get("semantic_similarity", 0.0)
+                winner = ("text_score" if text_score >= row["similarity"] - 1e-6 else
+                          "semantic_similarity" if semantic_score >= row["similarity"] - 1e-6 else
+                          "0.65 * semantic_similarity + 0.35 * text_score")
+                explain.append({
+                    "rank": rank, "document_id": row["document_id"], "title": row.get("title"),
+                    "similarity": row["similarity"], "semantic_similarity": round(semantic_score, 6),
+                    "text_score": round(text_score, 6), "search_match": row["search_match"],
+                    "embedding_id": row.get("id"), "reason": winner, **signals.get(row["document_id"], {}),
+                })
+        return ranked[:limit]
