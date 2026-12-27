@@ -2,7 +2,7 @@ import datetime
 import logging
 from typing import Any
 
-from sqlalchemy import Float, and_, delete, func, literal, or_, select
+from sqlalchemy import Float, and_, delete, exists, func, literal, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from library.db.models import (
@@ -14,6 +14,9 @@ from library.models.stalker_document_status_error import StalkerDocumentStatusEr
 from library.models.stalker_document_type import StalkerDocumentType
 
 logger = logging.getLogger(__name__)
+
+# Semantic search skips shorter fragments of documents that have longer ones.
+MIN_SEMANTIC_FRAGMENT_CHARS = 50
 
 
 class DocumentRepository:
@@ -430,6 +433,18 @@ class DocumentRepository:
         if embedding is None:
             return None
 
+        # A fragment such as "[muzyka]" or "kolejny temat" is loosely similar to
+        # any query. Skip it unless its document has nothing longer.
+        sibling = aliased(DocumentEmbedding)
+        informative = or_(
+            func.length(func.trim(DocumentEmbedding.text)) >= MIN_SEMANTIC_FRAGMENT_CHARS,
+            ~exists().where(
+                sibling.document_id == DocumentEmbedding.document_id,
+                sibling.model == model,
+                func.length(func.trim(sibling.text)) >= MIN_SEMANTIC_FRAGMENT_CHARS,
+            ),
+        )
+
         # Rank ids first and fetch the details only for the winners: joining the
         # documents (and measuring their full text) for every row above the
         # threshold made the query pay for thousands of rows it then dropped.
@@ -439,7 +454,7 @@ class DocumentRepository:
                 DocumentEmbedding.embedding.cosine_distance(embedding).label("distance"),
             )
             .outerjoin(Document, DocumentEmbedding.document_id == Document.id)
-            .where(DocumentEmbedding.model == model)
+            .where(DocumentEmbedding.model == model, informative)
             .order_by("distance")
             .limit(limit)
         )

@@ -178,8 +178,19 @@ class TestGetSimilarORM:
         assert "LIMIT" in ranking
         assert "collections" in ranking
         assert "document_time_periods" in ranking
-        assert "length(" not in ranking and "document_chunks" not in ranking
+        assert "coalesce" not in ranking and "document_chunks" not in ranking
         assert sql.rstrip().endswith("ORDER BY ranked.distance")
+
+    def test_short_fragments_are_skipped_unless_nothing_longer_exists(self):
+        repo, session = _create_repo_with_session([])
+
+        repo.get_similar([0.1, 0.2], model="m")
+
+        sql = str(session.execute.call_args[0][0].compile())
+        ranking = sql[sql.index("FROM (SELECT"):sql.index(") AS ranked")]
+        assert "length(trim(document_embeddings.text)) >=" in ranking
+        assert "NOT (EXISTS" in ranking
+        assert "document_embeddings_1.document_id = document_embeddings.document_id" in ranking
 
     def test_no_commit_called(self):
         repo, session = _create_repo_with_session([_make_row()])
