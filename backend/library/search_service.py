@@ -30,7 +30,9 @@ class SearchService:
     Raises RuntimeError for embedding generation failures.
     """
 
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, index_version: int | None = None):
+        """``index_version`` overrides the active embedding index (evaluation only)."""
+        self.index_version = index_version
         self.session = session
         self.repo = DocumentRepository(session)
 
@@ -94,6 +96,7 @@ class SearchService:
         if embedding_result.status == "success" and embedding_result.embedding:
             semantic = self.repo.get_similar(
                 embedding_result.embedding, model, limit=candidate_limit, filters=filters,
+                **({"index_version": self.index_version} if self.index_version else {}),
             ) or []
         elif not lexical:
             raise RuntimeError(f"Embedding generation failed: {embedding_result.status}")

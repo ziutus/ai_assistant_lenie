@@ -105,7 +105,7 @@ def apply_import(recipes, *, source: str, embed: bool) -> None:
             import library.embedding as embedding
             from library.config_loader import load_config
             from library.document_repository import DocumentRepository
-            from library.obsidian_reimport_service import _embedding_parts
+            from library.embedding_chunking import active_index_version, fragments
 
             model = load_config().require("EMBEDDING_MODEL")
             repo = DocumentRepository(session)
@@ -131,11 +131,13 @@ def apply_import(recipes, *, source: str, embed: bool) -> None:
             session.commit()
             created += 1
             if embed:
-                for part in _embedding_parts(markdown):
-                    result = embedding.get_embedding(model=model, text=part)
+                index_version = active_index_version()
+                for fragment in fragments(markdown, version=index_version, title=doc.title):
+                    result = embedding.get_embedding(model=model, text=fragment.embed_text)
                     if result.status != "success" or not result.embedding:
                         raise RuntimeError(f"Embedding failed for document {doc.id}: {result.status}")
-                    repo.embedding_add(doc.id, result.embedding, "pl", part, part, model)
+                    repo.embedding_add(doc.id, result.embedding, "pl", fragment.text, fragment.text, model,
+                                       index_version=index_version)
                 session.commit()
                 embedded += 1
             print(f"  + {doc.id}: {recipe.title}")

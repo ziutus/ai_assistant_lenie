@@ -11,6 +11,7 @@ import pytest
 
 pytest.importorskip("sqlalchemy")
 
+from library.embedding_chunking import Fragment
 from library.obsidian_reimport_service import (
     PILOT_SUBFOLDERS,
     _merge_tags,
@@ -43,6 +44,9 @@ def _make_config(vault_path, sync_folders=None):
     cfg.get.side_effect = lambda key, default=None: values.get(key, default)
     cfg.require.return_value = "BAAI/bge-multilingual-gemma2"
     return cfg
+
+
+_TWO_FRAGMENTS = [Fragment("first", "first"), Fragment("second", "second")]
 
 
 def _make_doc(doc_id=101, obsidian_source_hash=None, tags=None):
@@ -547,7 +551,7 @@ class TestEmbeddingRecovery:
             session.add(DocumentEmbedding(document_id=doc.id, model="model", text="old content", embedding=[0.1]))
             session.commit()
             with patch("library.obsidian_reimport_service.Document.get_by_url", return_value=doc), \
-                 patch("library.obsidian_reimport_service._embedding_parts", return_value=["first", "second"]), \
+                 patch("library.obsidian_reimport_service.fragments", return_value=_TWO_FRAGMENTS), \
                  patch("library.embedding.get_embedding", side_effect=[
                      EmbeddingResult(text="first", embedding=[0.2], status="success"),
                      RuntimeError("provider unavailable"),
@@ -566,7 +570,7 @@ class TestEmbeddingRecovery:
         session, service, repo = MagicMock(), MagicMock(), MagicMock()
         session.scalars.return_value.all.return_value = stored
         with patch("library.obsidian_reimport_service.Document.get_by_url", return_value=doc), \
-             patch("library.obsidian_reimport_service._embedding_parts", return_value=["first", "second"]), \
+             patch("library.obsidian_reimport_service.fragments", return_value=_TWO_FRAGMENTS), \
              patch("library.embedding.get_embedding", return_value=EmbeddingResult(
                  text="piece", embedding=[0.1, 0.2], status="success",
              )) as embed, \
@@ -600,7 +604,7 @@ class TestEmbeddingRecovery:
         service.import_document.return_value = (doc, "added")
         success = EmbeddingResult(text="piece", embedding=[0.1, 0.2], status="success")
         with patch("library.obsidian_reimport_service.Document.get_by_url", return_value=None if new_note else doc) as get_doc, \
-             patch("library.obsidian_reimport_service._embedding_parts", return_value=["first", "second"]), \
+             patch("library.obsidian_reimport_service.fragments", return_value=_TWO_FRAGMENTS), \
              patch("library.embedding.get_embedding", side_effect=[success, failure, success, success]) as embed, \
              patch("library.obsidian_reimport_service.request_suggestions") as suggestions:
             assert _reimport_one_note(session, service, repo, "model", tmp_path, note, False) == "failed"

@@ -1,0 +1,765 @@
+{
+  "date": "2026-12-27",
+  "commit": "9cba338e",
+  "model": "BAAI/bge-multilingual-gemma2",
+  "queries": 100,
+  "documents": 79,
+  "index_version": 1,
+  "rows": 11671,
+  "results": {
+    "semantic": {
+      "queries": 100,
+      "hit@1": 0.47,
+      "recall@5": 0.69,
+      "recall@10": 0.76,
+      "mrr@10": 0.559,
+      "top20_below_50": 0.005,
+      "top20_below_200": 0.758,
+      "by_kind": {
+        "detail": {
+          "queries": 59,
+          "hit@1": 0.475,
+          "recall@5": 0.729,
+          "recall@10": 0.797,
+          "mrr@10": 0.579
+        },
+        "topic": {
+          "queries": 41,
+          "hit@1": 0.463,
+          "recall@5": 0.634,
+          "recall@10": 0.707,
+          "mrr@10": 0.532
+        }
+      }
+    },
+    "hybrid": {
+      "queries": 100,
+      "hit@1": 0.47,
+      "recall@5": 0.72,
+      "recall@10": 0.78,
+      "mrr@10": 0.573,
+      "top20_below_50": 0.01,
+      "top20_below_200": 0.701,
+      "by_kind": {
+        "detail": {
+          "queries": 59,
+          "hit@1": 0.475,
+          "recall@5": 0.78,
+          "recall@10": 0.847,
+          "mrr@10": 0.602
+        },
+        "topic": {
+          "queries": 41,
+          "hit@1": 0.463,
+          "recall@5": 0.634,
+          "recall@10": 0.683,
+          "mrr@10": 0.531
+        }
+      }
+    }
+  },
+  "details": [
+    {
+      "query": "jak sprawdzić czy ktoś wykupił polisę OC na moje nazwisko",
+      "document_id": 11184,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "powiadomienia z UFG o nowej umowie ubezpieczenia pojazdu",
+      "document_id": 11184,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "czy zastrzeżenie PESEL chroni przed fałszywą umową kupna samochodu",
+      "document_id": 11184,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "blokowanie treści w internecie bez wyroku sądu",
+      "document_id": 11178,
+      "kind": "topic",
+      "semantic_rank": 2,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "co Urząd Komunikacji Elektronicznej będzie robił w ramach DSA",
+      "document_id": 11178,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 2
+    },
+    {
+      "query": "kto może wnioskować o zablokowanie nielegalnego wpisu",
+      "document_id": 11178,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "atak Huti na pałac w Adenie",
+      "document_id": 10874,
+      "kind": "topic",
+      "semantic_rank": 6,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "bomba penetrująca GBU-57 i MOAB przeciwko Iranowi",
+      "document_id": 10874,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "drony atakują chemikaliowce w pobliżu Rumunii i Bułgarii",
+      "document_id": 10874,
+      "kind": "topic",
+      "semantic_rank": 4,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Raul Gandhi petycja do Sądu Najwyższego",
+      "document_id": 10874,
+      "kind": "topic",
+      "semantic_rank": 47,
+      "hybrid_rank": null
+    },
+    {
+      "query": "wybory w Izraelu a służba wojskowa charedim",
+      "document_id": 11223,
+      "kind": "topic",
+      "semantic_rank": 29,
+      "hybrid_rank": null
+    },
+    {
+      "query": "rosyjski tankowiec płynie z paliwem do USA przed wyborami",
+      "document_id": 11223,
+      "kind": "topic",
+      "semantic_rank": 4,
+      "hybrid_rank": 6
+    },
+    {
+      "query": "cyfrowa armia zwolenników Luli w Brazylii",
+      "document_id": 11223,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Bangladesz wyprzedza Indie pod względem PKB na mieszkańca",
+      "document_id": 11223,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 2
+    },
+    {
+      "query": "plenum Komitetu Centralnego chińskiej partii komunistycznej",
+      "document_id": 11223,
+      "kind": "topic",
+      "semantic_rank": 3,
+      "hybrid_rank": 4
+    },
+    {
+      "query": "Iran odrzuca propozycję rozejmu",
+      "document_id": 9356,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "nowe cła Trumpa na towary z 80 krajów",
+      "document_id": 9356,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "odwołany egzamin w Indiach po wycieku pytań",
+      "document_id": 9356,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "technologia starożytnego Egiptu sprzed faraonów",
+      "document_id": 379,
+      "kind": "topic",
+      "semantic_rank": 88,
+      "hybrid_rank": null
+    },
+    {
+      "query": "neandertalczycy odkrycie w jaskini w Turcji",
+      "document_id": 9220,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Putin powitany w Chinach niżej rangą niż Trump",
+      "document_id": 11273,
+      "kind": "topic",
+      "semantic_rank": 58,
+      "hybrid_rank": null
+    },
+    {
+      "query": "rola Turcji w NATO i polityka Erdogana",
+      "document_id": 9213,
+      "kind": "topic",
+      "semantic_rank": 87,
+      "hybrid_rank": null
+    },
+    {
+      "query": "zakaz trujących samochodów zmniejszył liczbę zgonów",
+      "document_id": 9260,
+      "kind": "topic",
+      "semantic_rank": 13,
+      "hybrid_rank": 13
+    },
+    {
+      "query": "czy Polska przekaże Ukrainie myśliwce MiG",
+      "document_id": 9156,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "europejska operacja przeciwko Rosji pod kryptonimem Legoland",
+      "document_id": 11346,
+      "kind": "topic",
+      "semantic_rank": 2,
+      "hybrid_rank": 2
+    },
+    {
+      "query": "obowiązkowe badania i egzaminy dla starszych kierowców",
+      "document_id": 9238,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "drony zmieniają sposób prowadzenia wojny na Ukrainie",
+      "document_id": 9215,
+      "kind": "topic",
+      "semantic_rank": 8,
+      "hybrid_rank": 13
+    },
+    {
+      "query": "działania hybrydowe poniżej progu wojny",
+      "document_id": 9179,
+      "kind": "topic",
+      "semantic_rank": null,
+      "hybrid_rank": null
+    },
+    {
+      "query": "dlaczego dłużnicy nie płacą alimentów",
+      "document_id": 9212,
+      "kind": "topic",
+      "semantic_rank": 3,
+      "hybrid_rank": 3
+    },
+    {
+      "query": "bezdomna poprosiła o cukier do herbaty, niewdzięczność",
+      "document_id": 9265,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "zablokowane konta protestujących przeciw kurortowi zięcia Trumpa",
+      "document_id": 10471,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Armenia odzyskuje znaczenie dla Kremla",
+      "document_id": 9256,
+      "kind": "topic",
+      "semantic_rank": 104,
+      "hybrid_rank": null
+    },
+    {
+      "query": "hejt na Igę Świątek i autorytety psychologiczne",
+      "document_id": 9389,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "dlaczego w Polsce nie powstała oligarchia",
+      "document_id": 10480,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "drogie ceny na europejskiej wyspie dla turystów",
+      "document_id": 9211,
+      "kind": "topic",
+      "semantic_rank": 7,
+      "hybrid_rank": 8
+    },
+    {
+      "query": "szef FBI z wizytą w Moskwie",
+      "document_id": 9270,
+      "kind": "topic",
+      "semantic_rank": 1,
+      "hybrid_rank": 5
+    },
+    {
+      "query": "człowiek Orbana pracuje w chińskiej firmie",
+      "document_id": 9246,
+      "kind": "topic",
+      "semantic_rank": 57,
+      "hybrid_rank": null
+    },
+    {
+      "query": "nieoczekiwane skutki wojny z Iranem dla Trumpa",
+      "document_id": 9169,
+      "kind": "topic",
+      "semantic_rank": null,
+      "hybrid_rank": null
+    },
+    {
+      "query": "zatrucie ołowiem a seryjni mordercy",
+      "document_id": 10752,
+      "kind": "topic",
+      "semantic_rank": 5,
+      "hybrid_rank": 5
+    },
+    {
+      "query": "kontrowersje wokół wizyty Nawrockiego w USA",
+      "document_id": 10738,
+      "kind": "topic",
+      "semantic_rank": 54,
+      "hybrid_rank": null
+    },
+    {
+      "query": "Polka koszmar w Arabii Saudyjskiej",
+      "document_id": 9268,
+      "kind": "topic",
+      "semantic_rank": 23,
+      "hybrid_rank": null
+    },
+    {
+      "query": "ile według Pentagonu będzie kosztować wojna do końca września bez odbudowy baz",
+      "document_id": 10330,
+      "kind": "detail",
+      "semantic_rank": 2,
+      "hybrid_rank": 2
+    },
+    {
+      "query": "Trump ogranicza wspólne ćwiczenia wojskowe z Koreą Południową przez cieśninę Ormuz",
+      "document_id": 10330,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "dlaczego Chińczycy chcą grać na czas i utrzymać status quo ze Stanami",
+      "document_id": 9059,
+      "kind": "detail",
+      "semantic_rank": 11,
+      "hybrid_rank": 8
+    },
+    {
+      "query": "cztery karty graficzne 288 GB pamięci i ile tokenów na sekundę dla modelu Qwen",
+      "document_id": 11176,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "porozumienie o zwiększeniu liczby bezpośrednich lotów pasażerskich między Chinami a USA",
+      "document_id": 10873,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 2
+    },
+    {
+      "query": "sondaże: czy obecny premier Izraela zdobędzie większość po wyborach",
+      "document_id": 10873,
+      "kind": "detail",
+      "semantic_rank": 9,
+      "hybrid_rank": 9
+    },
+    {
+      "query": "czy sankcje na rosyjskie ryby mają sens, skoro końca wojny nie widać",
+      "document_id": 9356,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "czy Chiny zgodziłyby się na podział stref wpływów z Putinem i Trumpem",
+      "document_id": 11139,
+      "kind": "detail",
+      "semantic_rank": 20,
+      "hybrid_rank": 20
+    },
+    {
+      "query": "włoscy kierowcy ciężarówek blokują drogi, Salvini przekłada spotkanie",
+      "document_id": 11139,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Tokio prosi o pomoc w sprawie minerałów krytycznych",
+      "document_id": 11139,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "tajna podróż dyrektora CIA do Rosji i spekulacje",
+      "document_id": 10453,
+      "kind": "detail",
+      "semantic_rank": 31,
+      "hybrid_rank": null
+    },
+    {
+      "query": "którędy pływają statki przez cieśninę: trasa omańska kontra irańska",
+      "document_id": 10453,
+      "kind": "detail",
+      "semantic_rank": 15,
+      "hybrid_rank": 15
+    },
+    {
+      "query": "irańscy duchowni i ulica domagają się bomby atomowej",
+      "document_id": 11237,
+      "kind": "detail",
+      "semantic_rank": 4,
+      "hybrid_rank": 4
+    },
+    {
+      "query": "co artykuł 9 DSA mówi o nakazie usunięcia treści",
+      "document_id": 11178,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "czy przestępcy płacą podatek PCC od fałszywej umowy sprzedaży auta",
+      "document_id": 11184,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Ławrow o Jelcynie, który oddał władzę jedynej osobie mogącej uratować Rosję",
+      "document_id": 9354,
+      "kind": "detail",
+      "semantic_rank": 4,
+      "hybrid_rank": 4
+    },
+    {
+      "query": "szef firmy logistycznej: ochrona statków przez globalne siły albo porozumienie z Iranem",
+      "document_id": 9355,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "nowa jednostka Pentagonu do dronów, która ma ruszyć w październiku 2027",
+      "document_id": 10872,
+      "kind": "detail",
+      "semantic_rank": 42,
+      "hybrid_rank": null
+    },
+    {
+      "query": "porwany syn i telefon do generała pakistańskiego wywiadu zamiast okupu",
+      "document_id": 9353,
+      "kind": "detail",
+      "semantic_rank": 5,
+      "hybrid_rank": 5
+    },
+    {
+      "query": "były seminarzysta, który założył kościół tylko po to, żeby zarabiać",
+      "document_id": 10458,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "ile prac przygotowawczych pod korytarz TRIPP wykonał Azerbejdżan",
+      "document_id": 11341,
+      "kind": "detail",
+      "semantic_rank": 3,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "próba wręczenia łapówki i szpiegostwo na lotnisku pod Rzeszowem",
+      "document_id": 415,
+      "kind": "detail",
+      "semantic_rank": 6,
+      "hybrid_rank": 6
+    },
+    {
+      "query": "dopłaty i ulgi dla produktów wytwarzanych w Unii a lokowanie produkcji w Polsce",
+      "document_id": 470,
+      "kind": "detail",
+      "semantic_rank": 3,
+      "hybrid_rank": 3
+    },
+    {
+      "query": "jak bardzo Polska i Włochy zależą od katarskiego gazu",
+      "document_id": 473,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "generał Kaliski i polski program jądrowy za Gierka",
+      "document_id": 8814,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "różnice w opiece zdrowotnej między Pjongjangiem a prowincją",
+      "document_id": 8833,
+      "kind": "detail",
+      "semantic_rank": 2,
+      "hybrid_rank": 2
+    },
+    {
+      "query": "krakowska spółka hazardowa wykorzystywana do prania pieniędzy kartelu",
+      "document_id": 8839,
+      "kind": "detail",
+      "semantic_rank": 3,
+      "hybrid_rank": 3
+    },
+    {
+      "query": "płatny zabójca na rowerze strzelił do biznesmena wsiadającego do jeepa",
+      "document_id": 8848,
+      "kind": "detail",
+      "semantic_rank": null,
+      "hybrid_rank": null
+    },
+    {
+      "query": "alkoholik wychodzący na spacer po małpkę pod sklepem",
+      "document_id": 8890,
+      "kind": "detail",
+      "semantic_rank": 2,
+      "hybrid_rank": 2
+    },
+    {
+      "query": "drugie uderzenie w kawiarnię pełną ludzi palących fajki wodne",
+      "document_id": 8906,
+      "kind": "detail",
+      "semantic_rank": 31,
+      "hybrid_rank": null
+    },
+    {
+      "query": "fikcyjne kredyty na słupy w kasie oszczędnościowej w Wołominie",
+      "document_id": 8931,
+      "kind": "detail",
+      "semantic_rank": null,
+      "hybrid_rank": null
+    },
+    {
+      "query": "wykonanie kary śmierci po osiągnięciu pełnoletności przez skazanego",
+      "document_id": 8937,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "oddzielenie amunicji od załogi w polskiej wersji koreańskiego czołgu",
+      "document_id": 8945,
+      "kind": "detail",
+      "semantic_rank": 2,
+      "hybrid_rank": 2
+    },
+    {
+      "query": "za kogo wymieniono Andrzeja Poczobuta, samolot CASA z Mołdawii",
+      "document_id": 8994,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "promocja komunikatora Max i przejęcie rosyjskiego internetu przez państwo",
+      "document_id": 8996,
+      "kind": "detail",
+      "semantic_rank": 2,
+      "hybrid_rank": 2
+    },
+    {
+      "query": "oddziały z Czadu wysłane na Haiti, inne warunki niż na pustyni",
+      "document_id": 9033,
+      "kind": "detail",
+      "semantic_rank": 3,
+      "hybrid_rank": 3
+    },
+    {
+      "query": "ile zapasu mocy mają elektrownie w Kenii wobec centrum danych",
+      "document_id": 9038,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "fryzjer dostał 5 tysięcy w pandemii, a właściciele wielu spółek dużo więcej",
+      "document_id": 9086,
+      "kind": "detail",
+      "semantic_rank": 6,
+      "hybrid_rank": 6
+    },
+    {
+      "query": "zdjęcia z robotów sprzątających wyciekły do internetu",
+      "document_id": 9095,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "polski żołnierz walczący po stronie Północnego Wietnamu",
+      "document_id": 9097,
+      "kind": "detail",
+      "semantic_rank": 6,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "komputer samochodu pokazuje nieprawdziwe zużycie paliwa",
+      "document_id": 9104,
+      "kind": "detail",
+      "semantic_rank": 75,
+      "hybrid_rank": 2
+    },
+    {
+      "query": "franczyzobiorca bez doświadczenia sam musi ogarnąć ZUS, sanepid i księgowość",
+      "document_id": 9113,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "czy mówienie o wyzysku stygmatyzuje osoby świadczące usługi seksualne",
+      "document_id": 9117,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "ilu bezdomnych Amerykanów ma pracę",
+      "document_id": 9128,
+      "kind": "detail",
+      "semantic_rank": 2,
+      "hybrid_rank": 2
+    },
+    {
+      "query": "osiemnastu Republikanów wyłamało się w głosowaniu nad pomocą dla Ukrainy",
+      "document_id": 9136,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "rolniczka spod Bełchatowa nie chce fabryki sztucznej inteligencji na polach",
+      "document_id": 9147,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Turcja jako kandydat na regionalne mocarstwo po wojnie z Iranem",
+      "document_id": 9154,
+      "kind": "detail",
+      "semantic_rank": 13,
+      "hybrid_rank": 15
+    },
+    {
+      "query": "chiński projekt przerzutu wody z Tybetu do Sinciangu",
+      "document_id": 9174,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "Nigeryjka poszukiwana za handel dziewczętami uciekła do Dubaju",
+      "document_id": 9210,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "chiński prototyp maszyny EUV w laboratorium w Shenzhen",
+      "document_id": 9247,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "dlaczego w upał odwodnienie grozi zawałem i udarem",
+      "document_id": 9254,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "ile lat ma Nancy Pelosi i najstarsi politycy w Kongresie",
+      "document_id": 9261,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "polski program obrony powietrznej Wisła, Narew, Pilica i SAN",
+      "document_id": 9267,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 2
+    },
+    {
+      "query": "Rowecki o tym, że walka z Rosją nie ma widoków powodzenia",
+      "document_id": 9367,
+      "kind": "detail",
+      "semantic_rank": null,
+      "hybrid_rank": 4
+    },
+    {
+      "query": "sygnały z satelitów przed katastrofą lodowcową w Himalajach",
+      "document_id": 10465,
+      "kind": "detail",
+      "semantic_rank": 4,
+      "hybrid_rank": 4
+    },
+    {
+      "query": "bank działa, ale nie da się zalogować, bo serwer weryfikacji jest w USA",
+      "document_id": 10727,
+      "kind": "detail",
+      "semantic_rank": null,
+      "hybrid_rank": null
+    },
+    {
+      "query": "jak zmieniły się procedury i projektowanie wieżowców po zamachach",
+      "document_id": 10744,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "dlaczego koszula z dekoltem w serek i błyszczący garnitur to błąd",
+      "document_id": 10745,
+      "kind": "detail",
+      "semantic_rank": 1,
+      "hybrid_rank": 1
+    },
+    {
+      "query": "czy technologiczni oligarchowie mają granice manipulowania wyborcami",
+      "document_id": 11239,
+      "kind": "detail",
+      "semantic_rank": 4,
+      "hybrid_rank": 4
+    }
+  ],
+  "paid_tokens": 1807,
+  "paid_pln_net": 0.0009
+}

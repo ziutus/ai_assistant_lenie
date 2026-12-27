@@ -1327,7 +1327,7 @@ def generate_embeddings_from_run(
 
     from library.config_loader import load_config
     from library.db.models import DocumentEmbedding
-    from library.lenie_markdown import md_remove_markdown, md_split_for_emb
+    from library.embedding_chunking import active_index_version, fragments
     from library.article_quality import remove_photo_caption_lines
     from library.models.stalker_document_status import StalkerDocumentStatus
     from library.document_repository import DocumentRepository
@@ -1373,7 +1373,8 @@ def generate_embeddings_from_run(
         doc.language = "pl"
 
     skipped_empty = 0
-    pieces: list[tuple[DocumentChunk, str]] = []
+    index_version = active_index_version()
+    pieces: list[tuple[DocumentChunk, object]] = []
     for chunk in eligible:
         text = remove_photo_caption_lines(
             chunk.corrected_text or chunk.original_text or ""
@@ -1381,10 +1382,10 @@ def generate_embeddings_from_run(
         if not text:
             skipped_empty += 1
             continue
-        for part in md_split_for_emb(text):
-            cleaned = md_remove_markdown(part).strip()
-            if cleaned:
-                pieces.append((chunk, cleaned))
+        pieces.extend(
+            (chunk, fragment)
+            for fragment in fragments(text, version=index_version, title=doc.title, topic=chunk.topic)
+        )
 
     created = 0
     failed = 0
@@ -1392,8 +1393,8 @@ def generate_embeddings_from_run(
     for batch_number, start in enumerate(range(0, len(pieces), EMBEDDING_BATCH_SIZE), 1):
         batch = pieces[start:start + EMBEDDING_BATCH_SIZE]
         log(f"batch {batch_number}/{total_batches} ({len(batch)} fragments, {created} embeddings stored)...")
-        results = embedding.get_embeddings(model, [piece_text for _, piece_text in batch])
-        for (chunk, cleaned), result in zip(batch, results):
+        results = embedding.get_embeddings(model, [piece.embed_text for _, piece in batch])
+        for (chunk, piece), result in zip(batch, results):
             if result.status != "success" or not result.embedding:
                 failed += 1
                 logger.warning(
@@ -1405,10 +1406,11 @@ def generate_embeddings_from_run(
                 document_id=doc.id,
                 embedding=result.embedding,
                 language=doc.language,
-                text=cleaned,
-                text_original=cleaned,
+                text=piece.text,
+                text_original=piece.text,
                 model=model,
                 chunk_id=chunk.id,
+                index_version=index_version,
             )
             created += 1
         session.commit()
