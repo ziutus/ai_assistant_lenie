@@ -50,3 +50,15 @@ def test_country_filter_matches_actor_or_target_and_pages(session):
 
     assert total == 2
     assert [i["title"] for i in items] == ["Cyberataki: brazylia → turcja"]
+
+
+def test_proposals_can_be_limited_to_one_document(session):
+    event = _action(session, "brazylia", "turcja")
+    svc.propose_assessment(
+        session, from_country="brazylia", to_country="turcja", axis="security", score=-1,
+        valid_from="2026-03-10", event_ids=[event.id], detection_method="rule",
+    )
+    session.commit()
+
+    assert len(svc.list_proposals(session, document_id=1)) == 1
+    assert svc.list_proposals(session, document_id=2) == []

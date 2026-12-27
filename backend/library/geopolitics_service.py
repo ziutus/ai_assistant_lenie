@@ -1123,14 +1123,19 @@ def decide_assessment(
     return row
 
 
-def list_proposals(session, *, limit: int = 50) -> list[dict]:
-    """Pending assessments with the current confirmed one they would replace."""
-    rows = session.scalars(
-        select(CountryRelationAssessment)
-        .where(CountryRelationAssessment.status == "proposed")
-        .order_by(CountryRelationAssessment.created_at.desc())
-        .limit(limit)
-    ).all()
+def list_proposals(session, *, document_id: int | None = None, limit: int = 50) -> list[dict]:
+    """Pending assessments with the current confirmed one they would replace.
+
+    ``document_id`` keeps the proposals resting on an event that cites that document.
+    """
+    query = select(CountryRelationAssessment).where(CountryRelationAssessment.status == "proposed")
+    if document_id is not None:
+        query = query.where(CountryRelationAssessment.id.in_(
+            select(CountryRelationEvidence.assessment_id)
+            .join(GeoEventSource, GeoEventSource.event_id == CountryRelationEvidence.event_id)
+            .where(GeoEventSource.document_id == document_id)
+        ))
+    rows = session.scalars(query.order_by(CountryRelationAssessment.created_at.desc()).limit(limit)).all()
     out = []
     for row in rows:
         current = session.scalar(
