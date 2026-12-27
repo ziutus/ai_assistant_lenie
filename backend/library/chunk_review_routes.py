@@ -884,6 +884,7 @@ def document_chapter_sections(doc_id: int):
 @bp.route("/document/<int:doc_id>/chapter_entities", methods=["GET"])
 def document_editor_chapter_entities(doc_id: int):
     """Stored entities with local counts and editor chapter numbering."""
+    from library.country_adjectives import detect_country_adjectives
     from library.country_group_gazetteer import detect_country_groups
     from library.entity_service import filter_entities_to_text, get_document_entities
     from library.transcript_chapter_boundaries import describe_sections, parse_sections
@@ -911,6 +912,8 @@ def document_editor_chapter_entities(doc_id: int):
                          else {key: [] for key in grouped}),
             # Named groups of states ("państwa bałtyckie"), found in the chapter text itself.
             "country_groups": detect_country_groups(section.body) if is_content else [],
+            # Countries named by an adjective ("rosyjskich"), read from the text, never stored.
+            "country_adjectives": detect_country_adjectives(section.body) if is_content else [],
         })
     return jsonify({
         "status": "success", "doc_id": doc_id, "sections": sections,
@@ -2279,6 +2282,7 @@ def document_chapter_entities(doc_id: int, position: int):
     map/persons/places reflect the chapter being read instead of the whole
     material.
     """
+    from library.country_adjectives import detect_country_adjectives
     from library.country_gazetteer import detect_countries
     from library.entity_service import (
         apply_channel_glossary_text,
@@ -2317,6 +2321,7 @@ def document_chapter_entities(doc_id: int, position: int):
         "chapter_total": chapter_total,
         "entities": entities,
         "countries": countries,
+        "country_adjectives": detect_country_adjectives(chapter_text),
         "entities_checked_at": doc.entities_checked_at.isoformat() if doc.entities_checked_at else None,
     })
 

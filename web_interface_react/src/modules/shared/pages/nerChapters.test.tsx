@@ -1360,3 +1360,16 @@ it("renders a bold bullet list as separate lines without asterisks", async () =>
   expect(region.textContent).toContain("• Tusk był.\n• Nic więcej.");
   expect(region.textContent).not.toContain("**");
 });
+
+it("marks a country adjective weaker than a country and lists it in the countries row", async () => {
+  const withAdjective = { ...entities, sections: entities.sections.map((section) => section.position !== 3 ? section : ({
+    ...section, country_adjectives: [{ name: "Szwecja", variants: ["własnych"], count: 1 }],
+  })) };
+  mockApi({ "/document/42/chapter_entities": withAdjective });
+  await open();
+  const chapter = screen.getByRole("region", { name: "#3 Pusty" });
+  expect(within(chapter).getByLabelText("Państwa rozdziału").textContent).toContain("Szwecja");
+  const mark = chapter.querySelector("mark") as HTMLElement;
+  expect(mark.getAttribute("title")).toBe("Szwecja (Państwa) — przymiotnik");
+  expect(mark.style.borderBottom).toContain("dotted");
+});

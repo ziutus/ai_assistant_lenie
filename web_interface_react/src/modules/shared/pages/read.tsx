@@ -11,7 +11,7 @@ import {
 import type { CountryTag, PipelineLine, PlaceMarker } from "../components/CountryMap/countryMap";
 import ContentGroupsPanel from "../components/ContentGroupsPanel/ContentGroupsPanel";
 import EntitiesPanel, { EntityItem } from "../components/EntitiesPanel/entitiesPanel";
-import { entityDescription, placeWithCountry, KIND_COLORS, KIND_LABELS, type HighlightKind } from "../utils/entityHighlight";
+import { entityDescription, placeWithCountry, KIND_COLORS, KIND_LABELS, SOFT_COUNTRY_STYLE, type CountryAdjective, type HighlightKind } from "../utils/entityHighlight";
 import ChannelBadge from "../components/ChannelBadge";
 import TimelinePanel, { type EventItem } from "../components/TimelinePanel/timelinePanel";
 import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
@@ -123,6 +123,7 @@ interface ChapterScope {
   marked: MarkedEntities;
   markers: PlaceMarker[];
   countries: CountryTag[];
+  countryAdjectives: CountryAdjective[];
 }
 
 // Hand-marked entity types the reader sidebar does not list; they only colour the text.
@@ -541,7 +542,7 @@ interface EntityDescriptions {
   glossary?: { terms: string[]; byTerm: Map<string, { canonical: string; hint: string }> };
   placeTitles?: Map<string, string>;
   // "Show entities in the text": every mention coloured by type, as on /ner/:id (key: term.toLowerCase()).
-  colored?: { terms: string[]; byTerm: Map<string, { kind: HighlightKind; title: string }> };
+  colored?: { terms: string[]; byTerm: Map<string, { kind: HighlightKind; title: string; soft?: boolean }> };
   // "Show dated events in the text": the quote of each proposal, backed with blue (entity marks stay inside it).
   datedEvents?: { quote: string; title: string }[];
   // Countries with an imported note; hovering a mention offers to preview it (key: term.toLowerCase()).
@@ -569,9 +570,10 @@ const countryNoteAttributes = (note: CountryNote | undefined) =>
 
 function buildEntityColors(
   groups: [HighlightKind, EntityItem[]][],
+  adjectives: CountryAdjective[] = [],
 ): NonNullable<EntityDescriptions["colored"]> {
   const terms: string[] = [];
-  const byTerm = new Map<string, { kind: HighlightKind; title: string }>();
+  const byTerm = new Map<string, { kind: HighlightKind; title: string; soft?: boolean }>();
   groups.forEach(([groupKind, items]) => items.forEach(item => {
     if (item.place_verification_status === "rejected") return;
     const kind: HighlightKind = item.is_country ? "country" : groupKind;
@@ -585,6 +587,13 @@ function buildEntityColors(
       terms.push(term);
       byTerm.set(key, { kind, title });
     });
+  }));
+  // Countries named by an adjective, marked weaker; an entity with the same wording wins.
+  adjectives.forEach(item => item.variants.forEach(term => {
+    const key = term.toLowerCase();
+    if (byTerm.has(key)) return;
+    terms.push(term);
+    byTerm.set(key, { kind: "country", title: `${item.name} (${KIND_LABELS.country}) — przymiotnik`, soft: true });
   }));
   return { terms, byTerm };
 }
@@ -695,7 +704,7 @@ function renderParagraphWithNotes(
   onWikiLinkClick?: (targetId: number) => void,
 ): { nodes: React.ReactNode[]; paragraphTint: UserNote | null; timelineTint: boolean; timelineFound: boolean } {
   type Match = { idx: number; len: number; kind: "note" | "entity" | "timeline" | "described" | "glossary" | "colored" | "dated" | "country" | "bold" | "officeHolder";
-    note?: UserNote; description?: string; canonical?: string; entityKind?: HighlightKind };
+    note?: UserNote; description?: string; canonical?: string; entityKind?: HighlightKind; soft?: boolean };
   const noteMatches: Match[] = notes
     .map(n => ({ note: n, idx: text.indexOf(n.anchor_quote), len: n.anchor_quote.length, kind: "note" as const }))
     .filter(m => m.idx >= 0);
@@ -705,7 +714,7 @@ function renderParagraphWithNotes(
   const coloredMatches: Match[] = colored
     ? findEntityMatches(text, colored.terms).flatMap(m => {
         const entry = colored.byTerm.get(text.slice(m.idx, m.idx + m.len).toLowerCase());
-        return entry ? [{ ...m, kind: "colored" as const, entityKind: entry.kind, description: entry.title }] : [];
+        return entry ? [{ ...m, kind: "colored" as const, entityKind: entry.kind, description: entry.title, soft: entry.soft }] : [];
       })
     : [];
   // A coloured mention already carries the description, so the dotted underline is not drawn then.
@@ -873,7 +882,8 @@ function renderParagraphWithNotes(
           className="entity-colored"
           {...countryNoteAttributes(countryNoteAt(m.idx, m.len))}
           title={m.description}
-          style={{ background: KIND_COLORS[m.entityKind], padding: "0 2px", borderRadius: 3, cursor: "help" }}
+          style={{ background: KIND_COLORS[m.entityKind], padding: "0 2px", borderRadius: 3, cursor: "help",
+            ...(m.soft ? SOFT_COUNTRY_STYLE : {}) }}
         >
           {renderInline(quoted, refs, onAnchorClick, images, wikiLinks, onWikiLinkClick)}
         </mark>
@@ -1643,6 +1653,7 @@ const Read: React.FC = () => {
             .filter((it: any) => it.relevance !== "figurative" && it.verified === true && it.place_verification_status !== "needs_review" && it.lat != null && it.lon != null)
             .map((it: any) => ({ name: it.text, lat: it.lat, lon: it.lon, relevance: it.relevance })),
           countries: data.countries ?? [],
+          countryAdjectives: data.country_adjectives ?? [],
         });
       } catch {
         if (requestId === chapterScopeRequestId.current) setChapterScope(null);
@@ -2144,7 +2155,7 @@ const Read: React.FC = () => {
           ["place", [...allPlaceItems, ...shownFacilities]], ["event", shownMarked.events],
           ["product", shownMarked.products], ["concept", shownMarked.concepts],
           ["ethnicGroup", shownMarked.ethnicGroups],
-        ]),
+        ], scoped?.countryAdjectives),
       };
     },
     [shownPersons, shownOrganizations, shownFacilities, allPlaceItems, shownMarked, entityColors,

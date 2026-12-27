@@ -28,7 +28,7 @@ import ConceptRegistryDialog from "../components/ConceptRegistryDialog/conceptRe
 import RequestErrorDetails from "../components/RequestErrorDetails/requestErrorDetails";
 import { describeRequestError, type RequestErrorInfo } from "../utils/requestError";
 import {
-  entityDescription, placeWithCountry, KIND_COLORS, KIND_LABELS, officePersonEntries, sentenceIndexesForQuote, splitByEntities, type HighlightEntry, type HighlightKind,
+  entityDescription, placeWithCountry, KIND_COLORS, SOFT_COUNTRY_STYLE, type CountryAdjective, KIND_LABELS, officePersonEntries, sentenceIndexesForQuote, splitByEntities, type HighlightEntry, type HighlightKind,
 } from "../utils/entityHighlight";
 import { ordinaryPlaceCount } from "../utils/placeKinds";
 import { anonymousSourcePhrases } from "../utils/anonymousSources";
@@ -54,7 +54,8 @@ interface Section {
 // A named group of states found in the chapter text ("państwa bałtyckie") with its member countries.
 interface CountryGroup { name: string; members: string[]; variants: string[]; count: number }
 interface EntityResponse {
-  sections: { position: number; type: ChapterType; entities: ChapterEntities; country_groups?: CountryGroup[] }[];
+  sections: { position: number; type: ChapterType; entities: ChapterEntities; country_groups?: CountryGroup[];
+    country_adjectives?: CountryAdjective[] }[];
   has_entities: boolean;
 }
 
@@ -144,6 +145,18 @@ function visibleGroups(groups: CountryGroup[] | undefined, kinds: Set<HighlightK
 
 const groupHighlights = (groups: CountryGroup[]): HighlightEntry[] => groups.map((group) => ({
   kind: "country" as const, label: group.name, variants: group.variants, hint: `Obejmuje: ${group.members.join(", ")}`,
+}));
+
+// Countries named by an adjective ("rosyjskich"): marked weaker than a name of the country.
+function visibleAdjectives(items: CountryAdjective[] | undefined, kinds: Set<HighlightKind>, query: string): CountryAdjective[] {
+  if (!kinds.has("country")) return [];
+  const needle = query.trim().toLowerCase();
+  return (items ?? []).filter((item) => !needle
+    || [item.name, ...item.variants].some((value) => value.toLowerCase().includes(needle)));
+}
+
+const adjectiveHighlights = (items: CountryAdjective[]): HighlightEntry[] => items.map((item) => ({
+  kind: "country" as const, label: item.name, variants: item.variants, hint: "przymiotnik", soft: true,
 }));
 
 const entityCount = (entities: ChapterEntities) =>
@@ -758,7 +771,13 @@ const NerChapters = () => {
     const type = raw?.type ?? section.type ?? "TEMAT";
     const entities = filterEntities(raw?.entities, kinds, query);
     const groups = type === "TEMAT" ? visibleGroups(raw?.country_groups, kinds, query) : [];
-    const countryHighlights = type === "TEMAT" ? [...highlightCountries(raw?.entities, kinds, query), ...groupHighlights(groups)] : [];
+    const adjectives = type === "TEMAT" ? visibleAdjectives(raw?.country_adjectives, kinds, query) : [];
+    const countries = type === "TEMAT" ? chapterCountries(raw?.entities) : [];
+    // A country already listed by its name is not repeated in the row; its adjectives are still marked.
+    const adjectiveOnly = adjectives.filter((item) => !countries.includes(item.name));
+    // Adjectives go last: the first entry claims a wording, so entity marks win.
+    const countryHighlights = type === "TEMAT" ? [...highlightCountries(raw?.entities, kinds, query),
+      ...groupHighlights(groups), ...adjectiveHighlights(adjectives)] : [];
     // sentence.index -> tooltip of the dated events quoted in it; the sentence is wrapped, so entity marks stay on top.
     const datedSentences = new Map<number, string>();
     // sentences that hold the quote a registry link points at (`?quote=`): backed yellow, the view scrolls to them
@@ -778,7 +797,7 @@ const NerChapters = () => {
     }
     return {
       section, type, entities, count: entityCount(entities), countryHighlights, groups, datedSentences, quoteSentences,
-      countries: type === "TEMAT" ? chapterCountries(raw?.entities) : [],
+      countries, adjectiveOnly,
     };
   });
   // jump to the quoted passage once its sentences are on the page (a link from the world-events registry)
@@ -1083,7 +1102,7 @@ const NerChapters = () => {
                 {/* A failed request is reported where its data would be. */}
                 {loadError && <p role="alert" style={{ color: "#a33" }}>{loadError}</p>}
                 {entityError && (sections.length === 0 || (!chapterMode && visible.length === 0)) && entityErrorNote}
-                {visible.map(({ section, type, entities, count, countries, countryHighlights, groups, datedSentences, quoteSentences }) => (
+                {visible.map(({ section, type, entities, count, countries, adjectiveOnly, countryHighlights, groups, datedSentences, quoteSentences }) => (
                   <section key={section.position} id={`ner-chapter-${section.position}`}
                     aria-label={headless ? "Cały tekst" : chapterTitle(section)}
                     style={{ marginTop: 12, padding: 10, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
@@ -1176,6 +1195,7 @@ const NerChapters = () => {
                                   style={{
                                     cursor: segment.kind === "event" || segment.kind === "product" || segment.kind === "glossary" || segment.kind === "office" || segment.kind === "anonymous" ? undefined : "pointer",
                                     background: focused ? "#fde047" : KIND_COLORS[segment.kind], padding: "0 2px", borderRadius: 3,
+                                    ...(segment.soft && !focused ? SOFT_COUNTRY_STYLE : {}),
                                     ...(swapped && segment.kind !== "glossary" ? { borderBottom: GLOSSARY_UNDERLINE } : {}),
                                     ...(focused ? { outline: "2px solid #d97706" } : {}),
                                   }}>{swapped ? swapped.canonical : segment.text.split("**").join("")}</mark></Weight>;
@@ -1220,13 +1240,19 @@ const NerChapters = () => {
                               {section.position === visible.find((item) => item.type === "TEMAT")?.section.position && prResults}
                             </div>
                           )}
-                          {(countries.length > 0 || groups.length > 0) && (
+                          {(countries.length > 0 || groups.length > 0 || adjectiveOnly.length > 0) && (
                             <div aria-label="Państwa rozdziału" style={{ marginTop: 6, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "baseline" }}>
                               <strong style={{ fontSize: "0.85em" }}>Państwa:</strong>
                               {countries.map((country) => (
                                 <span key={country} title="Państwo wspomniane w rozdziale"
                                   style={{ fontSize: "0.85em", padding: "0 6px", borderRadius: 3, background: "#fde68a" }}>
                                   🌍 {country}
+                                </span>
+                              ))}
+                              {adjectiveOnly.map((item) => (
+                                <span key={item.name} title={`Tylko przymiotnik: ${item.variants.join(", ")} (×${item.count})`}
+                                  style={{ fontSize: "0.85em", padding: "0 6px", borderRadius: 3, ...SOFT_COUNTRY_STYLE }}>
+                                  🌍 {item.name}
                                 </span>
                               ))}
                               {groups.map((group) => (

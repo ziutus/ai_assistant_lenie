@@ -13,6 +13,10 @@ Core library for Project Lenie providing document processing, LLM abstraction, e
 
 - **`country_adjectives.py`** — `country_from_adjective("rosyjskich")` and `genitive_country("Federacji Rosyjskiej")`,
   a closed list shared by `country_institutions`, `country_state_mentions` and `hostile_action_mentions`.
+  `detect_country_adjectives(text)` lists the countries a text names by adjective (compounds "rosyjsko-ukraiński"
+  count both; a capitalised adjective inside a proper name, "Polska", languages and set phrases are skipped).
+  Read-time only: `chapter_entities` and `chapter/<pos>/entities` return it as `country_adjectives`; no tags.
+  Not covered yet: counting them for `kraj-*` tags (`docs/country-adjective-detection.md`, stage 2).
 
 - **`hostile_action_mentions.py`, `geopolitics_hostile_actions.py`** — "rosyjskich ataków informacyjnych" (also
   cyberattacks, hybrid attacks, disinformation and influence campaigns; closed lexicon): actor from the adjective or
