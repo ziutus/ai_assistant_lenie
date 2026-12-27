@@ -34,6 +34,7 @@ from library.geopolitics_service import (
     GeopoliticsError,
     add_alias,
     add_participant,
+    change_participant_role,
     add_source,
     assessment_history,
     assessment_to_dict,
@@ -316,6 +317,28 @@ def delete_event_participant(event_id: int):
         if not isinstance(participant_id, int) or isinstance(participant_id, bool):
             raise GeopoliticsError("id must be the integer id of the participant")
         remove_participant(session, event, data.get("type") or "country", participant_id, data.get("role"))
+        session.commit()
+    except GeopoliticsError as exc:
+        session.rollback()
+        return _error(exc)
+    return jsonify({"status": "success", "event": event_to_dict(event)})
+
+
+@bp.route("/geo_events/<int:event_id>/participants", methods=["PATCH"])
+def change_event_participant_role(event_id: int):
+    """``{type, id, role, new_role}``: change the role of a participant already in the event."""
+    session = get_scoped_session()
+    event = session.get(GeoEvent, event_id)
+    if event is None:
+        return jsonify({"status": "error", "message": "Event not found"}), 404
+    data = request.get_json(silent=True) or {}
+    try:
+        participant_id = data.get("id")
+        if not isinstance(participant_id, int) or isinstance(participant_id, bool):
+            raise GeopoliticsError("id must be the integer id of the participant")
+        change_participant_role(
+            session, event, data.get("type") or "country", participant_id, data.get("role"), data.get("new_role"),
+        )
         session.commit()
     except GeopoliticsError as exc:
         session.rollback()

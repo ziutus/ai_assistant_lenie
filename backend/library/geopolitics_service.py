@@ -585,6 +585,39 @@ def remove_participant(session, event: GeoEvent, ptype: str, participant_id: int
     return event
 
 
+def change_participant_role(
+    session, event: GeoEvent, ptype: str, participant_id: int, role: str, new_role: str,
+) -> GeoEvent:
+    """Give one participant another role; the country / organization / person itself stays in the event."""
+    if new_role not in ROLES:
+        raise GeopoliticsError(f"participant role must be one of: {', '.join(ROLES)}")
+    if ptype == "person" and new_role in PERSON_FORBIDDEN_ROLES:
+        raise GeopoliticsError(f"a person cannot have the role {new_role!r}")
+    collections = {
+        "country": ("participants", "country_id"),
+        "organization": ("organizations", "organization_id"),
+        "person": ("persons", "person_id"),
+    }
+    if ptype not in collections:
+        raise GeopoliticsError(f"participant type must be one of: {', '.join(PARTICIPANT_TYPES)}")
+    attribute, key = collections[ptype]
+    mine = {p.role: p for p in getattr(event, attribute) if getattr(p, key) == participant_id}
+    if role not in mine:
+        raise GeopoliticsError("No such participant in this event", 404)
+    if new_role == role:
+        return event
+    if new_role in mine:
+        raise GeopoliticsError("The participant already has this role in the event", 409)
+    mine[role].role = new_role
+    if event.review_prompt_versions:
+        versions = dict(event.review_prompt_versions)
+        versions.pop(f"participant:{ptype}:{participant_id}:{role}", None)
+        event.review_prompt_versions = versions or None
+    session.flush()
+    session.refresh(event)
+    return event
+
+
 def add_alias(session, event: GeoEvent, alias: str) -> GeoEventAlias:
     alias = normalize_text(alias)
     key = name_key(alias)
