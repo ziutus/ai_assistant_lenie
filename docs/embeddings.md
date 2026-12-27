@@ -107,6 +107,23 @@ Retrieval quality is measured with `backend/imports/evaluate_search_quality.py` 
 [search-quality-baseline.json](search-quality-baseline.json) (stored vectors) and
 [search-quality-sample-v2.json](search-quality-sample-v2.json) (version 1 against version 2 on a sample).
 
+### Findings behind version 2 and open points
+
+Measured on the NAS corpus before version 2 (`BAAI/bge-multilingual-gemma2`):
+
+- Similarity depends strongly on fragment length: fragments under 50 characters were 9% of rows and 67% of the
+  top 20 results. A partial index migration therefore ranks migrated documents worse than the rest.
+- Short fragments came mostly (82%) from splitting that never merged pieces, not from the analysis chunks.
+- On the sampled documents, packed sentences with the title and section beat the old split (hit@1 0.95 vs 0.54).
+
+Open:
+
+- The similarity threshold (0.30) and the way `SearchService` merges the two legs were set for version 1.
+  `0.65 * semantic + 0.35 * text` can never exceed `max(text, semantic)`, so those weights do not affect ranking.
+- Version 1 rows are still stored; removing them is a data change and ends the possibility to switch back.
+- Documents in `EMBEDDING_EXIST` without any vector are not found semantically (mostly links).
+- `nas-health` does not warn about new fragments under 50 characters.
+
 ## Relationship to Documents
 
 - Each document (`documents`) can have **multiple embedding rows** — one per text chunk (for long documents split into parts) or one per model.
