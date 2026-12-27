@@ -113,9 +113,64 @@ it("has no shortcut links past the stage bar; only types without the bar link to
     expect(screen.queryByRole("link", { name: "Błędy transkrypcji →" })).toBeNull();
     const chunks = screen.queryByRole("link", { name: "Chunki →" });
     expect(chunks?.getAttribute("href") ?? null).toBe(document_type === "text" ? "/chunks/42" : null);
+    expect(!!screen.queryByRole("button", { name: "Przetwórz automatycznie" }))
+      .toBe(document_type === "youtube" || document_type === "webpage");
     expect(vi.mocked(axios.get).mock.calls.some(([url]) => url.endsWith("/transcript_spellcheck/model"))).toBe(false);
     cleanup();
   }
+});
+
+it("shows the Polish refusal from the automatic preview without confirming or queuing", async () => {
+  const confirm = vi.spyOn(window, "confirm");
+  const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => new Response(JSON.stringify(
+    url.endsWith("/process_automatically")
+      ? { allowed: false, reasons: ["Dokument ma już embeddingi."] }
+      : { job: null },
+  )));
+  vi.stubGlobal("fetch", fetchMock);
+  await open();
+  fireEvent.click(await screen.findByRole("button", { name: "Przetwórz automatycznie" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Dokument ma już embeddingi.");
+  expect(confirm).not.toHaveBeenCalled();
+  expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/process_automatically"))
+    .map(([, request]) => JSON.parse(String(request?.body)))).toEqual([{ dry_run: true }]);
+});
+
+it("resumes a queued automatic job and refreshes the NER chapters and entity counts on completion", async () => {
+  let resolveStatus!: (response: Response) => void;
+  const status = new Promise<Response>(resolve => { resolveStatus = resolve; });
+  const job = { id: "shared-job", automatic: true, status: "running", progress: "Generuję embeddingi." };
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url === "/analysis_job/shared-job") return status;
+    return new Response(JSON.stringify(url.includes("/analysis_job?") ? { job } : {}));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  mockApi({ "/document/42/analysis_progress/finish": { count: 1, job: null } });
+  await open();
+  const panel = screen.getByRole("group", { name: "Analiza fragmentów i indeksowanie" });
+  expect(await within(panel).findByText(job.progress)).toBeTruthy();
+  expect((within(panel).getByRole("button") as HTMLButtonElement).disabled).toBe(true);
+  expect(panel.contains(screen.getByRole("button", { name: "Dokończ brakujące analizy (1)" }))).toBe(false);
+  const chapters = screen.getByRole("navigation", { name: "Rozdziały" });
+  expect(within(chapters).getByText("(2)")).toBeTruthy();
+
+  mockApi({
+    "/document/42/chapter_sections": { sections: [{ ...sections[0], title: "Nowy wstęp" }, ...sections.slice(1)] },
+    "/document/42/chapter_entities": {
+      ...entities, sections: [{ ...entities.sections[0], entities: {
+        ...entities.sections[0].entities, geogName: [],
+      } }, ...entities.sections.slice(1)],
+    },
+  });
+  resolveStatus(new Response(JSON.stringify({ job: {
+    ...job, status: "done", progress: "Automatyczne przetwarzanie zakończone.",
+    result: { approved: 1, reasons: [], skipped_by_type: { REKLAMA: 2, SZUM: 1 }, noise_percent: 28.5,
+      embeddings: { embeddings_created: 3 } },
+  } })));
+  expect(await within(panel).findByText("Utworzono 3 embeddingów.")).toBeTruthy();
+  const newChapter = await within(chapters).findByRole("link", { name: "#1 Nowy wstęp" });
+  await waitFor(() => expect(newChapter.parentElement?.textContent).toContain("(1)"));
+  expect(fetchMock.mock.calls.some(([url]) => url.endsWith("/process_automatically"))).toBe(false);
 });
 
 it("offers tone, period and highlighted passages in the right column of each content chapter", async () => {
