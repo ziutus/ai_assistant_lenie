@@ -22,7 +22,8 @@ Core library for Project Lenie providing document processing, LLM abstraction, e
   (`detection_method='rule'`, start = document date, not for another year); later documents add a source and a
   rejected proposal is not raised again. `get_document_entities` shows actor → target on a matching concept
   (`hostile_actions`, derived on read). Not covered: verbs ("Rosja atakuje"), targets named by an adjective,
-  the combined chapter analysis. Tests: `test_hostile_action_mentions.py`.
+  the combined chapter analysis. Listed by `GET /geopolitics/hostile_actions`; stored documents are scanned
+  with `python -m library.hostile_actions_backfill [--apply]` (dry run by default). Tests: `test_hostile_action_mentions.py`.
 
 - **`content_period.py`** — `historical_periods(session, doc, names)`: ranges from `document_time_periods` of the chapters that mention a name, only when one ended at least 10 years before publication (then recent ones add "czasy bieżące"). Passed to `confirm_person_with_llm()` only as a second question after it answered NONE (given up front it swapped correct people of today for older namesakes), and to the ambiguous-organization context, so the periods stage runs before countries and NER. Contemporary texts keep the previous prompt. Tests: `test_content_period.py`.
 
