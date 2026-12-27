@@ -4,9 +4,10 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { AuthorizationContext } from "../context/authorizationContext";
 import EntitiesPanel, { type EntitiesByType, type EntityItem } from "../components/EntitiesPanel/entitiesPanel";
 import ChannelBadge from "../components/ChannelBadge";
-import AnalysisProgressBar, { type ProgressStage } from "../components/AnalysisProgressBar/analysisProgressBar";
-import { hasAnalysisBar } from "../utils/analysisProgress";
-import { ANALYSES, AnalysisOutcome, CompleteMissingAnalyses, DocumentAnalysisButtons, DocumentAnalysisStatus, useChapterAnalyses, type AnalysisKind } from "../components/ChapterAnalyses/chapterAnalyses";
+import AnalysisProgressBar from "../components/AnalysisProgressBar/analysisProgressBar";
+import { ANALYSIS_CHANGED_EVENT, hasAnalysisBar } from "../utils/analysisProgress";
+import { ANALYSES, AnalysisOutcome, DocumentAnalysisButtons, DocumentAnalysisStatus, useChapterAnalyses, type AnalysisKind } from "../components/ChapterAnalyses/chapterAnalyses";
+import { FinishChapterAnalyses, useFinishChapterAnalyses } from "../components/ChapterAnalyses/finishChapterAnalyses";
 import ChapterDescriptionsPanel, { ChapterDescriptionsButton } from "../components/ChapterDescriptionsPanel/chapterDescriptionsPanel";
 import ChapterEventsPanel, { ChapterEventsDetectButton, type DatedEventMark } from "../components/ChapterEventsPanel/chapterEventsPanel";
 import ChapterRegionDictionary from "../components/ChapterRegionDictionary/chapterRegionDictionary";
@@ -699,7 +700,6 @@ const NerChapters = () => {
   // Tone / period / office / event runs started from the chapter bar or for the whole document.
   const [eventsVersion, setEventsVersion] = React.useState(0);
   const [periodVersion, setPeriodVersion] = React.useState(0);
-  const [progressStages, setProgressStages] = React.useState<ProgressStage[]>([]);
   const analyses = useChapterAnalyses(apiUrl, apiKey ?? undefined, id, (kind) => {
     if (kind === "events" || kind === "combined") {
       setEventsVersion((current) => current + 1); setSourcesVersion((current) => current + 1);
@@ -711,7 +711,17 @@ const NerChapters = () => {
     if (kind === "combined" || kind === "geopolitics") setPanelKey((current) => current + 1);
   });
   // Merging or retyping chapters renumbers them, so it waits until a run over the chapters is over.
-  const analysing = analyses.running !== null;
+  const finishCompleted = React.useCallback(() => {
+    setEventsVersion((current) => current + 1);
+    setSourcesVersion((current) => current + 1);
+    setToneVersion((current) => current + 1);
+    setPeriodVersion((current) => current + 1);
+    setOfficeVersion((current) => current + 1);
+    setPanelKey((current) => current + 1);
+    window.dispatchEvent(new Event(ANALYSIS_CHANGED_EVENT));
+  }, []);
+  const completion = useFinishChapterAnalyses(apiUrl, apiKey, id, finishCompleted);
+  const analysing = analyses.running !== null || completion.busy;
   const detectionBusy = panelBusy || eventsBusyFor !== null || analysing;
   // Dated-event proposals per chapter (reported by each ChapterEventsPanel): their quoted sentences get a blue backdrop.
   const [datedMarks, setDatedMarks] = React.useState<Record<number, DatedEventMark[]>>({});
@@ -926,7 +936,7 @@ const NerChapters = () => {
       </div>
       {id && doc &&
         <AnalysisProgressBar apiUrl={apiUrl} apiKey={apiKey} docId={id} editorPath={editorPath} page="ner"
-          hidden={!hasAnalysisBar(doc.document_type)} onStagesChange={setProgressStages}
+          hidden={!hasAnalysisBar(doc.document_type)}
           nextWhenDone={{
             stages: ["time_periods", "events", "tones", "offices", "geopolitics"],
             label: "Chunki i embeddingi",
@@ -1063,7 +1073,7 @@ const NerChapters = () => {
             onDocumentReopened={documentReopened}
             actionGroups={noText || sections.length === 0 ? undefined : {
               first: <>{documentAnalysisButtons(["combined"])}
-                <CompleteMissingAnalyses stages={progressStages} positions={analysablePositions} analyses={analyses}
+                <FinishChapterAnalyses completion={completion}
                   disabled={merging || paragraphizing !== null || detectionBusy} />
               </>,
               detection: documentAnalysisButtons(["offices"]),

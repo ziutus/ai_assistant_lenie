@@ -201,7 +201,7 @@ def record_llm_usage(
         pricing = _active_pricing(session, provider, model)
         cost = _resolve_cost(pricing, reported, reported_cost_currency, prompt, completion)
 
-        from library.llm_usage.context import current_usage_context
+        from library.llm_usage.context import current_usage_context, queue_job_id
         context_document_id, context_job_id, context_run_id = current_usage_context()
         document_id = document_id if document_id is not None else context_document_id
         analysis_job_id = analysis_job_id if analysis_job_id is not None else context_job_id
@@ -212,6 +212,7 @@ def record_llm_usage(
             search_interpretation_log_id=search_interpretation_log_id,
             document_id=document_id,
             analysis_job_id=analysis_job_id,
+            queue_job_id=queue_job_id.get(),
             analysis_run_id=analysis_run_id,
             operation=operation,
             prompt_version=prompt_version,

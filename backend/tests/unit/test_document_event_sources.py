@@ -242,6 +242,29 @@ def test_an_entry_that_backs_a_registry_event_is_not_converted(session):
     assert session.get(DocumentEvent, 10) is not None
 
 
+def test_timeline_refresh_preserves_the_promoted_row_and_passage(session):
+    from types import SimpleNamespace
+
+    from library.db.models import GeoEventSource
+    from library.timeline_events import store_document_events
+
+    add_document_event(session, 10, 1, TOWERS, "2015-01-01", precision="year")
+    add_document_event(session, 11, 1, "Stara propozycja", "2020-01-01", precision="year")
+    session.commit()
+    session.get(DocumentEvent, 10).anchor_quote = TOWERS
+    world.promote_document_event(session, 10)
+    session.commit()
+
+    result = store_document_events(
+        session, SimpleNamespace(id=1),
+        {"events": [{"anchor_quote": TOWERS}], "publication_sources": []},
+    )
+    session.commit()
+    assert result["rows"] == []
+    assert session.scalars(select(DocumentEvent.id)).all() == [10]
+    assert session.scalar(select(GeoEventSource.document_event_id)) == 10
+
+
 @pytest.mark.parametrize("kwargs", [
     {"name": "x" * 201},
     {"source_type": "podcast"},

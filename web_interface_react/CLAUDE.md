@@ -125,10 +125,10 @@ A run that leaves chapters failed, incomplete, unreadable or not tried shows `An
 the reasons per chapter (from `issues` of `analyse_all`), "Ponów problematyczne (N)" (same analysis, only those
 chapters) and "Kopiuj dla agenta" (plain-text report with `GET /llm_usage/:id/payload` addresses, never the API key).
 
-On entry, "Dokończ brakujące analizy (N)" uses `retry_chapters` and `missing_chapters` from
-`GET /document/:id/analysis_progress`. A chapter counts once for each pending analysis. The confirmation lists the
-chapter numbers by analysis. The batch runs the individual endpoints in order and shows the outcome for each analysis.
-Geopolitics is included only for chapters explicitly marked for retry.
+On entry, "Dokończ brakujące analizy (N)" reads the count and latest job from
+`GET /document/:id/analysis_progress/finish`. Its confirmation lists the chapter numbers by analysis from
+the POST dry run. The same endpoint queues the confirmed plan, then the page polls the job and shows the result and cost.
+Reopening the page restores the status of an active run.
 
 On `/ner/:id` all document actions sit in the panel's ONE wrapping header row, without group labels (to save space):
 "Uruchom wszystkie analizy" comes first (`actionGroups.first`), then the stage actions follow the stage bar (paragraph split, countries, NER, historical period, events, tone),

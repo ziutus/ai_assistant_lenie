@@ -330,6 +330,23 @@ This is the *reverse* direction from `Document.obsidian_note_paths`/`DocumentChu
 
 ### LLM Abstraction (`ai.py`)
 
+**Complete missing chapter analyses.** `POST /document/<id>/analysis_progress/finish` accepts a
+service or user API key. Send `{"dry_run": true}` for the read-only `plan` (analysis, label, editor
+chapter numbers). An empty body queues that plan and answers `202` with `job_id` and `status`, or
+`200` with a null job ID when there is no work. Clients can send the preview's `plan` to get
+`409` if it changed before confirmation. The plan uses the same chapter progress as
+`GET /document/<id>/analysis_progress`: periods, events, tone, offices, and geopolitics only for retries.
+PR analysis and historical-knowledge event extraction are excluded.
+
+`GET /document/<id>/analysis_progress/finish` returns the pending count and the latest job.
+`GET /jobs/<job_id>` reads a specific run. Concurrent starts for the same document reuse its active
+job. The worker commits each chapter outcome together with its analysis and resumes after restart.
+An interrupted in-flight call is reported as a failure and is not automatically billed again.
+Outcomes include the reason for failures or skips. Costs are grouped by currency from
+`llm_usage_logs.queue_job_id` with `unknown_calls` reported separately. Migration
+`c91f8e24b673` adds the job type and usage link. The NAS worker must include
+`finish_chapter_analysis` in its configured types.
+
 Document orchestrators set `document_usage_context(document_id)`, which preserves the enclosing `analysis_job_id`/`analysis_run_id` and is a no-op for a missing or already active document id. It covers analysis tagging/search terms, standalone country detection, place/person resolution, entity refresh, event/organization descriptions (including context copied into arena threads), chapter entity descriptions and standalone search-term generation.
 
 **Operational retention.** `operational_retention.py` runs in the same `retention_sweep`: finished `jobs` of the scheduled types older than 30 days (the newest of each type stays), `ner_refresh` rows of `document_relationship_removals` and `external_service_events` older than 90 days. Do not add a job type whose finished `idempotency_key` marks work as done (`document_prepare`, `channel_auto_analysis`).

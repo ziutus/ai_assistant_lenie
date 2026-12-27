@@ -14,6 +14,7 @@ JOB_TYPES = {
     "document_prepare",
     "entity_enrichment",
     "channel_auto_analysis",
+    "finish_chapter_analysis",
     "legacy_aws_pull",
     "gcp_ingest_pull",
     "obsidian_reimport",
@@ -95,14 +96,15 @@ def finish(session, job: Job, status: str, *, result=None, error=None) -> None:
     session.commit()
 
 
-def retry(session, job: Job) -> Job:
-    if job.status != "failed" or job.attempt >= job.max_attempts:
+def retry(session, job: Job, *, after_failure: bool = False) -> Job:
+    expected_status = "running" if after_failure else "failed"
+    if job.status != expected_status or job.attempt >= job.max_attempts:
         raise RuntimeError("job cannot be retried")
     job.status, job.error, job.result, job.progress, job.available_at = (
         "queued",
         None,
         None,
-        None,
+        job.progress if job.type == "finish_chapter_analysis" else None,
         dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=(30, 120, 600)[min(job.attempt - 1, 2)]),
     )
     job.started_at = job.heartbeat_at = job.finished_at = None
@@ -125,6 +127,7 @@ def recover_stale(session, stale_after: int = 120) -> int:
     threshold = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=stale_after)
     rows = session.scalars(
         select(Job).where(Job.heartbeat_at < threshold, Job.status.in_(["running", "cancel_requested"]))
+        .with_for_update(skip_locked=True)
     ).all()
     for job in rows:
         if job.status == "cancel_requested":

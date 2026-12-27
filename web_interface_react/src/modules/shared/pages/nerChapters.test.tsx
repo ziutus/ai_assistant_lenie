@@ -86,6 +86,7 @@ function mockApi(overrides: Record<string, unknown> = {}) {
     if (url.endsWith("/chapter_entities")) return { data: { ...entities, sections: entities.sections.map(section =>
       position === undefined || section.position === position ? section : { ...section, entities: emptyGroups }) } };
     if (url.endsWith("/website_get")) return { data: { title: "Film testowy", document_type: "youtube" } };
+    if (url.endsWith("/analysis_progress/finish")) return { data: { count: 0, job: null } };
     if (url.endsWith("/analysis_progress")) return { data: { stages: [] } };
     if (url.endsWith("/pr_analysis")) return { data: { latest_analysis: null, signals: [] } };
     if (url.endsWith("/pr_analysis/model")) return { data: { models: [], default_model: null, saved: false } };
@@ -1229,42 +1230,51 @@ it("runs all analyses with one request per content chapter and excludes PR analy
   expect(vi.mocked(axios.post).mock.calls[3][1]).toEqual({ id: "42" });
 });
 
-it("loads missing analyses on entry and confirms and runs only the selected stages and chapters", async () => {
-  const stages = [
-    { key: "time_periods", missing_chapters: [3] },
-    { key: "events", retry_chapters: [1, 2], missing_chapters: [1] },
-    { key: "tones", missing_chapters: [3] },
-    { key: "offices", missing_chapters: [1, 2] },
-    { key: "geopolitics", retry_chapters: [3], missing_chapters: [1] },
-    { key: "pr_analysis", retry_chapters: [1] },
-  ].map((stage) => ({ label: stage.key, state: "partial", ...stage }));
-  mockApi({ "/document/42/analysis_progress": { stages } });
+it("previews the backend plan and confirms it before enqueueing", async () => {
+  const url = "/document/42/analysis_progress/finish";
+  const plan = [
+    { analysis: "events", label: "Wydarzenia", chapters: [1, 3] },
+    { analysis: "geopolitics", label: "Geopolityka", chapters: [3] },
+  ];
+  mockApi({ [url]: { count: 3, job: null } });
   const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
   vi.stubGlobal("confirm", confirm);
-  vi.mocked(axios.post).mockImplementation(async (url: string) => {
-    if (url.endsWith("/detect_events")) return { data: { analysis_incomplete: true } };
-    return { data: {} };
-  });
+  vi.mocked(axios.post).mockResolvedValueOnce({ data: { plan } }).mockResolvedValueOnce({ data: { plan } })
+    .mockResolvedValueOnce({ data: { job_id: "job-42", status: "queued" } });
   await open();
-  const button = await screen.findByRole("button", { name: "Dokończ brakujące analizy (5)" });
+  const button = await screen.findByRole("button", { name: "Dokończ brakujące analizy (3)" });
   fireEvent.click(button);
-  expect(axios.post).not.toHaveBeenCalled();
-  expect(confirm).toHaveBeenCalledWith(expect.stringContaining(
-    "Ocena okresu historycznego — rozdziały 3\nWykrywanie wydarzeń — rozdziały 1\nOcena tonu — rozdziały 3"
-    + "\nWykrywanie stanowisk — rozdziały 1\nRelacje geopolityczne — rozdziały 3",
-  ));
-  mockApi({ "/document/42/analysis_progress": { stages: [stages[1]] } });
+  await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining(
+    "Wydarzenia — rozdziały 1, 3\nGeopolityka — rozdziały 3",
+  )));
+  expect(vi.mocked(axios.post).mock.calls.map(([path, body]) => [path, body])).toEqual([[url, { dry_run: true }]]);
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(button);
+  await waitFor(() => expect(axios.post).toHaveBeenLastCalledWith(url, { plan }, expect.anything()));
+  expect(vi.mocked(axios.post).mock.calls.every(([path]) => path === url)).toBe(true);
+});
+
+it("restores active completion on entry and renders the outcome and charges together", async () => {
+  const url = "/document/42/analysis_progress/finish";
+  const event = { analysis: "events", label: "Wydarzenia", chapter: 1 };
+  const geo = { analysis: "geopolitics", label: "Geopolityka", chapter: 3 };
+  const success = { ...event, status: "succeeded" };
+  mockApi({ [url]: { count: 0, job: { job_id: "job-42", status: "running",
+    progress: { total: 2, outcomes: [success], current: geo } } } });
+  await open();
+  expect(await screen.findByText(/Dokańczanie analiz: 1 z 2.*Geopolityka, rozdział 3/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Dokończ brakujące/ })).toBeNull();
+
+  mockApi({ [url]: { count: 1, job: { job_id: "job-42", status: "done", result: { total: 2,
+    outcomes: [success, { ...geo, status: "failed", error: "Dostawca modelu nie odpowiedział." }],
+    cost: { amounts: [{ amount: "0.001", currency: "USD" }], unknown_calls: 0 },
+  } } } });
+  fireEvent.focus(window);
+  const summary = await screen.findByText(/udane: 1.*błędy: 1.*koszt: 0.001 USD/);
+  fireEvent.click(summary);
+  expect(screen.getByText("Geopolityka, rozdział 3 — Dostawca modelu nie odpowiedział.")).toBeTruthy();
+  expect(screen.getByText("Wydarzenia, rozdział 1 — ukończono")).toBeTruthy();
   await screen.findByRole("button", { name: "Dokończ brakujące analizy (1)" });
-  expect(vi.mocked(axios.post).mock.calls.map(([url]) => url)).toEqual([
-    "/document/42/chapter/3/detect_time_period",
-    "/document/42/chapter/1/detect_events",
-    "/document/42/chapter/3/detect_tone",
-    "/document/42/chapter/1/offices/detect",
-    "/document/42/chapter/3/geopolitics/detect",
-  ]);
-  const problems = screen.getByRole("region", { name: "Problemy analizy" });
-  expect(problems.textContent).toContain("Rozdział 1: analiza nie dała poprawnego wyniku");
 });
 
 it("goes on with the chapter analyses when country detection and NER fail", async () => {
