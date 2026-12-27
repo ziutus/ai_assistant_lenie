@@ -21,18 +21,6 @@ const Header_03 = () => {
           {/* Header Navigation */}
           {/* Header User Event */}
           <div className='flex items-center gap-6'>
-            <Link
-              href='/login'
-              className='button hidden rounded-[50px] border-[#7F8995] bg-transparent text-black after:bg-colorOrangyRed hover:border-colorOrangyRed hover:text-white lg:inline-block'
-            >
-              Login
-            </Link>
-            <Link
-              href='/signup'
-              className='button hidden rounded-[50px] border-colorViolet bg-colorViolet text-white after:bg-colorOrangyRed hover:border-colorOrangyRed hover:text-white lg:inline-block'
-            >
-              Sign up free
-            </Link>
             {/* Responsive Off-canvas Menu Button */}
             <div className='block lg:hidden'>
               <button
