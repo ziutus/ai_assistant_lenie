@@ -1192,6 +1192,8 @@ class DocumentEmbedding(Base):
     chunk_id: Mapped[int | None] = mapped_column(
         ForeignKey("document_chunks.id", ondelete="SET NULL"), nullable=True,
     )
+    # Which splitter produced the row, see library/embedding_chunking.py.
+    index_version: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=sa_text("1"))
     created_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime, server_default=sa_text("CURRENT_TIMESTAMP"),
     )
@@ -1926,6 +1928,8 @@ class DocumentEvent(Base):
     # /lenie-event-fix skill and a new detection neither deletes nor duplicates it.
     review_requested_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
     review_comment: Mapped[str | None] = mapped_column(Text)
+    # What the model proposed and what the reader corrected, when the mark came from the registry form.
+    review_details: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )

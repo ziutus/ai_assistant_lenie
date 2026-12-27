@@ -382,6 +382,21 @@ Supported models:
 - **OpenAI**: text-embedding-ada-002
 - **CloudFerro**: BAAI/bge-multilingual-gemma2
 
+### Embedding index versions (`embedding_chunking.py`)
+
+`fragments(text, version=, title=, topic=)` is the one splitter of all writers (chunk runs, batch pipeline,
+Obsidian reimport, `document_md_decode.py`, recipe import). Version 1 = `md_split_for_emb`; version 2 = sentences
+packed to ~1200 characters (max 1600), noise removed, fragments under 50 characters skipped, title and topic put
+into the embedded text only. `EMBEDDING_INDEX_VERSION` (default 1) selects what writers produce and search reads
+(`document_repository._index_version_condition`). `embedding_delete()` without a version removes every version
+(the text changed, so all rows are stale). **Do not set 2 before the whole corpus has version 2 rows**: similarity
+depends strongly on fragment length, so a mixed or partial index ranks migrated documents worse.
+`embedding_index_sources.document_sources()` gives the text a version of a stored document is built from.
+Build version 2: `embedding_index_backfill.py` (`python -m library.embedding_index_backfill [--apply] [--limit N]
+[--document-id N]`; here, not in `imports/`, because the image has no `imports/`). A document is done when its
+version 2 rows equal what the splitter produces, so runs resume; link rows are copied; no LLM paragraphization.
+Measurement: `imports/evaluate_search_quality.py`, `imports/embedding_index_dry_run.py`.
+
 ### Text Processing
 
 - **`article_pipeline.py`** — shared pipeline used by `imports/dynamodb_sync.py`: `ensure_raw_markdown(doc, cache_dir)` (returns `{id}_step_1_all.md` from cache, or downloads HTML via `document_prepare.prepare_markdown` and persists it), `extract_article(doc, cache_dir, skip_llm, arklabs_first)` (raw markdown + `article_extractor.process_article_with_llm_fallback`; returns `(raw_markdown, extracted_article)` tuple). Dependencies imported lazily (markitdown is an optional extra). Unit-tested (`tests/unit/test_article_pipeline.py`).

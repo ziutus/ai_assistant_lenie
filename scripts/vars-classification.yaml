@@ -167,6 +167,13 @@ groups:
         required: true
         example: "BAAI/bge-multilingual-gemma2"
         used_by: [docker, lambda, local]
+      EMBEDDING_INDEX_VERSION:
+        description: "Embedding index version written and searched (library/embedding_chunking.py): 1 = md_split_for_emb, 2 = packed sentences with title context. Switch only after the version 2 backfill; restart backend and workers"
+        type: config
+        required: false
+        default: "1"
+        example: "1"
+        used_by: [docker, local]
       AI_MODEL_SUMMARY:
         description: "LLM model for generating summaries"
         type: config

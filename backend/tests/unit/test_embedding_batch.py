@@ -169,10 +169,10 @@ class TestGenerateEmbeddingsBatching:
         from library.models.embedding_result import EmbeddingResult
 
         run = SimpleNamespace(id=21, document_id=9204)
-        doc = SimpleNamespace(id=9204, language="pl", processing_status="DOCUMENT_INTO_DATABASE")
+        doc = SimpleNamespace(id=9204, title=None, language="pl", processing_status="DOCUMENT_INTO_DATABASE")
         chunks = [
             SimpleNamespace(
-                id=100 + i, type="TEMAT", status="approved",
+                id=100 + i, type="TEMAT", status="approved", topic=None,
                 corrected_text=None, original_text=f"Tekst rozdziału numer {i}.", position=i,
             )
             for i in range(1, chunk_count + 1)
@@ -232,8 +232,8 @@ class TestGenerateEmbeddingsBatching:
         from unittest.mock import MagicMock as MM
 
         run = SimpleNamespace(id=21, document_id=9204)
-        doc = SimpleNamespace(id=9204, language="pl", processing_status="DOCUMENT_INTO_DATABASE")
-        chunks = [SimpleNamespace(id=101, type="TEMAT", status="approved",
+        doc = SimpleNamespace(id=9204, title=None, language="pl", processing_status="DOCUMENT_INTO_DATABASE")
+        chunks = [SimpleNamespace(id=101, type="TEMAT", status="approved", topic=None,
                                   corrected_text=None, original_text="Tekst.", position=1)]
         session = MM()
         session.get.side_effect = lambda _cls, key: {21: run, 9204: doc}[key]

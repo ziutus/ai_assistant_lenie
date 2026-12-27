@@ -31,6 +31,7 @@ from library.db.models import (
     DocumentEmbedding,
     DocumentEntity,
 )
+from library.embedding_chunking import active_index_version
 from library.ethnic_groups import ETHNIC_GROUP_TYPE, canonical_ethnic_group
 from library.models.stalker_document_type import StalkerDocumentType
 from library.publisher_registry import normalize_publisher_domain
@@ -112,7 +113,10 @@ def build_document_filters(filters: SearchFilters) -> list[ColumnElement[bool]]:
 
     if filters.without_embedding:
         conditions.append(~exists(
-            select(DocumentEmbedding.id).where(DocumentEmbedding.document_id == Document.id)
+            select(DocumentEmbedding.id).where(
+                DocumentEmbedding.document_id == Document.id,
+                DocumentEmbedding.index_version == active_index_version(),
+            )
         ))
 
     if filters.subject_period_start_year is not None or filters.subject_period_end_year is not None:

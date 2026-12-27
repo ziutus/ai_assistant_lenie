@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS public.document_embeddings (
                                                           embedding halfvec, -- fp16; bez ustalonego wymiaru — obsługa wielu modeli o różnych wymiarach
                                                           model VARCHAR(100) NOT NULL,
                                                           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                                                          index_version SMALLINT NOT NULL DEFAULT 1, -- patrz library/embedding_chunking.py
                                                           FOREIGN KEY (document_id) REFERENCES public.documents(id) ON DELETE CASCADE
 );
 

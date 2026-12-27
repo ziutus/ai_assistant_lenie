@@ -111,6 +111,7 @@ Vector embeddings for document chunks used in similarity search.
 | `model` | `varchar(100) NOT NULL` | Embedding model used |
 | `chunk_id` | `integer` | FK → `document_chunks.id` (`ON DELETE SET NULL`), NULL for embeddings generated directly from the document (fallback path when no reviewed chunk run exists) |
 | `created_at` | `timestamp` | Row creation timestamp |
+| `index_version` | `smallint NOT NULL DEFAULT 1` | Which splitter produced the row (`library/embedding_chunking.py`). Search, counts and "missing embeddings" read only the version of `EMBEDDING_INDEX_VERSION`; bootstrap `init/45-add-embedding-index-version.sql`, Alembic `e2b7c49a1d63` |
 
 **Indexes:** `document_id`, `model`, `chunk_id`. No vector index: similarity search is an exact scan (ADR-020).
 

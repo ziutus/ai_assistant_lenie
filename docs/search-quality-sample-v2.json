@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-27",
+  "commit": "9cba338e",
+  "model": "BAAI/bge-multilingual-gemma2",
+  "queries": 36,
+  "documents": 33,
+  "sample": {
+    "version 1": {
+      "rows": 975,
+      "queries": 36,
+      "hit@1": 0.778,
+      "recall@5": 0.944,
+      "recall@10": 1.0,
+      "mrr@10": 0.85,
+      "top20_below_50": 0.0,
+      "top20_below_200": 0.756,
+      "by_kind": {
+        "detail": {
+          "queries": 23,
+          "hit@1": 0.913,
+          "recall@5": 0.957,
+          "recall@10": 1.0,
+          "mrr@10": 0.942
+        },
+        "topic": {
+          "queries": 13,
+          "hit@1": 0.538,
+          "recall@5": 0.923,
+          "recall@10": 1.0,
+          "mrr@10": 0.686
+        }
+      }
+    },
+    "version 2": {
+      "rows": 565,
+      "queries": 36,
+      "hit@1": 0.944,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 0.964,
+      "top20_below_50": 0.0,
+      "top20_below_200": 0.0,
+      "by_kind": {
+        "detail": {
+          "queries": 23,
+          "hit@1": 0.957,
+          "recall@5": 1.0,
+          "recall@10": 1.0,
+          "mrr@10": 0.978
+        },
+        "topic": {
+          "queries": 13,
+          "hit@1": 0.923,
+          "recall@5": 1.0,
+          "recall@10": 1.0,
+          "mrr@10": 0.938
+        }
+      }
+    }
+  },
+  "paid_tokens": 0,
+  "paid_pln_net": 0.0
+}

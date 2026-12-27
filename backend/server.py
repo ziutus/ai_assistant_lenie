@@ -678,6 +678,7 @@ def website_get_by_id():
     # guess based on counting "\n\n\n" separators.
     from sqlalchemy import func as sa_func, select as sa_select
     from library.db.models import DocumentAnalysisRun, DocumentChunk, DocumentEmbedding
+    from library.embedding_chunking import active_index_version
 
     result = doc.dict()
     # text_length reflects the same text/text_raw fallback callers use to read
@@ -695,7 +696,8 @@ def website_get_by_id():
         result.pop("text_md", None)
     result["embeddings_count"] = session.execute(
         sa_select(sa_func.count()).select_from(DocumentEmbedding)
-        .where(DocumentEmbedding.document_id == link_id_int)
+        .where(DocumentEmbedding.document_id == link_id_int,
+               DocumentEmbedding.index_version == active_index_version())
     ).scalar()
     result["content_locked"] = bool(result["embeddings_count"])
     result["approved_chunks_count"] = session.execute(
