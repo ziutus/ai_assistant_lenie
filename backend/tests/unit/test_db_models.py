@@ -627,11 +627,11 @@ class TestDict:
 class TestDocumentEmbeddingColumns:
     EXPECTED_COLUMNS = {
         "id", "document_id", "language", "text",
-        "text_original", "embedding", "model", "created_at", "chunk_id",
+        "text_original", "embedding", "model", "created_at", "chunk_id", "index_version",
     }
 
     def test_column_count(self):
-        assert len(_column_names(DocumentEmbedding)) == 9
+        assert len(_column_names(DocumentEmbedding)) == 10
 
     def test_all_column_names(self):
         assert _column_names(DocumentEmbedding) == self.EXPECTED_COLUMNS
