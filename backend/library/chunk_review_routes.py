@@ -2469,15 +2469,6 @@ def _event_to_dict(row) -> dict:
     }
 
 
-def _events_run_succeeded(result: dict) -> bool:
-    """False when nothing usable came out of the answer: unreadable, or every proposal rejected."""
-    report = (result.get("chapters") or [{}])[0]
-    if result.get("kept_previous") or report.get("invalid_json"):
-        return False
-    rejected = report.get("rejected_without_quote", 0) or report.get("rejected_without_date", 0)
-    return bool(result.get("events") or result.get("publication_sources")) or not rejected
-
-
 @bp.route("/document/<int:doc_id>/chapter/<int:position>/detect_events", methods=["POST"])
 def document_chapter_detect_events(doc_id: int, position: int):
     """Detect dated events in ONE chapter and store them as proposals (``document_events``).
@@ -2487,7 +2478,7 @@ def document_chapter_detect_events(doc_id: int, position: int):
     the model supply the year of a historical event the text only names ("Monachium 38"): such a proposal says so
     in its description. Meant for a model that knows history (a frontier model).
     """
-    from library.timeline_events import KEPT_EVENTS_MESSAGE, refresh_document_events
+    from library.timeline_events import KEPT_EVENTS_MESSAGE, events_run_succeeded, refresh_document_events
 
     data = request.get_json(silent=True) or {}
     model = data.get("model")
@@ -2509,7 +2500,7 @@ def document_chapter_detect_events(doc_id: int, position: int):
         result = refresh_document_events(
             session, doc, model or None, chapter_position=position, editor_numbering=True, knowledge=knowledge,
         )
-        succeeded = _events_run_succeeded(result)
+        succeeded = events_run_succeeded(result)
         record_combined_checks(doc, position, {"events": succeeded})
         session.commit()
     except ValueError:
@@ -3071,6 +3062,63 @@ def document_analysis_progress(doc_id: int):
     if doc is None:
         abort(404, f"Document {doc_id} not found")
     return jsonify({"status": "success", "doc_id": doc_id, "stages": analysis_progress(session, doc)})
+
+
+@bp.route("/document/<int:doc_id>/analysis_progress/finish", methods=["GET", "POST"])
+def finish_document_analysis(doc_id: int):
+    """Preview or queue chapter completion, or read the document's latest completion job."""
+    from flask import g
+
+    from library import finish_chapter_analysis as completion
+    from library.job_queue import enqueue
+
+    auth = getattr(g, "auth", None)
+    if auth is None or auth.kind not in {"user", "service"}:
+        abort(403, "User or service API key required")
+    session = get_scoped_session()
+    body = {}
+    if request.method == "POST" and request.get_data(cache=True):
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or set(body) - {"dry_run", "plan"}
+                or not isinstance(body.get("dry_run", False), bool)):
+            abort(400, "Expected a JSON object with optional boolean dry_run and plan from preview")
+    start = request.method == "POST" and not body.get("dry_run")
+    # Serialize enqueue requests for this document. The preview and status paths are read-only.
+    doc = session.get(Document, doc_id, with_for_update={"key_share": True} if start else None)
+    if doc is None:
+        abort(404, f"Document {doc_id} not found")
+
+    if request.method == "GET":
+        job = completion.latest_job(session, doc_id)
+        active = job is not None and job.status in completion.ACTIVE
+        result = job.result if job is not None else None
+        if job is not None and not active and result is None:
+            result = {**(job.progress or {}), "cost": completion.job_cost(session, job.id)}
+        return jsonify({
+            "count": 0 if active else sum(len(item["chapters"]) for item in completion.current_plan(session, doc)),
+            "job": {
+                "job_id": job.id, "status": job.status, "progress": job.progress,
+                "result": result, "error": job.error,
+            } if job is not None else None,
+        })
+
+    if start:
+        active = completion.latest_job(session, doc_id, active_only=True)
+        if active is not None:
+            return jsonify(job_id=active.id, status=active.status), 202
+    plan = completion.current_plan(session, doc)
+    if not start:
+        return jsonify(doc_id=doc_id, dry_run=True, plan=plan)
+    if "plan" in body and body["plan"] != plan:
+        return jsonify(status="error", message="Plan się zmienił. Pobierz go ponownie.", plan=plan), 409
+    if not plan:
+        return jsonify(job_id=None, status="done", plan=[])
+    job = enqueue(
+        session, completion.JOB_TYPE,
+        {"document_id": doc_id, "input_digest": completion.input_digest(doc), "plan": plan},
+        user_id=auth.user_id if auth.kind == "user" else None,
+    )
+    return jsonify(job_id=job.id, status=job.status), 202
 
 
 @bp.route("/document/<int:doc_id>/analysis_progress/<stage>", methods=["PUT"])

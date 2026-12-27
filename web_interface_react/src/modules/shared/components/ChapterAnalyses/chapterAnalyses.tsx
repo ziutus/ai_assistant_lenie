@@ -4,7 +4,6 @@ import AnalysisProblems from "./analysisProblems";
 import { ANALYSIS_CHANGED_EVENT } from "../../utils/analysisProgress";
 import { problemReport, type ChapterProblem } from "./problemReport";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
-import type { ProgressStage } from "../AnalysisProgressBar/analysisProgressBar";
 
 export type AnalysisKind = "events" | "tone" | "period" | "offices" | "geopolitics" | "combined";
 
@@ -282,7 +281,7 @@ export function useChapterAnalyses(
     options?: { chaptersOnly?: boolean; preserveResults?: boolean }) =>
     runTargets([{ kind, positions }], scope, options);
 
-  return { running, results, run, runTargets, cancel };
+  return { running, results, run, cancel };
 }
 
 /** What came out of the last run of this scope (a chapter's own, or the whole document's). */
@@ -311,41 +310,6 @@ interface DocumentButtonsProps {
   analyses: ReturnType<typeof useChapterAnalyses>;
   disabled: boolean;
 }
-
-const COMPLETION_STAGES = [
-  ["time_periods", "period"], ["events", "events"], ["tones", "tone"], ["offices", "offices"], ["geopolitics", "geopolitics"],
-] as const;
-
-export const CompleteMissingAnalyses = ({ stages, positions, analyses, disabled }: Omit<DocumentButtonsProps, "kinds"> & {
-  stages: ProgressStage[];
-}) => {
-  const targets = COMPLETION_STAGES.map(([key, kind]) => {
-    const stage = stages.find((item) => item.key === key);
-    const pending = new Set([
-      ...(stage?.retry_chapters ?? []),
-      ...(kind === "geopolitics" ? [] : stage?.missing_chapters ?? []),
-    ]);
-    return { kind, positions: positions.filter((position) => pending.has(position)) };
-  }).filter((target) => target.positions.length);
-  const count = targets.reduce((total, target) => total + target.positions.length, 0);
-  if (!count) return null;
-
-  const start = () => {
-    const list = targets.map(({ kind, positions }) => {
-      const chapters = positions.map((position) => position === 0 ? "0 (wstęp lub cały tekst)" : position);
-      return `${ANALYSES[kind].operation} — rozdziały ${chapters.join(", ")}`;
-    });
-    if (!window.confirm(
-      `Uruchomić brakujące analizy?\n\n${list.join("\n")}\n\nAnalizy korzystające z modelu mogą naliczyć koszt.`,
-    )) return;
-    void analyses.runTargets(targets, "all");
-  };
-  return (
-    <button className="button" type="button" disabled={disabled || analyses.running !== null} onClick={start}>
-      Dokończ brakujące analizy ({count})
-    </button>
-  );
-};
 
 /** Whole-document analysis buttons on `/ner/:id`; the host places them among its other document actions. */
 export const DocumentAnalysisButtons = ({ kinds, positions, analyses, disabled }: DocumentButtonsProps) => {

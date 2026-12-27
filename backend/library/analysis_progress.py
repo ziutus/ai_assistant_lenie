@@ -347,6 +347,20 @@ def analysis_progress(session, doc: Document) -> list[dict]:
     ]
 
 
+def finish_plan(stages: list[dict]) -> list[dict]:
+    """The chapter work offered by the NER completion button, in execution order."""
+    by_key = {stage["key"]: stage for stage in stages}
+    plan = []
+    for key in ("time_periods", "events", "tones", "offices", "geopolitics"):
+        stage = by_key.get(key, {})
+        positions = set(stage.get("retry_chapters", []))
+        if key != "geopolitics":
+            positions.update(stage.get("missing_chapters", []))
+        if positions:
+            plan.append({"analysis": key, "label": stage["label"], "chapters": sorted(positions)})
+    return plan
+
+
 def _blocked_reasons(text: str) -> dict[str, str]:
     """Stages that cannot be worked on yet because an earlier stage has not produced what they need.
 

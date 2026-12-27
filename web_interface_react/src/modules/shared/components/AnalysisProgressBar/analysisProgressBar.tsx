@@ -26,7 +26,6 @@ interface Props {
   page: AnalysisPage;
   /** Changes when the page saved something that may move a stage. */
   refreshKey?: string;
-  onStagesChange?: (stages: ProgressStage[]) => void;
   hidden?: boolean;
   /** The editor of the document (`/youtube/:id` or `/movie/:id`); unset on the editor itself. */
   editorPath?: string;
@@ -44,7 +43,7 @@ const STATE_NAME = { done: "zrobione", partial: "częściowo", todo: "do zrobien
 /** Stages of the text analysis as a row of arrows. A stage worked on elsewhere opens its page at once; one of this page shows the detail and lets the reader mark it. */
 const AnalysisProgressBar = ({
   apiUrl, apiKey, docId, page, refreshKey, editorPath, stageActions, beforeNavigate, beforeMarkDone, disabled = false,
-  nextWhenDone, hidden, onStagesChange,
+  nextWhenDone, hidden,
 }: Props) => {
   const navigate = useNavigate();
   const [stages, setStages] = React.useState<ProgressStage[]>([]);
@@ -61,8 +60,6 @@ const AnalysisProgressBar = ({
     setSelected(null);
   }, [docId]);
 
-  React.useEffect(() => { onStagesChange?.(stages); }, [onStagesChange, stages]);
-
   // Also reloaded when the tab gets the focus back: most stages are worked on in another view.
   React.useEffect(() => {
     let cancelled = false;
@@ -76,7 +73,6 @@ const AnalysisProgressBar = ({
         })
         .catch((cause) => {
           if (!cancelled && revision === savedRevision.current) {
-            if (onStagesChange) setStages([]);
             setError("Nie udało się pobrać postępu analizy", cause);
           }
         });
@@ -89,7 +85,7 @@ const AnalysisProgressBar = ({
       window.removeEventListener("focus", load);
       window.removeEventListener(ANALYSIS_CHANGED_EVENT, load);
     };
-  }, [url, headers, refreshKey, setError, onStagesChange]);
+  }, [url, headers, refreshKey, setError]);
 
   const mark = async (stage: ProgressStage, done: boolean) => {
     setSaving(true);

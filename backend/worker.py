@@ -85,6 +85,10 @@ def execute(session, job: Job, *, storage=None, work_dir: str = "/app/work") -> 
         from library.channel_auto_analysis import execute_channel_auto_analysis
 
         return execute_channel_auto_analysis(session, job)
+    if job.type == "finish_chapter_analysis":
+        from library.finish_chapter_analysis import execute_finish_chapter_analysis
+
+        return execute_finish_chapter_analysis(session, job)
     if job.type == "obsidian_reimport":
         from library.obsidian_reimport_service import execute_obsidian_reimport
 
@@ -123,6 +127,13 @@ def handle_job_failure(
 ) -> None:
     """Record a failed attempt before scheduling its retry."""
     error = str(exc)[:2000]
+    if job.type == "finish_chapter_analysis":
+        session.rollback()
+        if job.attempt < job.max_attempts:
+            retry(session, job, after_failure=True)
+        else:
+            finish(session, job, "failed", error="Worker could not finish chapter analysis")
+        return
     if job.attempt < job.max_attempts:
         # retry() deliberately accepts only a failed job.  Without this
         # transition a partial bridge error left the job stuck as running.
@@ -226,7 +237,7 @@ def main() -> int:
     parser.add_argument("--healthcheck", action="store_true")
     parser.add_argument(
         "--types",
-        default="feed_check,feed_check_all,feed_auto_import,feed_daily,content_group_suggest,entity_enrichment,channel_auto_analysis,obsidian_reimport,tool_candidate_detect,retention_sweep,model_catalog_check,whatsapp_sync,whatsapp_groups_sync",
+        default="feed_check,feed_check_all,feed_auto_import,feed_daily,content_group_suggest,entity_enrichment,channel_auto_analysis,finish_chapter_analysis,obsidian_reimport,tool_candidate_detect,retention_sweep,model_catalog_check,whatsapp_sync,whatsapp_groups_sync",
         help="comma-separated job types handled by this worker",
     )
     parser.add_argument("--scheduler", action="store_true")

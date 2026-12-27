@@ -469,7 +469,7 @@ class Job(Base):
     initiated_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     idempotency_key: Mapped[str | None] = mapped_column(String(255), unique=True)
     __table_args__ = (
-        CheckConstraint("type IN ('feed_check','feed_check_all','feed_auto_import','feed_daily','content_group_suggest','document_prepare','entity_enrichment','channel_auto_analysis','legacy_aws_pull','obsidian_reimport','tool_candidate_detect','retention_sweep','model_catalog_check','whatsapp_sync','whatsapp_groups_sync','gcp_ingest_pull')", name="ck_jobs_type"),
+        CheckConstraint("type IN ('feed_check','feed_check_all','feed_auto_import','feed_daily','content_group_suggest','document_prepare','entity_enrichment','channel_auto_analysis','legacy_aws_pull','obsidian_reimport','tool_candidate_detect','retention_sweep','model_catalog_check','whatsapp_sync','whatsapp_groups_sync','gcp_ingest_pull','finish_chapter_analysis')", name="ck_jobs_type"),
     )
 
 
@@ -3635,6 +3635,9 @@ class LlmUsageLog(Base):
     analysis_job_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("document_analysis_jobs.id", ondelete="SET NULL"),
     )
+    queue_job_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("jobs.id", name="fk_llm_usage_logs_queue_job", ondelete="SET NULL"),
+    )
     analysis_run_id: Mapped[int | None] = mapped_column(
         ForeignKey("document_analysis_runs.id", ondelete="SET NULL"),
     )
@@ -3687,6 +3690,7 @@ class LlmUsageLog(Base):
         Index("idx_llm_usage_logs_provider_model_called", "provider", "model", "called_at"),
         Index("idx_llm_usage_logs_document_called", "document_id", "called_at"),
         Index("idx_llm_usage_logs_analysis_job", "analysis_job_id"),
+        Index("idx_llm_usage_logs_queue_job", "queue_job_id"),
         Index("idx_llm_usage_logs_analysis_run", "analysis_run_id"),
         Index(
             "idx_llm_usage_logs_interpretation",
@@ -5354,7 +5358,7 @@ class GeoEventSource(Base):
     anchor_quote: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     stance: Mapped[str] = mapped_column(String(20), nullable=False, server_default="supports")
-    # Where the passage came from; SET NULL because the timeline extraction deletes and recreates its rows.
+    # Where the passage came from; keep the registry source if the timeline row is explicitly deleted.
     document_event_id: Mapped[int | None] = mapped_column(ForeignKey("document_events.id", ondelete="SET NULL"))
     # Where the quote sits in ``documents.text``: chapter as ``/ner/:id`` numbers it (0 = preamble) and character
     # offset. NULL = not located (see ``library/geo_event_source_anchor.py``).
