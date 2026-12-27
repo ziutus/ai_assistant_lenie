@@ -18,6 +18,7 @@ from library.entity_description_batch import supports_structured_output
 from library.geo_event_kind_store import list_kinds
 from library.geopolitics_service import ROLES, GeopoliticsError, normalize_text
 from library.llm_usage.report import usage_report
+from library.timeline_events import strip_date_origin_note
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +122,7 @@ def _render_prompt(row: DocumentEvent, doc, countries: list[dict], kinds):
     roles = "\n".join(f"- {code}: {ROLE_HINTS.get(code, code)}" for code in ROLES)
     kind_lines = "\n".join(f"- {kind.code}: {kind.label}" for kind in kinds)
     return resolve_document_analysis_prompt(
-        TASK, description=normalize_text(row.description or ""), quote=normalize_text(row.anchor_quote or ""),
+        TASK, description=strip_date_origin_note(normalize_text(row.description or "")), quote=normalize_text(row.anchor_quote or ""),
         context=_context(row, doc), countries="\n".join(f"- {c['slug']}: {c['name']}" for c in countries),
         roles=roles, kinds=kind_lines,
     )
@@ -174,7 +175,7 @@ def validate(data, countries: list[dict], kinds) -> tuple[dict | None, dict[str,
     if kind not in {k.code for k in kinds}:
         rejected["unknown_kind"] += 1 if kind else 0
         kind = None
-    title = normalize_text(data.get("title") or "")[:MAX_TITLE_CHARS] if isinstance(data.get("title"), str) else ""
+    title = strip_date_origin_note(normalize_text(data.get("title") or ""))[:MAX_TITLE_CHARS] if isinstance(data.get("title"), str) else ""
     return {
         "title": title or None,
         "kind": kind,
@@ -184,7 +185,7 @@ def validate(data, countries: list[dict], kinds) -> tuple[dict | None, dict[str,
 
 
 def suggest_participants(session, document_event_id: int, *, model: str | None = None) -> dict:
-    """One short model call; returns ``{proposal, rejected, candidates, model, usage}`` and stores nothing."""
+    """One short model call; returns ``{proposal, rejected, candidates, model, prompt_version, response_text, usage}`` and stores nothing."""
     row = session.get(DocumentEvent, document_event_id)
     if row is None:
         raise GeopoliticsError("Timeline entry not found", 404)
@@ -208,6 +209,7 @@ def suggest_participants(session, document_event_id: int, *, model: str | None =
     return {
         "proposal": proposal,
         "prompt_version": prompt.label,
+        "response_text": response.response_text,
         "rejected": {key: value for key, value in rejected.items() if value},
         "candidates": countries,
         "model": model,

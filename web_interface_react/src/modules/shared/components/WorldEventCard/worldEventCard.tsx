@@ -215,7 +215,20 @@ const WorldEventCard = ({ event, kinds, roles, countries, series = [], apiUrl, h
                 style={{ display: "inline-block", margin: "0 6px 4px 0", padding: "1px 8px", borderRadius: 10, background: "#f1f5f9" }}
                 title={TYPE_LABEL[p.type]}>
                 {p.type === "organization" ? "🏢 " : p.type === "person" ? "👤 " : "🌍 "}
-                {participantName(p)} ({roles.find((r) => r.code === p.role)?.label ?? p.role})
+                {participantName(p)}{" "}
+                {editing
+                  ? (
+                    <select aria-label={`Rola: ${participantName(p)}`} value={p.role} disabled={busy}
+                      onChange={(e) => {
+                        const new_role = e.target.value;
+                        void run(() => axios.patch(`${url}/participants`,
+                          { type: p.type, id: participantId(p), role: p.role, new_role }, { headers }), "Zmieniono rolę.");
+                      }}>
+                      {(p.type === "person" ? roles.filter((r) => r.code !== "location") : roles)
+                        .map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
+                    </select>
+                  )
+                  : <>({roles.find((r) => r.code === p.role)?.label ?? p.role})</>}
                 {historicalDetails && <span style={{ marginLeft: 6, padding: "1px 5px", borderRadius: 4, background: "#ede9fe", color: "#4c1d95" }}>
                   {historicalDetails}
                 </span>}

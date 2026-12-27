@@ -1,6 +1,7 @@
 """Marking a wrongly analysed timeline entry and writing the approved fix (library/document_event_review.py)."""
 
 import datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -74,3 +75,51 @@ def test_context_is_the_quote_with_its_surroundings():
         "Przed cytatem. Rosja nie zdobyła terytorium. Po cytacie."
     )
     assert review.quote_context(body, "czego tu nie ma") == ""
+
+
+def test_mark_keeps_the_model_proposal_and_unmark_drops_it():
+    row = _entry()
+    analysis = {"proposal": {"model": "m", "prompt_version": "p-v1"}, "form": {"title": "t"}}
+
+    review.request_review(_session(row), 7, True, None, analysis)
+    assert row.review_details == analysis
+
+    review.request_review(_session(row), 7, False, None, analysis)
+    assert row.review_details is None
+
+
+@pytest.mark.parametrize("analysis", ["tekst", {"x": "a" * review.MAX_ANALYSIS_LENGTH}])
+def test_mark_rejects_a_bad_analysis(analysis):
+    with pytest.raises(GeopoliticsError):
+        review.request_review(_session(_entry()), 7, True, None, analysis)
+
+
+def test_change_participant_role():
+    from library import geopolitics_service as geo
+
+    swedish = SimpleNamespace(country_id=1, role="location")
+    ukraine = SimpleNamespace(country_id=2, role="location")
+    other = SimpleNamespace(country_id=1, role="actor")
+    event = SimpleNamespace(
+        participants=[swedish, ukraine, other], organizations=[], persons=[],
+        review_prompt_versions={"participant:country:1:location": "p-v1"},
+    )
+
+    with pytest.raises(GeopoliticsError) as doubled:
+        geo.change_participant_role(MagicMock(), event, "country", 1, "location", "actor")
+    assert doubled.value.status == 409
+    with pytest.raises(GeopoliticsError):
+        geo.change_participant_role(MagicMock(), event, "country", 3, "location", "actor")
+    with pytest.raises(GeopoliticsError):
+        geo.change_participant_role(MagicMock(), event, "person", 1, "subject", "location")
+
+    geo.change_participant_role(MagicMock(), event, "country", 1, "location", "affected")
+    assert (swedish.role, ukraine.role) == ("affected", "location")
+    assert event.review_prompt_versions is None
+
+
+def test_date_origin_note_stays_out_of_a_title():
+    from library.timeline_events import YEAR_FROM_REFERENCE_NOTE, strip_date_origin_note
+
+    assert strip_date_origin_note("Spotkanie we Lwowie" + YEAR_FROM_REFERENCE_NOTE) == "Spotkanie we Lwowie"
+    assert strip_date_origin_note("Spotkanie (drugie)") == "Spotkanie (drugie)"

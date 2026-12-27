@@ -5,6 +5,7 @@ change in the extractor, not only new values in one row.
 """
 
 import datetime
+import json
 
 from sqlalchemy import func, select
 
@@ -13,6 +14,7 @@ from library.geopolitics_service import GeopoliticsError
 from library.transcript_chapter_boundaries import parse_sections
 
 MAX_COMMENT_LENGTH = 2000
+MAX_ANALYSIS_LENGTH = 30000
 CONTEXT_CHARS = 400
 PRECISIONS = ("day", "month", "year", "decade", "century", "era", "unknown")
 
@@ -39,13 +41,22 @@ def quote_context(body: str, quote: str | None) -> str:
     return folded[max(0, start - CONTEXT_CHARS):start + len(needle) + CONTEXT_CHARS]
 
 
-def request_review(session, document_event_id: int, requested: bool, comment: str | None) -> DocumentEvent:
+def request_review(
+    session, document_event_id: int, requested: bool, comment: str | None, analysis: dict | None = None,
+) -> DocumentEvent:
+    """Mark or unmark an entry. ``analysis`` is what the reader saw when marking it from the registry form:
+    ``{proposal: the model's suggestion (model, prompt version, answer) or null, form: the corrected values}``."""
     row = _row(session, document_event_id)
     if comment is not None and not isinstance(comment, str):
         raise GeopoliticsError("comment musi być tekstem", 400)
     comment = (comment or "").strip()
     if len(comment) > MAX_COMMENT_LENGTH:
         raise GeopoliticsError(f"Komentarz może mieć najwyżej {MAX_COMMENT_LENGTH} znaków", 400)
+    if analysis is not None and not isinstance(analysis, dict):
+        raise GeopoliticsError("analysis musi być obiektem", 400)
+    if analysis and len(json.dumps(analysis, ensure_ascii=False)) > MAX_ANALYSIS_LENGTH:
+        raise GeopoliticsError(f"analysis może mieć najwyżej {MAX_ANALYSIS_LENGTH} znaków", 400)
+    row.review_details = (analysis or None) if requested else None
     row.review_requested_at = datetime.datetime.now() if requested else None
     row.review_comment = (comment or None) if requested else None
     session.flush()
@@ -80,6 +91,8 @@ def review_queue(session, limit: int, offset: int) -> tuple[list[dict], int]:
             "anchor_quote": event.anchor_quote,
             "context": quote_context(body, event.anchor_quote),
             "review_comment": event.review_comment,
+            "prompt_version": event.prompt_version,
+            "analysis": event.review_details,
             "review_requested_at": event.review_requested_at.isoformat(),
         })
     return items, total
@@ -114,7 +127,7 @@ def apply_fix(session, document_event_id: int, data: dict) -> DocumentEvent:
     if previous != tuple(getattr(row, field) for field in produced):
         row.prompt_version = None
     if data.get("resolved"):
-        row.review_requested_at = row.review_comment = None
+        row.review_requested_at = row.review_comment = row.review_details = None
     session.flush()
     return row
 
