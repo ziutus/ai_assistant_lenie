@@ -87,7 +87,14 @@ export interface HighlightEntry {
   hint?: string;
   // Text shown instead of the matched wording (channel glossary: "Rzymianie" is displayed as "Żydzi").
   substitute?: string;
+  // A weaker mark: the text only points at the entity (a country adjective, "rosyjskich").
+  soft?: boolean;
 }
+
+// A country named by an adjective, found in the chapter text by the backend (never stored).
+export interface CountryAdjective { name: string; variants: string[]; count: number }
+
+export const SOFT_COUNTRY_STYLE = { background: "#fefce8", borderBottom: "2px dotted #d97706" };
 
 export interface HighlightSegment {
   text: string;
@@ -96,6 +103,7 @@ export interface HighlightSegment {
   shownLabel?: string;
   hint?: string;
   substitute?: string;
+  soft?: boolean;
 }
 
 /**
@@ -143,7 +151,7 @@ export function splitByEntities(text: string, entries: HighlightEntry[]): Highli
     if (needleIsCapitalised && !mentionIsCapitalised) continue;
     const start = match.index ?? 0;
     if (start > last) segments.push({ text: text.slice(last, start) });
-    segments.push({ text: match[0], kind: found.entry.kind, label: found.entry.label, shownLabel: found.entry.shownLabel, hint: found.entry.hint, substitute: found.entry.substitute });
+    segments.push({ text: match[0], kind: found.entry.kind, label: found.entry.label, shownLabel: found.entry.shownLabel, hint: found.entry.hint, substitute: found.entry.substitute, soft: found.entry.soft });
     last = start + match[0].length;
   }
   if (last < text.length) segments.push({ text: text.slice(last) });
