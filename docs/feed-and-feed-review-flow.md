@@ -62,7 +62,7 @@ Status `saved_for_later` może oznaczać zarówno sam zachowany URL, jak i URL z
 ```mermaid
 flowchart LR
     N[Nowe]
-    N --> L[Zachowaj tylko link do oceny]
+    N --> L[Do przeczytania / obejrzenia, Może kiedyś]
     N --> I[Zaimportuj jako link]
     N --> IR[Zaimportuj jako link i zapisz do przeczytania]
     N --> W[Zaimportuj jako webpage]
@@ -80,13 +80,15 @@ flowchart LR
 
 | Przycisk | Dokument | Status po akcji | Późniejsza akcja |
 |---|---|---|---|
-| `Zachowaj tylko link do oceny` | nie | `saved_for_later` | przeczytaj, zaimportuj, pomiń albo ignoruj |
+| `Do przeczytania` / `Do obejrzenia`, `Może kiedyś` | nie | `saved_for_later` | przeczytaj, zaimportuj, pomiń albo ignoruj |
 | `Zaimportuj jako link` | `link` | `imported` | dokument jest już zachowany w bazie |
 | `Zaimportuj jako link i zapisz do przeczytania` | `link` | `saved_for_later` | dokument i wpis są w kolejce późniejszej |
 | `Zaimportuj jako webpage` | `webpage` | `imported` | dokument trafia do dalszego przetwarzania |
 | `Zaimportuj jako film` | `youtube` | `imported` | dokument trafia do dalszego przetwarzania |
 
-Przykład: aktualizowana lista książek powinna użyć `Zachowaj tylko link do oceny`. Zachowujemy URL, nie pobieramy treści i później możemy wpis zignorować.
+Przykład: aktualizowana lista książek powinna użyć `Do przeczytania`. Zachowujemy URL, nie pobieramy treści i później możemy wpis zignorować.
+
+Na ekranach do 768 px przyciski stoją jeden pod drugim w grupach „Zachowaj”, „Importuj” i „Odrzuć”.
 
 ## Import dokumentu
 

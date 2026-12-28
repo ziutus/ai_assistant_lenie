@@ -12,6 +12,7 @@ import { loadFeedReviewFilters, saveFeedReviewFilters } from "../services/storag
 import type { ContentGroup } from "../../../types";
 import OpenRouterBalance from "../components/OpenRouterBalance/openRouterBalance";
 import { isModelUnavailable, modelOptionText, type ModelOption } from "../utils/modelDetails";
+import classes from "./feedReview.module.css";
 
 type FeedSource = { id: number; name: string; type: string; disabled: boolean };
 type FeedItem = {
@@ -110,10 +111,11 @@ export function describeActionError(cause: unknown, apiUrl: string | undefined, 
 }
 
 const SKIP_HELP = "Pomiń: odrzuca tylko ten jeden wpis. Zapytam o powód (np. nie interesuje mnie, duplikat) — zostanie zapisany do przyszłej oceny preferencji.";
+const SKIP_ONE_HELP = "Nie dodawaj: odrzuca tylko ten jeden wpis, bez reguły dla źródła.";
 const IGNORE_HELP = "Ignoruj: dodaje regułę do źródła (wzorzec w tytule lub początek adresu URL). Pasujące wpisy w kolejce są od razu ignorowane, a nowe z tego źródła pomijane automatycznie.";
 
 function HelpBadge({ text }: { text: string }) {
-  return <span title={text} aria-label={text} role="img"
+  return <span title={text} aria-label={text} role="img" className={classes.helpBadge}
     style={{ cursor: "help", color: "#64748b", fontSize: ".85rem", marginRight: 6 }}>ⓘ</span>;
 }
 
@@ -355,6 +357,13 @@ export default function FeedReview() {
 
   const displayedItem: FeedItem | undefined = mode === "single" && !loading ? pinned ?? items[index] : undefined;
 
+  // On a phone the filters fill the whole first screen: bring each newly shown item to the top.
+  const itemTopRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (displayedItem?.id === undefined || !window.matchMedia?.("(max-width: 768px)").matches) return;
+    itemTopRef.current?.scrollIntoView({ block: "start" });
+  }, [displayedItem?.id]);
+
   // Keep the address on the displayed item so the browser URL is always the link to copy.
   React.useEffect(() => {
     if (!itemResolved) return;
@@ -511,7 +520,7 @@ export default function FeedReview() {
   const renderItem = (item: FeedItem) => {
       const busy = busyItemId === item.id;
       const importedType = importedTypes[item.id];
-      return <article key={item.id} style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: "14px 16px", marginBottom: 12 }}>
+      return <article key={item.id} className={view === "discuss" ? undefined : classes.card} style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: "14px 16px", marginBottom: 12 }}>
         <div style={{ color: "#64748b", fontSize: ".85rem", marginBottom: 6 }}>{sourceName(item.feed_source_id)}</div>
         <h3>{item.title}</h3>
         {item.review_reason && <p>Powód: {reasonLabel(item.review_reason)}</p>}
@@ -541,7 +550,7 @@ export default function FeedReview() {
             setItems(current => current.map(candidate => candidate.id === item.id ? { ...candidate, review_note: note } : candidate));
             setPinned(current => current?.id === item.id ? { ...current, review_note: note } : current);
           }} />
-        <label><input type="checkbox" checked={!!item.llm_discussion_status} disabled={busy}
+        <label className={classes.later}><input type="checkbox" checked={!!item.llm_discussion_status} disabled={busy}
           onChange={event => void changeDiscussion(item.id, event.target.checked ? "open" : null)} /> Do omówienia z LLM</label>
         {view === "discuss" && <div>
           {item.llm_discussion_status === "open" && <>
@@ -567,51 +576,66 @@ export default function FeedReview() {
           {importedType ? <span style={{ color: "#166534", fontWeight: 600 }}>Zaimportowano jako {importedType === "youtube" ? "film" : importedType}</span> : item.status === "saved_for_later" ? <>
             <span style={{ color: "#166534", fontWeight: 600 }}>Zachowano tylko link do oceny</span>{" "}
             <button disabled={busy} onClick={() => void act(item.id, "restore")}>Przywróć do nowych</button>
-          </> : view === "new" ? <>
-            <button className="button" disabled={busy || item.status === "saved_for_later"} onClick={() => void act(item.id, "save-for-later")}>
-              {item.status === "saved_for_later" ? "Zapisano" : materialLabel(item)}
-            </button>{" "}
-            {maybeLaterGroup && <button disabled={busy || item.status === "saved_for_later"} onClick={() => void act(item.id, "save-for-later", { group_ids: [maybeLaterGroup.id] })}>
-              Może kiedyś
-            </button>}{" "}
-            {isVideo(item) ? <><button disabled={busy} onClick={() => void act(item.id, "import", { document_type: "youtube" })}>Zaimportuj jako film</button>{" "}
-              <button className="button" disabled={busy} onClick={() => void act(item.id, "import", { document_type: "link" })}>Zaimportuj jako link (bez filmu)</button></> : <>
-              <button disabled={busy} onClick={() => void act(item.id, "save-for-later")}>Zachowaj tylko link do oceny</button>{" "}
-              <button className="button" disabled={busy} onClick={() => void act(item.id, "import", { document_type: "link", keep_for_review: true })}>Zaimportuj jako link i zapisz do przeczytania</button>{" "}
-              <button disabled={busy} onClick={() => void act(item.id, "import", { document_type: "webpage" })}>Zaimportuj jako webpage</button>
-            </>}{" "}
-            <HelpBadge text={RADAR_HELP} />
-            <button disabled={busy} onClick={() => { setRadarItemId(item.id); setRadarName(suggestToolName(item.title)); setRadarCategory(""); }}>Do radaru</button>{" "}
-            <HelpBadge text={SKIP_HELP} />
-            <button disabled={busy} onClick={() => { setSkipItemId(item.id); setSkipReason(reviewReasons[0]?.[0] || ""); }}>Pomiń</button>{" "}
-            <HelpBadge text={IGNORE_HELP} />
-            <button disabled={busy} onClick={() => { setIgnoreItemId(item.id); setIgnorePattern(""); }}>Ignoruj</button>
-          </> : <>
-            {isVideo(item) ? <><button className="button" disabled={busy} onClick={() => void act(item.id, "import", { document_type: "youtube" })}>Zaimportuj jako film</button>{" "}
-              <button disabled={busy} onClick={() => void act(item.id, "import", { document_type: "link" })}>Zaimportuj jako link (bez filmu)</button></> : <>
-              <button className="button" disabled={busy} onClick={() => void act(item.id, "import", { document_type: "link" })}>Zaimportuj jako link</button>{" "}
-              <button disabled={busy} onClick={() => void act(item.id, "import", { document_type: "webpage" })}>Zaimportuj jako webpage</button>
-            </>}{" "}
-            <HelpBadge text={RADAR_HELP} />
-            <button disabled={busy} onClick={() => { setRadarItemId(item.id); setRadarName(suggestToolName(item.title)); setRadarCategory(""); }}>Do radaru</button>{" "}
-            <HelpBadge text="Nie dodawaj: odrzuca tylko ten jeden wpis, bez reguły dla źródła." />
-            <button disabled={busy} onClick={() => void act(item.id, "skip")}>Nie dodawaj</button>{" "}
-            <HelpBadge text={IGNORE_HELP} />
-            <button disabled={busy} onClick={() => { setIgnoreItemId(item.id); setIgnorePattern(""); }}>Ignoruj</button>{" "}
-            <button disabled={busy} onClick={() => void act(item.id, "restore")}>Wróć do nowych</button>
-          </>}
+          </> : <div className={classes.actions}>
+            {view === "new" && <div className={classes.group} role="group" aria-label="Zachowaj">
+              <span className={classes.groupLabel} aria-hidden="true">Zachowaj</span>
+              <button className="button" disabled={busy} onClick={() => void act(item.id, "save-for-later")}>{materialLabel(item)}</button>{" "}
+              {maybeLaterGroup && <button disabled={busy} onClick={() => void act(item.id, "save-for-later", { group_ids: [maybeLaterGroup.id] })}>
+                Może kiedyś
+              </button>}{" "}
+            </div>}
+            <div className={classes.group} role="group" aria-label="Importuj">
+              <span className={classes.groupLabel} aria-hidden="true">Importuj</span>
+              {view === "new" ? isVideo(item) ? <>
+                <button disabled={busy} onClick={() => void act(item.id, "import", { document_type: "youtube" })}>Zaimportuj jako film</button>{" "}
+                <button className="button" disabled={busy} onClick={() => void act(item.id, "import", { document_type: "link" })}>Zaimportuj jako link (bez filmu)</button>
+              </> : <>
+                <button className="button" disabled={busy} onClick={() => void act(item.id, "import", { document_type: "link", keep_for_review: true })}>Zaimportuj jako link i zapisz do przeczytania</button>{" "}
+                <button disabled={busy} onClick={() => void act(item.id, "import", { document_type: "webpage" })}>Zaimportuj jako webpage</button>
+              </> : isVideo(item) ? <>
+                <button className="button" disabled={busy} onClick={() => void act(item.id, "import", { document_type: "youtube" })}>Zaimportuj jako film</button>{" "}
+                <button disabled={busy} onClick={() => void act(item.id, "import", { document_type: "link" })}>Zaimportuj jako link (bez filmu)</button>
+              </> : <>
+                <button className="button" disabled={busy} onClick={() => void act(item.id, "import", { document_type: "link" })}>Zaimportuj jako link</button>{" "}
+                <button disabled={busy} onClick={() => void act(item.id, "import", { document_type: "webpage" })}>Zaimportuj jako webpage</button>
+              </>}{" "}
+              <HelpBadge text={RADAR_HELP} />
+              <button disabled={busy} onClick={() => { setRadarItemId(item.id); setRadarName(suggestToolName(item.title)); setRadarCategory(""); }}>Do radaru</button>{" "}
+            </div>
+            <div className={`${classes.group} ${classes.reject}`} role="group" aria-label="Odrzuć">
+              <span className={classes.groupLabel} aria-hidden="true">Odrzuć</span>
+              {view === "new" ? <>
+                <HelpBadge text={SKIP_HELP} />
+                <button disabled={busy} onClick={() => { setSkipItemId(item.id); setSkipReason(reviewReasons[0]?.[0] || ""); }}>Pomiń</button>{" "}
+              </> : <>
+                <HelpBadge text={SKIP_ONE_HELP} />
+                <button disabled={busy} onClick={() => void act(item.id, "skip")}>Nie dodawaj</button>{" "}
+              </>}
+              <HelpBadge text={IGNORE_HELP} />
+              <button disabled={busy} onClick={() => { setIgnoreItemId(item.id); setIgnorePattern(""); }}>Ignoruj</button>{" "}
+            </div>
+            {view !== "new" && <div className={`${classes.group} ${classes.restore}`}>
+              <button disabled={busy} onClick={() => void act(item.id, "restore")}>Wróć do nowych</button>
+            </div>}
+            <details className={classes.help}>
+              <summary>Co robią te przyciski?</summary>
+              <p>{RADAR_HELP}</p>
+              <p>{view === "new" ? SKIP_HELP : SKIP_ONE_HELP}</p>
+              <p>{IGNORE_HELP}</p>
+            </details>
+          </div>}
         </div>}
         {busy && <div style={{ color: "#64748b", fontSize: ".85rem", marginTop: 6 }}>Zapisywanie…</div>}
         {itemError?.id === item.id && <p className="errorText" role="alert" style={{ marginTop: 6 }}>{itemError.message}</p>}
-        {ignoreItemId === item.id && <form onSubmit={event => { event.preventDefault(); void act(item.id, "ignore", { field: ignoreField, pattern: ignorePattern }); }}>
+        {ignoreItemId === item.id && <form className={classes.form} onSubmit={event => { event.preventDefault(); void act(item.id, "ignore", { field: ignoreField, pattern: ignorePattern }); }}>
           <select aria-label="Pole wzorca" value={ignoreField} onChange={event => setIgnoreField(event.target.value as "title" | "url")} disabled={busy}>
             <option value="title">Tytuł</option><option value="url">URL</option>
           </select>{" "}
           <input aria-label="Wzorzec" value={ignorePattern} onChange={event => setIgnorePattern(event.target.value)} required disabled={busy} />{" "}
           <button type="submit" disabled={busy || !ignorePattern}>Zastosuj</button>{" "}
-          <button type="button" onClick={() => setIgnoreItemId(null)} disabled={busy}>Anuluj</button>
+          <button type="button" className={classes.cancel} onClick={() => setIgnoreItemId(null)} disabled={busy}>Anuluj</button>
         </form>}
-        {radarItemId === item.id && <form onSubmit={event => { event.preventDefault(); void act(item.id, "to_radar", { name: radarName, category: radarCategory }); }}>
+        {radarItemId === item.id && <form className={classes.form} onSubmit={event => { event.preventDefault(); void act(item.id, "to_radar", { name: radarName, category: radarCategory }); }}>
           <label>Nazwa narzędzia:{" "}
             <input aria-label="Nazwa narzędzia" value={radarName} onChange={event => setRadarName(event.target.value)} required disabled={busy} />
           </label>{" "}
@@ -620,17 +644,17 @@ export default function FeedReview() {
           </label>
           <datalist id="radar-category-hints">{RADAR_CATEGORY_HINTS.map(value => <option key={value} value={value} />)}</datalist>{" "}
           <button type="submit" disabled={busy || !radarName.trim()}>Dodaj do radaru</button>{" "}
-          <button type="button" onClick={() => setRadarItemId(null)} disabled={busy}>Anuluj</button>
+          <button type="button" className={classes.cancel} onClick={() => setRadarItemId(null)} disabled={busy}>Anuluj</button>
         </form>}
         {skipItemId === item.id && reasonsError && <div role="status"><p>{reasonsError.summary}. Używam listy domyślnej.</p><RequestErrorDetails details={reasonsError.details} /></div>}
-        {skipItemId === item.id && <form onSubmit={event => { event.preventDefault(); void act(item.id, "skip", { reason: skipReason }); }}>
+        {skipItemId === item.id && <form className={classes.form} onSubmit={event => { event.preventDefault(); void act(item.id, "skip", { reason: skipReason }); }}>
           <label>Powód pominięcia:{" "}
             <select aria-label="Powód pominięcia" value={skipReason} onChange={event => setSkipReason(event.target.value as ReviewReason)} disabled={busy}>
               {reviewReasons.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>{" "}
           <button type="submit" disabled={busy || !skipReason}>Zapisz decyzję</button>{" "}
-          <button type="button" onClick={() => setSkipItemId(null)} disabled={busy}>Anuluj</button>
+          <button type="button" className={classes.cancel} onClick={() => setSkipItemId(null)} disabled={busy}>Anuluj</button>
         </form>}
       </article>;
   };
@@ -660,24 +684,24 @@ export default function FeedReview() {
 
   const pagination = <Pagination page={page} pageSize={pageSize} total={total} isLoading={loading} label="wpisów feedu" onPageChange={nextPage => { void load(nextPage); }} />;
 
-  return <section style={{ maxWidth: 1100, padding: "28px 24px" }}>
+  return <section className={classes.page} style={{ maxWidth: 1100, padding: "28px 24px" }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
       <h1 style={{ color: "#0c2f4a" }}>Kuracja feedów<SkillHint skill="/lenie-feed-review" command="/lenie-feed-review">Kolejkę kandydatów możesz przejrzeć także w sesji Claude Code: skill pobiera wpisy z API i proponuje decyzje jeden po drugim.</SkillHint></h1>
       <button className="button" type="button" onClick={() => void load()} disabled={loading}>Odśwież</button>
     </div>
-    <div role="tablist" aria-label="Widok feedu" style={{ display: "flex", gap: 8, margin: "8px 0 16px" }}>
+    <div role="tablist" className={classes.row} aria-label="Widok feedu" style={{ display: "flex", gap: 8, margin: "8px 0 16px" }}>
       <button role="tab" aria-selected={view === "new"} className={view === "new" ? "button" : ""} onClick={() => updateParams({ view: null })}>Nowe</button>
       <button role="tab" aria-selected={view === "later"} className={view === "later" ? "button" : ""} onClick={() => updateParams({ view: "later" })}>Do przeczytania / obejrzenia</button>
       <button role="tab" aria-selected={view === "browse"} className={view === "browse" ? "button" : ""} onClick={() => updateParams({ view: "browse" })}>Przeglądaj (bez edycji)</button>
       <button role="tab" aria-selected={view === "discuss"} className={view === "discuss" ? "button" : ""} onClick={() => updateParams({ view: "discuss" })}>Do omówienia ({discussionCount})</button>
       <button type="button" className={showHistory ? "button" : ""} onClick={() => setShowHistory(value => !value)}>Historia decyzji</button>
     </div>
-    <div role="group" aria-label="Tryb przeglądu">
-      {view === "discuss" && <div role="group" aria-label="Status omówienia">
+    <div role="group" className={classes.row} aria-label="Tryb przeglądu">
+      {view === "discuss" && <div role="group" className={classes.row} aria-label="Status omówienia">
         <button aria-pressed={discussion === "open"} onClick={() => updateParams({ discussion: "open" })}>Otwarte</button>
         <button aria-pressed={discussion === "done"} onClick={() => updateParams({ discussion: "done" })}>Omówione</button>
       </div>}
-      {view === "browse" ? <div role="group" aria-label="Rodzaj materiału">
+      {view === "browse" ? <div role="group" className={classes.row} aria-label="Rodzaj materiału">
         {BROWSE_KINDS.map(([value, label]) => <button key={value} aria-pressed={browseKind === value} className={browseKind === value ? "button" : ""}
           onClick={() => updateParams({ kind: value === "all" ? null : value })}>{label}</button>)}
       </div> : <>
@@ -759,6 +783,7 @@ export default function FeedReview() {
       <button type="button" onClick={() => void copyShareUrl()}>Kopiuj link</button>
       {linkMessage && <span role="status" style={{ color: "#166534" }}>{linkMessage}</span>}
     </div>}
+    <div ref={itemTopRef} className={classes.itemTop} />
     {mode === "single" && pinned && <p role="note" style={{ color: "#92400e" }}>
       Wpis otwarty z linku — spoza bieżącej listy ({pinned.status === "saved_for_later" ? "do przeczytania" : pinned.status}).{" "}
       <button type="button" onClick={() => { setPinned(null); setLinkMessage(""); }}>Wróć do listy</button>
