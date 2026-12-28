@@ -20,6 +20,7 @@ class Settings:
     api_key: str
     vault: Path | None
     vault_mode: str = "local"  # "local" (disk) | "remote" (NAS gateway, ADR-030 Etap A2)
+    org_write: bool = False
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -43,4 +44,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         api_key=api_key,
         vault=vault,
         vault_mode=mode,
+        org_write=env.get("LENIE_MCP_ORG_WRITE") == "1",
     )

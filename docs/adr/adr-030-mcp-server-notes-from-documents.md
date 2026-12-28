@@ -187,6 +187,14 @@ nagłówkami i rozwijaniem `${VAR}` w `url`/`headers` ([dokumentacja](https://co
   poza dom (ChatGPT przez Secure MCP Tunnel) to osobny Etap B2.
 - Propozycje zapisu są w pamięci procesu (TTL 30 min): restart kontenera między `propose` a `commit` je unieważnia.
 
+### D9. Porządkowanie rejestru organizacji
+
+Serwer udostępnia też odczyt rejestru organizacji i encji. `LENIE_MCP_ORG_WRITE=1` włącza osobny przepływ
+`organization_propose_cleanup` / `organization_commit_cleanup` przez istniejący REST. Zapis wymaga osobnej,
+jawnej decyzji dla każdej pozycji podglądu. Propozycja jest jednorazowa i przed zapisem serwer porównuje dostępny
+stan z podglądem. Zapis wieloetapowy zatrzymuje się po pierwszym błędzie i raportuje różnice aliasów oraz
+słownika kanału. Zob. [narzędzia rejestru organizacji](../../lenie_mcp/README.md#porządkowanie-rejestru-organizacji).
+
 ## Przebieg dla dokumentu 11176 (pierwszy test)
 
 Stan z REST (2026-10-27): `document_type=youtube`, język `pl`, `processing_status=EMBEDDING_EXIST`,

@@ -21,7 +21,7 @@ czyta i zapisuje na jeden z dwóch sposobów:
 ```powershell
 cd lenie_mcp
 uv sync          # własne środowisko, jak pozostałe podprojekty
-uv run pytest    # 41 testów, bez sieci
+uv run pytest    # testy bez sieci
 ```
 
 ## Zmienne środowiskowe (poza repozytorium)
@@ -32,6 +32,7 @@ uv run pytest    # 41 testów, bez sieci
 | `LENIE_API_URL` | domyślnie `http://192.168.200.7:5055` |
 | `LENIE_VAULT_MODE` | `remote` (NAS) lub `local` (dysk). Bez tej zmiennej: `local`, gdy ustawiono `LENIE_OBSIDIAN_VAULT`, w przeciwnym razie `remote` |
 | `LENIE_OBSIDIAN_VAULT` | katalog vaulta na tym komputerze — **tylko dla trybu `local`**, w `remote` pomiń |
+| `LENIE_MCP_ORG_WRITE` | `1` rejestruje narzędzia proponowania i zatwierdzania zmian w rejestrze organizacji. Domyślnie wyłączone w stdio i HTTP. |
 
 Bramka `remote` (`GET /vault/note`, `GET /vault/find`, `POST /vault/apply`, tylko klucz `service`) jest wąska:
 tylko `02-wiedza/`, tylko nowe pliki (bez nadpisywania), dopisek wyłącznie do `_index.md` z kontrolą hasha.
@@ -113,7 +114,7 @@ rozwijane ze zmiennych środowiskowych. Tryb `remote`:
 Dla trybu `local` zamień `LENIE_VAULT_MODE` na `"local"` i dodaj
 `"LENIE_OBSIDIAN_VAULT": "${LENIE_OBSIDIAN_VAULT}"`.
 
-**Nie dodawaj `obsidian_commit_package` do listy auto-allow** — to jedyne narzędzie, które zapisuje pliki.
+**Wymagaj jawnej zgody na `obsidian_commit_package` i `organization_commit_cleanup`.** Nie dodawaj ich do listy auto-allow.
 
 ## Narzędzia
 
@@ -127,3 +128,37 @@ Ponowne wywołanie `commit` z tym samym `proposal_id` po błędzie bazy powtarza
 
 Zapis wymaga wdrożonych na NAS endpointów `POST /document/<id>/obsidian_notes` oraz (tryb `remote`) `/vault/*`
 (backend, ten sam PR).
+
+### Porządkowanie rejestru organizacji
+
+- `organization_list(query, organization_type, offset, limit)` szuka po nazwie i aliasach. Filtr `none` zwraca
+  organizacje bez typu. Brak filtra zwraca wszystkie typy.
+- `organization_get(organization_id, offset, limit)` zwraca szczegóły i osobne strony aliasów, krajów oraz
+  dokumentów. Pokazuje źródło informacji, jeśli jego powiązanie widać w proweniencji pierwszego powiązanego
+  dokumentu. Pełne podsumowania źródeł obu organizacji są dostępne w podglądzie scalenia.
+- `organization_document_entities(document_id, offset, limit)` zwraca ID, typy, nazwy i warianty encji.
+  Odczyt encji dokumentu prywatnego wymaga zgody użytkownika i `allow_private=true`.
+
+Po ustawieniu `LENIE_MCP_ORG_WRITE=1` pokaż użytkownikowi dokładny wynik `organization_propose_cleanup(operations)`,
+poproś o odrębną decyzję dla każdej pozycji, a potem wywołaj `organization_commit_cleanup(proposal_id)`. Jeśli
+użytkownik zatwierdzi tylko część, utwórz nową propozycję i pokaż nowy podgląd. Scalaj wyłącznie rekordy o
+zweryfikowanej tożsamości. W kontenerze ustaw zmienną w istniejącym `lenie_mcp.env`, który Compose już wczytuje.
+
+Lista operacji i wymagane pola są w opisie narzędzia. Dostępne operacje to `merge`, `rename`,
+`change_type`, `add_country`, `delete_organization`, `delete_alias`, `delete_entity`, `split_organization`,
+`transcription_error`, `retype`, `add_mention`, `add_ner_exclusion` i `delete_glossary_row`. Dla usuwania reguły
+słownika podaj `entry_id` z raportu wcześniejszego zapisu lub z `GET /ner_channel_glossary`.
+
+Jedna propozycja obejmuje maksymalnie osiem niezależnych operacji. Po zmianie rekordu przygotuj kolejną propozycję
+dla tego samego rekordu. Każdy identyfikator działa raz, przez 30 minut i w obrębie procesu. Przed zapisem serwer
+porównuje stan widoczny przez REST ze stanem z podglądu. Backend sprawdza m.in. chronione źródła i zależności
+przy usuwaniu organizacji (HTTP 409). REST nie udostępnia atomowego warunku zapisu na podstawie podglądu. Każda
+operacja ma własną transakcję. Przy błędzie raport wskazuje ukończone operacje, operacje niewykonane oraz błąd lub
+nieznany wynik wysłanego żądania. Serwer nie ponawia zapisów.
+
+Raport porównuje dostępne przez REST aliasy organizacji i reguły słownika kanału przed i po zapisie. Podział i
+dodanie wzmianki raportują aliasy odpowiadające dopasowywanym formom. Przy dodawaniu wzmianki organizacji zarówno
+fragment, jak i nazwa mogą stać się globalnymi aliasami. Ogólny fragment może przekierowywać późniejsze wzmianki
+o innych organizacjach. Zmiana nazwy zachowuje starą nazwę jako alias, a scalenie przenosi także ogólne aliasy.
+Oznaczenie błędu transkrypcji może utworzyć lub zmienić regułę słownika kanału. Podgląd zmian encji dokumentu
+prywatnego wymaga osobnej zgody na odczyt i `allow_private=true` w operacji.
