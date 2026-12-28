@@ -438,15 +438,17 @@ class OrganizationInUseError(Exception):
 def delete_unused_organization(session, organization: Organization) -> dict[str, int]:
     """Delete an organization that nothing depends on (typically an orphan left by a split or a rename).
 
-    Refuses with OrganizationInUseError when documents still link to it, when an information source is
-    bound to it, or when it stands for a country (``organization_type='country'``: its note and ``kraj-*``
-    identity must not disappear). Otherwise its aliases, country ties and ambiguous-alias rows go with it
-    (``ON DELETE CASCADE``); returns how many of each were removed. Queues the delete without committing.
+    A source without curated details can go with the organization if all its document links
+    are disposable NER guesses. Returns removal counts and leaves committing to the caller.
     """
-    from library.db.models import InformationSource, OrganizationCountry, OrganizationRelation
+    from library.db.models import DocumentInformationSource, InformationSource, OrganizationCountry, OrganizationRelation
+    from library.information_provenance import removable_ner_source_link, remove_ner_source_links
 
     if organization.organization_type == COUNTRY_ORGANIZATION_TYPE:
         raise OrganizationInUseError("To organizacja-państwo (typ country) i nie można jej usunąć.")
+    # Hold the parent rows while checking their children so a concurrent insert cannot
+    # add a new FK reference between the eligibility check and the cascading delete.
+    session.scalar(select(Organization.id).where(Organization.id == organization.id).with_for_update())
     from library.entity_relations_service import has_relations
     if has_relations(session, "organization", organization.id):
         raise OrganizationInUseError("Organizacja ma nieodrzucone relacje. Najpierw ją scal lub usuń relacje.")
@@ -459,13 +461,24 @@ def delete_unused_organization(session, organization: Organization) -> dict[str,
             f"Organizacja jest powiązana z dokumentami ({documents}). Najpierw ją scal lub usuń powiązania.",
             documents=documents,
         )
-    source_id = session.execute(
-        select(InformationSource.id).where(InformationSource.organization_id == organization.id)
-    ).scalars().first()
-    if source_id is not None:
-        raise OrganizationInUseError(
-            "Do organizacji jest przypisane źródło informacji. Najpierw je odłącz lub scal.", information_source_id=source_id,
-        )
+    source = session.scalar(select(InformationSource).where(
+        InformationSource.organization_id == organization.id,
+    ).with_for_update().execution_options(populate_existing=True))
+    source_links = []
+    if source is not None:
+        # A non-default type may have been set by hand. The registry does not
+        # track field provenance, so preserve it along with domain and description.
+        has_details = bool(source.domain or source.description) or source.source_type not in (None, "organization")
+        # Lock existing links as well: a reviewer can update one without changing its FK.
+        links = session.execute(select(DocumentInformationSource, removable_ner_source_link()).where(
+            DocumentInformationSource.source_id == source.id,
+        ).with_for_update().execution_options(populate_existing=True)).all()
+        if has_details or any(not removable for _, removable in links):
+            raise OrganizationInUseError(
+                "Do organizacji jest przypisane źródło informacji z danymi lub powiązaniami do zachowania.",
+                information_source_id=source.id,
+            )
+        source_links = [link for link, _ in links]
     removed = {
         "relations": session.scalar(select(func.count()).select_from(OrganizationRelation).where(
             OrganizationRelation.organization_id == organization.id)) or 0,
@@ -481,7 +494,16 @@ def delete_unused_organization(session, organization: Organization) -> dict[str,
             select(func.count()).select_from(OrganizationAmbiguousAlias)
             .where(OrganizationAmbiguousAlias.organization_id == organization.id)
         ).scalar() or 0,
+        "information_sources": int(source is not None),
+        "document_information_sources": len(source_links),
+        "information_source_aliases": len(source.aliases) if source is not None else 0,
     }
+    if source is not None:
+        remove_ner_source_links(session, source_links, reason="organization_delete")
+        # The ORM cascades observed aliases. Flush audited document-link deletes
+        # and the source before removing its parent organization.
+        session.delete(source)
+        session.flush()
     session.delete(organization)
     session.flush()
     return removed
