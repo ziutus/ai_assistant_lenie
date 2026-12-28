@@ -5,7 +5,7 @@ import logging
 import re
 from urllib.parse import urlparse
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from library.db.models import (
     DocumentEntity,
@@ -749,22 +749,47 @@ def refresh_rule_based_sources(session, doc, items: list[dict]) -> dict:
     return {"sources": created}
 
 
+def removable_ner_source_link():
+    """SQL predicate for a source link with no human review or attribution."""
+    return and_(
+        DocumentInformationSource.extraction_method == "ner_context_rule",
+        DocumentInformationSource.review_status.notin_(("approved", "rejected")),
+        or_(DocumentInformationSource.attribution_method.is_(None),
+            DocumentInformationSource.attribution_method != "manual"),
+    )
+
+
+def remove_ner_source_links(session, links, *, reason: str) -> None:
+    """Audit and queue deletion of links already selected by the caller."""
+    from library.relationship_audit import audit_removals
+
+    for link in links:
+        audit_removals(session, link.document_id, "information_source", reason, [link], lambda row: {
+            "source_id": row.source_id, "role": row.role, "raw_mention": row.raw_mention,
+            "review_status": row.review_status, "extraction_method": row.extraction_method,
+        })
+        session.delete(link)
+
+
+def remove_organization_ner_source_links(session, document_id: int, organization_id: int) -> None:
+    """Remove only the unreviewed NER provenance for this organization in this document."""
+    links = session.execute(select(DocumentInformationSource).join(InformationSource).where(
+        DocumentInformationSource.document_id == document_id,
+        InformationSource.organization_id == organization_id,
+        removable_ner_source_link(),
+    ).with_for_update(of=DocumentInformationSource)).scalars().all()
+    remove_ner_source_links(session, links, reason="organization_entity_correction")
+
+
 def refresh_ner_cited_sources(
     session, doc, text: str, organizations: list[dict], *, people: list[str] | None = None,
 ) -> dict:
     """Refresh only cheap NER/context source links, preserving URL and LLM provenance."""
-    from library.relationship_audit import audit_removals
     removable = session.execute(select(DocumentInformationSource).where(
         DocumentInformationSource.document_id == doc.id,
-        DocumentInformationSource.extraction_method == "ner_context_rule",
-        DocumentInformationSource.review_status.notin_(("approved", "rejected")),
-    )).scalars().all()
-    audit_removals(session, doc.id, "information_source", "ner_refresh", removable, lambda row: {
-        "source_id": row.source_id, "role": row.role, "raw_mention": row.raw_mention,
-        "review_status": row.review_status, "extraction_method": row.extraction_method,
-    })
-    for row in removable:
-        session.delete(row)
+        removable_ner_source_link(),
+    ).with_for_update()).scalars().all()
+    remove_ner_source_links(session, removable, reason="ner_refresh")
     created = []
     candidates = extract_ner_cited_sources(text, _with_media_flags(session, organizations))
     candidates.extend(extract_ner_cited_people(text, people or []))

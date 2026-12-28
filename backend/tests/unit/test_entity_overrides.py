@@ -431,7 +431,7 @@ def test_organization_to_place_is_replayed_and_drops_the_organization_link():
     org = entity("Tela Avivwu", entity_type="orgName", count=1)
     rows = [org]
     session = MagicMock()
-    link = SimpleNamespace(id=3)
+    link = SimpleNamespace(id=3, organization_id=1140)
     session.scalars.return_value.all.return_value = [link]
     touched, stats = apply_decisions(
         session, [decision("organization_to_place", "Tela Avivwu", entity_type="orgName", new_text="Tel Awiw")], rows,
@@ -443,6 +443,28 @@ def test_organization_to_place_is_replayed_and_drops_the_organization_link():
         "placeName", "Tel Awiw", "manual", ["Tela Avivwu"])
     assert list(touched.values()) == [place]
     assert stats["organization_to_place"] == 1
+
+
+def test_org_deletion_replay_removes_recreated_source_but_keeps_approved_org_link():
+    from library.db.models import DocumentInformationSource, DocumentOrganization, DocumentRelationshipRemoval
+
+    org = entity("Vans", entity_type="orgName")
+    org_link = DocumentOrganization(id=10, organization_id=403, review_status="approved")
+    source_link = DocumentInformationSource(id=11, document_id=org.document_id, source_id=311,
+                                            extraction_method="ner_context_rule", review_status="auto_accepted")
+    session = MagicMock()
+    session.scalars.return_value.all.return_value = [org_link]
+    session.execute.return_value.scalars.return_value.all.return_value = [source_link]
+    rows = [org]
+
+    _, stats = apply_decisions(session, [decision("deleted", "Vans", entity_type="orgName")], rows)
+
+    assert rows == []
+    assert stats["deleted"] == 1
+    assert [call.args[0] for call in session.delete.call_args_list] == [source_link, org]
+    audit = session.add.call_args.args[0]
+    assert isinstance(audit, DocumentRelationshipRemoval)
+    assert audit.original_row_id == source_link.id
 
 
 def test_organization_to_person_is_replayed_without_touching_places():
@@ -502,7 +524,7 @@ def test_entity_to_product_replay_does_not_count_the_mention_again_on_a_survivin
 
 def test_entity_to_product_replay_drops_organization_link_and_ignores_missing_rows():
     org = entity("Starshield", entity_type="orgName")
-    link = SimpleNamespace(id=4)
+    link = SimpleNamespace(id=4, organization_id=403)
     session = MagicMock()
     session.scalars.return_value.all.side_effect = [[link], []]  # organization links, then product rows
     apply_decisions(session, [decision("entity_to_product", "Starshield", entity_type="orgName")], [org])

@@ -504,14 +504,18 @@ def split_place_entity(
     return rows
 
 
-def drop_organization_links(session, entity: DocumentEntity) -> None:
-    """Delete the document's organization links that point at ``entity`` (the organization stays)."""
+def drop_organization_links(session, entity: DocumentEntity, *, preserve_approved: bool = False) -> None:
+    """Drop the entity's registry links and unreviewed organization-source links."""
     from library.db.models import DocumentOrganization
+    from library.information_provenance import remove_organization_ner_source_links
 
     for link in session.scalars(select(DocumentOrganization).where(
+        DocumentOrganization.document_id == entity.document_id,
         DocumentOrganization.document_entity_id == entity.id,
     )).all():
-        session.delete(link)
+        remove_organization_ner_source_links(session, entity.document_id, link.organization_id)
+        if not preserve_approved or link.review_status != "approved":
+            session.delete(link)
 
 
 _drop_organization_links = drop_organization_links
@@ -810,10 +814,18 @@ def apply_decisions(session, decisions, entities: list[DocumentEntity]) -> tuple
                         break
             if target is None or source is None or source is target:
                 continue
+            if source.entity_type == "orgName":
+                drop_organization_links(session, source, preserve_approved=True)
             merge_document_entities(source, target, add_count=id(target) not in survivors)
             drop(source)
             touched[id(target)] = target
             stats["merged"] += 1
+        elif decision.entity_type == "orgName" and decision.decision in ("deleted", "rejected"):
+            row = _exact(entities, decision.entity_text, ("orgName",))
+            if row is not None and row.source != "manual":
+                drop_organization_links(session, row, preserve_approved=True)
+                drop(row)
+                stats["deleted"] += 1
         else:  # deleted / rejected: exact text only, never a merged row hiding behind a variant
             row = _exact(entities, decision.entity_text, PLACE_TYPES)
             if row is None:
@@ -847,7 +859,8 @@ def replay_manual_place_decisions(session, document_id: int, doc=None) -> dict:
                      "entity_to_product")),
                 (EntityReviewDecision.entity_type == "orgName")
                 & EntityReviewDecision.decision.in_(
-                    ("organization_to_place", "organization_to_person", "transcription_error", "entity_to_product")),
+                    ("organization_to_place", "organization_to_person", "transcription_error",
+                     "entity_to_product", "deleted", "rejected")),
                 EntityReviewDecision.entity_type.in_(("productName", "eventName", "conceptName"))
                 & (EntityReviewDecision.decision == "product_to_entity"),
             ),
