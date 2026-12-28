@@ -314,10 +314,25 @@ notify_result() {
     title="Lenie: wdrozenie gotowe"
     if [ "$rc" -ne 0 ]; then title="Lenie: wdrozenie NIEUDANE"; priority=1; fi
     message="Serwisy:$(printf ' %s' $SERVICES). Powod: ${AGENT_REASON:-brak}"
-    gcloud workflows execute "$LENIE_NOTIFY_WORKFLOW" \
+    GC_TIMEOUT=30 gc workflows execute "$LENIE_NOTIFY_WORKFLOW" \
         --location "${LENIE_GCP_REGION:-europe-west1}" ${LENIE_GCP_PROJECT:+--project "$LENIE_GCP_PROJECT"} \
         --data "{\"title\":\"$(json_escape "$title")\",\"message\":\"$(json_escape "$message")\",\"priority\":${priority}}" \
         >/dev/null 2>&1 || warn "Nie udalo sie wyslac powiadomienia (workflow ${LENIE_NOTIFY_WORKFLOW})"
+}
+
+# gcloud nie moze o nic pytac: przy wygaslym logowaniu pytalby o haslo w niewidocznym miejscu
+# (stderr bywa wyciszony) i skrypt wisialby bez komunikatu. Zmienna dziala jak --quiet; brak
+# wejscia i limit czasu to zabezpieczenie na wypadek zawieszenia z innego powodu.
+export CLOUDSDK_CORE_DISABLE_PROMPTS=1
+gc() {
+    local limit="${GC_TIMEOUT:-60}"
+    timeout "$limit" gcloud "$@" </dev/null
+}
+
+require_gcloud_auth() {
+    log "Cloud: sprawdzanie logowania gcloud..."
+    gc auth print-access-token >/dev/null 2>&1 \
+        || error "gcloud nie jest zalogowany (lub nie odpowiada). Uruchom 'gcloud auth login' i ponow wdrozenie, albo uzyj --local-build."
 }
 
 # --- Obrazy z GHCR (--from-ghcr) ----------------------------------------------
@@ -385,7 +400,8 @@ cloud_build_images() {
     for svc in $SERVICES; do if has_ghcr_image "$svc"; then wanted=1; fi; done
     [ -n "$wanted" ] || return 0
     command -v gcloud >/dev/null || error "Brak gcloud. Uzyj --local-build."
-    [ -n "$GCP_PROJECT" ] || GCP_PROJECT=$(gcloud config get-value project 2>/dev/null | tr -d '\r')
+    require_gcloud_auth
+    [ -n "$GCP_PROJECT" ] || GCP_PROJECT=$(gc config get-value project 2>/dev/null | tr -d '\r')
     [ -n "$GCP_PROJECT" ] || error "Ustaw LENIE_GCP_PROJECT albo 'gcloud config set project'."
     head=$(git -C "$PROJECT_ROOT" rev-parse HEAD)
     tmp=$(mktemp -d)
@@ -397,13 +413,14 @@ cloud_build_images() {
         [ -z "$dirty" ] || error "Niezacommitowane zmiany w zrodlach ${svc} nie trafilyby na NAS. Zacommituj albo uzyj --local-build."
         GHCR_TAG[$svc]="$head"
         ref=$(cloud_image_ref "$svc")
-        if gcloud artifacts docker images describe "$ref" --project "$GCP_PROJECT" >/dev/null 2>&1; then
+        log "Cloud: sprawdzanie obrazu ${svc} ${head:0:8} w Artifact Registry..."
+        if gc artifacts docker images describe "$ref" --project "$GCP_PROJECT" >/dev/null 2>&1; then
             ok "Obraz w Artifact Registry: ${svc} ${head:0:8}"; continue
         fi
         extra="--extra docker"
         [ "$svc" != "document-worker" ] || extra="--extra docker --extra markdown"
         log "Cloud Build: ${svc} ${head:0:8}..."
-        gcloud builds submit "${tmp}/source.tar.gz" \
+        GC_TIMEOUT=1800 gc builds submit "${tmp}/source.tar.gz" \
             --project "$GCP_PROJECT" --region "$GCP_REGION" \
             --config "${PROJECT_ROOT}/infra/docker/cloudbuild.yaml" \
             --service-account "projects/${GCP_PROJECT}/serviceAccounts/images-build@${GCP_PROJECT}.iam.gserviceaccount.com" \
@@ -420,7 +437,7 @@ pull_from_cloud() {
     ref=$(cloud_image_ref "$svc")
     target="${SVC_REGISTRY_IMAGE[$svc]}"
     log "NAS: pobieranie ${ref} i publikacja jako ${target}..."
-    gcloud auth print-access-token | tr -d '\r' | nas_ssh "c=\$(mktemp -d) && trap 'rm -rf \$c' EXIT && ${NAS_DOCKER} --config \$c login -u oauth2accesstoken --password-stdin https://${AR_HOST} >/dev/null && ${NAS_DOCKER} --config \$c pull -q ${ref} && ${NAS_DOCKER} tag ${ref} ${target} && ${NAS_DOCKER} push -q ${target} && ${NAS_DOCKER} rmi ${ref} >/dev/null"
+    gc auth print-access-token | tr -d '\r' | nas_ssh "c=\$(mktemp -d) && trap 'rm -rf \$c' EXIT && ${NAS_DOCKER} --config \$c login -u oauth2accesstoken --password-stdin https://${AR_HOST} >/dev/null && ${NAS_DOCKER} --config \$c pull -q ${ref} && ${NAS_DOCKER} tag ${ref} ${target} && ${NAS_DOCKER} push -q ${target} && ${NAS_DOCKER} rmi ${ref} >/dev/null"
     ok "Obraz ${target} w registry (z Artifact Registry)"
 }
 
