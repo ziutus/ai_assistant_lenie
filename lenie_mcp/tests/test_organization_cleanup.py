@@ -4,6 +4,7 @@ import re
 
 import httpx
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from lenie_mcp.client import LenieClient
 from lenie_mcp.config import load_settings
@@ -604,3 +605,69 @@ def test_env_flag_controls_registration(value, enabled, setup):
     if enabled:
         flags = tools["organization_commit_cleanup"].annotations
         assert (flags.read_only_hint, flags.destructive_hint, flags.idempotent_hint) == (False, True, False)
+
+
+def row_backend(backend):
+    """Two rows of organization 1 in one document; writes drop the row and the organization's document count."""
+    backend.orgs[1]["document_count"] = 1
+    backend.entities["orgName"] = [
+        {"id": 9, "text": "NATO", "variants": [], "count": 2, "organization_id": 1},
+        {"id": 10, "text": "Natko", "variants": [], "count": 1, "organization_id": 1},
+    ]
+
+    def write(path, payload):
+        identifier = int(path.split("/")[2])
+        backend.entities["orgName"] = [row for row in backend.entities["orgName"] if row["id"] != identifier]
+        backend.orgs[1]["document_count"] = len(backend.entities["orgName"])
+        backend.doc["tags"] = f"changed-{identifier}"
+        return backend.ok()
+
+    backend.write = write
+
+
+ROWS = [
+    {"op": "delete_entity", "document_id": 5, "entity_id": 9},
+    {"op": "retype", "document_id": 5, "entity_id": 10, "target": "to_place"},
+]
+
+
+def test_rows_of_one_document_and_organization_commit_together(setup):
+    backend, _, cleanup = setup
+    row_backend(backend)
+    report = cleanup.commit(cleanup.propose(ROWS)["proposal_id"])
+    assert report["status"] == "success" and len(report["done"]) == 2
+    assert [path for _, path, _ in backend.writes] == ["/website_entities/9", "/website_entities/10/to_place"]
+
+
+def test_row_changed_after_preview_is_stale(setup):
+    backend, _, cleanup = setup
+    row_backend(backend)
+    proposal = cleanup.propose(ROWS)
+    backend.entities["orgName"][1]["count"] = 7
+    report = cleanup.commit(proposal["proposal_id"])
+    assert report["error"]["state"] == "stale" and not backend.writes
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        {"op": "delete_entity", "document_id": 5, "entity_id": 9},
+        {"op": "rename", "organization_id": 1, "canonical_name": "Pakt"},
+    ],
+)
+def test_same_row_or_registry_change_of_its_organization_overlaps(setup, second):
+    backend, _, cleanup = setup
+    row_backend(backend)
+    with pytest.raises(ProposalError, match="overlap"):
+        cleanup.propose([ROWS[0], second])
+    assert not backend.writes
+
+
+def test_refusal_reason_reaches_the_client_without_the_key(setup):
+    _, client, _ = setup
+    server = build_server(LenieService(load_settings({"LENIE_API_KEY": KEY, "LENIE_MCP_ORG_WRITE": "1"}), client))
+    with pytest.raises(ToolError, match="unknown, expired") as raised:
+        asyncio.run(server.call_tool("organization_commit_cleanup", {"proposal_id": KEY}))
+    assert KEY not in str(raised.value)
+    with pytest.raises(ToolError, match="Organization not found"):
+        asyncio.run(server.call_tool("organization_get", {"organization_id": 404}))

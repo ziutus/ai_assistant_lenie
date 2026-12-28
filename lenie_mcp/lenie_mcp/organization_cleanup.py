@@ -8,14 +8,16 @@ import re
 import secrets
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from threading import Lock
 
 from .client import LenieClient, LenieError
 from .organization_reads import document_entities
 from .proposals import PROPOSAL_TTL_SECONDS, ProposalError
 
-MAX_OPERATIONS = 8
+MAX_OPERATIONS = 25
+# Operations on one entity row: several may share a document and an organization in one proposal.
+ROW_OPS = {"delete_entity", "retype"}
 MAX_PENDING = 64
 MAX_SEARCH_MATCHES = 300
 PLACES = {"placeName", "geogName"}
@@ -107,6 +109,10 @@ class PlannedWrite:
     resources: frozenset[tuple[str, int | str]]
     alias_names: tuple[str, ...] = ()
     glossary_author: str | None = None
+    # Resources other row operations may also use; anything else must not touch them.
+    shared: frozenset[tuple[str, int | str]] = frozenset()
+    # What must stay unchanged until the write; the whole ``state`` when not set.
+    guard: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -157,21 +163,28 @@ class OrganizationCleanup:
             return self._commit(proposal)
 
     def _plan_all(self, operations: tuple[dict, ...]) -> list[PlannedWrite]:
-        plans, resources = [], set()
+        plans, exclusive, shared = [], set(), set()
         for index, op in enumerate(operations, 1):
             try:
                 plan = self._plan(op)
-                if resources & plan.resources:
-                    raise ProposalError("Operations overlap; review the first change before proposing the next one")
+                if clash := (plan.resources & (exclusive | shared)) | (plan.shared & exclusive):
+                    names = ", ".join(sorted(f"{kind} {value}" for kind, value in clash))
+                    raise ProposalError(
+                        f"Operations overlap on {names}; commit the earlier change before proposing this one"
+                    )
             except (LenieError, ProposalError) as exc:
                 raise ProposalError(f"Operation {index}: {exc}") from None
-            resources.update(plan.resources)
+            exclusive.update(plan.resources)
+            shared.update(plan.shared)
             plans.append(plan)
         return plans
 
     @staticmethod
     def _fingerprints(plans: list[PlannedWrite]) -> tuple[str, ...]:
-        return tuple(_fingerprint((plan.method, plan.path, plan.payload, plan.state)) for plan in plans)
+        return tuple(
+            _fingerprint((plan.method, plan.path, plan.payload, plan.state if plan.guard is None else plan.guard))
+            for plan in plans
+        )
 
     def _commit(self, proposal: CleanupProposal) -> dict:
         operations = proposal.operations
@@ -521,7 +534,7 @@ class OrganizationCleanup:
                 "The decision is audited. Approved organization links are preserved; derived links may be removed.",
                 "Deleting a person or place mention may remove a person registry entry or an orphaned place tag.",
             ]
-            return PlannedWrite("DELETE", path, {}, preview, state, frozenset(resources))
+            return self._row_plan(PlannedWrite("DELETE", path, {}, preview, state, frozenset(resources)), entity)
         if kind == "transcription_error":
             if entity_type not in REVIEWABLE_TYPES:
                 raise ProposalError("This entity type cannot be marked as a transcription error")
@@ -602,7 +615,24 @@ class OrganizationCleanup:
                 frozenset(resources),
                 alias_names=forms,
             )
-        return self._retype_plan(op, path, entity_type, preview, state, resources)
+        return self._row_plan(self._retype_plan(op, path, entity_type, preview, state, resources), entity)
+
+    @staticmethod
+    def _row_plan(plan: PlannedWrite, entity: dict) -> PlannedWrite:
+        """Narrow a row operation to its own row, so earlier rows of the same batch do not make it stale.
+
+        Left out of the guard: sibling rows, the organization's document count and the document tags
+        (writing another row changes them).
+        """
+        linked = plan.state.get("linked_organization")
+        guard = {
+            "entity": entity,
+            "document": {key: value for key, value in plan.state["document"].items() if key != "tags"},
+            "organization": linked
+            and {key: linked[key] for key in ("id", "canonical_name", "organization_type", "aliases")},
+        }
+        row = ("entity", entity["id"])
+        return replace(plan, resources=frozenset({row}), shared=plan.resources, guard=guard)
 
     def _move_plan(self, op, path, entity, preview, state, resources) -> PlannedWrite:
         target_id = op["target_organization_id"]

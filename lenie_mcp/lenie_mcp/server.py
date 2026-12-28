@@ -4,17 +4,22 @@ In stdio mode nothing may be printed to stdout except the protocol; logs go to s
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import sys
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from .client import LenieError
 from .config import ConfigError, load_settings
 from .http_app import build_http_app, load_http_settings
 from .organization_reads import get_organization, list_document_entities, list_organizations
+from .proposals import ProposalError
 from .service import LenieService, wrap
+from .vault import VaultError
 
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE_PROPOSE = ToolAnnotations(read_only_hint=True, open_world_hint=False)  # propose writes nothing
@@ -38,7 +43,23 @@ INSTRUCTIONS = (
 def build_server(service: LenieService) -> MCPServer:
     mcp = MCPServer("lenie", instructions=INSTRUCTIONS)
 
-    @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
+    def tool(**options):
+        """Register a tool whose expected refusals reach the model; the SDK hides any other exception's text."""
+
+        def register(function):
+            @functools.wraps(function)
+            def run(*args, **kwargs):
+                try:
+                    return function(*args, **kwargs)
+                except (ProposalError, LenieError, VaultError) as exc:
+                    raise ToolError(service.client.redact_data(str(exc))) from exc
+
+            mcp.tool(**options)(run)
+            return function
+
+        return register
+
+    @tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
     def company_registry_check(nip: str | None = None, krs: str | None = None, organization_id: int | None = None) -> dict:
         """Look up CRBR, KRS, VAT and CEIDG using exactly one of nip, krs, organization_id.
 
@@ -47,7 +68,7 @@ def build_server(service: LenieService) -> MCPServer:
         """
         return service.company_registry_check(nip=nip, krs=krs, organization_id=organization_id)
 
-    @mcp.tool(annotations=READ)
+    @tool(annotations=READ)
     def lenie_get_document(doc_id: int) -> dict:
         """Metadata, state and readiness of a Lenie document (no full text)."""
         return service.get_document(doc_id)
@@ -55,29 +76,30 @@ def build_server(service: LenieService) -> MCPServer:
     def org_result(data: dict) -> dict:
         return wrap(service.client.redact_data(data))
 
-    @mcp.tool(annotations=READ)
+    @tool(annotations=READ)
     def organization_list(query: str = "", organization_type: str | None = None,
                           offset: int = 0, limit: int = 15) -> dict:
         """Search organizations by name or alias. Use organization_type='none' for untyped, omitted for all."""
         return org_result(list_organizations(service.client, query, organization_type, offset, limit))
 
-    @mcp.tool(annotations=READ)
+    @tool(annotations=READ)
     def organization_get(organization_id: int, offset: int = 0, limit: int = 15) -> dict:
         """Fetch organization details and pages of aliases, countries and linked documents."""
         return org_result(get_organization(service.client, organization_id, offset, limit))
 
-    @mcp.tool(annotations=READ)
+    @tool(annotations=READ)
     def organization_document_entities(document_id: int, offset: int = 0, limit: int = 15,
                                        allow_private: bool = False) -> dict:
         """List entity IDs, types, names and variants for a document. Ask before setting allow_private=true."""
         return org_result(list_document_entities(service.client, document_id, offset, limit, allow_private))
 
     if service.settings.org_write:
-        @mcp.tool(annotations=WRITE_PROPOSE)
+        @tool(annotations=WRITE_PROPOSE)
         def organization_propose_cleanup(operations: list[dict]) -> dict:
             """Validate cleanup with REST reads and return the exact preview and one-use proposal_id.
 
-            Send one decision per item. Each object has op and the following fields (? = optional):
+            Send one decision per item, up to 25. Rows of one document or organization may go together only as
+            delete_entity/retype; other operations touching the same data need a separate proposal. Each object has op and the following fields (? = optional):
             - merge: organization_id, target_organization_id, make_global_alias? (default false)
             - rename: organization_id, canonical_name
             - change_type: organization_id, organization_type (dictionary code or null)
@@ -102,7 +124,7 @@ def build_server(service: LenieService) -> MCPServer:
                 key: value for key, value in result.items() if key != "proposal_id"
             })}
 
-        @mcp.tool(annotations=ORG_COMMIT)
+        @tool(annotations=ORG_COMMIT)
         def organization_commit_cleanup(proposal_id: str) -> dict:
             """Execute once, only after explicit user approval of that exact preview, one decision per item.
 
@@ -111,38 +133,38 @@ def build_server(service: LenieService) -> MCPServer:
             """
             return org_result(service.organization_cleanup.commit(proposal_id))
 
-    @mcp.tool(annotations=READ)
+    @tool(annotations=READ)
     def lenie_list_analysis_runs(doc_id: int) -> dict:
         """Analysis runs (chunking) of a document with counts of analyzed/approved chunks."""
         return service.list_analysis_runs(doc_id)
 
-    @mcp.tool(annotations=READ)
+    @tool(annotations=READ)
     def lenie_get_chunks(run_id: int, positions: list[int] | None = None) -> dict:
         """Chunks of a run. Without `positions`: topic/summary list. With `positions`: their text (size-capped)."""
         return service.get_chunks(run_id, positions)
 
-    @mcp.tool(annotations=READ)
+    @tool(annotations=READ)
     def lenie_get_document_text(doc_id: int, offset: int = 0, max_chars: int = 12000,
                                 allow_private: bool = False) -> dict:
         """Document text in pages (offset/max_chars). Private documents need allow_private=true (ask the user)."""
         return service.get_document_text(doc_id, offset, max_chars, allow_private)
 
-    @mcp.tool(annotations=READ)
+    @tool(annotations=READ)
     def obsidian_read_index() -> dict:
         """Read 02-wiedza/_index.md from the vault."""
         return service.obsidian_read_index()
 
-    @mcp.tool(annotations=READ)
+    @tool(annotations=READ)
     def obsidian_read_note(path: str) -> dict:
         """Read one vault note by vault-relative path (under 02-wiedza/)."""
         return service.obsidian_read_note(path)
 
-    @mcp.tool(annotations=READ)
+    @tool(annotations=READ)
     def obsidian_find_notes(query: str, limit: int = 10) -> dict:
         """Find notes by file name / frontmatter tags (does not scan note contents)."""
         return service.obsidian_find_notes(query, limit)
 
-    @mcp.tool(annotations=WRITE_PROPOSE)
+    @tool(annotations=WRITE_PROPOSE)
     def obsidian_propose_package(doc_id: int, files: list[dict], run_id: int | None = None) -> dict:
         """Validate a package of vault files and return a preview + proposal_id. WRITES NOTHING.
 
@@ -152,7 +174,7 @@ def build_server(service: LenieService) -> MCPServer:
         """
         return service.propose_package(doc_id, files, run_id)
 
-    @mcp.tool(annotations=WRITE_COMMIT)
+    @tool(annotations=WRITE_COMMIT)
     def obsidian_commit_package(proposal_id: str) -> dict:
         """Write an approved package to the vault and record it in Lenie. Call ONLY after explicit user approval
         of the previewed package. Re-calling with the same id retries only the database sync."""

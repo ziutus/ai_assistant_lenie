@@ -149,9 +149,11 @@ Lista operacji i wymagane pola są w opisie narzędzia. Dostępne operacje to `m
 `transcription_error`, `retype`, `move_entity`, `add_mention`, `add_ner_exclusion` i `delete_glossary_row`. Dla usuwania reguły
 słownika podaj `entry_id` z raportu wcześniejszego zapisu lub z `GET /ner_channel_glossary`.
 
-Jedna propozycja obejmuje maksymalnie osiem niezależnych operacji. Po zmianie rekordu przygotuj kolejną propozycję
-dla tego samego rekordu. Każdy identyfikator działa raz, przez 30 minut i w obrębie procesu. Przed zapisem serwer
-porównuje stan widoczny przez REST ze stanem z podglądu. Backend sprawdza m.in. chronione źródła i zależności
+Jedna propozycja obejmuje maksymalnie 25 operacji. Wiersze jednego dokumentu lub jednej organizacji mogą być razem
+tylko jako `delete_entity` i `retype` (jedna operacja na wiersz); pozostałe operacje na tych samych danych wymagają
+kolejnej propozycji po zatwierdzeniu poprzedniej. Każdy identyfikator działa raz, przez 30 minut i w obrębie procesu. Przed zapisem serwer
+porównuje stan widoczny przez REST ze stanem z podglądu; dla `delete_entity` i `retype` obejmuje to sam wiersz,
+dokument bez tagów oraz nazwę, typ i aliasy powiązanej organizacji. Odmowa narzędzia zwraca jej powód. Backend sprawdza m.in. chronione źródła i zależności
 przy usuwaniu organizacji (HTTP 409). REST nie udostępnia atomowego warunku zapisu na podstawie podglądu. Każda
 operacja ma własną transakcję, a `move_entity` używa dwóch. Przy błędzie raport wskazuje ukończone pozycje, pozostałe
 operacje oraz błąd lub
