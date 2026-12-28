@@ -17,6 +17,7 @@ class LenieError(RuntimeError):
 
 class LenieClient:
     def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None):
+        self._api_key = settings.api_key
         self._http = httpx.Client(
             base_url=settings.api_url,
             headers={"x-api-key": settings.api_key},
@@ -33,7 +34,10 @@ class LenieClient:
             detail = ""
             try:
                 body = resp.json()
-                detail = str(body.get("message") or body.get("description") or "")[:200]
+                if isinstance(body, dict):
+                    message = body.get("message") or body.get("description")
+                    if isinstance(message, str):
+                        detail = self._redact(message)[:200]
             except ValueError:
                 pass
             raise LenieError(f"Lenie API {method} {path} -> HTTP {resp.status_code} {detail}".strip(), resp.status_code)
@@ -47,6 +51,25 @@ class LenieClient:
 
     def post(self, path: str, payload: dict):
         return self._request("POST", path, json=payload)
+
+    def patch(self, path: str, payload: dict):
+        return self._request("PATCH", path, json=payload)
+
+    def delete(self, path: str):
+        return self._request("DELETE", path)
+
+    def redact_data(self, data):
+        """Remove a reflected credential before returning backend data to a model."""
+        if isinstance(data, str):
+            return self._redact(data)
+        if isinstance(data, list):
+            return [self.redact_data(item) for item in data]
+        if isinstance(data, dict):
+            return {key: self.redact_data(value) for key, value in data.items()}
+        return data
+
+    def _redact(self, value: str) -> str:
+        return value.replace(self._api_key, "[redacted]") if self._api_key else value
 
     def company_registry_check(self, nip: str | None = None, krs: str | None = None, organization_id: int | None = None):
         if sum(v is not None for v in (nip, krs, organization_id)) != 1:

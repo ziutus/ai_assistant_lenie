@@ -6,6 +6,7 @@ from . import proposals as pr
 from . import vault as vlt
 from .client import LenieClient, LenieError
 from .config import Settings
+from .organization_cleanup import OrganizationCleanup
 from .vault_backend import LocalVault, RemoteVault, VaultBackend
 
 UNTRUSTED_NOTICE = (
@@ -35,6 +36,7 @@ class LenieService:
             LocalVault(settings.vault) if settings.vault_mode == "local" else RemoteVault(self.client)
         )
         self.store = pr.ProposalStore()
+        self.organization_cleanup = OrganizationCleanup(self.client)
 
     # ---- Lenie reads -------------------------------------------------
     def company_registry_check(self, nip: str | None = None, krs: str | None = None, organization_id: int | None = None) -> dict:
