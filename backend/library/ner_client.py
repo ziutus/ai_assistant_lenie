@@ -169,6 +169,32 @@ def _extend_multiword_city_spans(entities: list[dict], window: str) -> list[dict
     return [replacements.get(index, entity) for index, entity in enumerate(entities) if index not in dropped]
 
 
+# A transcript writes "białego Domu" and spaCy keeps only "Domu", which became an organization "dom".
+_HOUSE_FORMS = frozenset({"dom", "domu", "domowi", "domem", "domy", "domów"})
+_WHITE_BEFORE = re.compile(r"(?<![\w-])[Bb]ia(?:ły|łego|łemu|łym)[ \u00a0]+$")
+
+
+def _resolve_bare_house(entities: list[dict], window: str) -> list[dict]:
+    """"biały/białego ... Domu" -> one orgName "Biały Dom"; a "dom" without the adjective is no entity."""
+    result = []
+    for entity in entities:
+        start, end = entity.get("start"), entity.get("end")
+        if entity.get("label") == "persName" or (entity.get("text") or "").casefold() not in _HOUSE_FORMS:
+            result.append(entity)
+            continue
+        if not isinstance(start, int) or not isinstance(end, int) or not 0 <= start < end <= len(window):
+            continue
+        adjective = _WHITE_BEFORE.search(window, max(0, start - 12), start)
+        # A capital "D" marks the name; "biały dom" is just a white house.
+        if adjective is None or not window[start].isupper():
+            continue
+        result.append({
+            **entity, "text": window[adjective.start():end], "label": "orgName", "lemma": "Biały Dom",
+            "start": adjective.start(), "pos": "PROPN",
+        })
+    return result
+
+
 # A named facility followed by its patron in the genitive is one organization (doc #11365,
 # "Biblioteką Ronalda Reagana"): a closed list of capitalized head forms -> nominative.
 _PATRON_HEADS = {
@@ -674,7 +700,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
                 surnames, nominative_mentions,
             ), window,
         )
-        spans = _join_patron_names(spans, window)
+        spans = _join_patron_names(_resolve_bare_house(spans, window), window)
         spans = _complete_ds_names(spans, window)
         window_entities = _apply_historical_states(annotate_ethnic_groups([
             _extend_country_span(_extend_hyphenated_span(entity, window), window)
