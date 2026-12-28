@@ -115,10 +115,10 @@ class TestSearchEndpoint:
         with patch.object(routes, "parse_search_query", return_value=_parse_result()) as parser:
             with patch.object(routes, "SearchService", return_value=service):
                 with patch.object(routes, "get_scoped_session", return_value=MagicMock()):
-                    response = client.post("/search", json={"natural_query": "wojna", "limit": 4})
+                    response = client.post("/search", json={"natural_query": "wojna w 2022", "limit": 4})
         assert response.status_code == 200
         assert response.get_json()["search_id"] == 123
-        parser.assert_called_once_with("wojna")
+        parser.assert_called_once_with("wojna w 2022")
         service.search.assert_called_once()
 
     def test_parser_fallback_still_searches_literal_query(self, client):
@@ -131,7 +131,7 @@ class TestSearchEndpoint:
         with patch.object(routes, "parse_search_query", return_value=result):
             with patch.object(routes, "SearchService", return_value=service):
                 with patch.object(routes, "get_scoped_session", return_value=MagicMock()):
-                    response = client.post("/search", json={"natural_query": "wojna"})
+                    response = client.post("/search", json={"natural_query": "wojna w 2022"})
         assert response.status_code == 200
         assert response.get_json()["fallback_used"] is True
         service.search.assert_called_once()

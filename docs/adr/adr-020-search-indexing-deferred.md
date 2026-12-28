@@ -106,3 +106,10 @@ only 30% of the true top 20. The filters in the test were synthetic.
 - `backend/library/search_service.py`, `backend/library/document_repository.py`
   (`search_text()`), `backend/library/document_repository.py` (`get_similar()`)
   — implementation
+
+## Update 2026-12-28: lexical trigram index added
+
+The lexical leg averaged 8.4 s on ~11.2k documents (~70M characters), above the 3 s revisit
+threshold. Decision 1 is replaced: `documents.search_blob` is a generated, unaccented column with a
+`pg_trgm` GIN index (migration `f4c8a1d6b973`), so substring matching is unchanged. The vector index
+decision stands.

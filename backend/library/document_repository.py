@@ -2,7 +2,7 @@ import datetime
 import logging
 from typing import Any
 
-from sqlalchemy import Float, and_, delete, exists, func, literal, or_, select
+from sqlalchemy import Float, and_, delete, exists, func, literal, or_, select, literal_column
 from sqlalchemy.orm import Session, aliased
 
 from library.embedding_chunking import active_index_version
@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 # Semantic search skips shorter fragments of documents that have longer ones.
 MIN_SEMANTIC_FRAGMENT_CHARS = 50
+# Extra ranked rows fetched so that skipped short fragments do not shorten the result.
+SHORT_FRAGMENT_SLACK = 50
 
 
 def _index_version_condition(entity, index_version: int | None = None):
@@ -466,9 +468,10 @@ class DocumentRepository:
             )
             .outerjoin(Document, DocumentEmbedding.document_id == Document.id)
             .where(DocumentEmbedding.model == model,
-                   _index_version_condition(DocumentEmbedding, index_version), informative)
+                   _index_version_condition(DocumentEmbedding, index_version))
             .order_by("distance")
-            .limit(limit)
+            # The fragment check runs on the leaders only; on every row it cost 2 s.
+            .limit(limit + SHORT_FRAGMENT_SLACK)
         )
         if not include_recipes:
             ranking = ranking.where(Document.document_type != StalkerDocumentType.recipe.name)
@@ -503,8 +506,9 @@ class DocumentRepository:
             .join(DocumentEmbedding, DocumentEmbedding.id == ranked.c.embedding_id)
             .outerjoin(Document, DocumentEmbedding.document_id == Document.id)
             .outerjoin(DocumentChunk, DocumentEmbedding.chunk_id == DocumentChunk.id)
-            .where(literal(1) - func.cast(ranked.c.distance, Float) > minimal_similarity)
+            .where(literal(1) - func.cast(ranked.c.distance, Float) > minimal_similarity, informative)
             .order_by(ranked.c.distance)
+            .limit(limit)
         )
 
         rows = self.session.execute(stmt).all()
@@ -556,23 +560,18 @@ class DocumentRepository:
             return []
 
         tokens = list(dict.fromkeys(word for word in query.split() if len(word) >= 3))
-        searchable = func.unaccent(func.concat_ws(
-            " ",
-            func.coalesce(Document.title, ""),
-            func.coalesce(Document.tags, ""),
-            func.coalesce(Document.search_terms, ""),
-            func.coalesce(Document.note, ""),
-            func.coalesce(func.nullif(Document.text_md, ""), Document.text, ""),
-        ))
-        title = func.unaccent(func.coalesce(Document.title, ""))
-        phrase = func.unaccent(f"%{query}%")
-        conditions = [title.ilike(phrase), searchable.ilike(phrase)]
+        # Title, tags, search terms, note and body, unaccented once on write and trigram-indexed
+        # (migration f4c8a1d6b973). The column is not mapped: nothing else reads it.
+        searchable = literal_column("documents.search_blob")
         if tokens:
-            conditions.append(and_(*(searchable.ilike(func.unaccent(f"%{token}%")) for token in tokens)))
+            # A phrase match implies that every token matches, so the tokens alone find the same rows.
+            condition = and_(*(searchable.ilike(func.unaccent(f"%{token}%")) for token in tokens))
+        else:
+            condition = searchable.ilike(func.unaccent(f"%{query}%"))
 
         stmt = (
             select(Document)
-            .where(or_(*conditions))
+            .where(condition)
             .order_by(Document.ingested_at.desc(), Document.id.desc())
             .limit(limit)
         )

@@ -40,6 +40,9 @@ def include_object(object, name, type_, reflected, compare_to):
         and object.table.name == "documents"
     ):
         return False
+    # Generated lexical-search column, deliberately unmapped (migration f4c8a1d6b973).
+    if type_ == "column" and name == "search_blob":
+        return False
     return True
 
 
