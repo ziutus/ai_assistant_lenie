@@ -470,3 +470,13 @@ it("browses saved items read-only: filters go to the API and no card can write o
   expect(listCall().has("media")).toBe(false);
   expect(apiCalls().some(call => call.method !== "GET")).toBe(false);
 });
+
+it("scrolls to the shown item on a phone, past the filters", async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })));
+  render(<MemoryRouter initialEntries={["/feed-review"]}><FeedReview /></MemoryRouter>);
+  await screen.findByText(feedItem.title);
+  await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: "start" }));
+  delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+});

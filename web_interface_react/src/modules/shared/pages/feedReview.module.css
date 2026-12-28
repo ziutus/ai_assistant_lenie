@@ -18,7 +18,6 @@
   }
 
   .page .row,
-  .page nav[aria-label="Nawigacja wpisów"],
   .page [data-feed-comment] {
     display: flex;
     flex-wrap: wrap;
@@ -28,6 +27,41 @@
 
   .page .row {
     margin-bottom: 12px;
+  }
+
+  /* Previous / counter / next stay on one line. */
+  .page nav[aria-label="Nawigacja wpisów"] {
+    justify-content: space-between;
+    gap: 8px !important;
+  }
+
+  .page nav[aria-label="Nawigacja wpisów"] button {
+    padding: 8px 6px;
+    white-space: nowrap;
+  }
+
+  /* Leaves room for the fixed menu button after scrolling to the item. */
+  .itemTop {
+    scroll-margin-top: 56px;
+  }
+
+  /* The LLM comment is rarely written on a phone, so it follows the decision buttons. */
+  .card {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .card > a {
+    overflow-wrap: anywhere;
+  }
+
+  .card > [data-feed-comment],
+  .card > .later {
+    order: 1;
+  }
+
+  .card > .later {
+    margin-top: 16px;
   }
 
   .page [data-feed-comment] > label,

@@ -357,6 +357,13 @@ export default function FeedReview() {
 
   const displayedItem: FeedItem | undefined = mode === "single" && !loading ? pinned ?? items[index] : undefined;
 
+  // On a phone the filters fill the whole first screen: bring each newly shown item to the top.
+  const itemTopRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (displayedItem?.id === undefined || !window.matchMedia?.("(max-width: 768px)").matches) return;
+    itemTopRef.current?.scrollIntoView({ block: "start" });
+  }, [displayedItem?.id]);
+
   // Keep the address on the displayed item so the browser URL is always the link to copy.
   React.useEffect(() => {
     if (!itemResolved) return;
@@ -513,7 +520,7 @@ export default function FeedReview() {
   const renderItem = (item: FeedItem) => {
       const busy = busyItemId === item.id;
       const importedType = importedTypes[item.id];
-      return <article key={item.id} style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: "14px 16px", marginBottom: 12 }}>
+      return <article key={item.id} className={view === "discuss" ? undefined : classes.card} style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: "14px 16px", marginBottom: 12 }}>
         <div style={{ color: "#64748b", fontSize: ".85rem", marginBottom: 6 }}>{sourceName(item.feed_source_id)}</div>
         <h3>{item.title}</h3>
         {item.review_reason && <p>Powód: {reasonLabel(item.review_reason)}</p>}
@@ -543,7 +550,7 @@ export default function FeedReview() {
             setItems(current => current.map(candidate => candidate.id === item.id ? { ...candidate, review_note: note } : candidate));
             setPinned(current => current?.id === item.id ? { ...current, review_note: note } : current);
           }} />
-        <label><input type="checkbox" checked={!!item.llm_discussion_status} disabled={busy}
+        <label className={classes.later}><input type="checkbox" checked={!!item.llm_discussion_status} disabled={busy}
           onChange={event => void changeDiscussion(item.id, event.target.checked ? "open" : null)} /> Do omówienia z LLM</label>
         {view === "discuss" && <div>
           {item.llm_discussion_status === "open" && <>
@@ -776,6 +783,7 @@ export default function FeedReview() {
       <button type="button" onClick={() => void copyShareUrl()}>Kopiuj link</button>
       {linkMessage && <span role="status" style={{ color: "#166534" }}>{linkMessage}</span>}
     </div>}
+    <div ref={itemTopRef} className={classes.itemTop} />
     {mode === "single" && pinned && <p role="note" style={{ color: "#92400e" }}>
       Wpis otwarty z linku — spoza bieżącej listy ({pinned.status === "saved_for_later" ? "do przeczytania" : pinned.status}).{" "}
       <button type="button" onClick={() => { setPinned(null); setLinkMessage(""); }}>Wróć do listy</button>
