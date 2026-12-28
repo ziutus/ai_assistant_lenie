@@ -224,6 +224,13 @@ class SearchService:
             return 0.0
         return sum(min(1.0, body.count(t) / cls._TOKEN_SATURATION) for t in tokens) / len(tokens)
 
+    # Merge rules, measured 2026-12-28 (docs/search-hybrid.md). A short query is usually a name, so an exact
+    # lexical match may win outright; in a longer one the lexical score only breaks near-ties.
+    _SHORT_QUERY_TOKENS = 3
+    _LEXICAL_BONUS = 0.1
+    # A link has only its title and summary, which scores higher than a fragment of a full text.
+    _LINK_SEMANTIC_PENALTY = 0.05
+
     def _merge_results(self, query: str, lexical: list[dict], semantic: list[dict], limit: int,
                        *, explain: list | None = None) -> list[dict]:
         """Combine signals and keep only the best fragment for each document.
@@ -287,12 +294,23 @@ class SearchService:
                 candidate.setdefault(key, value)
             merged[document_id] = candidate
 
-        for candidate in merged.values():
+        short_query = len(tokens) <= self._SHORT_QUERY_TOKENS
+        reasons: dict[int, str] = {}
+        for document_id, candidate in merged.items():
             semantic_score = candidate.get("semantic_similarity", 0.0)
             text_score = candidate.get("text_score", 0.0)
-            candidate["similarity"] = round(max(
-                text_score, semantic_score, 0.65 * semantic_score + 0.35 * text_score,
-            ), 6)
+            is_link = candidate.get("document_type") == "link"
+            adjusted = semantic_score - self._LINK_SEMANTIC_PENALTY if semantic_score and is_link else semantic_score
+            if short_query:
+                score = max(text_score, adjusted)
+                reason = "text_score" if text_score >= adjusted else "semantic_similarity"
+            else:
+                score = adjusted + self._LEXICAL_BONUS * text_score
+                reason = "semantic_similarity + 0.1 * text_score" if text_score else "semantic_similarity"
+            if adjusted != semantic_score and reason != "text_score":
+                reason += " - 0.05 (link)"
+            candidate["similarity"] = round(min(1.0, score), 6)
+            reasons[document_id] = reason
             candidate["search_match"] = "hybrid" if semantic_score and text_score else ("semantic" if semantic_score else "text")
             candidate.pop("tags", None)
             candidate.pop("search_terms", None)
@@ -303,13 +321,10 @@ class SearchService:
         if explain is not None:
             for rank, row in enumerate(ranked, start=1):
                 text_score, semantic_score = row.get("text_score", 0.0), row.get("semantic_similarity", 0.0)
-                winner = ("text_score" if text_score >= row["similarity"] - 1e-6 else
-                          "semantic_similarity" if semantic_score >= row["similarity"] - 1e-6 else
-                          "0.65 * semantic_similarity + 0.35 * text_score")
                 explain.append({
                     "rank": rank, "document_id": row["document_id"], "title": row.get("title"),
                     "similarity": row["similarity"], "semantic_similarity": round(semantic_score, 6),
                     "text_score": round(text_score, 6), "search_match": row["search_match"],
-                    "embedding_id": row.get("id"), "reason": winner, **signals.get(row["document_id"], {}),
+                    "embedding_id": row.get("id"), "reason": reasons[row["document_id"]], **signals.get(row["document_id"], {}),
                 })
         return ranked[:limit]
