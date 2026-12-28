@@ -27,6 +27,7 @@ EXPIRING_JOB_TYPES = (
     "content_group_suggest",
     "retention_sweep",
     "model_catalog_check",
+    "link_embedding",
 )
 
 

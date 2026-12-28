@@ -23,6 +23,7 @@ JOB_TYPES = {
     "model_catalog_check",
     "whatsapp_sync",
     "whatsapp_groups_sync",
+    "link_embedding",
 }
 
 
