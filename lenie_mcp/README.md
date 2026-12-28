@@ -146,19 +146,28 @@ zweryfikowanej tożsamości. W kontenerze ustaw zmienną w istniejącym `lenie_m
 
 Lista operacji i wymagane pola są w opisie narzędzia. Dostępne operacje to `merge`, `rename`,
 `change_type`, `add_country`, `delete_organization`, `delete_alias`, `delete_entity`, `split_organization`,
-`transcription_error`, `retype`, `add_mention`, `add_ner_exclusion` i `delete_glossary_row`. Dla usuwania reguły
+`transcription_error`, `retype`, `move_entity`, `add_mention`, `add_ner_exclusion` i `delete_glossary_row`. Dla usuwania reguły
 słownika podaj `entry_id` z raportu wcześniejszego zapisu lub z `GET /ner_channel_glossary`.
 
 Jedna propozycja obejmuje maksymalnie osiem niezależnych operacji. Po zmianie rekordu przygotuj kolejną propozycję
 dla tego samego rekordu. Każdy identyfikator działa raz, przez 30 minut i w obrębie procesu. Przed zapisem serwer
 porównuje stan widoczny przez REST ze stanem z podglądu. Backend sprawdza m.in. chronione źródła i zależności
 przy usuwaniu organizacji (HTTP 409). REST nie udostępnia atomowego warunku zapisu na podstawie podglądu. Każda
-operacja ma własną transakcję. Przy błędzie raport wskazuje ukończone operacje, operacje niewykonane oraz błąd lub
+operacja ma własną transakcję, a `move_entity` używa dwóch. Przy błędzie raport wskazuje ukończone pozycje, pozostałe
+operacje oraz błąd lub
 nieznany wynik wysłanego żądania. Serwer nie ponawia zapisów.
+
+`move_entity` przenosi jedną encję `orgName` do istniejącej organizacji przez przejściową encję `productName`.
+Organizacja źródłowa zostaje w rejestrze. Zapis zachowuje liczbę wystąpień i warianty. Podgląd odrzuca m.in.
+operacje z danymi o wystąpieniach kontekstowych, których ta sekwencja nie zachowuje. Jeśli nazwa albo wariant
+jest aliasem innej organizacji, najpierw przygotuj i zatwierdź osobne `delete_alias`. Po zapisie sprawdź nowy
+globalny alias starego fragmentu w `alias_diff`. Gdy drugi zapis się nie powiedzie, raport ułatwia znalezienie
+przejściowej encji `productName` i odzyskanie jej w edytorze encji dokumentu po zgodzie użytkownika.
 
 Raport porównuje dostępne przez REST aliasy organizacji i reguły słownika kanału przed i po zapisie. Podział i
 dodanie wzmianki raportują aliasy odpowiadające dopasowywanym formom. Przy dodawaniu wzmianki organizacji zarówno
 fragment, jak i nazwa mogą stać się globalnymi aliasami. Ogólny fragment może przekierowywać późniejsze wzmianki
-o innych organizacjach. Zmiana nazwy zachowuje starą nazwę jako alias, a scalenie przenosi także ogólne aliasy.
+o innych organizacjach. Zmiana nazwy zachowuje starą nazwę jako alias. Scalenie przenosi istniejące aliasy.
+Aby dodać także kanoniczną nazwę źródła jako nowy globalny alias, ustaw `make_global_alias=true`.
 Oznaczenie błędu transkrypcji może utworzyć lub zmienić regułę słownika kanału. Podgląd zmian encji dokumentu
 prywatnego wymaga osobnej zgody na odczyt i `allow_private=true` w operacji.

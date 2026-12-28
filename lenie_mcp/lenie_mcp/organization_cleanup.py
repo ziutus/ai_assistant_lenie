@@ -34,6 +34,7 @@ OPERATION_FIELDS = {
     "split_organization": ("document_id entity_id parts", "allow_private"),
     "transcription_error": ("document_id entity_id correct_name", "allow_private"),
     "retype": ("document_id entity_id target", "text entity_type allow_private"),
+    "move_entity": ("document_id entity_id target_organization_id", "allow_private"),
     "add_mention": ("document_id text entity_type", "name allow_private"),
     "add_ner_exclusion": ("entity_text entity_type scope", "author document_id note allow_private"),
     "delete_glossary_row": ("entry_id", "author"),
@@ -113,6 +114,12 @@ class CleanupProposal:
     expires: float
     operations: tuple[dict, ...]
     fingerprints: tuple[str, ...]
+
+
+class IncompleteMove(RuntimeError):
+    def __init__(self, message: str, partial: dict):
+        super().__init__(message)
+        self.partial = partial
 
 
 class OrganizationCleanup:
@@ -202,16 +209,36 @@ class OrganizationCleanup:
                 if self._fingerprints([plan])[0] != proposal.fingerprints[index]:
                     return stop(index, "stale", "Registry or document state changed since the preview")
             try:
-                result = self._write(plan)
+                result = self._move_entity(plan) if plan.preview["op"] == "move_entity" else self._write(plan)
+            except IncompleteMove as exc:
+                report["partial"] = {"operation": index + 1, "op": "move_entity", **exc.partial}
+                return stop(index, "move_incomplete", str(exc), sent=True)
             except LenieError as exc:
                 rejected = exc.status is not None and 400 <= exc.status < 500
                 return stop(index, "rejected" if rejected else "write_outcome_unknown", str(exc), sent=not rejected)
             entry = {"operation": index + 1, "op": operations[index]["op"], "result": result}
-            report["done"].append(entry)
+            wrong_target = plan.preview["op"] == "move_entity" and (
+                result.get("organization_id") != plan.preview["target_organization_id"]
+            )
+            if wrong_target:
+                report["partial"] = entry
+            else:
+                report["done"].append(entry)
             try:
                 entry.update(self._side_effects(plan, result))
             except LenieError as exc:
-                return stop(index, "write_done_diff_unavailable", str(exc), sent=True)
+                if wrong_target:
+                    entry["diff_error"] = str(exc)
+                else:
+                    return stop(index, "write_done_diff_unavailable", str(exc), sent=True)
+            if wrong_target:
+                return stop(
+                    index,
+                    "move_target_mismatch",
+                    "The second write completed but resolved to a different organization. Review the entity and "
+                    "its alias diff before proposing a correction.",
+                    sent=True,
+                )
         return report
 
     def _write(self, plan: PlannedWrite) -> dict:
@@ -220,7 +247,14 @@ class OrganizationCleanup:
         elif plan.method == "PATCH":
             result = self.client.patch(plan.path, plan.payload)
         else:
-            result = self.client.post(plan.path, plan.payload)
+            return self._post(plan.path, plan.payload)
+        return self._confirmed_write(result)
+
+    def _post(self, path: str, payload: dict) -> dict:
+        return self._confirmed_write(self.client.post(path, payload))
+
+    @staticmethod
+    def _confirmed_write(result) -> dict:
         if not isinstance(result, dict) or result.get("status") != "success":
             raise LenieError("Backend did not confirm the cleanup write")
         return result
@@ -320,7 +354,7 @@ class OrganizationCleanup:
             target = target_state["org"]
             if org["organization_type"] == "country" and target["organization_type"] != "country":
                 raise ProposalError("A country organization cannot be merged into a non-country organization")
-            make_alias = op.get("make_global_alias", True)
+            make_alias = op.get("make_global_alias", False)
             if make_alias:
                 candidates = self._alias_candidates((org["canonical_name"],))
                 if self._alias_owners(candidates, org["canonical_name"]) - {target_id}:
@@ -339,6 +373,7 @@ class OrganizationCleanup:
             preview.update(
                 target_organization_id=target_id,
                 target=target["canonical_name"],
+                make_global_alias=make_alias,
                 effects=effects,
                 source_summary=merge["source"],
                 target_summary=merge["target"],
@@ -479,6 +514,8 @@ class OrganizationCleanup:
             "entity_text": entity["text"],
             "organization_id": entity.get("organization_id"),
         }
+        if kind == "move_entity":
+            return self._move_plan(op, path, entity, preview, state, resources)
         if kind == "delete_entity":
             preview["warnings"] = [
                 "The decision is audited. Approved organization links are preserved; derived links may be removed.",
@@ -566,6 +603,150 @@ class OrganizationCleanup:
                 alias_names=forms,
             )
         return self._retype_plan(op, path, entity_type, preview, state, resources)
+
+    def _move_plan(self, op, path, entity, preview, state, resources) -> PlannedWrite:
+        target_id = op["target_organization_id"]
+        if entity["entity_type"] != "orgName" or entity.get("organization_id") is None:
+            raise ProposalError("Only an orgName row linked to a source organization can be moved")
+        if entity["organization_id"] == target_id:
+            raise ProposalError("This entity already links to the target organization")
+        if not entity["count"] or entity.get("scoped_mentions"):
+            raise ProposalError("This move cannot preserve a zero count or scoped mention evidence")
+
+        target = self._org(target_id)
+        name = " ".join(_text(target["canonical_name"], "target canonical name").split())
+        forms = tuple(dict.fromkeys((name, entity["text"], *entity["variants"])))
+        candidates = self._move_candidates(target, state["linked_organization"], name, forms)
+        other_rows = [row for row in state["entities"] if row["id"] != entity["id"]]
+        target_row = self._check_move_rows(other_rows, entity["text"], target_id, target["canonical_name"])
+
+        state["move_target"] = target
+        state["move_target_row"] = target_row
+        state["name_candidates"] = candidates
+        resources.add(("organization", target_id))
+        resources.update(("name", _key(form)) for form in forms)
+        preview.update(
+            target_organization_id=target_id,
+            target_canonical_name=target["canonical_name"],
+            target_entity=target_row,
+            count=entity["count"],
+            variants=entity["variants"],
+            warnings=[
+                "The move uses two writes through productName and keeps the source organization in the registry.",
+                "The original document organization link and unreviewed organization-source links can be removed.",
+                "An existing correctly linked target row with the target name absorbs these mentions and variants.",
+                "The old surface can become a GLOBAL alias of the target. Review the alias diff for generic aliases.",
+                "If the second write fails, review the intermediate productName in the document entity editor.",
+            ],
+        )
+        return PlannedWrite(
+            "POST",
+            f"{path}/to_product",
+            {"entity_type": "productName"},
+            preview,
+            state,
+            frozenset(resources),
+            alias_names=forms,
+        )
+
+    def _move_candidates(self, target: dict, source: dict, name: str, forms: tuple[str, ...]) -> dict:
+        candidates = self._alias_candidates(forms)
+        target_id = target["id"]
+        candidates.update({target_id: target, source["id"]: source})
+        keys = {_key(form) for form in forms}
+        conflicts = [
+            {"organization_id": identifier, "alias_id": row["id"], "alias": row["alias"]}
+            for identifier, org in candidates.items()
+            if identifier != target_id
+            for row in org["aliases"]
+            if _key(row["alias"]) in keys
+        ]
+        if conflicts:
+            raise ProposalError(f"Alias conflict with another organization. Propose delete_alias first: {conflicts}")
+        if any(
+            identifier != target_id and _key(org["canonical_name"]) == _key(name)
+            for identifier, org in candidates.items()
+        ):
+            raise ProposalError("The target canonical name also belongs to another organization")
+        return candidates
+
+    @staticmethod
+    def _check_move_rows(entities, surface, target_id, name) -> dict | None:
+        if any(
+            row["entity_type"] == "productName" and row["text"].casefold() == surface.strip().casefold()
+            for row in entities
+        ):
+            raise ProposalError("A same-named product entity already exists; the first write would fold into it")
+        target_row = None
+        for row in entities:
+            if row["entity_type"] != "orgName":
+                continue
+            same_name = row["text"].casefold() == name.casefold()
+            target_link = row.get("organization_id") == target_id
+            if same_name != target_link or (target_link and target_row is not None):
+                raise ProposalError("The document has a conflicting target name or target organization link")
+            if target_link:
+                target_row = {key: row[key] for key in ("id", "text", "count", "variants")}
+        return target_row
+
+    def _move_entity(self, plan: PlannedWrite) -> dict:
+        intermediate = self._write(plan)
+        preview = plan.preview
+        document_id, product_id = preview["document_id"], intermediate.get("entity_id")
+        target_id, surface = preview["target_organization_id"], preview["entity_text"].strip()
+        name = " ".join(preview["target_canonical_name"].split())
+        partial = {
+            "document_id": document_id,
+            "product_entity_id": product_id,
+            "product_name": surface,
+            "product_state": "last_confirmed_as_productName",
+            "recovery": "Inspect the document for the intermediate productName. If still present, resolve any alias "
+            "conflict and use the document entity editor to convert it to the target organization "
+            "after explicit approval. The proposal has been consumed.",
+        }
+        try:
+            rows = document_entities(self.client, document_id)
+            products = [
+                row
+                for row in rows
+                if row["id"] == product_id and row["entity_type"] == "productName" and row["text"] == surface
+            ]
+            expected_variants = {variant for variant in preview["variants"] if variant.casefold() != surface.casefold()}
+            if (
+                len(products) != 1
+                or products[0]["count"] != preview["count"]
+                or (set(products[0]["variants"]) != expected_variants)
+            ):
+                partial["product_state"] = "intermediate_changed_or_missing"
+                raise ProposalError("The expected intermediate productName, count or variants could not be verified")
+            target_row = self._check_move_rows(
+                [row for row in rows if row["id"] != product_id], surface, target_id, preview["target_canonical_name"]
+            )
+            if target_row != plan.state["move_target_row"]:
+                raise ProposalError("The document's target entity changed after the first write")
+            target = self._org(target_id)
+            if target != plan.state["move_target"]:
+                raise ProposalError("Target organization changed after the first write")
+            source = self._org(preview["organization_id"])
+            self._move_candidates(target, source, name, plan.alias_names)
+        except (ProposalError, LenieError) as exc:
+            raise IncompleteMove(str(exc), partial) from None
+        try:
+            result = self._post(
+                f"/website_entities/{product_id}/from_product", {"entity_type": "orgName", "text": name}
+            )
+        except LenieError as exc:
+            partial["product_state"] = "second_write_outcome_unknown"
+            try:
+                if any(
+                    row["id"] == product_id and row["entity_type"] == "productName"
+                    for row in document_entities(self.client, document_id)
+                ):
+                    partial["product_state"] = "left_as_productName"
+            except LenieError:
+                pass
+            raise IncompleteMove(str(exc), partial) from None
+        return {**result, "intermediate_entity_id": product_id}
 
     @staticmethod
     def _retype_plan(op, path, entity_type, preview, state, resources) -> PlannedWrite:

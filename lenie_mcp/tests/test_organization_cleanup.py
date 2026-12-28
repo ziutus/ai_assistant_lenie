@@ -54,6 +54,7 @@ class Backend:
         self.glossary = []
         self.writes = []
         self.reject = None
+        self.move_result_org = 2
 
     @staticmethod
     def ok(**data):
@@ -140,8 +141,39 @@ class Backend:
             return self.ok(id=1)
         if path == "/organizations/2/merge":
             self.orgs[1]["aliases"].extend(self.orgs.pop(2)["aliases"])
-            self.orgs[1]["aliases"].append(alias(21, "North Atlantic Treaty Organization"))
+            if payload["make_global_alias"]:
+                self.orgs[1]["aliases"].append(alias(21, "North Atlantic Treaty Organization"))
             return self.ok(organization_id=1, source_organization_deleted=True)
+        if path == "/website_entities/10/to_product":
+            source = next(row for row in self.entities["orgName"] if row["id"] == 10)
+            self.entities["orgName"].remove(source)
+            self.entities["productName"] = [
+                {"id": 80, "text": source["text"], "variants": source["variants"], "count": source["count"]}
+            ]
+            return self.ok(entity_id=80, product_name=source["text"], removed_tag=None)
+        if path == "/website_entities/80/from_product":
+            source = self.entities["productName"].pop()
+            org = self.orgs[self.move_result_org]
+            org["aliases"].append(alias(81, source["text"]))
+            target = next((row for row in self.entities["orgName"] if row["text"] == org["canonical_name"]), None)
+            if target is None:
+                target = {
+                    "id": 82,
+                    "text": org["canonical_name"],
+                    "variants": [],
+                    "count": 0,
+                    "organization_id": org["id"],
+                }
+                self.entities["orgName"].append(target)
+            target["count"] += source["count"]
+            target["variants"] = list(dict.fromkeys([*target["variants"], source["text"], *source["variants"]]))
+            return self.ok(
+                entity_id=target["id"],
+                entity_type="orgName",
+                entity_text=org["canonical_name"],
+                organization_id=org["id"],
+                linked=[],
+            )
         if path == "/organizations/1/aliases/10":
             self.orgs[1]["aliases"] = [row for row in self.orgs[1]["aliases"] if row["id"] != 10]
             return self.ok(deleted_alias_id=10)
@@ -299,14 +331,158 @@ def test_private_entity_preview_requires_opt_in(setup):
     assert backend.writes == [("DELETE", "/website_entities/9", {})]
 
 
-def test_merge_reports_moved_alias_and_canonical_alias(setup):
-    _, _, cleanup = setup
-    proposal = cleanup.propose([{"op": "merge", "organization_id": 2, "target_organization_id": 1}])
+@pytest.mark.parametrize("option", [{}, {"make_global_alias": True}])
+def test_merge_reports_moved_alias_and_canonical_alias(setup, option):
+    backend, _, cleanup = setup
+    requested = option.get("make_global_alias", False)
+    proposal = cleanup.propose([{"op": "merge", "organization_id": 2, "target_organization_id": 1, **option}])
     assert "bare or generic" in str(proposal)
+    assert proposal["operations"][0]["make_global_alias"] is requested
+    assert proposal["operations"][0]["effects"]["alias_added"] == (
+        "North Atlantic Treaty Organization" if requested else None
+    )
     diff = cleanup.commit(proposal["proposal_id"])["done"][0]["alias_diff"]
-    assert diff["added"][0]["id"] == 21
+    assert backend.writes[0][2]["make_global_alias"] is requested
+    assert [row["id"] for row in diff["added"]] == ([21] if requested else [])
     assert diff["changed"][0]["before"]["organization_id"] == 2
     assert diff["changed"][0]["after"]["organization_id"] == 1
+
+
+MOVE = {"op": "move_entity", "document_id": 5, "entity_id": 10, "target_organization_id": 2}
+
+
+@pytest.fixture
+def move_setup(setup):
+    backend, client, cleanup = setup
+    source = backend.entities["orgName"][1]
+    source.update(text="Ministry of Defence", count=4, variants=["Ministry of Defense", "the Ministry of Defence"])
+    return backend, client, cleanup
+
+
+def test_move_preserves_count_and_variants_and_reports_global_alias(move_setup):
+    backend, client, cleanup = move_setup
+    proposal = cleanup.propose([MOVE])
+    assert not backend.writes
+    assert proposal["operations"][0]["count"] == 4
+    report = cleanup.commit(proposal["proposal_id"])
+    assert report["status"] == "success"
+    assert backend.writes == [
+        ("POST", "/website_entities/10/to_product", {"entity_type": "productName"}),
+        (
+            "POST",
+            "/website_entities/80/from_product",
+            {"entity_type": "orgName", "text": "North Atlantic Treaty Organization"},
+        ),
+    ]
+    assert report["done"][0]["alias_diff"]["added"] == [{"organization_id": 2, **alias(81, "Ministry of Defence")}]
+    result = report["done"][0]["result"]
+    row = next(
+        item for item in list_document_entities(client, 5, 0, 15, False)["items"] if item["id"] == result["entity_id"]
+    )
+    assert row["count"] == 4
+    assert row["variants"] == ["Ministry of Defence", "Ministry of Defense", "the Ministry of Defence"]
+    assert row["organization_id"] == 2
+    assert 1 in backend.orgs
+
+
+@pytest.mark.parametrize("name", ["Ministry of Defence", "Ministry of Defense", "North Atlantic Treaty Organization"])
+def test_move_refuses_conflicting_alias_before_writes(move_setup, name):
+    backend, _, cleanup = move_setup
+    backend.orgs[1]["aliases"].append(alias(71, name))
+    with pytest.raises(ProposalError, match="delete_alias first"):
+        cleanup.propose([MOVE])
+    assert not backend.writes
+
+
+def test_move_refuses_alias_added_after_preview(move_setup):
+    backend, _, cleanup = move_setup
+    proposal = cleanup.propose([MOVE])
+    backend.orgs[1]["aliases"].append(alias(71, "Ministry of Defence"))
+    report = cleanup.commit(proposal["proposal_id"])
+    assert report["status"] == "stopped"
+    assert "delete_alias first" in report["error"]["message"]
+    assert not backend.writes
+
+
+@pytest.mark.parametrize("status", [409, 500])
+def test_move_reports_intermediate_product_on_second_write_failure(move_setup, monkeypatch, status):
+    backend, _, cleanup = move_setup
+    proposal = cleanup.propose(
+        [MOVE, {"op": "add_ner_exclusion", "entity_text": "junk", "entity_type": "orgName", "scope": "global"}]
+    )
+    original_write = backend.write
+
+    def reject_second(path, payload):
+        if path.endswith("/from_product"):
+            return httpx.Response(status, json={"status": "error", "message": "Conversion rejected"})
+        return original_write(path, payload)
+
+    monkeypatch.setattr(backend, "write", reject_second)
+    report = cleanup.commit(proposal["proposal_id"])
+    assert report["error"]["state"] == "move_incomplete"
+    assert report["partial"]["product_entity_id"] == 80
+    assert report["partial"]["product_state"] == "left_as_productName"
+    assert "document entity editor" in report["partial"]["recovery"]
+    assert not report["done"]
+    assert report["not_done"] == [{"operation": 2, "op": "add_ner_exclusion"}]
+    assert len(backend.writes) == 2 and backend.entities["productName"][0]["count"] == 4
+
+
+def test_move_refuses_alias_added_between_writes(move_setup, monkeypatch):
+    backend, _, cleanup = move_setup
+    proposal = cleanup.propose([MOVE])
+    original_write = backend.write
+
+    def insert_alias_after_first(path, payload):
+        assert path.endswith("/to_product")
+        result = original_write(path, payload)
+        backend.orgs[1]["aliases"].append(alias(71, "Ministry of Defence"))
+        return result
+
+    monkeypatch.setattr(backend, "write", insert_alias_after_first)
+    report = cleanup.commit(proposal["proposal_id"])
+    assert report["error"]["state"] == "move_incomplete"
+    assert "delete_alias first" in report["error"]["message"]
+    assert report["partial"]["product_entity_id"] == 80
+    assert len(backend.writes) == 1
+
+
+def test_move_stops_on_wrong_target_and_reports_actual_alias_diff(move_setup):
+    backend, _, cleanup = move_setup
+    backend.move_result_org = 1
+    proposal = cleanup.propose([MOVE])
+    report = cleanup.commit(proposal["proposal_id"])
+    assert report["error"]["state"] == "move_target_mismatch"
+    assert not report["done"]
+    assert report["partial"]["result"]["organization_id"] == 1
+    assert report["partial"]["alias_diff"]["added"] == [{"organization_id": 1, **alias(81, "Ministry of Defence")}]
+    assert len(backend.writes) == 2
+
+
+def test_move_refuses_collision_with_existing_product(move_setup):
+    backend, _, cleanup = move_setup
+    backend.entities["productName"] = [{"id": 79, "text": "Ministry of Defence", "count": 12, "variants": []}]
+    with pytest.raises(ProposalError, match="same-named product"):
+        cleanup.propose([MOVE])
+    assert not backend.writes
+
+
+def test_move_preserves_mentions_when_folding_into_linked_target_row(move_setup):
+    backend, _, cleanup = move_setup
+    target = {
+        "id": 88,
+        "text": backend.orgs[2]["canonical_name"],
+        "variants": ["Alliance"],
+        "count": 3,
+        "organization_id": 2,
+    }
+    backend.entities["orgName"].append(target)
+    proposal = cleanup.propose([MOVE])
+    assert proposal["operations"][0]["target_entity"]["id"] == 88
+    report = cleanup.commit(proposal["proposal_id"])
+    assert report["done"][0]["result"]["entity_id"] == 88
+    assert target["count"] == 7
+    assert target["variants"] == ["Alliance", "Ministry of Defence", "Ministry of Defense", "the Ministry of Defence"]
 
 
 def test_add_mention_reports_actual_global_alias_id(setup):

@@ -195,6 +195,11 @@ jawnej decyzji dla każdej pozycji podglądu. Propozycja jest jednorazowa i prze
 stan z podglądem. Zapis wieloetapowy zatrzymuje się po pierwszym błędzie i raportuje różnice aliasów oraz
 słownika kanału. Zob. [narzędzia rejestru organizacji](../../lenie_mcp/README.md#porządkowanie-rejestru-organizacji).
 
+Przeniesienie jednej encji `orgName` między organizacjami (`move_entity`) przebiega w dwóch transakcjach
+przez `productName`. Podgląd blokuje konflikt aliasów, a zapis sprawdza identyfikator organizacji zwrócony
+przez drugą transakcję. Raport wskazuje przebieg częściowego zapisu i nowe aliasy. Scalenie domyślnie
+przenosi istniejące aliasy. Utworzenie aliasu z nazwy źródłowej wymaga `make_global_alias=true`.
+
 ## Przebieg dla dokumentu 11176 (pierwszy test)
 
 Stan z REST (2026-10-27): `document_type=youtube`, język `pl`, `processing_status=EMBEDDING_EXIST`,

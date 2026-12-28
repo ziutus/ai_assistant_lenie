@@ -78,7 +78,7 @@ def build_server(service: LenieService) -> MCPServer:
             """Validate cleanup with REST reads and return the exact preview and one-use proposal_id.
 
             Send one decision per item. Each object has op and the following fields (? = optional):
-            - merge: organization_id, target_organization_id, make_global_alias?
+            - merge: organization_id, target_organization_id, make_global_alias? (default false)
             - rename: organization_id, canonical_name
             - change_type: organization_id, organization_type (dictionary code or null)
             - add_country: organization_id, country_slug, relation (based_in/operates_in/linked_to), note?
@@ -89,6 +89,7 @@ def build_server(service: LenieService) -> MCPServer:
             - transcription_error: document_id, entity_id, correct_name
             - retype: document_id, entity_id, target (to_place/to_person/to_product), text? (place/product only),
               entity_type? (to_product only: productName/eventName/conceptName)
+            - move_entity: document_id, entity_id, target_organization_id (move one linked orgName via productName)
             - add_mention: document_id, text, entity_type, name?
             - add_ner_exclusion: entity_text, entity_type, scope, author?, document_id?, note?
             - delete_glossary_row: entry_id, author?
