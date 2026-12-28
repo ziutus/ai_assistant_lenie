@@ -1,0 +1,105 @@
+{
+ "description": "Name and keyword queries (up to three words) for documents with full text.",
+ "queries": [
+  {
+   "query": "Jasionka",
+   "document_id": 415,
+   "kind": "name"
+  },
+  {
+   "query": "Made in China",
+   "document_id": 470,
+   "kind": "name"
+  },
+  {
+   "query": "bomba atomowa PRL",
+   "document_id": 8814,
+   "kind": "name"
+  },
+  {
+   "query": "albańska mafia",
+   "document_id": 8839,
+   "kind": "name"
+  },
+  {
+   "query": "Zondacrypto",
+   "document_id": 8931,
+   "kind": "name"
+  },
+  {
+   "query": "Poczobut",
+   "document_id": 8994,
+   "kind": "name"
+  },
+  {
+   "query": "iRobot Roomba",
+   "document_id": 9095,
+   "kind": "name"
+  },
+  {
+   "query": "neandertalczycy",
+   "document_id": 9220,
+   "kind": "name"
+  },
+  {
+   "query": "ASML",
+   "document_id": 9247,
+   "kind": "name"
+  },
+  {
+   "query": "Lindsay Graham",
+   "document_id": 9261,
+   "kind": "name"
+  },
+  {
+   "query": "Dyrektor FBI",
+   "document_id": 9270,
+   "kind": "name"
+  },
+  {
+   "query": "Karawana idzie",
+   "document_id": 9353,
+   "kind": "name"
+  },
+  {
+   "query": "7 metrów pod ziemią",
+   "document_id": 10458,
+   "kind": "name"
+  },
+  {
+   "query": "podmorskie kable",
+   "document_id": 10727,
+   "kind": "name"
+  },
+  {
+   "query": "seryjnych morderców",
+   "document_id": 10752,
+   "kind": "name"
+  },
+  {
+   "query": "Erdogan NATO",
+   "document_id": 9213,
+   "kind": "name"
+  },
+  {
+   "query": "Kenia Microsoft",
+   "document_id": 9038,
+   "kind": "name"
+  },
+  {
+   "query": "DSA",
+   "document_id": 11178,
+   "kind": "name"
+  },
+  {
+   "query": "Huti",
+   "document_id": 10874,
+   "kind": "name"
+  },
+  {
+   "query": "lokalnych modeli AI",
+   "document_id": 11176,
+   "kind": "name"
+  }
+ ]
+}

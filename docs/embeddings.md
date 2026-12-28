@@ -109,7 +109,9 @@ Retrieval quality is measured with `backend/imports/evaluate_search_quality.py` 
 
 ### Links
 
-A link's vector is built from its title and summary. The worker job `link_embedding` (every 15 minutes,
+A link's vector is built from its title and summary. Until 2026-12-28 no step of the normal import created
+it: only the manually run `documents_pipeline.py` did, and it does not run on the NAS, so most links could be
+found by words only. The worker job `link_embedding` (every 15 minutes,
 `backend/library/link_embeddings.py`) embeds links that have no vector of the active version or whose title or
 summary changed, up to 500 per run. `python -m library.link_embeddings [--apply]` does the same without a limit.
 
