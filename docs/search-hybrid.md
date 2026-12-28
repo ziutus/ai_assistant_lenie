@@ -273,6 +273,15 @@ Pomiar 2026-12-28 na NAS (hit@1 / recall@5 / MRR@10):
 | 20 nazw i słów kluczowych | 0,70 / 0,90 / 0,79 | 0,70 / 0,90 / 0,79 |
 | 25 nazw z tytułów linków | 0,76 / 0,84 / 0,78 | 0,76 / 0,92 / 0,83 |
 
+**Odrzucony wariant:** `semantyka + 0,1 · text_score` dla wszystkich zapytań. Poprawiał zapytania opisowe,
+ale po nazwach dawał hit@1 0,45, a linków bez wektora nie znajdował wcale (hit@1 0,00): przy małej wadze
+`text_score` dokładne trafienie słowa nie wygrywa z przypadkowym podobieństwem. Stąd reguła zależna od długości.
+
+Zestawy zapytań są w `backend/tests/fixtures/`: `search_quality_queries.json` (opisowe),
+`search_quality_names.json` (nazwy) i `search_quality_link_names.json` (nazwy z tytułów linków; w chwili strojenia
+te dokumenty nie miały wektorów, teraz mają). Powtórzenie pomiaru:
+`imports/evaluate_search_quality.py --queries <plik> --index-version 2` (płatne są tylko embeddingi zapytań).
+
 ## Known limitations
 
 - **Inflection/stemming is still unsolved.** This fix only folds diacritics, not word endings. A
@@ -335,6 +344,18 @@ są usunięte. HNSW nadal brak — pomiary i warunki w [ADR-020](adr/adr-020-sea
 trwał średnio 8,4 s (ślady wyszukiwań), ponad próg 3 s. Zamiast `unaccent()` i skanu przy każdym
 zapytaniu działa kolumna `search_blob` z indeksem trigramowym. Token krótszy niż 3 znaki (zapytanie
 bez dłuższych słów) nie korzysta z indeksu.
+
+Pomiar po wdrożeniu (2026-12-28, to samo pytanie bez filtrów, te same 5 pierwszych wyników):
+
+| Etap | Przed | Po |
+|---|---:|---:|
+| Interpretacja modelem | 4,8 s | pominięta |
+| Leksykalny | 9,1 s | 0,45 s |
+| Semantyczny | 3,9 s | 1,5 s |
+| Embedding zapytania i scalanie | 0,24 s | 0,32 s |
+| Razem | 18,0 s | 2,3 s |
+
+Czas lega leksykalnego zależy od pytania: przy długim, z częstymi słowami, zmierzono 2,1 s.
 
 `get_similar()` najpierw wybiera identyfikatory najbliższych fragmentów (z filtrami), a dopiero dla nich
 dociąga dokumenty. Przepisy (typ `recipe`) wchodzą do wyników po znaczeniu tylko, gdy pytanie o nie prosi (słowo kulinarne albo filtr typu); dopasowanie słów działa dla nich zawsze. Fragmenty krótsze niż 50 znaków są pomijane, chyba że dokument nie ma dłuższych; sprawdzane są tylko czołowe pozycje rankingu (`limit` + 50), bo sprawdzanie każdego wiersza kosztowało ok. 2 s. Przy scalaniu dokument dostaje ocenę i cytat swojego najlepszego fragmentu.
