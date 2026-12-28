@@ -12,8 +12,10 @@
 query text:
 
 - **Lexical candidates** — `DocumentRepository.search_text()`
-  (`backend/library/document_repository.py`): a plain SQL `ILIKE` scan over
-  `title`/`tags`/`search_terms`/`note`/`text`.
+  (`backend/library/document_repository.py`): SQL `ILIKE` over the generated column
+  `documents.search_blob` (`title`, `tags`, `search_terms`, `note` and `text_md`, or `text` when
+  there is no Markdown, unaccented on write), served by a `pg_trgm` GIN index
+  (migration `f4c8a1d6b973`). A field added to the lexical search must be added to that column.
 - **Semantic candidates** — `DocumentRepository.get_similar()`: pgvector cosine search over
   `websites_embeddings`.
 
@@ -241,6 +243,15 @@ now the genuinely relevant Wagner-Group-in-Africa article (semantic match, `#3`,
 literally contain the word "narkotykami" — it says "narkotykowe" — so it never becomes a lexical
 candidate at all; this is the inflection limitation below).
 
+## Kiedy pytanie interpretuje model
+
+Model interpretujący (`parse_search_query`, kilka sekund) jest wywoływany dla pytania naturalnego
+tylko wtedy, gdy `library/search/interpretation_need.py` znajdzie w nim coś, co może stać się
+filtrem lub poleceniem: datę albo okres, autora, kanał, portal, typ dokumentu, język, kolekcję,
+tag, sortowanie, słowo typu „znajdź”. W przeciwnym razie pytanie jest szukane wprost, a odpowiedź
+ma `status: "skipped"`, `search_id: null` i brak oceny interpretacji. Lista wskazówek jest hojna:
+zbędne wywołanie kosztuje czas, pominięte gubi filtr. `POST /search/parse` zawsze pyta model.
+
 ## Scalanie obu nóg (stan bieżący)
 
 `SearchService._merge_results()` liczy ocenę dokumentu z podobieństwa semantycznego (najlepszy fragment)
@@ -320,8 +331,13 @@ wymiarów dla halfvec; wymaga zmiany wyrażenia w `get_similar()` na identyczne 
 **Aktualizacja 2026-12-27:** kolumna `embedding` ma typ `halfvec`, a nieużywane indeksy `idx_emb_*`
 są usunięte. HNSW nadal brak — pomiary i warunki w [ADR-020](adr/adr-020-search-indexing-deferred.md).
 
+**Aktualizacja 2026-12-28:** korpus ma ok. 11 200 dokumentów i ok. 70 mln znaków, a leg leksykalny
+trwał średnio 8,4 s (ślady wyszukiwań), ponad próg 3 s. Zamiast `unaccent()` i skanu przy każdym
+zapytaniu działa kolumna `search_blob` z indeksem trigramowym. Token krótszy niż 3 znaki (zapytanie
+bez dłuższych słów) nie korzysta z indeksu.
+
 `get_similar()` najpierw wybiera identyfikatory najbliższych fragmentów (z filtrami), a dopiero dla nich
-dociąga dokumenty. Przepisy (typ `recipe`) wchodzą do wyników po znaczeniu tylko, gdy pytanie o nie prosi (słowo kulinarne albo filtr typu); dopasowanie słów działa dla nich zawsze. Fragmenty krótsze niż 50 znaków są pomijane, chyba że dokument nie ma dłuższych. Przy scalaniu dokument dostaje ocenę i cytat swojego najlepszego fragmentu.
+dociąga dokumenty. Przepisy (typ `recipe`) wchodzą do wyników po znaczeniu tylko, gdy pytanie o nie prosi (słowo kulinarne albo filtr typu); dopasowanie słów działa dla nich zawsze. Fragmenty krótsze niż 50 znaków są pomijane, chyba że dokument nie ma dłuższych; sprawdzane są tylko czołowe pozycje rankingu (`limit` + 50), bo sprawdzanie każdego wiersza kosztowało ok. 2 s. Przy scalaniu dokument dostaje ocenę i cytat swojego najlepszego fragmentu.
 
 **Porządki wykonane w Etapie 12:** usunięty `/website_similar` (slack_bot zmigrowany na jawny
 wariant `POST /search` — bez wywołania LLM) wraz z `SearchService.search_similar()`;
@@ -349,7 +365,7 @@ nie zmienia wyniku wyszukiwania.
 |---|---|
 | `user_comment`, `interpretation_feedback` | oczekiwanie użytkownika i ocena interpretacji |
 | `request` | surowe pytanie albo jawne kryteria, `limit`, `offset`, `origin_trace_id` |
-| `interpretation` | model, wersja prompta, surowa odpowiedź, sparsowane zapytanie, fallback, błąd, czas (`null` dla zapytań jawnych) |
+| `interpretation` | model, wersja prompta, surowa odpowiedź, sparsowane zapytanie, fallback, błąd, czas (`null` dla zapytań jawnych i pytań bez filtrów) |
 | `execution` | faktycznie wykonana fraza i filtry, model embeddingów i jego status, `candidate_limit`, `lexical_truncated`, `include_recipes` (czy przepisy brały udział w wyszukiwaniu semantycznym), błąd |
 | `lexical`, `semantic` | kandydaci z fragmentem; semantyczni z `embedding_id` i podobieństwem |
 | `ranking` | wynik scalania: `similarity`, składniki, `reason` (który wzór dał ocenę), `shown_position` (`null` = nie pokazano) |

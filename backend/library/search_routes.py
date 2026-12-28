@@ -15,12 +15,14 @@ from library.browse_event_transport import browse_execution
 from library.db.engine import get_scoped_session
 from library.publisher_registry import resolve_publisher
 from library.search.audit_repository import parsed_query_to_dict, record_feedback
+from library.search.interpretation_need import needs_interpretation
 from library.search.name_resolution import resolve_author_name, resolve_discovery_source_name
 from library.search.parser import build_parsed_query, parse_search_query
 from library.search.trace import (
     MAX_COMMENT, append_answer, filters_to_dict as trace_filters, get_trace, save_trace, set_comment,
 )
 from library.search.types import (
+    MAX_QUERY_LENGTH,
     ParsedSearchQuery,
     SearchFeedback,
     SearchFilters,
@@ -88,6 +90,18 @@ def _parse_payload(result) -> dict:
         "fallback_used": result.fallback_used,
         "model": result.model,
         "error_code": result.error_code,
+    }
+
+
+def _direct_response(parsed: ParsedSearchQuery, status: str) -> dict:
+    """Response header of a search that did not call the interpreting model."""
+    return {
+        "search_id": None,
+        "interpretation": parsed_query_to_dict(parsed),
+        "status": status,
+        "fallback_used": False,
+        "model": None,
+        "error_code": None,
     }
 
 
@@ -181,13 +195,20 @@ def execute_search():
         page_size=search_request.limit, offset=search_request.offset,
     )
     interpretation_trace = None
-    if search_request.is_natural:
+    if search_request.is_natural and needs_interpretation(search_request.natural_query):
         parse_result = parse_search_query(search_request.natural_query)
         parsed = parse_result.parsed_query
         limit, offset = search_request.limit, search_request.offset
         sort = parsed.sort
         response = _parse_payload(parse_result)
         interpretation_trace = _interpretation_trace(parse_result)
+    elif search_request.is_natural:
+        parsed = ParsedSearchQuery(
+            query=search_request.natural_query[:MAX_QUERY_LENGTH],
+            interpretation_summary="Pytanie bez filtrów: wyszukano wprost, bez interpretacji modelem.",
+        )
+        limit, offset, sort = search_request.limit, search_request.offset, parsed.sort
+        response = _direct_response(parsed, "skipped")
     else:
         parsed = ParsedSearchQuery(
             query=search_request.query,
@@ -196,14 +217,7 @@ def execute_search():
             interpretation_summary="Jawne kryteria wyszukiwania (bez interpretacji LLM).",
         )
         limit, offset, sort = search_request.limit, search_request.offset, search_request.sort
-        response = {
-            "search_id": None,
-            "interpretation": parsed_query_to_dict(parsed),
-            "status": "explicit",
-            "fallback_used": False,
-            "model": None,
-            "error_code": None,
-        }
+        response = _direct_response(parsed, "explicit")
 
     trace = {
         "request": {

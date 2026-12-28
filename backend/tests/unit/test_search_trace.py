@@ -185,8 +185,8 @@ def test_natural_search_records_the_interpretation(client, saved, monkeypatch):
         error_code=None, error_message=None, llm_latency_ms=10,
     ))
     monkeypatch.setattr(routes, "SearchService", lambda session: _service([]))
-    body = client.post("/search", json={"natural_query": "co z wojną?"}).get_json()
-    assert body["trace_summary"]["natural_query"] == "co z wojną?"
+    body = client.post("/search", json={"natural_query": "co z wojną w 2022?"}).get_json()
+    assert body["trace_summary"]["natural_query"] == "co z wojną w 2022?"
     trace, kwargs = saved[0]
     assert kwargs["interpretation_log_id"] == 55
     assert trace["interpretation"]["prompt_version"] == "search_query_parse-builtin"

@@ -179,18 +179,24 @@ class TestGetSimilarORM:
         assert "collections" in ranking
         assert "document_time_periods" in ranking
         assert "coalesce" not in ranking and "document_chunks" not in ranking
-        assert sql.rstrip().endswith("ORDER BY ranked.distance")
+        assert "ORDER BY ranked.distance" in sql[sql.index(") AS ranked"):]
 
     def test_short_fragments_are_skipped_unless_nothing_longer_exists(self):
+        """The check runs on the ranked leaders, so it costs nothing for the other rows."""
         repo, session = _create_repo_with_session([])
 
-        repo.get_similar([0.1, 0.2], model="m")
+        repo.get_similar([0.1, 0.2], model="m", limit=7)
 
-        sql = str(session.execute.call_args[0][0].compile())
+        statement = session.execute.call_args[0][0]
+        sql = str(statement.compile())
         ranking = sql[sql.index("FROM (SELECT"):sql.index(") AS ranked")]
-        assert "length(trim(document_embeddings.text)) >=" in ranking
-        assert "NOT (EXISTS" in ranking
-        assert "document_embeddings_1.document_id = document_embeddings.document_id" in ranking
+        outer = sql[sql.index(") AS ranked"):]
+        assert "length(trim(" not in ranking
+        assert "length(trim(document_embeddings.text)) >=" in outer
+        assert "NOT (EXISTS" in outer
+        assert "document_embeddings_1.document_id = document_embeddings.document_id" in outer
+        limits = [value for key, value in statement.compile().params.items() if key.startswith("param")]
+        assert 57 in limits and 7 in limits
 
     def test_recipes_can_be_left_out_of_the_ranking(self):
         repo, session = _create_repo_with_session([])
