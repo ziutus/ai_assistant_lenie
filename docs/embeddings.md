@@ -107,6 +107,12 @@ Retrieval quality is measured with `backend/imports/evaluate_search_quality.py` 
 [search-quality-baseline.json](search-quality-baseline.json) (stored vectors) and
 [search-quality-sample-v2.json](search-quality-sample-v2.json) (version 1 against version 2 on a sample).
 
+### Links
+
+A link's vector is built from its title and summary. The worker job `link_embedding` (every 15 minutes,
+`backend/library/link_embeddings.py`) embeds links that have no vector of the active version or whose title or
+summary changed, up to 500 per run. `python -m library.link_embeddings [--apply]` does the same without a limit.
+
 ### Findings behind version 2 and open points
 
 Measured on the NAS corpus before version 2 (`BAAI/bge-multilingual-gemma2`):
@@ -121,7 +127,7 @@ Open:
 - The similarity threshold (0.30) and the way `SearchService` merges the two legs were set for version 1.
   `0.65 * semantic + 0.35 * text` can never exceed `max(text, semantic)`, so those weights do not affect ranking.
 - Version 1 rows are still stored; removing them is a data change and ends the possibility to switch back.
-- Documents in `EMBEDDING_EXIST` without any vector are not found semantically (mostly links).
+- Webpages and videos without chunk review are embedded only by the manually run `documents_pipeline.py`.
 - `nas-health` does not warn about new fragments under 50 characters.
 
 ## Relationship to Documents
