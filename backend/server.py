@@ -3276,6 +3276,7 @@ def website_entities_delete(entity_id: int):
     from library import person_registry
     from library.db.models import DocumentEntity, DocumentOrganization
     from library.entity_review_audit import record_entity_decision
+    from library.information_provenance import remove_organization_ner_source_links
     from library.place_verification import PLACE_ENTITY_TYPES, remove_orphaned_tag
     from library.relationship_audit import audit_removals
 
@@ -3335,6 +3336,8 @@ def website_entities_delete(entity_id: int):
                 DocumentOrganization.document_id == entity.document_id,
                 DocumentOrganization.document_entity_id == entity.id,
             ))
+            if organization_link is not None:
+                remove_organization_ner_source_links(session, entity.document_id, organization_link.organization_id)
             # An editor deletion must not leave a derived organization link in
             # the graph. Explicitly approved links remain protected: they are
             # a deliberate reader decision rather than NER-derived data.
@@ -3654,9 +3657,9 @@ def organization_documents(organization_id: int):
 def organization_delete(organization_id: int):
     """Delete an organization nothing depends on (an orphan left by a split or a rename).
 
-    409 with the reason when documents still link to it, an information source is bound to it, or it is a
-    country organization. On success its aliases, country ties and ambiguous aliases go with it; the
-    response reports how many of each (``removed``)."""
+    409 with the reason when documents or protected source data still link to it, or it is a country
+    organization. On success the response reports related deletions, including disposable information
+    sources and their links and aliases (``removed``)."""
     if request.method == 'OPTIONS':
         return {"status": "OK"}, 200
 
@@ -4225,6 +4228,7 @@ def document_places_merge(doc_id: int):
         return {"status": "OK"}, 200
 
     from library.db.models import DocumentEntity
+    from library.entity_overrides import drop_organization_links
     from library.entity_review_audit import record_entity_decision
     from library.entity_service import MERGEABLE_PLACE_SOURCE_TYPES, PLACE_TYPES, merge_document_entities
 
@@ -4264,6 +4268,8 @@ def document_places_merge(doc_id: int):
     source_variants = list(source_entity.variants or [])
 
     try:
+        if source_entity_type == "orgName":
+            drop_organization_links(session, source_entity, preserve_approved=True)
         merge_document_entities(source_entity, target_entity)
         session.delete(source_entity)
         session.flush()
