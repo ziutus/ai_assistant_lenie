@@ -4126,25 +4126,17 @@ def document_organizations_merge(doc_id: int):
     source_entity_variants = list(source_entity.variants or [])
     target_variants_before = list(target_entity.variants or []) if target_entity is not None else []
 
-    from library.organization_source_sync import merge_organizations
+    from library.organization_source_sync import fold_organization_entity, merge_organizations
 
     try:
         result = merge_organizations(
             session, source_link.organization_id, target_organization_id,
             make_global_alias=make_global_alias,
+            skip_document_id=doc_id if target_entity is not None else None,
         )
         if target_entity is not None:
             # Both entities were already in this document — combine onto the target row.
-            target_entity.mention_count += source_entity.mention_count
-            combined_variants = dict.fromkeys(target_entity.variants or [])
-            for value in [source_entity_text, *source_entity_variants]:
-                if value.casefold() != target_entity.entity_text.casefold():
-                    combined_variants.setdefault(value)
-            target_entity.variants = list(combined_variants)
-            # Quoted evidence ("(institution) (country)" rows have nothing else) moves with the mentions.
-            target_entity.scoped_mentions = [
-                *(target_entity.scoped_mentions or []), *(source_entity.scoped_mentions or []),
-            ] or None
+            fold_organization_entity(source_entity, target_entity)
             session.delete(source_entity)
             surviving_entity = target_entity
         else:
