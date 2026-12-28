@@ -124,8 +124,8 @@ Measured on the NAS corpus before version 2 (`BAAI/bge-multilingual-gemma2`):
 
 Open:
 
-- The similarity threshold (0.30) and the way `SearchService` merges the two legs were set for version 1.
-  `0.65 * semantic + 0.35 * text` can never exceed `max(text, semantic)`, so those weights do not affect ranking.
+- Short texts (links: title and summary) score higher than fragments of full texts; search compensates with a
+  fixed penalty ([search-hybrid.md](search-hybrid.md#scalanie-obu-nóg-stan-bieżący)).
 - Version 1 rows are still stored; removing them is a data change and ends the possibility to switch back.
 - Webpages and videos without chunk review are embedded only by the manually run `documents_pipeline.py`.
 - `nas-health` does not warn about new fragments under 50 characters.

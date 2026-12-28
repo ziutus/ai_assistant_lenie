@@ -241,6 +241,27 @@ now the genuinely relevant Wagner-Group-in-Africa article (semantic match, `#3`,
 literally contain the word "narkotykami" — it says "narkotykowe" — so it never becomes a lexical
 candidate at all; this is the inflection limitation below).
 
+## Scalanie obu nóg (stan bieżący)
+
+`SearchService._merge_results()` liczy ocenę dokumentu z podobieństwa semantycznego (najlepszy fragment)
+i `text_score`:
+
+| Zapytanie | Ocena |
+|---|---|
+| do 3 słów (co najmniej trzyliterowych) | `max(text_score, semantyka)` — zwykle to nazwa, więc dokładne trafienie może wygrać |
+| dłuższe | `semantyka + 0,1 · text_score` |
+
+Link ma tylko tytuł i opis, przez co dostaje wyższe podobieństwo niż fragment pełnego tekstu, dlatego jego
+ocena semantyczna jest niższa o 0,05. Ocena jest ograniczona do 1.
+
+Pomiar 2026-12-28 na NAS (hit@1 / recall@5 / MRR@10):
+
+| Zestaw | `max(text, semantyka)` dla wszystkich | powyższe reguły |
+|---|---|---|
+| 100 zapytań opisowych | 0,64 / 0,81 / 0,71 | 0,80 / 0,89 / 0,84 |
+| 20 nazw i słów kluczowych | 0,70 / 0,90 / 0,79 | 0,70 / 0,90 / 0,79 |
+| 25 nazw z tytułów linków | 0,76 / 0,84 / 0,78 | 0,76 / 0,92 / 0,83 |
+
 ## Known limitations
 
 - **Inflection/stemming is still unsolved.** This fix only folds diacritics, not word endings. A

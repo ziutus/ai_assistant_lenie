@@ -363,3 +363,35 @@ class TestStage8Search:
                 "temat", SearchFilters(), sort=SearchSort.PUBLISHED_DESC,
             )
         assert [item["document_id"] for item in result] == [3, 2, 1]
+
+
+class TestMergeScoring:
+    """Short queries let an exact match win; longer ones rank by meaning."""
+
+    @staticmethod
+    def _merge(query, semantic, lexical):
+        return SearchService(MagicMock())._merge_results(query, lexical, semantic, 10)
+
+    def test_short_query_lets_the_lexical_match_win(self):
+        ranked = self._merge(
+            "Jasionka", [{"document_id": 1, "similarity": 0.6}],
+            [{"document_id": 2, "title": "Jasionka", "text_for_scoring": "Jasionka Jasionka"}])
+
+        assert [row["document_id"] for row in ranked] == [2, 1]
+
+    def test_long_query_ranks_by_meaning(self):
+        ranked = self._merge(
+            "kulisy tajnej bazy lotniczej", [{"document_id": 1, "similarity": 0.6}],
+            [{"document_id": 2, "title": "Kulisy tajnej bazy lotniczej",
+              "text_for_scoring": "kulisy tajnej bazy lotniczej kulisy tajnej bazy lotniczej"}])
+
+        assert [row["document_id"] for row in ranked] == [1, 2]
+        assert ranked[1]["similarity"] == 0.1
+
+    def test_link_loses_to_a_text_of_nearly_the_same_similarity(self):
+        ranked = self._merge("kulisy tajnej bazy lotniczej", [
+            {"document_id": 1, "similarity": 0.63, "document_type": "link"},
+            {"document_id": 2, "similarity": 0.60, "document_type": "webpage"},
+        ], [])
+
+        assert [row["document_id"] for row in ranked] == [2, 1]
