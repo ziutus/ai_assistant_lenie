@@ -441,70 +441,40 @@ def delete_unused_organization(session, organization: Organization) -> dict[str,
     A source without curated details can go with the organization if all its document links
     are disposable NER guesses. Returns removal counts and leaves committing to the caller.
     """
-    from library.db.models import DocumentInformationSource, InformationSource, OrganizationCountry, OrganizationRelation
-    from library.information_provenance import removable_ner_source_link, remove_ner_source_links
+    from library.db.models import DocumentInformationSource, EntityRelation, InformationSource
+    from library.entity_relations_service import touching
+    from library.information_provenance import remove_ner_source_links
+    from library.organization_cleanup import REMOVAL_COUNTS, deletion_blockers, deletion_facts, removal_counts
 
-    if organization.organization_type == COUNTRY_ORGANIZATION_TYPE:
-        raise OrganizationInUseError("To organizacja-państwo (typ country) i nie można jej usunąć.")
-    # Hold the parent rows while checking their children so a concurrent insert cannot
-    # add a new FK reference between the eligibility check and the cascading delete.
-    session.scalar(select(Organization.id).where(Organization.id == organization.id).with_for_update())
-    from library.entity_relations_service import has_relations
-    if has_relations(session, "organization", organization.id):
-        raise OrganizationInUseError("Organizacja ma nieodrzucone relacje. Najpierw ją scal lub usuń relacje.")
-    documents = session.execute(
-        select(func.count()).select_from(DocumentOrganization)
-        .where(DocumentOrganization.organization_id == organization.id)
-    ).scalar() or 0
-    if documents:
-        raise OrganizationInUseError(
-            f"Organizacja jest powiązana z dokumentami ({documents}). Najpierw ją scal lub usuń powiązania.",
-            documents=documents,
-        )
-    source = session.scalar(select(InformationSource).where(
-        InformationSource.organization_id == organization.id,
+    # The parent locks prevent new foreign-key references during validation. Child locks
+    # prevent an existing relation or source link from being approved before the delete.
+    org_id = organization.id
+    locked = session.scalar(select(Organization).where(
+        Organization.id == org_id,
     ).with_for_update().execution_options(populate_existing=True))
-    source_links = []
-    if source is not None:
-        # A non-default type may have been set by hand. The registry does not
-        # track field provenance, so preserve it along with domain and description.
-        has_details = bool(source.domain or source.description) or source.source_type not in (None, "organization")
-        # Lock existing links as well: a reviewer can update one without changing its FK.
-        links = session.execute(select(DocumentInformationSource, removable_ner_source_link()).where(
-            DocumentInformationSource.source_id == source.id,
-        ).with_for_update().execution_options(populate_existing=True)).all()
-        if has_details or any(not removable for _, removable in links):
-            raise OrganizationInUseError(
-                "Do organizacji jest przypisane źródło informacji z danymi lub powiązaniami do zachowania.",
-                information_source_id=source.id,
-            )
-        source_links = [link for link, _ in links]
-    removed = {
-        "relations": session.scalar(select(func.count()).select_from(OrganizationRelation).where(
-            OrganizationRelation.organization_id == organization.id)) or 0,
-        "identifiers": len(organization.identifiers),
-        "aliases": session.execute(
-            select(func.count()).select_from(OrganizationAlias).where(OrganizationAlias.organization_id == organization.id)
-        ).scalar() or 0,
-        "countries": session.execute(
-            select(func.count()).select_from(OrganizationCountry)
-            .where(OrganizationCountry.organization_id == organization.id)
-        ).scalar() or 0,
-        "ambiguous_aliases": session.execute(
-            select(func.count()).select_from(OrganizationAmbiguousAlias)
-            .where(OrganizationAmbiguousAlias.organization_id == organization.id)
-        ).scalar() or 0,
-        "information_sources": int(source is not None),
-        "document_information_sources": len(source_links),
-        "information_source_aliases": len(source.aliases) if source is not None else 0,
-    }
+    if locked is None:
+        return dict.fromkeys(REMOVAL_COUNTS, 0)
+    session.scalars(select(EntityRelation.id).where(touching("organization", org_id)).with_for_update()).all()
+    source = session.scalar(select(InformationSource).where(
+        InformationSource.organization_id == org_id,
+    ).with_for_update().execution_options(populate_existing=True))
+    source_links = [] if source is None else session.scalars(select(DocumentInformationSource).where(
+        DocumentInformationSource.source_id == source.id,
+    ).with_for_update().execution_options(populate_existing=True)).all()
+
+    facts = deletion_facts(session, [org_id])[0]._mapping
+    blockers = deletion_blockers(locked, source, facts)
+    if blockers:
+        _, reason, counts = blockers[0]
+        raise OrganizationInUseError(reason, **counts)
+
+    removed = removal_counts(source, facts)
     if source is not None:
         remove_ner_source_links(session, source_links, reason="organization_delete")
-        # The ORM cascades observed aliases. Flush audited document-link deletes
-        # and the source before removing its parent organization.
+        # Flush audited document-link deletes and the source before removing its parent.
         session.delete(source)
         session.flush()
-    session.delete(organization)
+    session.delete(locked)
     session.flush()
     return removed
 

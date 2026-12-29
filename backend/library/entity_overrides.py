@@ -504,10 +504,13 @@ def split_place_entity(
     return rows
 
 
-def drop_organization_links(session, entity: DocumentEntity, *, preserve_approved: bool = False) -> None:
+def drop_organization_links(
+    session, entity: DocumentEntity, *, preserve_approved: bool = False, decision: str | None = None,
+) -> None:
     """Drop the entity's registry links and unreviewed organization-source links."""
     from library.db.models import DocumentOrganization
     from library.information_provenance import remove_organization_ner_source_links
+    from library.relationship_audit import audit_removals
 
     for link in session.scalars(select(DocumentOrganization).where(
         DocumentOrganization.document_id == entity.document_id,
@@ -515,6 +518,15 @@ def drop_organization_links(session, entity: DocumentEntity, *, preserve_approve
     )).all():
         remove_organization_ner_source_links(session, entity.document_id, link.organization_id)
         if not preserve_approved or link.review_status != "approved":
+            if decision:
+                audit_removals(session, entity.document_id, "organization", "organization_entity_correction",
+                               [link], lambda row: {
+                                   "organization_id": row.organization_id,
+                                   "document_entity_id": row.document_entity_id,
+                                   "confidence": row.confidence,
+                                   "review_status": row.review_status,
+                                   "decision": decision,
+                               })
             session.delete(link)
 
 
@@ -523,7 +535,7 @@ _drop_organization_links = drop_organization_links
 
 def split_organization_entity(
     session, entity: DocumentEntity, parts: list[str], entities: list[DocumentEntity] | None = None,
-    *, fold_counts: bool = True,
+    *, fold_counts: bool = True, reviewed: bool = False,
 ) -> list[tuple[DocumentEntity, object]]:
     """Replace one orgName entity made of several glued mentions ("NATO Moskwa") with one per part.
 
@@ -552,7 +564,7 @@ def split_organization_entity(
         entities = list(session.scalars(select(DocumentEntity).where(
             DocumentEntity.document_id == document_id, DocumentEntity.entity_type == "orgName",
         )).all())
-    _drop_organization_links(session, entity)
+    _drop_organization_links(session, entity, decision="organization_split" if reviewed else None)
     session.delete(entity)
     if entity in entities:
         entities.remove(entity)

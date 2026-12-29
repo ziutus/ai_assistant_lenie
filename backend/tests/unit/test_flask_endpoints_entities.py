@@ -672,6 +672,24 @@ def test_split_organization(client, case, expected):
         session.commit.assert_not_called()
 
 
+@pytest.mark.parametrize("query,offset,limit", [("", 0, 25), ("?offset=-5&limit=1000", 0, 100),
+                                                ("?offset=2&limit=0", 2, 1)])
+def test_organization_cleanup_preview_route(client, query, offset, limit):
+    session = MagicMock()
+    result = {"items": [{"id": 1243, "decision": "recommended"}], "offset": offset, "limit": limit, "total": 3}
+    with patch("server.get_scoped_session", return_value=session), patch(
+        "library.organization_cleanup.cleanup_preview", return_value=result,
+    ) as preview:
+        response = client.get("/organizations/cleanup_preview" + query, headers=API_HEADERS)
+
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "success", **result}
+    preview.assert_called_once_with(session, offset=offset, limit=limit)
+    session.commit.assert_not_called()
+    session.flush.assert_not_called()
+    session.delete.assert_not_called()
+
+
 @pytest.mark.parametrize("case,expected", [("success", 200), ("missing", 404), ("in_use", 409),
                                            ("rollback", 500)])
 def test_delete_organization(client, case, expected):
@@ -845,6 +863,18 @@ def test_org_entity_correction_removes_only_its_unreviewed_ner_sources(client, r
         "source_id": 311, "role": "cited", "raw_mention": "Vans", "review_status": "auto_accepted",
         "extraction_method": "ner_context_rule",
     }
+    registry_audit, = [call.args[0] for call in session.add.call_args_list
+                       if isinstance(call.args[0], DocumentRelationshipRemoval)
+                       and call.args[0].relation_type == "organization"]
+    assert registry_audit.snapshot["organization_id"] == 403
+    assert registry_audit.snapshot["document_entity_id"] == 1
+    if route == "delete":
+        assert registry_audit.removal_reason == "entity_editor_delete"
+    else:
+        decisions = {"to_product": "entity_to_product", "to_place": "organization_to_place",
+                     "to_person": "organization_to_person", "transcription_error": "transcription_error"}
+        assert registry_audit.removal_reason == "organization_entity_correction"
+        assert registry_audit.snapshot["decision"] == decisions[route]
     session.commit.assert_called()
 
 
