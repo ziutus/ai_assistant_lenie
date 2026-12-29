@@ -1494,7 +1494,11 @@ Format: {"items": [{"line": 1, "name": "...", "quantity": null, "quantity_max": 
 
 Zasady:
 - Każda linia daje co najmniej jedną pozycję; linia z kilkoma produktami (np. "przyprawy: ...", "dodatki: ...") daje osobną pozycję dla każdego.
-- "name": sam produkt w mianowniku, małymi literami, bez ilości i sposobu przygotowania, np. "cebula czerwona", "jogurt grecki", "soczewica zielona". Ten sam produkt nazywaj zawsze tak samo.
+- "name": sam produkt w mianowniku, małymi literami. Ten sam produkt nazywaj zawsze tak samo, bo pozycje o tej samej nazwie są sumowane:
+  - najpierw rzeczownik, potem przymiotnik: "papryka czerwona", "cebula biała", "ser żółty", "natka pietruszki";
+  - bez miary i części w nazwie: "1 ząbek czosnku" to "czosnek" z unit "ząbek", "1 bulwa selera" to "seler", "6 liści sałaty lodowej" to "sałata lodowa" z unit "listek";
+  - bez słów o świeżości, wielkości i przygotowaniu: "świeża bazylia" to "bazylia", "ugotowana ciecierzyca" to "ciecierzyca", "krojone pomidory" to "pomidory".
+- Zamienniki ("lub", "albo", "/") to osobne pozycje, nigdy jedna nazwa z "/". Pierwszy produkt ma variant "main", każdy następny "alternative" i tę samą ilość, jednostkę i gramy, jeśli nie ma własnych. "ser feta/parmezan 100 g" to "ser feta" (main, 100 g) i "parmezan" (alternative, 100 g). "1 por/biała cebula" to "por" (main) i "cebula biała" (alternative).
 - "quantity" i "unit": ilość wydrukowana w linii. Jednostki: {{ units }}. Sztuki to "szt". Przedział "30–50 g" to quantity 30 i quantity_max 50.
 - "grams": waga w gramach lub mililitrach tylko wtedy, gdy jest wydrukowana, np. "1 jabłko (150 g)" to quantity 1, unit "szt", grams 150. Nie szacuj i nie przeliczaj.
 - Brak ilości w linii oznacza null.
