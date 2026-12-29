@@ -20,6 +20,24 @@ Full Lenie stack running on a local QNAP NAS for personal use and testing.
 | OS | QTS (Linux 5.10) |
 | Docker | Container Station (Docker 27.x) |
 
+### RAM upgrade option (thought experiment)
+
+> **This is a thought experiment, not a plan.** Nothing below has been bought or tested, and there is
+> no current need: with 16 GB the NAS showed about 12 GB available and no swap use (measured 2026-12-29,
+> shortly after a boot).
+
+The current 16 GB (2 × 8 GB) is already above QNAP's official maximum of
+[8 GB (2 × 4 GB)](https://www.qnap.com/en/product/ts-453be/specs/hardware/TS-453Be-2G.pdf); the BIOS
+reports 8 GB as well. Going further would need 16 GB DDR3L SO-DIMM modules (two slots, so 32 GB at most).
+
+- Intelligent Memory [states](https://community.intel.com/t/upgrading-apollo-lake-to-16gb-ddr3l-memory-40-to-95-c-with-dram-from-intelligent-memory/6238)
+  that Apollo Lake CPUs (the J3455 is one) accept 16 GB modules. This is a vendor's forum post, and no
+  confirmation was found for 32 GB on the TS-453Be.
+- Candidate module: `Crucial CT204864BF160B` (16 GB DDR3L-1600). Compatibility with this NAS is unverified.
+- Price in Poland on 2026-12-29: about 335-730 PLN per module, so 670-1460 PLN for 32 GB. Only the
+  Amazon.pl price (611 PLN) was read from the product page; the rest came from search result snippets.
+- If ever tried: buy with a right of return and run a memtest before trusting the NAS with data.
+
 ## Stack Overview
 
 ### Lenie application (own code)
