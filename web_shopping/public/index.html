@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Lista zakupów</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 640px; padding: 12px; }
+    h1 { font-size: 1.3rem; }
+    h2 { font-size: 1rem; color: #555; margin: 18px 0 4px; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li { display: flex; align-items: center; border-bottom: 1px solid #eee; }
+    label { display: flex; gap: 12px; align-items: center; flex: 1; min-height: 48px; }
+    input[type=checkbox] { width: 24px; height: 24px; flex: none; }
+    .done span { text-decoration: line-through; color: #888; }
+    button, select, input[type=text] { font: inherit; min-height: 44px; padding: 0 12px; }
+    form { display: flex; gap: 8px; margin-top: 10px; }
+    form input { flex: 1; min-width: 0; }
+    #status { color: #666; font-size: .85rem; }
+  </style>
+</head>
+<body>
+  <h1>Lista zakupów</h1>
+  <p id="status">Ładowanie…</p>
+  <button id="signin" hidden>Zaloguj przez Google</button>
+  <main id="app" hidden>
+    <select id="week" aria-label="Tydzień"></select>
+    <div id="list"></div>
+    <form id="add">
+      <input type="text" id="own" maxlength="200" placeholder="np. kawa" aria-label="Własna pozycja">
+      <button type="submit">Dodaj</button>
+    </form>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

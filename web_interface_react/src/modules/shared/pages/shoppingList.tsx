@@ -32,6 +32,7 @@ interface ShoppingData {
   dishes: { id: number; title: string; portions: number; servings_known: boolean; wege: boolean }[];
   missing: { id: number; title: string }[];
   aliases: { alias: string; canonical: string }[];
+  cloud?: boolean;
 }
 
 const number = (value: number) => String(value).replace(".", ",");
@@ -57,6 +58,8 @@ const ShoppingList = () => {
   const [mergeFrom, setMergeFrom] = React.useState("");
   const [mergeInto, setMergeInto] = React.useState("");
   const [error, setError] = React.useState("");
+  const [sent, setSent] = React.useState("");
+  const [sending, setSending] = React.useState(false);
   const [version, setVersion] = React.useState(0);
   const headers = React.useMemo(() => ({ "x-api-key": `${apiKey}` }), [apiKey]);
 
@@ -90,6 +93,21 @@ const ShoppingList = () => {
     }
   };
 
+  const sync = async () => {
+    setError("");
+    setSent("");
+    setSending(true);
+    try {
+      const response = await axios.post(`${apiUrl}/shopping_list/sync`, { week }, { headers });
+      setSent(`Wysłano na telefon. Zmiany przejęte z telefonu: ${response.data.taken}.`);
+      setVersion((v) => v + 1);
+    } catch (e: any) {
+      setError(`Nie udało się zsynchronizować: ${e.response?.data?.message || e.message}`);
+    } finally {
+      setSending(false);
+    }
+  };
+
   const categories = Array.from(new Set((data?.items ?? []).map((i) => i.category)));
   const row = (name: string, checked: boolean, content: React.ReactNode, title?: string) => (
     <li key={name} title={title} style={{ breakInside: "avoid", padding: "2px 0" }}>
@@ -105,8 +123,14 @@ const ShoppingList = () => {
       <p className="no-print"><NavLink to={`/meal-plan?week=${week}`}>← Plan posiłków</NavLink></p>
       <h2 style={{ marginBottom: 6 }}>Lista zakupów, {weekLabel(week)}</h2>
       <p className="no-print">
-        <button className="button" type="button" onClick={() => window.print()}>Drukuj / zapisz PDF</button>
+        <button className="button" type="button" onClick={() => window.print()}>Drukuj / zapisz PDF</button>{" "}
+        {data?.cloud && (
+          <button className="button" type="button" onClick={sync} disabled={sending}>
+            {sending ? "Wysyłam…" : "Synchronizuj z telefonem"}
+          </button>
+        )}
       </p>
+      {sent && <p className="no-print" role="status">{sent}</p>}
       {error && <p className="errorText">{error}</p>}
       {data && data.missing.length > 0 && (
         <p className="errorText">

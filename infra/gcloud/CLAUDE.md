@@ -14,6 +14,7 @@ gcloud/
 ├── notify/            # Push notifications (Workflows -> Pushover), Infrastructure Manager
 ├── ingest/            # Cloud ingest buffer, Infrastructure Manager — see ingest/CLAUDE.md
 ├── landing/           # Landing page on Firebase Hosting (production), Infrastructure Manager
+├── shopping/          # Shopping list on the phone: Firestore `shopping` + Hosting, Infrastructure Manager
 ├── terraform/         # VPN relay VM, Cloud DNS, Cloud Function — see terraform/CLAUDE.md
 └── functions/
     └── vpn-relay-control/  # Cloud Function source (start/stop/status), zipped by terraform/function.tf
