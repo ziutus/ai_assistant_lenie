@@ -295,11 +295,16 @@ def sync_with_phone():
             lambda changes: _apply_phone_changes(session, week, changes),
             lambda: _shopping_payload(session, week),
         )
-    except Exception as exc:  # network, permissions, a bad key: say so, never echo the key
+    except shopping_cloud.ShoppingCloudError:  # its only case: the phone kept changing the list
         session.rollback()
         logger.exception("shopping list sync failed")
-        reason = str(exc) if isinstance(exc, shopping_cloud.ShoppingCloudError) else type(exc).__name__
-        return jsonify({"status": "error", "message": f"Google Cloud: {reason}"}), 502
+        message = "Lista zmieniała się na telefonie w trakcie wysyłania, spróbuj ponownie"
+        return jsonify({"status": "error", "message": message}), 502
+    except Exception:  # network, permissions, a bad key: details go to the log only
+        session.rollback()
+        logger.exception("shopping list sync failed")
+        message = "Nie udało się wysłać listy do Google Cloud, szczegóły w logach backendu"
+        return jsonify({"status": "error", "message": message}), 502
     return jsonify({"status": "success", "taken": taken})
 
 

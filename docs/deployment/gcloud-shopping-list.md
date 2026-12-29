@@ -36,4 +36,7 @@ NAS: create a key of `shopping-nas@`, store it base64-encoded in the Vault secre
 gcloud iam service-accounts keys create shopping-nas.json --iam-account=shopping-nas@$P.iam.gserviceaccount.com
 ```
 
+`constraints/iam.disableServiceAccountKeyCreation` blocks this by default in the organization; the temporary
+project-level exception is described in [gcloud-ingest-setup.md](gcloud-ingest-setup.md).
+
 A different site name (`site_id`) must also be set in `web_shopping/firebase.json`.
