@@ -2260,7 +2260,7 @@ def website_entities_to_place(entity_id: int):
         if from_organization:
             from library.entity_overrides import drop_organization_links
             link = link_result = None
-            drop_organization_links(session, entity)
+            drop_organization_links(session, entity, decision="organization_to_place")
         else:
             links = person_registry.document_links_of_entity(session, entity)
             link = links[0] if links else None
@@ -2321,7 +2321,7 @@ def website_entities_to_person(entity_id: int):
         if from_place:
             removed_tag = remove_orphaned_tag(session, document, entity) if document is not None else None
         else:
-            drop_organization_links(session, entity)
+            drop_organization_links(session, entity, decision="organization_to_person")
         person_entity = convert_entity_to_person(session, entity)
         record_entity_decision(
             session, document_id=person_entity.document_id, document_entity_id=person_entity.id,
@@ -2384,7 +2384,7 @@ def website_entities_to_product(entity_id: int):
         if old_type == "persName":
             person_registry.reject_entity_links(session, entity)
         elif old_type == "orgName":
-            drop_organization_links(session, entity)
+            drop_organization_links(session, entity, decision="entity_to_product")
         elif document is not None:
             removed_tag = remove_orphaned_tag(session, document, entity)
         product = convert_entity_to_product(session, entity, new_text, target_type=target_type)
@@ -2529,7 +2529,7 @@ def website_entities_transcription_error(entity_id: int):
         if wrong_type == "persName":
             person_registry.reject_entity_links(session, entity)
         elif wrong_type == "orgName":
-            drop_organization_links(session, entity)
+            drop_organization_links(session, entity, decision="transcription_error")
         elif document is not None:
             remove_orphaned_tag(session, document, entity)
         merge_document_entities(entity, target)
@@ -3239,7 +3239,7 @@ def website_entities_split_organization(entity_id: int):
         return jsonify(status="error", message="Encja nie jest organizacją."), 400
     try:
         old_text, old_variants, document_id = entity.entity_text, list(entity.variants or []), entity.document_id
-        results = split_organization_entity(session, entity, parts)
+        results = split_organization_entity(session, entity, parts, reviewed=True)
         rows = [row for row, _organization in results]
         record_entity_decision(
             session, document_id=document_id, document_entity_id=rows[0].id,
@@ -3651,6 +3651,16 @@ def organization_documents(organization_id: int):
                          "organization_type": organization.organization_type},
         "documents": documents,
     }, 200
+
+
+@app.route('/organizations/cleanup_preview', methods=['GET'])
+def organization_cleanup_preview():
+    """List organizations without document links and assess explicit deletion."""
+    from library.organization_cleanup import cleanup_preview
+
+    offset = max(request.args.get("offset", 0, type=int), 0)
+    limit = min(max(request.args.get("limit", 25, type=int), 1), 100)
+    return jsonify(status="success", **cleanup_preview(get_scoped_session(), offset=offset, limit=limit)), 200
 
 
 @app.route('/organizations/<int:organization_id>', methods=['DELETE', 'OPTIONS'])
@@ -4261,7 +4271,7 @@ def document_places_merge(doc_id: int):
 
     try:
         if source_entity_type == "orgName":
-            drop_organization_links(session, source_entity, preserve_approved=True)
+            drop_organization_links(session, source_entity, preserve_approved=True, decision="place_merged")
         merge_document_entities(source_entity, target_entity)
         session.delete(source_entity)
         session.flush()

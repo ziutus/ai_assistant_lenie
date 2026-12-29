@@ -130,6 +130,17 @@ Retyping, deleting, correcting the transcription of, or splitting an `orgName` e
 organization's unreviewed NER information-source links in the edited document. Merging a misclassified
 organization into a place uses the same cleanup. The removals are recorded in `document_relationship_removals`.
 
+### Organization cleanup preview
+
+`GET /organizations/cleanup_preview?offset=0&limit=25` lists organizations without
+document links in registry ID order. The response includes `items`, `total`, `offset`
+and `limit` (maximum 100). Each item separates `can_delete` from the editorial
+`decision` (`blocked`, `review` or `recommended`). It includes reason codes, the
+counts in `would_remove` and `would_unlink`, and an optional `correction` with
+the decision and document ID. A blocked record has null counts. This GET never
+changes registry data. DELETE validates the blockers again under row locks and
+returns 409 for an organization linked to an event.
+
 ### Storage
 
 - **Primary**: PostgreSQL via `DocumentRepository`

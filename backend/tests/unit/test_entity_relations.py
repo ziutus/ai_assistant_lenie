@@ -267,6 +267,9 @@ def test_person_orphan_guard_and_merge_integration(session):
 
 def test_organization_delete_refuses_relations(session):
     from library.organization_registry import OrganizationInUseError, delete_unused_organization
+    from tests.unit.test_organization_delete import create_cleanup_tables
+
+    create_cleanup_tables(session.connection())
     svc.upsert_relation(session, P1, "pracownik", O2)
     with pytest.raises(OrganizationInUseError):
         delete_unused_organization(session, session.get(Organization, 2))
