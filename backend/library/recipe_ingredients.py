@@ -162,6 +162,9 @@ def build_rows(lines: list[str], data: dict | None) -> list[dict] | None:
                 values["grams"] = values["quantity"]
             category = item.get("category") if item.get("category") in CATEGORIES else "inne"
             variant = item.get("variant") if item.get("variant") in VARIANTS else "main"
+            # The book marks vegetarian replacements in the line itself; the model often calls them "alternative".
+            if variant == "alternative" and "WEGE" in raw_text:
+                variant = "wege"
             rows.append({
                 "line_no": line_no, "item_no": item_no, "raw_text": raw_text, "name": name, "unit": unit,
                 "category": category, "variant": variant, "optional": item.get("optional") is True,

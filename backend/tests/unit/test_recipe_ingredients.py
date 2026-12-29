@@ -48,6 +48,13 @@ def test_build_rows_keeps_a_skipped_line_and_splits_a_compound_one():
     assert rows[2]["needs_review"]
 
 
+def test_build_rows_marks_the_replacement_of_a_wege_line():
+    rows = ri.build_rows(["50 g indyka lub W WERSJI WEGE 50 g hummusu"], {"items": [
+        item(1, "indyk", quantity=50, unit="g"), item(1, "hummus", quantity=50, unit="g", variant="alternative"),
+    ]})
+    assert [r["variant"] for r in rows] == ["main", "wege"]
+
+
 def test_build_rows_rejects_an_unusable_answer():
     assert ri.build_rows(["sól"], None) is None
     assert ri.build_rows(["sól"], {"other": []}) is None
