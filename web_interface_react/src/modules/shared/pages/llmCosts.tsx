@@ -49,6 +49,7 @@ const OPERATION_LABELS: Record<string, string> = {
   event_description: "Opis wzmianki o wydarzeniu",
   organization_description: "Opis organizacji z rozdziału",
   world_event_participants: "Uczestnicy wydarzenia",
+  recipe_ingredients: "Składniki przepisu",
   world_event_web_enrich: "Uzupełnianie wydarzenia z internetu",
   tool_candidate_detect: "Wykrywanie narzędzi w newsletterze",
   tool_tag_suggestion: "Propozycje tagów narzędzi",

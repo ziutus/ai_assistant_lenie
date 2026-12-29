@@ -7,6 +7,26 @@ import { AuthorizationContext } from "../context/authorizationContext";
 // of the source book serves it. The text is the same Document as in /list and
 // /read; the edit form lives at /text/:id.
 
+interface Product {
+  line_no: number;
+  raw_text: string;
+  name: string;
+  quantity: number | null;
+  quantity_max: number | null;
+  unit: string | null;
+  grams: number | null;
+  category: string;
+  variant: "main" | "alternative" | "wege";
+  optional: boolean;
+  needs_review: boolean;
+  review_reason: string | null;
+}
+
+const variantLabel = { main: "", alternative: "zamiennik", wege: "wersja wege" };
+
+const amount = (p: Product) =>
+  p.quantity === null ? "—" : `${p.quantity}${p.quantity_max === null ? "" : `–${p.quantity_max}`} ${p.unit ?? ""}`.trim();
+
 interface RecipeDetail {
   id: number;
   title: string;
@@ -21,10 +41,13 @@ interface RecipeDetail {
   ingredients: { text: string; label: boolean }[];
   method: string[];
   menu_slots: string[];
+  products?: Product[];
   photos?: { url: string; thumb_url: string; caption: string | null }[];
 }
 
 const sectionTitle: React.CSSProperties = { marginTop: 18, marginBottom: 6 };
+
+const cell: React.CSSProperties = { padding: "2px 10px 2px 0", borderBottom: "1px solid #eee" };
 
 const Recipe = () => {
   const { id } = useParams();
@@ -91,6 +114,34 @@ const Recipe = () => {
               ),
             )}
           </ul>
+
+          {(recipe.products ?? []).length > 0 && (
+            <details style={{ marginTop: 12 }}>
+              <summary>Składniki do listy zakupów ({recipe.products!.length})</summary>
+              <table style={{ borderCollapse: "collapse", marginTop: 8 }}>
+                <thead>
+                  <tr style={{ textAlign: "left" }}>
+                    {["Produkt", "Ilość", "Gramy / ml", "Dział", "Uwagi"].map((h) => <th key={h} style={cell}>{h}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {recipe.products!.map((p, index) => (
+                    <tr key={index} title={p.raw_text}>
+                      <td style={cell}>{p.name}</td>
+                      <td style={cell}>{amount(p)}</td>
+                      <td style={cell}>{p.grams ?? "—"}</td>
+                      <td style={cell}>{p.category}</td>
+                      <td style={cell}>
+                        {[variantLabel[p.variant], p.optional && "opcjonalnie", p.needs_review && `do sprawdzenia: ${p.review_reason}`]
+                          .filter(Boolean)
+                          .join(", ")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          )}
 
           {recipe.method.length > 0 && (
             <>

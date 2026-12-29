@@ -235,10 +235,14 @@ def get_recipe(recipe_id: int):
     if doc is None:
         return jsonify({"status": "error", "message": "Recipe not found"}), 404
     parsed = parse_recipe_markdown(doc.text_md)
+    from library.recipe_ingredients import as_dict, ingredient_lines, stored_rows
+
+    products = [as_dict(row) for row in stored_rows(session, doc.id, ingredient_lines(doc.text_md))]
     return jsonify(
         {
             "status": "success",
             "recipe": {
+                "products": products,
                 "id": doc.id,
                 "title": doc.title,
                 "tags": split_tags(doc.tags),

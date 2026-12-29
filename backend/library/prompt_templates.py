@@ -134,6 +134,7 @@ REVIEW_AND_CATALOG_TASKS = (
     "tool_candidate_detect",
     "world_event_web_enrich",
     "world_event_duplicate_check",
+    "recipe_ingredients",
 )
 
 # Detached importers and private workflows use synthetic samples in the editor.
@@ -278,6 +279,7 @@ VARIABLES = {
     'tool_tag_suggestion': {'name': 'name', 'homepage': 'homepage', 'category': 'category', 'description': 'description', 'github': 'github', 'tags': 'tags', 'vocabulary': 'vocabulary', 'max_suggestions': 'max_suggestions'},
     'tool_profile_suggestion': {'name': 'name', 'homepage': 'homepage', 'links': 'links', 'category': 'category', 'description': 'description', 'github': 'github', 'tags': 'tags', 'vocabulary': 'vocabulary', 'categories': 'categories', 'max_description': 'max_description', 'max_suggestions': 'max_suggestions'},
     'tool_candidate_detect': {'text': 'text'},
+    'recipe_ingredients': {'title': 'nazwa przepisu', 'lines': 'ponumerowane linie składników', 'units': 'dozwolone jednostki', 'categories': 'działy sklepu'},
     'world_event_web_enrich': {'data': 'data'},
     'world_event_duplicate_check': {
         'report': 'JSON nowej propozycji wydarzenia',
@@ -1480,6 +1482,30 @@ Answer with four fields:
 If confidence is unknown, return an empty description, the current category and no tags. Never invent features.
 Answer with JSON only: {"description": "...", "category": "...", "tags": ["..."], "confidence": "known"}""",
     },
+    ('recipe_ingredients', 'recipe_ingredients'): {
+        "system": None,
+        "user": """Rozbij składniki przepisu na produkty do listy zakupów. Odpowiedz wyłącznie obiektem JSON.
+
+Przepis: {{ title }}
+Składniki (numer linii. tekst):
+{{ lines }}
+
+Format: {"items": [{"line": 1, "name": "...", "quantity": null, "quantity_max": null, "unit": null, "grams": null, "category": "...", "variant": "main", "optional": false}]}
+
+Zasady:
+- Każda linia daje co najmniej jedną pozycję; linia z kilkoma produktami (np. "przyprawy: ...", "dodatki: ...") daje osobną pozycję dla każdego.
+- "name": sam produkt w mianowniku, małymi literami. Ten sam produkt nazywaj zawsze tak samo, bo pozycje o tej samej nazwie są sumowane:
+  - najpierw rzeczownik, potem przymiotnik: "papryka czerwona", "cebula biała", "ser żółty", "natka pietruszki";
+  - bez miary i części w nazwie: "1 ząbek czosnku" to "czosnek" z unit "ząbek", "1 bulwa selera" to "seler", "6 liści sałaty lodowej" to "sałata lodowa" z unit "listek";
+  - bez słów o świeżości, wielkości i przygotowaniu: "świeża bazylia" to "bazylia", "ugotowana ciecierzyca" to "ciecierzyca", "krojone pomidory" to "pomidory".
+- Zamienniki ("lub", "albo", "/") to osobne pozycje, nigdy jedna nazwa z "/". Pierwszy produkt ma variant "main", każdy następny "alternative" i tę samą ilość, jednostkę i gramy, jeśli nie ma własnych. "ser feta/parmezan 100 g" to "ser feta" (main, 100 g) i "parmezan" (alternative, 100 g). "1 por/biała cebula" to "por" (main) i "cebula biała" (alternative).
+- "quantity" i "unit": ilość wydrukowana w linii. Jednostki: {{ units }}. Sztuki to "szt". Przedział "30–50 g" to quantity 30 i quantity_max 50.
+- "grams": waga w gramach lub mililitrach tylko wtedy, gdy jest wydrukowana, np. "1 jabłko (150 g)" to quantity 1, unit "szt", grams 150. Nie szacuj i nie przeliczaj.
+- Brak ilości w linii oznacza null.
+- "category": jedna z: {{ categories }}.
+- "variant": "main" dla produktu podstawowego, "alternative" dla zamiennika po "lub" albo "/", "wege" dla zamiennika wegetariańskiego ("W WERSJI WEGE").
+- "optional": true tylko przy "opcjonalnie" lub "ewentualnie".""",
+    },
     ('tool_candidate_detect', 'tool_candidate_detect'): {
         "system": """Analizujesz treść zaimportowanego mailingu (newslettera) w poszukiwaniu wzmianek
 o konkretnych narzędziach lub technologiach (biblioteki, frameworki, aplikacje, usługi SaaS,
@@ -2214,6 +2240,9 @@ _REVIEW_AND_CATALOG_SAMPLES = {
     'tool_profile_suggestion': [
         {'name': 'Example', 'homepage': 'https://example.org', 'links': '-', 'category': 'Utilities', 'description': 'Example tool', 'github': 'GitHub description: Tool\nGitHub topics: cli\n', 'tags': 'cli', 'vocabulary': 'python', 'categories': 'Utilities (1)', 'max_description': 600, 'max_suggestions': 8},
         {'name': 'Example', 'homepage': '-', 'links': '-', 'category': '-', 'description': '-', 'github': '', 'tags': '(none)', 'vocabulary': '(none yet)', 'categories': '(none yet)', 'max_description': 600, 'max_suggestions': 8},
+    ],
+    'recipe_ingredients': [
+        {'title': 'Sałatka', 'lines': '1. 1 jabłko (150 g)', 'units': 'g, szt', 'categories': 'warzywa i owoce, inne'},
     ],
     'tool_candidate_detect': [
         {'text': 'Przykładowy newsletter'},
