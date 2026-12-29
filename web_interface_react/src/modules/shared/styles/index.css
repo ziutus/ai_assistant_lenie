@@ -209,3 +209,16 @@ input[type="file"]:disabled {
     display: none !important;
   }
 }
+
+/* "Drukuj / zapisz PDF" of the shopping list: only the list, without the menu and page chrome. */
+@media print {
+  main:has(.shopping-print) > button,
+  main:has(.shopping-print) aside,
+  main:has(.shopping-print) footer {
+    display: none !important;
+  }
+  main:has(.shopping-print) > div {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}

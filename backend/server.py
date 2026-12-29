@@ -53,6 +53,7 @@ from library.document_sources_routes import bp as document_sources_bp
 from library.concept_routes import bp as concepts_bp
 from library.product_routes import bp as products_bp
 from library.project_card_routes import bp as project_cards_bp
+from library.meal_plan_routes import bp as meal_plan_bp
 from library.recipe_routes import bp as recipes_bp
 from library.topic_routes import bp as topics_bp
 from library.cleanup_rules_routes import bp as cleanup_rules_bp
@@ -176,6 +177,7 @@ app.register_blueprint(concepts_bp)
 app.register_blueprint(products_bp)
 app.register_blueprint(project_cards_bp)
 app.register_blueprint(recipes_bp)
+app.register_blueprint(meal_plan_bp)
 app.register_blueprint(topics_bp)
 app.register_blueprint(cleanup_rules_bp)
 app.register_blueprint(transcript_corrections_bp)

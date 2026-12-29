@@ -1823,6 +1823,42 @@ class RecipeIngredient(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class MealPlanEntry(Base):
+    """A meal switched on in the weekly plan (library/meal_plan_routes.py); the recipe may still be empty."""
+
+    __tablename__ = "meal_plan_entries"
+    __table_args__ = (UniqueConstraint("date", "meal", name="uq_meal_plan_entries_date_meal"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    date: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    meal: Mapped[str] = mapped_column(String(30), nullable=False)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    portions: Mapped[decimal.Decimal] = mapped_column(Numeric(4, 2), nullable=False, server_default=sa_text("1"))
+    wege: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+
+
+class ShoppingItem(Base):
+    """What the reader did with one product of a week's shopping list: ticked it, or added it by hand (``own``)."""
+
+    __tablename__ = "shopping_items"
+    __table_args__ = (UniqueConstraint("week", "name", name="uq_shopping_items_week_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    week: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    checked: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+    own: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+
+
+class IngredientAlias(Base):
+    """A product name the reader merged into another one."""
+
+    __tablename__ = "ingredient_aliases"
+
+    alias: Mapped[str] = mapped_column(String(200), primary_key=True)
+    canonical: Mapped[str] = mapped_column(String(200), nullable=False)
+
+
 class DocumentImage(Base):
     """Image belonging to a document, from one of two sources.
 
