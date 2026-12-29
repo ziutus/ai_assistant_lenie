@@ -1789,6 +1789,40 @@ class DocumentReference(Base):
         )
 
 
+class RecipeIngredient(Base):
+    """One product of one ingredient line of a recipe, derived by library/recipe_ingredients.py.
+
+    ``source_hash`` covers all ingredient lines of the recipe: rows built from an older text are ignored.
+    """
+
+    __tablename__ = "recipe_ingredients"
+    __table_args__ = (
+        UniqueConstraint("document_id", "line_no", "item_no", name="uq_recipe_ingredients_line_item"),
+        CheckConstraint("variant IN ('main', 'alternative', 'wege')", name="ck_recipe_ingredients_variant"),
+        Index("idx_recipe_ingredients_name", "name"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    line_no: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    item_no: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    raw_text: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    quantity: Mapped[decimal.Decimal | None] = mapped_column(Numeric(10, 3))
+    quantity_max: Mapped[decimal.Decimal | None] = mapped_column(Numeric(10, 3))
+    unit: Mapped[str | None] = mapped_column(String(20))
+    grams: Mapped[decimal.Decimal | None] = mapped_column(Numeric(10, 1))
+    category: Mapped[str] = mapped_column(String(40), nullable=False)
+    variant: Mapped[str] = mapped_column(String(12), nullable=False, server_default=sa_text("'main'"))
+    optional: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+    needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+    review_reason: Mapped[str | None] = mapped_column(String(200))
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class DocumentImage(Base):
     """Image belonging to a document, from one of two sources.
 

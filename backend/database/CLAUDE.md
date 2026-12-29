@@ -374,6 +374,13 @@ must clear the label.
 
 **Index:** `(document_id, chapter_position)`.
 
+### Table: `public.recipe_ingredients`
+
+Products of recipe ingredient lines, one row each (`library/recipe_ingredients.py`), derived from `documents.text_md`
+and rebuildable. Key `(document_id, line_no, item_no)`; `name`, `quantity`/`quantity_max`, `unit`, `grams`, `category`
+(shop department), `variant` (`main`/`alternative`/`wege`), `optional`, `needs_review` + `review_reason`,
+`prompt_version`, `model`. Rows whose `source_hash` no longer matches the recipe's ingredient lines are ignored.
+
 ### Table: `public.document_images`
 
 Images belonging to a document, from one of two independent sources — distinguished by which of `url`/`storage_key` is set (`document_images_source_present` CHECK: exactly one required):

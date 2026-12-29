@@ -45,6 +45,7 @@ type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "
   | "event_description"
   | "organization_description"
   | "world_event_participants"
+  | "recipe_ingredients"
   | "world_event_web_enrich"
   | "world_event_duplicate_check"
   | "tool_candidate_detect"
@@ -116,6 +117,7 @@ const VARIANT_LABELS: Record<Variant, string> = {
   event_description: "Opis wzmianki o wydarzeniu",
   organization_description: "Opis organizacji z rozdziału",
   world_event_participants: "Uczestnicy wydarzenia",
+  recipe_ingredients: "Składniki przepisu",
   world_event_duplicate_check: "Duplikaty wydarzeń",
   world_event_web_enrich: "Uzupełnianie wydarzenia z internetu",
   tool_candidate_detect: "Wykrywanie narzędzi w newsletterze",
@@ -205,6 +207,7 @@ const TASK_OF: Record<Variant, string> = {
   event_description: "event_description",
   organization_description: "organization_description",
   world_event_participants: "world_event_participants",
+  recipe_ingredients: "recipe_ingredients",
   world_event_duplicate_check: "world_event_duplicate_check",
   world_event_web_enrich: "world_event_web_enrich",
   tool_candidate_detect: "tool_candidate_detect",
@@ -275,6 +278,7 @@ const NAMED_GROUPS: readonly (readonly [string, readonly Variant[]])[] = [
     "openrouter_smoke_probe", "model_identity_comparison", "legacy_rag_question", "legacy_rag_context", "legacy_rag_direct"]],
   ["Ocena artykułu i biogram", ["document_quality", "author_biography_extract", "author_biography_merge"]],
   ["Opisy i badanie encji", ["entity_description_batch", "entity_research_name", "entity_research_description", "event_description", "organization_description"]],
+  ["Przepisy", ["recipe_ingredients"]],
   ["Rejestr wydarzeń", ["world_event_participants", "world_event_web_enrich", "world_event_duplicate_check"]],
   ["Radar narzędzi", ["tool_candidate_detect", "tool_tag_suggestion", "tool_profile_suggestion"]],
   ["Wyszukiwanie", ["search_query_parse", "search_answer", "search_terms_generation"]],
@@ -352,6 +356,7 @@ const DOCUMENT_VARIANTS: readonly Variant[] = [
   "event_description",
   "organization_description",
   "world_event_participants",
+  "recipe_ingredients",
   "world_event_web_enrich",
   "world_event_duplicate_check",
   "tool_candidate_detect",
