@@ -289,6 +289,17 @@ acquire_lock() {
     LOCK_HELD="true"; wait_log acquired; ok "Blokada deployu przejeta"
 }
 
+# Trwa zrzut szablonu slotow (infra/docker/nas/refresh-slot-template.sh)? Blokada starsza niz 60 min jest martwa.
+wait_for_template() {
+    local lock="${NAS_COMPOSE_DIR}/.nas-template.lock" i
+    for i in $(seq 1 90); do
+        nas_ssh "test -d '${lock}' && test -z \"\$(find '${lock}' -maxdepth 0 -mmin +60)\"" || return 0
+        if [ "$i" -eq 1 ]; then log "Czekam na koniec zrzutu szablonu slotow..."; fi
+        sleep "${LENIE_TEMPLATE_WAIT_DELAY:-10}"
+    done
+    error "Zrzut szablonu slotow trwa zbyt dlugo (${lock})"
+}
+
 release_lock() {
     if [ "$LOCK_HELD" = "true" ]; then
         LOCK_HELD="false"
@@ -662,6 +673,8 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
     echo "  --slot N|auto     Deploy this branch's backend and frontend to a test slot next to production"
     echo "                    (N 1-4, ports 310N/510N, production database; docs/deployment/nas/test-slots.md)"
     echo "  --release         With --slot: stop the slot and free it"
+    echo "  --own-db          With --slot: give the slot its own copy of the database (automatic for migrations)"
+    echo "  --refresh-db      With --slot: drop that copy and take it again from the template"
     echo "  --no-implied      Deploy exactly the named services. By default 'backend' also recreates"
     echo "                    worker and cloud-bridge, which run the same image (lenie-ai-server)"
     echo "  (a live log is always written to \$TMPDIR/lenie-nas-deploy-<time>.log; only one deploy runs at a time)"
@@ -698,6 +711,8 @@ MARK_DONE_NAME=""
 SERVICES=""
 SLOT=""
 RELEASE="false"
+OWN_DB="false"
+REFRESH_DB="false"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -718,6 +733,8 @@ while [[ $# -gt 0 ]]; do
         --slot)          if [ $# -lt 2 ]; then error "--slot wymaga numeru 1-4 albo auto"; fi; SLOT="$2"; shift 2 ;;
         --slot=*)        SLOT="${1#--slot=}"; shift ;;
         --release)       RELEASE="true"; shift ;;
+        --own-db)        OWN_DB="true"; shift ;;
+        --refresh-db)    OWN_DB="true"; REFRESH_DB="true"; shift ;;
         --mark-done)     MARK_DONE="true"; shift ;;
         --mark-done=*)   MARK_DONE="true"; MARK_DONE_NAME="${1#--mark-done=}"; shift ;;
         --help|-h)       usage ;;
@@ -745,6 +762,7 @@ if [ -n "$SLOT" ]; then
     exit 0
 fi
 if [ "$RELEASE" = "true" ]; then error "--release wymaga --slot N|auto"; fi
+if [ "$OWN_DB" = "true" ]; then error "--own-db i --refresh-db wymagaja --slot N|auto"; fi
 
 # Default: all services
 if [ -z "$SERVICES" ]; then
@@ -840,6 +858,9 @@ fi
 if [ -z "$AGENT_REASON" ]; then
     warn "Brak --reason: inni agenci nie dowiedza sie, po co to wdrozenie (podaj --reason \"...\")"
 fi
+# Nocny szablon slotow (pg_dump) blokuje tabele, wiec migracje czekaja na jego koniec.
+wait_for_template
+
 agent_write_entry deploying
 wait_log deploy_start --detail="${SERVICES}"
 

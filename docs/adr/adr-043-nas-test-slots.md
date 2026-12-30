@@ -76,6 +76,8 @@ The ledger holds what Lenie calculates from price lists. The provider's figure i
 
 `lenie-template` is a nightly copy of production (`pg_dump` and `pg_restore` inside the database container), with queued and running jobs cancelled and the data of `llm_call_payloads` left out. It is restored under a temporary name and renamed when complete, and accepts no connections. A slot gets its database with `CREATE DATABASE ... TEMPLATE`, then runs the branch's migrations. `--refresh-db` drops and recreates it. The template can be up to a day behind production.
 
+`infra/docker/nas/refresh-slot-template.sh` builds it at 03:45; a slot keeps its copy until release. In a slot with its own database the shopping-list sync is off, because it would send stale data to the phone.
+
 The copy holds private data. It stays in the same PostgreSQL server and follows the same access rules as production.
 
 ### Deploy script

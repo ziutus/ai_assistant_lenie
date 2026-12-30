@@ -84,6 +84,11 @@ def openrouter_api_key(cfg) -> str | None:
     return cfg.get(name) or None
 
 
+def shopping_cloud_key(cfg) -> str | None:
+    """Return the key of the phone's shopping list; a slot with a database copy would send it stale data."""
+    return None if db_mode() == "own" else cfg.get("SHOPPING_CLOUD_SERVICE_ACCOUNT_KEY")
+
+
 def whatsapp_bridge(cfg) -> tuple[str | None, str | None]:
     """Return the bridge URL and token; a slot never drives the real WhatsApp device."""
     if slot_id() is not None:
@@ -103,3 +108,29 @@ def validate(cfg) -> None:
     database_name(cfg)
     if (cfg.get("STORAGE_BACKEND") or "local").lower() != "local":
         storage_credentials(None, None)
+
+
+def migrate() -> None:
+    """Run the branch's Alembic migrations on the slot's own database, and on no other."""
+    if db_mode() != "own":
+        raise SlotConfigError("migrations run only in a slot with its own database")
+
+    from alembic import command
+    from alembic.config import Config
+
+    from library.config_loader import load_config
+    from library.db.engine import get_engine
+
+    expected = database_name(load_config())
+    actual = get_engine().url.database
+    if actual != expected:
+        raise SlotConfigError(f"refusing to migrate {actual!r}: the slot database is {expected!r}")
+    command.upgrade(Config(os.path.join(os.path.dirname(os.path.dirname(__file__)), "alembic.ini")), "heads")
+
+
+if __name__ == "__main__":
+    import sys
+
+    if sys.argv[1:] != ["migrate"]:
+        sys.exit("usage: python -m library.deploy_slot migrate")
+    migrate()

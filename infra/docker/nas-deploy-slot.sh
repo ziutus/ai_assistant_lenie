@@ -10,6 +10,8 @@
 # GHCR / Cloud Build functions of nas-deploy.sh.
 
 SLOT_IDS="1 2 3 4"
+SLOT_DB_MODE="shared"
+SLOT_DB_CONTAINER="lenie-ai-db"
 # Slots above this number are extra: they start only when the NAS has room.
 SLOT_STANDARD=2
 SLOT_MIN_FREE_MB="${LENIE_SLOT_MIN_FREE_MB:-2000}"
@@ -30,11 +32,18 @@ slot_write() { # slot, state
         printf 'commit=%s\n' "$(agent_clean "$AGENT_COMMIT")"
         printf 'reason=%s\n' "$(agent_clean "${AGENT_REASON:-brak powodu}")"
         printf 'state=%s\n' "$2"
+        printf 'db=%s\n' "${SLOT_DB_MODE:-shared}"
         printf 'updated=%s\n' "$(date +%s)"
         printf 'host=%s\n' "$(agent_clean "$(hostname)")"
         printf 'user=%s\n' "$(agent_clean "${USER:-${USERNAME:-unknown}}")"
     } | nas_ssh "mkdir -p '${SLOTS_DIR}' && cat > '${SLOTS_DIR}/slot$1.env'" \
         || warn "Nie udalo sie zapisac wpisu slotu $1 (${SLOTS_DIR})"
+}
+
+slot_db_name() { echo "lenie-slot$1"; }
+
+slot_db_label() { # slot, entry body
+    if [ "$(slot_field "$2" db)" = "own" ]; then echo "wlasna $(slot_db_name "$1")"; else echo "produkcyjna"; fi
 }
 
 slot_list() {
@@ -44,7 +53,8 @@ slot_list() {
         body=$(slot_read "$n")
         if [ -z "$body" ]; then echo "  slot $n: wolny"; continue; fi
         echo "  slot $n: $(slot_field "$body" branch) @ $(slot_field "$body" commit) [$(slot_field "$body" state)," \
-            "$(( ($(date +%s) - $(slot_field "$body" updated)) / 60 )) min temu] http://${NAS_HOST}:310$n"
+            "$(( ($(date +%s) - $(slot_field "$body" updated)) / 60 )) min temu," \
+            "baza $(slot_db_label "$n" "$body")] http://${NAS_HOST}:310$n"
         echo "      powod: $(slot_field "$body" reason)"
     done
 }
@@ -104,11 +114,11 @@ slot_check_capacity() {
 
 slot_compose() { # slot, compose arguments
     local n="$1"; shift
-    nas_ssh "cd '${NAS_COMPOSE_DIR}' && LENIE_SLOT=$n LENIE_SLOT_DB_MODE=shared LENIE_BRANCH='${AGENT_BRANCH//[^A-Za-z0-9._\/-]/_}' ${NAS_DOCKER} compose -p lenie-slot$n -f '${SLOT_COMPOSE_FILE}' $*"
+    nas_ssh "cd '${NAS_COMPOSE_DIR}' && LENIE_SLOT=$n LENIE_SLOT_DB_MODE=${SLOT_DB_MODE:-shared} LENIE_SLOT_DB_NAME='$([ "${SLOT_DB_MODE:-shared}" = "own" ] && slot_db_name "$n")' LENIE_BRANCH='${AGENT_BRANCH//[^A-Za-z0-9._\/-]/_}' ${NAS_DOCKER} compose -p lenie-slot$n -f '${SLOT_COMPOSE_FILE}' $*"
 }
 
 # A shared slot runs on the production database: a branch with its own Alembic
-# revision or without the isolation module must not get there.
+# revision gets a database copy instead, and one without the isolation module is refused.
 slot_check_branch() {
     git -C "$PROJECT_ROOT" cat-file -e HEAD:backend/library/deploy_slot.py 2>/dev/null \
         || error "Ten branch nie ma backend/library/deploy_slot.py. Scal origin/main."
@@ -116,9 +126,58 @@ slot_check_branch() {
     local migrations workers
     migrations=$(git -C "$PROJECT_ROOT" diff --name-only --diff-filter=A origin/main...HEAD -- backend/alembic/versions) \
         || error "Nie mozna porownac brancha z origin/main"
-    [ -z "$migrations" ] || error "Branch dodaje migracje Alembica, a slot dziala na bazie produkcyjnej (wlasna baza: etap 4 ADR-043): ${migrations}"
+    if [ -n "$migrations" ]; then
+        OWN_DB="true"
+        warn "Branch dodaje migracje Alembica - slot dostanie wlasna kopie bazy: ${migrations}"
+    fi
     workers=$(git -C "$PROJECT_ROOT" diff --name-only origin/main...HEAD -- backend/worker.py backend/imports)
-    [ -z "$workers" ] || warn "Zmiany workera/importow nie beda testowane: slot nie ma workera, a zadania z kolejki wykona produkcja starym kodem"
+    [ -z "$workers" ] || warn "Zmiany workera/importow nie beda testowane: slot nie ma workera"
+}
+
+slot_check_migrator() {
+    git -C "$PROJECT_ROOT" grep -q "^def migrate" HEAD -- backend/library/deploy_slot.py \
+        || error "Ten branch nie umie migrowac bazy slotu. Scal origin/main."
+}
+
+slot_psql() { # SQL without single quotes
+    nas_ssh "${NAS_DOCKER} exec ${SLOT_DB_CONTAINER} psql -U postgres -d postgres -v ON_ERROR_STOP=1 -qAtc '$1'"
+}
+
+slot_db_exists() { [ -n "$(slot_psql "SELECT 1 FROM pg_database WHERE datname = \$\$$1\$\$" 2>/dev/null)" ]; }
+
+slot_db_drop() { # slot
+    slot_psql "DROP DATABASE IF EXISTS \"$(slot_db_name "$1")\" WITH (FORCE)" \
+        || error "Nie udalo sie usunac bazy $(slot_db_name "$1")"
+}
+
+# The slot's database for this deploy: kept while the slot stays with the same
+# branch, otherwise cloned from lenie-template.
+slot_db_prepare() { # slot, previous registry entry
+    local n="$1" prev="$2" db same="false"
+    db=$(slot_db_name "$n")
+    if [ "$(slot_field "$prev" branch)" = "$(agent_clean "$AGENT_BRANCH")" ] \
+        && [ "$(slot_field "$prev" db)" = "own" ]; then same="true"; fi
+    if [ "$SLOT_DB_MODE" != "own" ]; then
+        # The slot changed hands: the previous branch's copy is not needed.
+        if [ "$(slot_field "$prev" db)" = "own" ]; then slot_compose "$n" down && slot_db_drop "$n"; fi
+        return 0
+    fi
+    if [ "$same" = "true" ] && [ "$REFRESH_DB" != "true" ] && slot_db_exists "$db"; then
+        log "Slot $n zachowuje swoja baze ${db}"
+        return 0
+    fi
+    slot_db_exists "lenie-template" \
+        || error "Brak bazy lenie-template na NAS (docs/deployment/nas/test-slots.md, Own database)"
+    slot_compose "$n" down || error "Nie udalo sie zatrzymac slotu $n"
+    slot_db_drop "$n"
+    log "Kopiuje lenie-template do ${db}..."
+    slot_psql "CREATE DATABASE \"${db}\" TEMPLATE \"lenie-template\"" || error "Nie udalo sie utworzyc bazy ${db}"
+}
+
+# The command checks itself which database it migrates (library/deploy_slot.py).
+slot_migrate() { # slot
+    log "Migracje na bazie $(slot_db_name "$1")..."
+    slot_compose "$1" "run --rm -T --no-deps server /app/.venv/bin/python -m library.deploy_slot migrate"
 }
 
 slot_release() {
@@ -129,7 +188,10 @@ slot_release() {
     DEPLOY_LOCK_DIR="${NAS_COMPOSE_DIR}/.nas-slot$n.lock"
     trap 'release_lock' EXIT
     acquire_lock
+    local body
+    body=$(slot_read "$n")
     slot_compose "$n" down || error "Nie udalo sie zatrzymac slotu $n"
+    if [ "$(slot_field "$body" db)" = "own" ]; then slot_db_drop "$n"; fi
     nas_ssh "rm -f '${SLOTS_DIR}/slot$n.env'"
     wait_log resumed --reason=user_test
     ok "Slot $n zwolniony"
@@ -200,6 +262,16 @@ slot_main() {
     DEPLOY_LOCK_DIR="${NAS_COMPOSE_DIR}/.nas-slot$n.lock"
     acquire_lock
     slot_check_owner "$n"
+    local prev
+    prev=$(slot_read "$n")
+    # A branch that already has its own copy in this slot keeps using it.
+    if [ "$OWN_DB" = "true" ] || { [ "$(slot_field "$prev" branch)" = "$(agent_clean "$AGENT_BRANCH")" ] \
+        && [ "$(slot_field "$prev" db)" = "own" ]; }; then
+        SLOT_DB_MODE="own"
+        slot_check_migrator
+        slot_db_exists "$(slot_db_name "$n")" || slot_db_exists "lenie-template" \
+            || error "Brak bazy lenie-template na NAS (docs/deployment/nas/test-slots.md, Own database)"
+    fi
     slot_write "$n" deploying
     wait_log deploy_start --detail="slot $n"
 
@@ -209,7 +281,9 @@ slot_main() {
             pull_from_cloud backend && pull_from_cloud frontend
         else
             pull_from_ghcr backend && pull_from_ghcr frontend
-        fi && slot_compose "$n" up -d && slot_health "$n" && done_ok="true"
+        fi && slot_db_prepare "$n" "$prev" \
+            && { [ "$SLOT_DB_MODE" != "own" ] || slot_migrate "$n"; } \
+            && slot_compose "$n" up -d && slot_health "$n" && done_ok="true"
     fi
     if [ "$done_ok" != "true" ]; then
         slot_write "$n" failed

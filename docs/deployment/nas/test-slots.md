@@ -1,8 +1,8 @@
 # NAS test slots
 
 A test slot runs one branch's backend and frontend next to production
-([ADR-043](../../adr/adr-043-nas-test-slots.md)). Only `shared` database mode
-exists so far.
+([ADR-043](../../adr/adr-043-nas-test-slots.md)). A slot uses the production
+database, or its own copy of it (see [Own database](#own-database)).
 
 | Slot | Frontend | Backend |
 |---|---|---|
@@ -36,6 +36,31 @@ Slots also need their own OpenRouter key: create one with a spending limit at
 https://openrouter.ai/settings/keys and add it to the Vault secret that holds
 `OPENROUTER_API_KEY`, as `OPENROUTER_SLOT_API_KEY`. Without it OpenRouter is not
 configured in a slot. The key is read at start-up, so redeploy a running slot.
+
+## Own database
+
+A branch that adds an Alembic migration gets its own database automatically;
+`--own-db` (PowerShell `-OwnDb`) asks for one in any other case, e.g. to test
+writes without touching production. It is `lenie-slot<N>`, cloned from
+`lenie-template` and migrated with the branch's code. The slot keeps it across
+deploys until `--release`, which drops it; `--refresh-db` takes a new copy.
+
+In such a slot analyses run in the slot itself (branch code, the slot's
+OpenRouter key), and the shopping-list sync with the phone is off. Files stay
+read-only. There is still no worker, so queued jobs wait.
+
+`lenie-template` is rebuilt at night by `infra/docker/nas/refresh-slot-template.sh`,
+so it is up to a day old. It holds private production data. Install it once:
+
+```bash
+scp infra/docker/nas/refresh-slot-template.sh admin@192.168.200.7:/share/Container/lenie-backups/
+ssh admin@192.168.200.7 'sh /share/Container/lenie-backups/refresh-slot-template.sh; tail -1 /share/Container/lenie-backups/slot-template.log'
+ssh admin@192.168.200.7
+grep -q refresh-slot-template /etc/config/crontab || \
+  echo '45 3 * * * sh /share/Container/lenie-backups/refresh-slot-template.sh' >> /etc/config/crontab
+crontab /etc/config/crontab
+/etc/init.d/crond.sh restart
+```
 
 ## Deploy a branch to a slot
 
