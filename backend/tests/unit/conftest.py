@@ -96,3 +96,15 @@ def no_org_person_model_in_service_tests(request, monkeypatch):
 def no_wikidata_life_date_requests(monkeypatch):
     """Person resolution also asks Wikidata for birth/death dates - never over the network in unit tests."""
     monkeypatch.setattr("library.wikidata_life_dates._get", lambda params: None)
+
+
+@pytest.fixture(autouse=True)
+def _cost_ledger_off(request, monkeypatch):
+    """A configured ledger must not be read or written by tests; test_llm_cost_ledger.py sets its own."""
+    if request.module.__name__.endswith("test_llm_cost_ledger"):
+        return
+    try:
+        from library.llm_usage import ledger
+    except ImportError:  # the lightweight environment has no sqlalchemy
+        return
+    monkeypatch.setattr(ledger, "database_name", lambda: None)

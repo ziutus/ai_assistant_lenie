@@ -18,7 +18,9 @@ type DocumentRow = CostRow & { document_id: number | null; title: string | null 
 type CallRow = { id: number; document_id: number | null; job_id: string | null; run_id: number | null; called_at: string;
   operation: string; provider: string; model: string; prompt_tokens: number | null; completion_tokens: number | null;
   tokens: number | null; cost: string | null; currency: string | null; cost_status: string; success: boolean; error_code: string | null; has_payload?: boolean };
-type Report = { totals: CostRow[]; providers?: ProviderRow[]; documents: DocumentRow[]; daily: DailyRow[];
+type LedgerRow = CostRow & { environment: string };
+type Ledger = { status: "ok" | "off" | "unavailable"; rows: LedgerRow[] };
+type Report = { ledger?: Ledger | null; totals: CostRow[]; providers?: ProviderRow[]; documents: DocumentRow[]; daily: DailyRow[];
   operations: OperationRow[]; prompt_versions?: PromptVersionRow[]; analyses: AnalysisRow[]; calls: CallRow[] };
 
 const OPERATION_LABELS: Record<string, string> = {
@@ -211,6 +213,13 @@ const LlmCosts = () => {
           {!!r.unknown_calls && <div style={{ color: "#b45309" }}>{r.unknown_calls} bez wyceny</div>}
         </div>)}</div>
       {!report.totals.length && <p>Brak wywołań w wybranym okresie.</p>}
+      {report.ledger?.status === "unavailable" && <p role="alert" style={{ color: "#b45309" }}>Wspólny rejestr kosztów jest niedostępny — widać tylko tę instancję.</p>}
+      {report.ledger?.status === "ok" && <>
+        <h3>Wszystkie środowiska (wspólny rejestr)</h3>
+        <table style={tableStyle} aria-label="Koszty wszystkich środowisk"><thead><tr><th style={th}>Środowisko</th><th style={th}>Koszt</th><th style={th}>Wywołania</th><th style={th}>Tokeny</th><th style={th}>Bez ceny</th></tr></thead><tbody>
+          {report.ledger.rows.map(r => <tr key={`${r.environment}-${r.currency}`}><td style={td}>{r.environment}</td><td style={td}>{money(r.cost, r.currency)}</td><td style={td}>{r.calls}</td><td style={td}>{r.tokens.toLocaleString("pl")}</td><td style={td}>{r.unknown_calls || "—"}</td></tr>)}
+        </tbody></table>
+      </>}
       {!!report.providers?.length && <>
         <h3>Koszt per dostawca</h3>
         <table style={tableStyle}><thead><tr><th style={th}>Dostawca</th><th style={th}>Koszt</th><th style={th}>Wywołania</th><th style={th}>Tokeny</th><th style={th}>Wycena</th><th style={th}>Błędy</th></tr></thead><tbody>
