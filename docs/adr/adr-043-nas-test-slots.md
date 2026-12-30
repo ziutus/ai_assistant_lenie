@@ -1,6 +1,6 @@
 # ADR-043: Two test slots on the NAS, with an optional database copy
 
-**Status:** Accepted (implementation in progress: stages 0 and 1 done)
+**Status:** Accepted (implementation in progress: stages 0 to 2 done)
 
 ## Context
 
