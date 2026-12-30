@@ -499,7 +499,7 @@ it("shows a registry match inline and counts registry-only and timeline entries 
   expect(screen.getByText(/Wydarzenia z dat. w rozdziale \(2\):/)).toBeTruthy();
 });
 
-it("lists a registry event once when several passages of the chapter back it", async () => {
+it("lists a registry event once and hides a passage contained in a longer one", async () => {
   const event = { id: 195, title: "Kryzys szwedzko-turecki", status: "proposed", event_date: null };
   mocked.get.mockResolvedValue({
     data: {
@@ -507,6 +507,7 @@ it("lists a registry event once when several passages of the chapter back it", a
       registry_sources: [
         { id: 183, stance: "supports", anchor_quote: "doszło do spalenia Koranu", event },
         { id: 199, stance: "supports", anchor_quote: "Następnie doszło do spalenia Koranu.", event },
+        { id: 200, stance: "supports", anchor_quote: "Inne zdanie o kryzysie.", event },
       ],
     },
   });
@@ -517,6 +518,8 @@ it("lists a registry event once when several passages of the chapter back it", a
   );
 
   expect(await screen.findAllByRole("link", { name: "#195 Kryzys szwedzko-turecki" })).toHaveLength(1);
+  expect(screen.getAllByText(/spalenia Koranu/)).toHaveLength(1);
   expect(screen.getByText(/Następnie doszło do spalenia Koranu/)).toBeTruthy();
+  expect(screen.getByText(/Inne zdanie o kryzysie/)).toBeTruthy();
   expect(screen.getByText("W rejestrze wydarzeń (1)")).toBeTruthy();
 });
