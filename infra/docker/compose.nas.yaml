@@ -115,6 +115,7 @@ services:
     env_file:
       - /share/Container/lenie-env/.env
     environment:
+      LLM_LEDGER_ENVIRONMENT: prod
       DOCUMENT_WORK_DIR: /app/work
       WORKER_HEARTBEAT_PATH: /tmp/lenie-document-worker-heartbeat
     volumes:
