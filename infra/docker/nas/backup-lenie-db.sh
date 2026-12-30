@@ -14,6 +14,7 @@ VOLUME="${VOLUME:-/share/CACHEDEV1_DATA}"
 BACKUP_DIR="${BACKUP_DIR:-$VOLUME/lenie-backups/db}"
 DB_CONTAINER="${DB_CONTAINER:-lenie-ai-db}"
 DB_NAME="${DB_NAME:-lenie-ai}"
+LEDGER_DB="${LEDGER_DB:-lenie-costs}"
 DB_USER="${DB_USER:-postgres}"
 KEEP_DAILY="${KEEP_DAILY:-7}"
 KEEP_WEEKLY="${KEEP_WEEKLY:-4}"
@@ -44,7 +45,7 @@ GLOBALS="$BACKUP_DIR/daily/globals-$STAMP.sql"
 
 cleanup() {
     rc=$?
-    rm -f "$DUMP.part" "$GLOBALS.part"
+    rm -f "$DUMP.part" "$GLOBALS.part" "${LEDGER_DUMP:-}.part"
     rmdir "$LOCK" 2>/dev/null || true
     [ "$rc" -eq 0 ] || log "ERROR backup failed rc=$rc"
 }
@@ -57,11 +58,21 @@ trap 'exit 1' HUP INT TERM
 "$DOCKER" exec -i "$DB_CONTAINER" pg_restore -l < "$DUMP.part" > /dev/null
 "$DOCKER" exec "$DB_CONTAINER" pg_dumpall -U "$DB_USER" --globals-only > "$GLOBALS.part"
 mv "$DUMP.part" "$DUMP"
+
+# The shared cost ledger (ADR-043) keeps history that exists nowhere else once a slot database is dropped.
+LEDGER_DUMP="$BACKUP_DIR/daily/$LEDGER_DB-$STAMP.dump"
+if "$DOCKER" exec "$DB_CONTAINER" psql -U "$DB_USER" -d postgres -Atc \
+        "SELECT 1 FROM pg_database WHERE datname = '$LEDGER_DB'" | grep -q 1; then
+    "$DOCKER" exec "$DB_CONTAINER" pg_dump -U "$DB_USER" -Fc "$LEDGER_DB" > "$LEDGER_DUMP.part"
+    "$DOCKER" exec -i "$DB_CONTAINER" pg_restore -l < "$LEDGER_DUMP.part" > /dev/null
+    mv "$LEDGER_DUMP.part" "$LEDGER_DUMP"
+fi
 mv "$GLOBALS.part" "$GLOBALS"
 
 if [ "$(date +%u)" = "7" ]; then
     cp "$DUMP" "$BACKUP_DIR/weekly/"
     cp "$GLOBALS" "$BACKUP_DIR/weekly/"
+    [ ! -f "$LEDGER_DUMP" ] || cp "$LEDGER_DUMP" "$BACKUP_DIR/weekly/"
 fi
 
 # Names carry the timestamp, so reverse name order is newest first.
@@ -72,6 +83,8 @@ rotate() {
 }
 rotate "$BACKUP_DIR/daily" "$DB_NAME-*.dump" "$KEEP_DAILY"
 rotate "$BACKUP_DIR/daily" "globals-*.sql" "$KEEP_DAILY"
+rotate "$BACKUP_DIR/daily" "$LEDGER_DB-*.dump" "$KEEP_DAILY"
+rotate "$BACKUP_DIR/weekly" "$LEDGER_DB-*.dump" "$KEEP_WEEKLY"
 rotate "$BACKUP_DIR/weekly" "$DB_NAME-*.dump" "$KEEP_WEEKLY"
 rotate "$BACKUP_DIR/weekly" "globals-*.sql" "$KEEP_WEEKLY"
 

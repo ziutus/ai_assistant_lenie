@@ -50,6 +50,7 @@ services:
     # --env dev SITE_RULES_PATH=/app/config/site_rules.json, then restart the
     # container. See docs/security/secrets-management.md#adding-new-variables.
     environment:
+      LLM_LEDGER_ENVIRONMENT: prod
       SITE_RULES_PATH: /app/config/site_rules.json
       OBSIDIAN_VAULT_PATH: /app/obsidian-vault
     volumes:
@@ -86,6 +87,7 @@ services:
     # See the NOTE on lenie-ai-server above — same SECRETS_BACKEND=vault caveat
     # applies here; OBSIDIAN_VAULT_PATH must also be set in Vault (Story 41.2).
     environment:
+      LLM_LEDGER_ENVIRONMENT: prod
       OBSIDIAN_VAULT_PATH: /app/obsidian-vault
     volumes:
       - lenie-obsidian-vault-data:/app/obsidian-vault:ro

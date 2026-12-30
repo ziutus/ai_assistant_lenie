@@ -104,7 +104,7 @@ slot_check_capacity() {
 
 slot_compose() { # slot, compose arguments
     local n="$1"; shift
-    nas_ssh "cd '${NAS_COMPOSE_DIR}' && LENIE_SLOT=$n LENIE_SLOT_DB_MODE=shared ${NAS_DOCKER} compose -p lenie-slot$n -f '${SLOT_COMPOSE_FILE}' $*"
+    nas_ssh "cd '${NAS_COMPOSE_DIR}' && LENIE_SLOT=$n LENIE_SLOT_DB_MODE=shared LENIE_BRANCH='${AGENT_BRANCH//[^A-Za-z0-9._\/-]/_}' ${NAS_DOCKER} compose -p lenie-slot$n -f '${SLOT_COMPOSE_FILE}' $*"
 }
 
 # A shared slot runs on the production database: a branch with its own Alembic

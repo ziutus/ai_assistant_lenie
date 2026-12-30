@@ -66,6 +66,7 @@ A slot with its own database records its model calls there, and they disappear w
 - `lenie-costs` is never cloned into a slot and never dropped with one. Its name is not covered by the slot database override.
 - The total cost and the CloudFerro balance estimate in production are read from `lenie-costs`.
 - A ledger that cannot be reached never fails a model call; the local row remains and the gap can be filled later.
+- Code: `library/llm_usage/ledger.py`, table `llm_cost_entries` (no Alembic: it is not the application schema). The ledger is on when `LLM_LEDGER_DATABASE` is set; setup: [runbook](../deployment/nas/cost-ledger.md).
 
 A separate cost service (own container, authentication, buffering) is not needed while every writer reaches this PostgreSQL server. It becomes worth it for writers outside the home network or for blocking calls over a budget; the row format allows adding it later.
 
