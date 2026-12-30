@@ -608,6 +608,16 @@ export const ChapterEventsDetectButton = ({ onClick, busy }: { onClick: () => vo
  * timeline. Nothing is turned into a named-event entity automatically; a proposal can be promoted by hand to the
  * registry of world events ("➕ Do rejestru wydarzeń", `PromoteForm`).
  */
+/** Drops a passage that only repeats a part of a longer one (same stance): it says nothing new. */
+const withoutContainedQuotes = (sources: RegistrySource[]) => {
+  const bare = (quote: string) => quote.replace(/\s+/g, " ").replace(/^[\s„”"]+|[\s„”".!?…]+$/g, "").toLowerCase();
+  return sources.filter((source, index) => !sources.some((other, otherIndex) => {
+    const [mine, theirs] = [bare(source.anchor_quote), bare(other.anchor_quote)];
+    return otherIndex !== index && other.stance === source.stance && theirs.includes(mine)
+      && (theirs.length > mine.length || otherIndex < index);
+  }));
+};
+
 const ChapterEventsPanel = ({
   apiUrl, apiKey, docId, position, detectSignal, onBusyChange, onSourcesChanged, onMarksChange,
   refreshKey = 0,
@@ -804,7 +814,7 @@ const ChapterEventsPanel = ({
                       <small style={{ color: "#64748b" }}>
                         {" "}({event.event_date ? formatPrecise(event.event_date, event.date_precision) : "bez daty"}, {STATUS_LABEL[event.status] ?? event.status})
                       </small>
-                      {sources.map((source) => (
+                      {withoutContainedQuotes(sources).map((source) => (
                         <div key={source.id} style={{ color: "#64748b", fontSize: "0.85em" }}>
                           „{source.anchor_quote}”{source.stance === "disputes" ? " (przeczy)" : ""}
                         </div>
