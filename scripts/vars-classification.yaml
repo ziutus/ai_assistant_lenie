@@ -530,6 +530,11 @@ groups:
         type: secret
         required: false
         used_by: [local]
+      OPENROUTER_SLOT_API_KEY:
+        description: "OpenRouter API key with a spending limit, used only by NAS test slots (ADR-043)"
+        type: secret
+        required: false
+        used_by: [docker]
       MISTRAL_API_KEY:
         description: "Mistral API key (direct mistral/<model> calls, OCR experiments)"
         type: secret

@@ -11,7 +11,7 @@ from difflib import SequenceMatcher
 
 from unidecode import unidecode
 
-from library import fabryka_client
+from library import deploy_slot, fabryka_client
 from library.config_loader import load_config
 from library.llm_usage.context import llm_usage_context
 from library.prompt_templates import resolve_decision_prompt, resolve_document_analysis_prompt
@@ -68,7 +68,7 @@ def fallback_models(config) -> list[str]:
 
 
 def decision_models(config) -> list[str]:
-    if not _enabled(config.get("OPENROUTER_ENABLED", False)) or not config.get("OPENROUTER_API_KEY"):
+    if not _enabled(config.get("OPENROUTER_ENABLED", False)) or not deploy_slot.openrouter_api_key(config):
         return []
     configured = config.get("ENTITY_SENSE_DECISION_MODELS", DEFAULT_DECISION_MODELS)
     return list(dict.fromkeys(model.strip() for model in str(configured or "").split(",") if model.strip()))
@@ -202,7 +202,7 @@ class SenseProvider:
 
     def decisions(self, model, candidate, context, title, document_id, config):
         with self.lock:
-            if (not _enabled(config.get("OPENROUTER_ENABLED", False)) or not config.get("OPENROUTER_API_KEY")
+            if (not _enabled(config.get("OPENROUTER_ENABLED", False)) or not deploy_slot.openrouter_api_key(config)
                     or self.decision_exhausted_day.get(model) == _utcnow().date()
                     or time.monotonic() < self.decision_open_until.get(model, 0)):
                 return None

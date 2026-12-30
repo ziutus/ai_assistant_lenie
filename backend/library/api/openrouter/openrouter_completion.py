@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from openai import OpenAI
 
+from library import deploy_slot
 from library.models.ai_response import AiResponse
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ def openrouter_get_completion(prompt: str, model: str, max_tokens: int = 1000, t
 
     if not is_enabled():
         raise RuntimeError("OpenRouter is disabled (OPENROUTER_ENABLED)")
-    api_key = load_config().get("OPENROUTER_API_KEY")
+    api_key = deploy_slot.openrouter_api_key(load_config())
     if not api_key:
         raise RuntimeError("OPENROUTER_API_KEY is not configured")
 

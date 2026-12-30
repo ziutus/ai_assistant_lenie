@@ -25,6 +25,7 @@ import logging
 
 import requests
 
+from library import deploy_slot
 from library.external_service_events import observed_request
 
 logger = logging.getLogger(__name__)
@@ -184,7 +185,7 @@ def choose_openrouter(state, instructions, options, model, *, prompt_version=Non
     from library.config_loader import load_config
 
     config = load_config()
-    key = config.get("OPENROUTER_API_KEY")
+    key = deploy_slot.openrouter_api_key(config)
     enabled = str(config.get("OPENROUTER_ENABLED", False)).strip().casefold()
     if not key or enabled in {"false", "0", "no", "off", "none", ""}:
         raise FabrykaNotConfigured("OpenRouter disabled or OPENROUTER_API_KEY not configured")

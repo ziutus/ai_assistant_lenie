@@ -10,6 +10,8 @@ must never fall back to production values by accident.
 - ``LENIE_SLOT_DB_MODE``: ``shared`` (production database) or ``own``.
 - ``LENIE_SLOT_POSTGRESQL_DATABASE``: required in ``own`` mode only.
 - ``LENIE_SLOT_STORAGE_ACCESS_KEY`` / ``..._SECRET_KEY``: the read-only MinIO user.
+- ``OPENROUTER_SLOT_API_KEY``: the slots' own OpenRouter key, kept in Vault next
+  to the production one.
 """
 
 import os
@@ -70,6 +72,16 @@ def storage_credentials(access_key: str | None, secret_key: str | None) -> tuple
     if not access or not secret:
         raise SlotConfigError("a slot needs LENIE_SLOT_STORAGE_ACCESS_KEY and LENIE_SLOT_STORAGE_SECRET_KEY")
     return access, secret
+
+
+def openrouter_api_key(cfg) -> str | None:
+    """Return the OpenRouter key; a slot uses only its own, spend-limited one.
+
+    Without ``OPENROUTER_SLOT_API_KEY`` OpenRouter is not configured in the slot:
+    there is deliberately no fallback to the production key.
+    """
+    name = "OPENROUTER_API_KEY" if slot_id() is None else "OPENROUTER_SLOT_API_KEY"
+    return cfg.get(name) or None
 
 
 def whatsapp_bridge(cfg) -> tuple[str | None, str | None]:

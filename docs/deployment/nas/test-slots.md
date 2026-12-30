@@ -32,6 +32,11 @@ It creates the MinIO user `lenie-slot` (read and list on `lenie-storage` only),
 writes `/share/Container/lenie-env/slot.env` and reports that writing and
 deleting are refused.
 
+Slots also need their own OpenRouter key: create one with a spending limit at
+https://openrouter.ai/settings/keys and add it to the Vault secret that holds
+`OPENROUTER_API_KEY`, as `OPENROUTER_SLOT_API_KEY`. Without it OpenRouter is not
+configured in a slot. The key is read at start-up, so redeploy a running slot.
+
 ## Deploy a branch to a slot
 
 ```bash

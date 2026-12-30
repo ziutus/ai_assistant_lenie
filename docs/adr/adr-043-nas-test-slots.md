@@ -69,7 +69,7 @@ A slot with its own database records its model calls there, and they disappear w
 
 A separate cost service (own container, authentication, buffering) is not needed while every writer reaches this PostgreSQL server. It becomes worth it for writers outside the home network or for blocking calls over a budget; the row format allows adding it later.
 
-The ledger holds what Lenie calculates from price lists. The provider's figure is the real one, so slots use their **own OpenRouter API key with a spending limit** (`LENIE_SLOT_OPENROUTER_API_KEY` in `slot.env`): the dashboard then shows what slots really spent, and a loop in branch code cannot exhaust the production budget.
+The ledger holds what Lenie calculates from price lists. The provider's figure is the real one, so slots use their **own OpenRouter API key with a spending limit** (`OPENROUTER_SLOT_API_KEY` in Vault, next to the production key; a slot without it has no OpenRouter): the dashboard then shows what slots really spent, and a loop in branch code cannot exhaust the production budget.
 
 ### Template database
 
