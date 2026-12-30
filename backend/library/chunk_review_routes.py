@@ -41,6 +41,7 @@ from sqlalchemy import func, or_, select, text as sa_text, update as sa_update
 from sqlalchemy.exc import InvalidRequestError
 
 from library import automatic_document_processing as automatic
+from library import deploy_slot
 from library.analysis_progress import clear_combined_retry, record_combined_checks
 from library.db.engine import get_scoped_session
 from library.db.models import (
@@ -287,6 +288,8 @@ def _analysis_worker() -> None:
 def start_analysis_worker() -> None:
     """Start the process-local queue worker once (safe to call repeatedly)."""
     global _analysis_worker_started
+    if not deploy_slot.consumes_analysis_queue():
+        return
     with _analysis_worker_lock:
         if _analysis_worker_started:
             return

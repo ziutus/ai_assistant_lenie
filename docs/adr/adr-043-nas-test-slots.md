@@ -1,6 +1,6 @@
 # ADR-043: Two test slots on the NAS, with an optional database copy
 
-**Status:** Accepted (not implemented yet)
+**Status:** Accepted (implementation in progress: stages 0 and 1 done)
 
 ## Context
 
@@ -84,6 +84,27 @@ One PR per stage, each usable or harmless on its own.
 | 6 | Update `AGENTS.md`, `docs/CICD/NAS_Deployment.md`, `infra/docker/README.md` | agents use slots by default |
 
 Stages 1 to 3 are deployed and tested through the current production path.
+
+## Stage 0 results
+
+Measured on 2026-12-30 on the NAS, database container limited to 1.25 CPU, `llm_call_payloads` data left out, both temporary databases dropped afterwards.
+
+| Step | Result |
+|---|---|
+| `pg_dump -Fc` of production (733 MB) | 168 s, 390 MB file |
+| `pg_restore` into an empty database | 141 s, 613 MB |
+| `CREATE DATABASE ... TEMPLATE` | 24 s |
+| Row counts of `documents` and `document_embeddings` | equal to production (11 241 and 31 924) |
+| NAS load during dump and restore | up to 4.26 (4 cores) |
+| Ports 3101, 3102, 5101, 5102 | free |
+
+`/healthz` of the production backend stayed under 10 ms. It does not query the database, so the effect on real queries was not measured.
+
+Consequences for stage 4:
+
+- A slot database is ready in under half a minute, the template takes about five minutes to build.
+- The template is built at night: the load reaches the number of cores.
+- `pg_dump` holds `ACCESS SHARE` locks, so a migration that alters a table waits until the dump ends. The template job does not start while a deploy lock exists, and a production deploy waits for a running job.
 
 ## Consequences
 
