@@ -13,9 +13,9 @@ with the current `compose.nas.yaml` (it labels production rows `prod`).
 ```bash
 ssh admin@192.168.200.7
 D=/share/CACHEDEV2_DATA/.qpkg/container-station/bin/docker
-$D exec lenie-ai-server python -m library.llm_usage.ledger init
-$D exec lenie-ai-server python -m library.llm_usage.ledger backfill --environment prod
-$D exec lenie-ai-server python -m library.llm_usage.ledger backfill --environment prod --apply
+$D exec lenie-ai-server /app/.venv/bin/python -m library.llm_usage.ledger init
+$D exec lenie-ai-server /app/.venv/bin/python -m library.llm_usage.ledger backfill --environment prod
+$D exec lenie-ai-server /app/.venv/bin/python -m library.llm_usage.ledger backfill --environment prod --apply
 ```
 
 Then add `LLM_LEDGER_DATABASE=lenie-costs` to the Vault secret of the application
