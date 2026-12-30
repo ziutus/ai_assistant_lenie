@@ -1607,3 +1607,74 @@ def test_org_person_conversion_respects_person_exclusions(scope, excluded_name):
     assert len(saved) == 1
     assert saved[0].predicted_class == "person"
     assert saved[0].dropped is False
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_doc_11423_drops_orwell_phrase_without_retyping(approved):
+    from library.db.models import NerContextClassification
+
+    name, other = "Policji Myśli", "Agencja Obrony Psychologicznej"
+    text = 'tworzenie swego rodzaju "Policji Myśli" jak u Orwella?'
+    session = _session_with_exclusions([])
+    approved_entity = DocumentEntity(entity_type="orgName", entity_text=name, variants=[name], source="ner")
+    results = session.scalars.return_value
+
+    def scalars(statement):
+        if "JOIN document_organizations" in str(statement):
+            return MagicMock(all=MagicMock(return_value=[approved_entity] if approved else []))
+        return results
+
+    session.scalars.side_effect = scalars
+    groups = {("orgName", value): {"count": 1, "variants": [value], "raw_lemmas": [value]} for value in (name, other)}
+    verdict = {
+        "key": ("orgName", name), "entity_text": name, "predicted_class": "phrase",
+        "confidence": "high", "rationale": "Odniesienie literackie", "context": text,
+        "model": "test-model", "dropped": True, "prompt_version": "test-v1", "confirmation_prompt_version": "test-v1",
+    }
+
+    def resolve(_session, name, *args, **kwargs):
+        return MagicMock(id=42 if name == other else 43, canonical_name=name), "canonical_matched"
+
+    with patch("library.entity_service.extract_entities", return_value=[{"text": name, "label": "orgName"}]), patch(
+        "library.entity_service.aggregate_entities_detailed", return_value=groups,
+    ), patch("library.org_person_classifier.classify_org_person_candidates", return_value=[verdict]), patch(
+        "library.entity_service.resolve_or_create", side_effect=resolve,
+    ):
+        rows = refresh_document_entities(session, 11423, text)
+
+    assert {(r.entity_type, r.entity_text) for r in rows} == (
+        {("orgName", other), ("orgName", name)} if approved else {("orgName", other)}
+    )
+    audit = [row for call in session.add_all.call_args_list for row in call.args[0]
+             if isinstance(row, NerContextClassification)]
+    assert len(audit) == 1
+    assert audit[0].dropped is not approved
+    assert audit[0].predicted_class == "phrase"
+
+
+@pytest.mark.parametrize(("outer", "inner", "known", "kept"), [
+    ("NASK", "Naukowa i Akademicka Sieć Komputerowa", {"NASK": 2647}, "NASK"),
+    ("Centrum Obrony Informacyjnej", "Center for Information Defense", {}, "Centrum Obrony Informacyjnej"),
+    ("Centrum Obrony Informacyjnej", "Center for Information Defense",
+     {"Centrum Obrony Informacyjnej": 3125, "Center for Information Defense": 3126}, None),
+    ("Centrum Obrony Informacyjnej", "Center for Psychological Defence", {}, None),
+])
+def test_parenthetical_org_names_remain_document_local(outer, inner, known, kept):
+    from library.org_parenthetical_names import merge_parenthetical_names
+    from library.org_descriptors import identity_variants
+
+    groups = {outer: {"count": 2, "variants": []}, inner: {"count": 1, "variants": []}}
+    text = f"wasz {outer} ({inner}). Ponownie {outer}."
+    with patch("library.org_parenthetical_names.ambiguous_alias_candidates_for_forms", return_value=(None, [])), patch(
+        "library.org_parenthetical_names.resolve_alias",
+        side_effect=lambda _session, form: MagicMock(id=known[form]) if form in known else None,
+    ):
+        merge_parenthetical_names(MagicMock(), groups, text)
+
+    if kept is None:
+        assert set(groups) == {outer, inner}
+    else:
+        assert list(groups) == [kept]
+        assert groups[kept]["count"] == 2
+        assert groups[kept]["variants"] == [inner]
+        assert identity_variants(groups[kept]) == []
