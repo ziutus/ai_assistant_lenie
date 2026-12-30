@@ -33,13 +33,35 @@ AGENT_BRANCH="agent-a"; AGENT_COMMIT="abc"; AGENT_REASON="test"; AGENT_ENTRY_NAM
 check "wolny slot mozna zajac" "$(passes slot_check_owner 1)"
 slot_write 1 deployed
 check "wlasny slot mozna wdrozyc ponownie" "$(passes slot_check_owner 1)"
-[[ "$(slot_list)" == *"slot 1: agent-a @ abc [deployed"*"slot 2: wolny"* ]]; check "lista pokazuje zajety i wolny slot" $?
+[[ "$(slot_list)" == *"slot 1: agent-a @ abc [deployed"*"slot 4: wolny"* ]]; check "lista pokazuje zajety i wolny slot" $?
 
 AGENT_BRANCH="agent-b"
 check "cudzy slot jest chroniony" $((1 - $(passes slot_check_owner 1)))
 ACK_OVERWRITE="true"
 check "za zgoda mozna przejac" "$(passes slot_check_owner 1)"
 ACK_OVERWRITE="false"
+
+AGENT_BRANCH="agent-a"
+[ "$(slot_pick)" = "1" ]; check "auto wraca do wlasnego slotu" $?
+AGENT_BRANCH="agent-b"
+[ "$(slot_pick)" = "2" ]; check "auto bierze pierwszy wolny" $?
+mkdir "$NAS_COMPOSE_DIR/.nas-slot2.lock"
+[ "$(slot_pick)" = "3" ]; check "auto omija slot z blokada" $?
+rmdir "$NAS_COMPOSE_DIR/.nas-slot2.lock"
+for i in 2 3 4; do slot_write "$i" deployed; done
+AGENT_BRANCH="agent-c"
+check "brak wolnego slotu = blad" $((1 - $(passes slot_pick)))
+rm -f "$SLOTS_DIR"/slot[234].env
+
+# Zapas NAS dla dodatkowych slotow (nas_ssh podmienione na staly odczyt).
+SKIP_PREFLIGHT="false"
+nas_state() { nas_ssh() { case "$1" in *MemAvailable*) echo "$STATE" ;; *) bash -c "$1" ;; esac; }; }
+nas_state
+STATE="8000 0.9"; check "slot 3 przy zapasie" "$(passes slot_check_capacity 3)"
+STATE="500 0.9"; check "slot 3 bez pamieci odrzucony" $((1 - $(passes slot_check_capacity 3)))
+STATE="8000 5.1"; check "slot 3 przy duzym load odrzucony" $((1 - $(passes slot_check_capacity 3)))
+STATE=""; check "slot 3 bez odczytu odrzucony" $((1 - $(passes slot_check_capacity 3)))
+STATE="500 5.1"; check "slot 2 bez warunku" "$(passes slot_check_capacity 2)"
 
 # Wpis slotu nie jest konfliktem dla wdrozenia produkcyjnego.
 AGENT_SERVICES="backend"; agent_scan conflict

@@ -6,7 +6,7 @@ replace are read from ``LENIE_SLOT_<KEY>`` here. Without ``LENIE_SLOT`` nothing
 changes. With it, every missing or contradictory setting is an error: a slot
 must never fall back to production values by accident.
 
-- ``LENIE_SLOT``: ``1`` or ``2``.
+- ``LENIE_SLOT``: ``1`` to ``4``.
 - ``LENIE_SLOT_DB_MODE``: ``shared`` (production database) or ``own``.
 - ``LENIE_SLOT_POSTGRESQL_DATABASE``: required in ``own`` mode only.
 - ``LENIE_SLOT_STORAGE_ACCESS_KEY`` / ``..._SECRET_KEY``: the read-only MinIO user.
@@ -14,7 +14,7 @@ must never fall back to production values by accident.
 
 import os
 
-SLOTS = ("1", "2")
+SLOTS = ("1", "2", "3", "4")
 DB_MODES = ("shared", "own")
 
 

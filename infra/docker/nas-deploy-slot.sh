@@ -9,6 +9,11 @@
 # Needs from the host: nas_ssh, log/ok/warn/error, wait_log, agent_* and the
 # GHCR / Cloud Build functions of nas-deploy.sh.
 
+SLOT_IDS="1 2 3 4"
+# Slots above this number are extra: they start only when the NAS has room.
+SLOT_STANDARD=2
+SLOT_MIN_FREE_MB="${LENIE_SLOT_MIN_FREE_MB:-2000}"
+SLOT_MAX_LOAD="${LENIE_SLOT_MAX_LOAD:-3}"
 SLOTS_DIR="${NAS_COMPOSE_DIR}/.nas-slots"
 SLOT_COMPOSE_FILE="${NAS_COMPOSE_DIR}/compose.slot.yaml"
 SLOT_ENV_FILE="${NAS_DATA_ROOT:-/share/Container}/lenie-env/slot.env"
@@ -35,7 +40,7 @@ slot_write() { # slot, state
 slot_list() {
     local n body
     echo "Sloty testowe (${SLOTS_DIR}):"
-    for n in 1 2; do
+    for n in $SLOT_IDS; do
         body=$(slot_read "$n")
         if [ -z "$body" ]; then echo "  slot $n: wolny"; continue; fi
         echo "  slot $n: $(slot_field "$body" branch) @ $(slot_field "$body" commit) [$(slot_field "$body" state)," \
@@ -56,6 +61,45 @@ slot_check_owner() {
     fi
     wait_log blocked --reason=overwrite_conflict --detail="slot $1"
     error "Slot $1 zajmuje branch ${owner} ($(slot_field "$body" reason)). Uzyj drugiego slotu albo, za zgoda uzytkownika, --ack-overwrite."
+}
+
+# Slots held by this branch, lowest first.
+slot_own() {
+    local n body
+    for n in $SLOT_IDS; do
+        body=$(slot_read "$n")
+        if [ "$(slot_field "$body" branch)" = "$(agent_clean "$AGENT_BRANCH")" ]; then echo "$n"; fi
+    done
+}
+
+# --slot auto: this branch's slot, else the first free one.
+slot_pick() {
+    local n
+    n=$(slot_own | head -1)
+    if [ -n "$n" ]; then echo "$n"; return 0; fi
+    for n in $SLOT_IDS; do
+        if [ -z "$(slot_read "$n")" ] && ! nas_ssh "test -d '${NAS_COMPOSE_DIR}/.nas-slot$n.lock'"; then
+            echo "$n"; return 0
+        fi
+    done
+    return 1
+}
+
+# An extra slot takes CPU and memory from production, so it needs headroom.
+# A slot that is already occupied only gets a new version and is not checked.
+slot_check_capacity() {
+    local n="$1" free load
+    if [ "$n" -le "$SLOT_STANDARD" ] || [ -n "$(slot_read "$n")" ]; then return 0; fi
+    read -r free load <<<"$(nas_ssh "echo \$(awk '/^MemAvailable:/{print int(\$2/1024)}' /proc/meminfo) \$(cut -d' ' -f1 /proc/loadavg)")"
+    if [ -n "${free:-}" ] && [ -n "${load:-}" ] && [ "$free" -ge "$SLOT_MIN_FREE_MB" ] \
+        && awk -v l="$load" -v m="$SLOT_MAX_LOAD" 'BEGIN { exit !(l < m) }'; then
+        return 0
+    fi
+    if [ "$SKIP_PREFLIGHT" = "true" ]; then
+        warn "NAS ma malo zapasu (wolne ${free:-?} MB, load ${load:-?}), ale --skip-preflight"
+        return 0
+    fi
+    error "Dodatkowy slot $n: za malo zapasu na NAS (wolne ${free:-?} MB, minimum ${SLOT_MIN_FREE_MB}; load ${load:-?}, maksimum ${SLOT_MAX_LOAD}). Zwolnij slot albo sprobuj pozniej."
 }
 
 slot_compose() { # slot, compose arguments
@@ -102,14 +146,29 @@ slot_health() { # slot
 
 slot_main() {
     local n="$SLOT" svc
-    [[ "$n" == "1" || "$n" == "2" ]] || error "--slot przyjmuje 1 albo 2"
-    if [ "$RELEASE" = "true" ]; then slot_release "$n"; return 0; fi
+    [[ "$n" == "auto" || " $SLOT_IDS " == *" $n "* ]] || error "--slot przyjmuje ${SLOT_IDS// /, } albo auto"
+    if [ "$RELEASE" = "true" ]; then
+        if [ "$n" != "auto" ]; then slot_release "$n"; return 0; fi
+        check_nas_connection
+        agent_init
+        local own
+        own=$(slot_own)
+        [ -n "$own" ] || { ok "Ten branch nie zajmuje zadnego slotu"; return 0; }
+        for n in $own; do slot_release "$n"; release_lock; done
+        return 0
+    fi
 
     for svc in $SERVICES; do
         [[ "$svc" == "backend" || "$svc" == "frontend" ]] || error "Slot obsluguje tylko backend i frontend, nie ${svc}"
     done
     # A slot always holds both halves of one branch.
     SERVICES="backend frontend"
+    if [ "$n" = "auto" ]; then
+        check_nas_connection
+        agent_init
+        n=$(slot_pick) || error "Wszystkie sloty sa zajete (--list-deploys). Poczekaj albo popros uzytkownika o zwolnienie."
+        ok "Wybrany slot $n"
+    fi
     if [ "$SKIP_BUILD" = "true" ] || [ "$COMPOSE_ONLY" = "true" ] || { [ "$FROM_GHCR" != "true" ] && [ "$CLOUD_BUILD" != "true" ]; }; then
         error "Slot bierze obrazy tylko z GHCR albo Cloud Build (--cloud-build)"
     fi
@@ -129,6 +188,7 @@ slot_main() {
     [ "$CLOUD_BUILD" = "true" ] || resolve_ghcr_tag
     check_nas_connection
     preflight_nas
+    slot_check_capacity "$n"
     if [ "$PREFLIGHT_ONLY" = "true" ]; then return 0; fi
     nas_ssh "test -f '${SLOT_ENV_FILE}'" || error "Brak ${SLOT_ENV_FILE} na NAS. Uruchom: bash infra/docker/nas-slot-minio-user.sh"
 

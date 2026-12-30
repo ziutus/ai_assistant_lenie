@@ -25,8 +25,9 @@ zrobił. Opis pól i kolejność diagnozy: [docs/search-hybrid.md](docs/search-h
 
 - Komunikacja z użytkownikiem po polsku; pliki `CLAUDE.md` po angielsku.
 - Użytkownik testuje każdą ukończoną zmianę produktową na NAS. Po implementacji i weryfikacji
-  wdróż ją na NAS i podaj adres testowy (zasady wdrożeń niżej). Nie uznawaj zmiany za oddaną
-  przed wdrożeniem, chyba że użytkownik chce pracy tylko lokalnej albo bez wdrożenia.
+  wdróż ją na NAS do slotu testowego (albo, w wyjątkach, na produkcję) i podaj adres testowy,
+  patrz „Test w slocie, produkcja tylko z `main`”. Nie uznawaj zmiany za oddaną przed
+  wdrożeniem, chyba że użytkownik chce pracy tylko lokalnej albo bez wdrożenia.
 - Zawsze feature branch i PR do `main`, nigdy commit prosto na `main`.
 - `.gitattributes` wymusza LF w całym repo; nie walcz z tym na Windows.
 - Hooki pre-commit skanują sekrety (gitleaks, TruffleHog). Nie omijaj ich `--no-verify`.
@@ -196,13 +197,27 @@ poprawkę kodu i drugie wdrożenie; wcześniejszy PR oszczędza ten drugi obieg.
   Gdy użytkownik napisze, że jest w domu, a sprawdzenie temu przeczy, zapytaj,
   zamiast wdrażać. Wynik sprawdzenia zapisz w raporcie jednym zdaniem.
 
-## Sloty testowe
+## Test w slocie, produkcja tylko z `main`
 
-`bash ./infra/docker/nas-deploy.sh --slot 1|2 --reason "..."` stawia backend i frontend
-brancha obok produkcji (porty `310N`/`510N`), na produkcyjnej bazie; `--slot N --release`
-zwalnia slot, `--list-deploys` pokazuje zajęte. Branch z nową migracją idzie nadal zwykłą
-drogą. Cudzego slotu nie przejmuj bez zgody użytkownika. Szczegóły:
-[test-slots.md](docs/deployment/nas/test-slots.md).
+Zmianę backendu lub frontendu użytkownik testuje w slocie obok produkcji
+(porty `310N`/`510N`), nie na produkcji:
+
+1. Wypchnij branch z PR, poczekaj na sprawdzenia i wdróż:
+   `bash ./infra/docker/nas-deploy.sh --slot auto --reason "..."`
+   (PowerShell: `-Slot auto`). Podaj użytkownikowi adres frontendu i backendu ze skryptu.
+2. Po akceptacji użytkownika zmerguj PR, wdróż na produkcję z aktualnego `origin/main`
+   i zwolnij slot (`--slot auto --release`).
+
+Slot działa na **produkcyjnej bazie**: zmiany danych są prawdziwe i obowiązują zasady
+z sekcji „Ostrożność przy danych i środowisku”. Sloty 1 i 2 są standardowe, 3 i 4
+powstają w razie potrzeby, jeśli NAS ma zapas. Cudzego slotu nie przejmuj ani nie
+zwalniaj bez zgody użytkownika (`--list-deploys` pokazuje zajęte).
+
+**Wyjątki** (slot ich nie obejmuje, więc test idzie z brancha na produkcji, zasadami
+poniżej): nowa migracja Alembica, zmiany `worker`/importów/zadań w kolejce, wgrywanie
+i usuwanie plików, `document-worker`, `ner-service`, `whatsapp-bridge`, `lenie-mcp`,
+`db`, `compose.nas.yaml` i `site_rules.json`. W raporcie napisz, który wyjątek zaszedł.
+Szczegóły: [test-slots.md](docs/deployment/nas/test-slots.md).
 
 ## Obrazy: z GHCR, zapasowo Cloud Build, na końcu lokalny Docker
 

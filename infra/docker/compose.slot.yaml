@@ -9,7 +9,7 @@
 services:
   server:
     # Never :latest - a production `compose up` must not pick up branch code.
-    image: 192.168.200.7:5005/lenie-ai-server:slot${LENIE_SLOT:?set LENIE_SLOT to 1 or 2}
+    image: 192.168.200.7:5005/lenie-ai-server:slot${LENIE_SLOT:?set LENIE_SLOT to 1..4}
     container_name: lenie-slot${LENIE_SLOT}-server
     restart: unless-stopped
     mem_limit: 768m
