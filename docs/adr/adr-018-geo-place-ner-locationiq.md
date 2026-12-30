@@ -36,9 +36,10 @@ Two axes needed a decision:
    than via LLM judgment. Self-hosting a full planet Nominatim needs ~800GB
    disk (or ~95GB for Photon, the lighter alternative) — unjustified at the
    article-candidate volumes involved.
-3. Pipeline order stays **NER → verify (LocationIQ) → LLM relevance** — the LLM
-   only evaluates already-confirmed candidates for whether they're substantively
-   discussed, not whether they exist.
+3. Geocode NER candidates before evaluating their relevance to the article.
+   For an unresolved candidate, the context classifier can propose a canonical
+   name that matches an inflected form in the source. LocationIQ must return
+   a plausible result under that name before it can enter the relevance stage.
 
 ### Rationale
 
