@@ -1,6 +1,6 @@
 # ADR-043: Test slots on the NAS, with an optional database copy
 
-**Status:** Accepted (implementation in progress: stages 0 to 3 done)
+**Status:** Accepted (implementation in progress: stages 0 to 4 done)
 
 ## Context
 
@@ -127,6 +127,12 @@ Consequences for stage 4:
 - A slot database is ready in under half a minute, the template takes about five minutes to build.
 - The template is built at night: the load reaches the number of cores.
 - `pg_dump` holds `ACCESS SHARE` locks, so a migration that alters a table waits until the dump ends. The template job does not start while a deploy lock exists, and a production deploy waits for a running job.
+
+## Stage 4 results
+
+Measured on 2026-12-30: building the template took 4 min 50 s (613 MB). A branch with a probe migration was
+deployed to slot 1: the database was cloned and migrated, the production `alembic_version` and schema did not
+change, and `--release` dropped the slot database.
 
 ## Consequences
 
