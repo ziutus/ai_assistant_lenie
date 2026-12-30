@@ -52,7 +52,9 @@ it("lists registry events that cite the chapter even without a timeline proposal
 });
 
 it("detects events for this chapter only and lists the result", async () => {
-  mocked.get.mockResolvedValue({ data: { events: [] } });
+  mocked.get.mockImplementation(async (url: string) => ({
+    data: { events: url.endsWith("/events") && mocked.post.mock.calls.length > 0 ? [proposal] : [] },
+  }));
   mocked.post.mockResolvedValue({
     data: { events: [proposal], model: "m1", rejected_without_quote: 1, rejected_without_date: 0 },
   });
@@ -207,7 +209,9 @@ it("is always expanded: loads the chapter's proposals on its own, with a bold la
 });
 
 it("runs the detection when the host bumps detectSignal and has no button of its own then", async () => {
-  mocked.get.mockResolvedValue({ data: { events: [] } });
+  mocked.get.mockImplementation(async (url: string) => ({
+    data: { events: url.endsWith("/events") && mocked.post.mock.calls.length > 0 ? [proposal] : [] },
+  }));
   mocked.post.mockResolvedValue({ data: { events: [proposal], model: "m1", rejected_without_quote: 0, rejected_without_date: 0 } });
   const onBusyChange = vi.fn();
   const { rerender } = render(
@@ -462,4 +466,33 @@ it("keeps the remark about the date source out of the event title", () => {
     .toBe("Spotkanie we Lwowie");
   expect(withoutDateNote("Szczyt (rok ustalony przez model z jego wiedzy, nie odczytany z tekstu)")).toBe("Szczyt");
   expect(withoutDateNote("Spotkanie (drugie)")).toBe("Spotkanie (drugie)");
+});
+
+
+it("shows a registry match inline and counts registry-only and timeline entries once each", async () => {
+  const title = "Rok wyborczy w Polsce";
+  mocked.get.mockResolvedValue({
+    data: {
+      events: [{
+        id: 2629, date_text: "2027", event_date: "2027-01-01", event_date_end: "2027-12-31",
+        date_precision: "year", description: title + ".", anchor_quote: "2027 to w Polsce rok wyborczy.",
+        world_events: [{ id: 197, title }],
+      }],
+      registry_sources: [{
+        id: 36, stance: "supports", anchor_quote: "Inny zapisany cytat.",
+        event: { id: 57, title: "Inne wydarzenie", status: "confirmed" },
+      }],
+    },
+  });
+  render(
+    <MemoryRouter>
+      <ChapterEventsPanel apiUrl="http://api" apiKey="k" docId={11423} position={0} />
+    </MemoryRouter>,
+  );
+
+  const link = await screen.findByRole("link", { name: "#197 Rok wyborczy w Polsce" });
+  expect(link.getAttribute("href")).toBe("/world-events?id=197");
+  expect(link.closest("li")?.textContent).toContain("2027 to w Polsce rok wyborczy.");
+  expect(screen.getByRole("link", { name: "#57 Inne wydarzenie" })).toBeTruthy();
+  expect(screen.getByText(/Wydarzenia z dat. w rozdziale \(2\):/)).toBeTruthy();
 });

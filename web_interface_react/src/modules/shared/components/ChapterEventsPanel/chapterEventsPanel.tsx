@@ -660,7 +660,7 @@ const ChapterEventsPanel = ({
   };
 
   // The panel is always expanded: proposals saved by an earlier run are loaded as soon as it appears.
-  const load = async () => {
+  const load = async (afterDetection = false) => {
     try {
       const { data } = await axios.get<{
         events: EventProposal[]; registry_sources?: RegistrySource[]; title?: string; published_on?: string | null;
@@ -672,8 +672,10 @@ const ChapterEventsPanel = ({
       setRegistrySources(Array.isArray(data?.registry_sources) ? data.registry_sources : []);
       setDocumentInfo({ title: data?.title, published_on: data?.published_on });
     } catch {
-      setEvents([]);
-      setRegistrySources([]);
+      if (!afterDetection) {
+        setEvents([]);
+        setRegistrySources([]);
+      }
     }
   };
 
@@ -696,6 +698,7 @@ const ChapterEventsPanel = ({
       setEvents((current) => [
         ...(current ?? []).filter((entry) => entry.ignored || entry.review_requested), ...data.events,
       ]);
+      await load(true);
       const publications = data.publications_as_sources ?? 0;
       if (publications > 0) onSourcesChanged?.();
       const rejected = data.rejected_without_quote + data.rejected_without_date;
