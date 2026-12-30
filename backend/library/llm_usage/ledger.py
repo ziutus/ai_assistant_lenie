@@ -6,7 +6,7 @@ PostgreSQL server, so the total includes test slots whose database is later drop
 ledger is off. A ledger that cannot be reached never fails a model call: the local row remains and
 ``backfill`` fills the gap.
 
-Command line (also inside the backend container)::
+Command line (in the backend container use ``/app/.venv/bin/python``)::
 
     python -m library.llm_usage.ledger init
     python -m library.llm_usage.ledger backfill --environment prod          # dry run
