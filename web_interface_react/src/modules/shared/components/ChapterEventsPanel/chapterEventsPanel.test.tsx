@@ -52,7 +52,9 @@ it("lists registry events that cite the chapter even without a timeline proposal
 });
 
 it("detects events for this chapter only and lists the result", async () => {
-  mocked.get.mockResolvedValue({ data: { events: [] } });
+  mocked.get.mockImplementation(async (url: string) => ({
+    data: { events: url.endsWith("/events") && mocked.post.mock.calls.length > 0 ? [proposal] : [] },
+  }));
   mocked.post.mockResolvedValue({
     data: { events: [proposal], model: "m1", rejected_without_quote: 1, rejected_without_date: 0 },
   });
@@ -207,7 +209,9 @@ it("is always expanded: loads the chapter's proposals on its own, with a bold la
 });
 
 it("runs the detection when the host bumps detectSignal and has no button of its own then", async () => {
-  mocked.get.mockResolvedValue({ data: { events: [] } });
+  mocked.get.mockImplementation(async (url: string) => ({
+    data: { events: url.endsWith("/events") && mocked.post.mock.calls.length > 0 ? [proposal] : [] },
+  }));
   mocked.post.mockResolvedValue({ data: { events: [proposal], model: "m1", rejected_without_quote: 0, rejected_without_date: 0 } });
   const onBusyChange = vi.fn();
   const { rerender } = render(
@@ -462,4 +466,92 @@ it("keeps the remark about the date source out of the event title", () => {
     .toBe("Spotkanie we Lwowie");
   expect(withoutDateNote("Szczyt (rok ustalony przez model z jego wiedzy, nie odczytany z tekstu)")).toBe("Szczyt");
   expect(withoutDateNote("Spotkanie (drugie)")).toBe("Spotkanie (drugie)");
+});
+
+
+it("shows a registry match inline and counts registry-only and timeline entries once each", async () => {
+  const title = "Rok wyborczy w Polsce";
+  mocked.get.mockResolvedValue({
+    data: {
+      events: [{
+        id: 2629, date_text: "2027", event_date: "2027-01-01", event_date_end: "2027-12-31",
+        date_precision: "year", description: title + ".", anchor_quote: "2027 to w Polsce rok wyborczy.",
+        world_events: [{ id: 197, title }],
+      }],
+      registry_sources: [{
+        id: 36, stance: "supports", anchor_quote: "Inny zapisany cytat.",
+        event: { id: 57, title: "Inne wydarzenie", status: "confirmed" },
+      }],
+    },
+  });
+  render(
+    <MemoryRouter>
+      <ChapterEventsPanel apiUrl="http://api" apiKey="k" docId={11423} position={0} />
+    </MemoryRouter>,
+  );
+
+  const link = await screen.findByRole("link", { name: "#197 Rok wyborczy w Polsce" });
+  expect(link.getAttribute("href")).toBe("/world-events?id=197");
+  expect(link.closest("li")?.textContent).toContain("2027 to w Polsce rok wyborczy.");
+  expect(screen.queryByRole("button", { name: /Do rejestru wydarzeń/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Fragment dotyczy też innego wydarzenia" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "#57 Inne wydarzenie" })).toBeTruthy();
+  expect(screen.getByText(/Wydarzenia z dat. w rozdziale \(2\):/)).toBeTruthy();
+});
+
+it("lists a registry event once and hides a passage contained in a longer one", async () => {
+  const event = { id: 195, title: "Kryzys szwedzko-turecki", status: "proposed", event_date: null };
+  mocked.get.mockResolvedValue({
+    data: {
+      events: [],
+      registry_sources: [
+        { id: 183, stance: "supports", anchor_quote: "doszło do spalenia Koranu", event },
+        { id: 199, stance: "supports", anchor_quote: "Następnie doszło do spalenia Koranu.", event },
+        { id: 200, stance: "supports", anchor_quote: "Inne zdanie o kryzysie.", event },
+      ],
+    },
+  });
+  render(
+    <MemoryRouter>
+      <ChapterEventsPanel apiUrl="http://api" apiKey="k" docId={11423} position={0} />
+    </MemoryRouter>,
+  );
+
+  expect(await screen.findAllByRole("link", { name: "#195 Kryzys szwedzko-turecki" })).toHaveLength(1);
+  expect(screen.getAllByText(/spalenia Koranu/)).toHaveLength(1);
+  expect(screen.getByText(/Następnie doszło do spalenia Koranu/)).toBeTruthy();
+  expect(screen.getByText(/Inne zdanie o kryzysie/)).toBeTruthy();
+  expect(screen.getByText(/Tylko do decyzji \(0\)/)).toBeTruthy();
+});
+
+it("lists timeline and registry entries in one chronological list and can narrow it to the undecided", async () => {
+  const onMarksChange = vi.fn();
+  const registry = (id: number, title: string, date: string | null) => ({
+    id, stance: "supports", anchor_quote: `cytat ${title}`,
+    event: { id, title, status: "confirmed", event_date: date, date_precision: "year" },
+  });
+  mocked.get.mockResolvedValue({
+    data: {
+      events: [
+        { ...proposal, id: 1, description: "Wpis z 2015", event_date: "2015-01-01", world_events: [] },
+        { ...proposal, id: 2, description: "Wpis z 2022", event_date: "2022-01-01", world_events: [{ id: 9, title: "W rejestrze" }] },
+      ],
+      registry_sources: [registry(5, "Bez daty", null), registry(6, "Z roku 2018", "2018-01-01")],
+    },
+  });
+  render(
+    <MemoryRouter>
+      <ChapterEventsPanel apiUrl="http://api" apiKey="k" docId={5} position={2} onMarksChange={onMarksChange} />
+    </MemoryRouter>,
+  );
+
+  await screen.findByText(/Wpis z 2015/);
+  const order = () => screen.getAllByRole("listitem").map((item) => (
+    ["Wpis z 2015", "Z roku 2018", "Wpis z 2022", "Bez daty"].find((name) => item.textContent?.includes(name))
+  ));
+  expect(order()).toEqual(["Wpis z 2015", "Z roku 2018", "Wpis z 2022", "Bez daty"]);
+  expect(onMarksChange.mock.lastCall?.[0].map((mark: { quote: string }) => mark.quote)).toContain("cytat Bez daty");
+
+  fireEvent.click(screen.getByLabelText(/Tylko do decyzji \(1\)/));
+  expect(order()).toEqual(["Wpis z 2015"]);
 });

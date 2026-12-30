@@ -140,7 +140,7 @@ def test_the_escape_reported_three_ways_becomes_one_event(session, monkeypatch):
     assert _count(session) == 1 and len(calls) == 2
     assert second["event_ids"] == third["event_ids"] == first["event_ids"]
     event = session.query(GeoEvent).one()
-    assert sorted(source.anchor_quote for source in event.sources) == sorted([ESCAPE, ESCAPE_TAIL])
+    assert [source.anchor_quote for source in event.sources] == [ESCAPE]  # the tail is a part of it, not a second source
     assert event.title == "Ucieczka Millera i Cui do Pekinu" and event.status == "proposed"
     assert set(event.review_prompt_versions.values()) == {"world_event_duplicate_check-builtin"}
     assert calls[0][2]["prompt_version"] == "world_event_duplicate_check-builtin"
