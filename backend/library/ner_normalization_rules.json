@@ -68,6 +68,10 @@
       "francuz(?:a|owi|em|ie|i|ow|om|ami|ach|)",
       "francuz(?:ka|ki|ke|ko|ce|ek|kom|kami|kach)"
     ],
+    "Szwecja": [
+      "szwed(?:a|owi|em|zie|zi|ow|om|ami|ach|)",
+      "szwed(?:ka|ki|ke|ko|ce|ek|kom|kami|kach)"
+    ],
     "Wielka Brytania": [
       "brytyj(?:czyk|czyka|czykowi|czykiem|czyku|czycy|czykow|czykom|czykami|czykach)",
       "brytyj(?:ka|ki|ke|ko|ce|ek|kom|kami|kach)"

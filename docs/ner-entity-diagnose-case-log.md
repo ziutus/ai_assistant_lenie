@@ -1724,3 +1724,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** kod (`library/named_weapon_detector.py`, `entity_service._add_named_weapons()`) i dane (jednoznaczne nazwy w rejestrze produktów). Cała fraza jest formą powierzchniową produktu.
 - **Test regresyjny:** `backend/tests/unit/test_named_weapon_detector.py`.
 - **Status:** żywy bug naprawiony w kodzie.
+
+### E135 — odmiany miejsc i składniki nazw organizacji (dok. #11423, 2026-12-30)
+
+- **Typ encji:** `placeName`, `orgName`.
+- **Fragmenty źródłowe:** „we Lwowie”, „w Sztokholmie”, „dla Szwedów”, „Policji Myśli”, „NASK (Naukowa i Akademicka Sieć Komputerowa)”.
+- **Objaw:** miejsca bez punktów, mieszkańcy podpięci do polskiej miejscowości, odniesienie literackie jako organizacja, osobne nazwy tej samej organizacji i brak propozycji kraju z kontekstu.
+- **Przyczyna źródłowa:** brak reakcji na pełną nazwę miejsca i werdykt `phrase`, luka w odmianach etnonimu, niezależne rozwiązywanie nazw organizacji i sugestie oparte na tagach dokumentu.
+- **Poprawka:** ponowne geokodowanie nazwy potwierdzonej kontekstem i formą wzmianki, zamknięta lista odmian etnonimu, podwójne potwierdzenie `phrase`, lokalne łączenie par z nawiasu i propozycje siedziby z cytatem.
+- **Test regresyjny:** `test_place_verification.py`, `test_ner_client.py`, `test_org_person_classifier.py`, `test_entity_service.py`, `test_organization_seat_suggestions.py` i `organizationGroups.test.tsx`. Publiczny przypadek ewaluacji miejsc zachowuje kolejność paczki z audytu 35208 oraz skrócony cytat.
+- **Status:** zaimplementowane.

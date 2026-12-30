@@ -193,7 +193,8 @@ def _classify_batch(batch: list[dict], title: str, document_id: int | None, mode
             continue
         organization = predicted_class == ORGANIZATION and confidence == HIGH
         rationale = str(result.get("rationale") or "")[:500]
-        full_name = str(result.get("full_name") or "").strip()
+        full_name = result.get("full_name")
+        full_name = full_name.strip() if isinstance(full_name, str) else ""
         if full_name:
             rationale += f" [pełna nazwa: {full_name}]"
         classified.append({
@@ -202,6 +203,7 @@ def _classify_batch(batch: list[dict], title: str, document_id: int | None, mode
             "predicted_class": predicted_class,
             "confidence": confidence,
             "rationale": rationale,
+            "full_name": full_name,
             "model": model,
             # Both non-place outcomes leave the place-tagging path (a
             # metonymic institution mention must not become miejsce-*); only

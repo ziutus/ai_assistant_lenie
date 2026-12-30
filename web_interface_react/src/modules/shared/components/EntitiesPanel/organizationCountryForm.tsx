@@ -13,6 +13,13 @@ interface CountryTie {
   relation: string;
 }
 
+interface SeatSuggestion {
+  country_slug: string;
+  name_pl: string;
+  document_id: number;
+  quote: string;
+}
+
 const COUNTRY_OPTIONS = Object.entries(COUNTRY_SLUG_TO_ISO3)
   .map(([slug, iso]) => ({ slug, name: ISO3_TO_NAME_PL[iso] ?? slug }))
   .sort((a, b) => a.name.localeCompare(b.name, "pl"));
@@ -29,6 +36,7 @@ export default function OrganizationCountryForm({ apiUrl, apiKey, organizationId
 }) {
   const [seats, setSeats] = React.useState<CountryTie[] | null>(null);
   const [slug, setSlug] = React.useState("");
+  const [suggestions, setSuggestions] = React.useState<SeatSuggestion[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<ReturnType<typeof describeRequestError> | null>(null);
   const url = `${apiUrl}/organizations/${organizationId}/countries`;
@@ -44,6 +52,7 @@ export default function OrganizationCountryForm({ apiUrl, apiKey, organizationId
         const based: CountryTie[] = (response.data.countries ?? []).filter((tie: CountryTie) => tie.relation === "based_in");
         setSeats(based);
         setSlug(based[0]?.country_slug ?? "");
+        setSuggestions(response.data.seat_suggestions ?? []);
       })
       .catch((cause) => report(cause, "Nie udało się pobrać kraju organizacji", startedAt));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -55,7 +64,11 @@ export default function OrganizationCountryForm({ apiUrl, apiKey, organizationId
     setError(null);
     try {
       // Add the new seat first: a failure then leaves the old one in place.
-      if (slug) await axios.post(url, { country_slug: slug, relation: "based_in" }, { headers });
+      if (slug) {
+        const suggestion = suggestions.find((item) => item.country_slug === slug);
+        const note = suggestion ? { note: `Dokument #${suggestion.document_id} – „${suggestion.quote}”` } : {};
+        await axios.post(url, { country_slug: slug, relation: "based_in", ...note }, { headers });
+      }
       for (const seat of seats ?? []) {
         if (seat.country_slug !== slug) await axios.delete(`${url}/${seat.id}`, { headers });
       }
@@ -79,6 +92,21 @@ export default function OrganizationCountryForm({ apiUrl, apiKey, organizationId
       <button type="button" className="button" style={{ marginLeft: 8 }} disabled={seats === null || busy}
         onClick={() => void save()}>Zapisz</button>
       <button type="button" className="button" style={{ marginLeft: 8 }} onClick={onClose}>Anuluj</button>
+      {suggestions.length > 0 && (
+        <ul aria-label="Propozycje kraju siedziby">
+          {suggestions.map((item) => (
+            <li key={item.country_slug}>
+              <button type="button" className="button" disabled={busy} onClick={() => setSlug(item.country_slug)}>
+                Wybierz {item.name_pl}
+              </button>{" "}
+              <q>{item.quote}</q>{" "}
+              <Link to={`/read/${item.document_id}`} target="_blank" rel="noopener noreferrer">
+                Dokument #{item.document_id} ⧉
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
       <div style={{ fontSize: "0.9em", color: "#475569", marginTop: 4 }}>
         Grupy „Międzynarodowe” i „Bloki państw” wyznacza typ organizacji, nie kraj siedziby —{" "}
         <Link to={`/organizations/${organizationId}`} target="_blank" rel="noopener noreferrer">zmień w rejestrze ⧉</Link>
