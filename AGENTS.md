@@ -196,6 +196,14 @@ poprawkę kodu i drugie wdrożenie; wcześniejszy PR oszczędza ten drugi obieg.
   Gdy użytkownik napisze, że jest w domu, a sprawdzenie temu przeczy, zapytaj,
   zamiast wdrażać. Wynik sprawdzenia zapisz w raporcie jednym zdaniem.
 
+## Sloty testowe
+
+`bash ./infra/docker/nas-deploy.sh --slot 1|2 --reason "..."` stawia backend i frontend
+brancha obok produkcji (porty `310N`/`510N`), na produkcyjnej bazie; `--slot N --release`
+zwalnia slot, `--list-deploys` pokazuje zajęte. Branch z nową migracją idzie nadal zwykłą
+drogą. Cudzego slotu nie przejmuj bez zgody użytkownika. Szczegóły:
+[test-slots.md](docs/deployment/nas/test-slots.md).
+
 ## Obrazy: z GHCR, zapasowo Cloud Build, na końcu lokalny Docker
 
 `nas-deploy.sh` domyślnie bierze obrazy backendu (także `worker` i `cloud-bridge`),

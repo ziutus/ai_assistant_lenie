@@ -29,7 +29,7 @@ done
 # Kazda flaga obslugiwana przez nas-deploy.sh ma odpowiednik w parametrach opakowania
 # (albo przejdzie jako argument dalej) - ale glowne flagi musza byc nazwanymi parametrami.
 for flag in skip-build compose-only sync-compose preflight-only skip-preflight force-unlock no-implied \
-            reason ack-overwrite list-deploys mark-done; do
+            reason ack-overwrite list-deploys mark-done slot release; do
     grep -q -- "\"--$flag" "$DIR/nas-deploy.ps1"; check "nas-deploy.ps1 mapuje --$flag" $?
     grep -q -- "--$flag" "$DIR/nas-deploy.sh"; check "nas-deploy.sh obsluguje --$flag" $?
 done

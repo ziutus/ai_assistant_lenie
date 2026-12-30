@@ -10,6 +10,7 @@
 #   .\nas-deploy.ps1 -Service backend -Reason "po co to wdrozenie"
 #   .\nas-deploy.ps1 -Service frontend,app2 -Reason "..."
 #   .\nas-deploy.ps1 -ListDeploys                 # rejestr agentow na NAS
+#   .\nas-deploy.ps1 -Slot 1 -Reason "..."         # ten branch w slocie testowym; -Release zwalnia
 #   .\nas-deploy.ps1 -MarkDone                    # wpis wlasnego brancha: przetestowane
 #   .\nas-deploy.ps1 -MarkDone -MarkDoneName NAZWA
 #   .\nas-deploy.ps1 -Service backend -SkipBuild | -CloudBuild | -LocalBuild | -ComposeOnly | -SyncCompose
@@ -35,6 +36,8 @@ param(
     [switch]$ListDeploys,
     [switch]$MarkDone,
     [string]$MarkDoneName,
+    [ValidateSet("1", "2")][string]$Slot,
+    [switch]$Release,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$PassThrough = @()
 )
@@ -54,6 +57,8 @@ if ($ForceUnlock)   { $flags += "--force-unlock" }
 if ($AckOverwrite)  { $flags += "--ack-overwrite" }
 if ($NoImplied)     { $flags += "--no-implied" }
 if ($ListDeploys)   { $flags += "--list-deploys" }
+if ($Slot)          { $flags += "--slot=$Slot" }
+if ($Release)       { $flags += "--release" }
 if ($Reason)        { $flags += "--reason=$Reason" }
 if ($MarkDone)      { $flags += $(if ($MarkDoneName) { "--mark-done=$MarkDoneName" } else { "--mark-done" }) }
 
