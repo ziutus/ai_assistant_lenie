@@ -122,3 +122,11 @@ def test_slot_never_reaches_the_whatsapp_bridge(monkeypatch):
     assert deploy_slot.whatsapp_bridge(config) == ("http://bridge", "t")
     slot(monkeypatch, "own", "lenie-slot1")
     assert deploy_slot.whatsapp_bridge(config) == (None, None)
+
+
+def test_slot_uses_only_its_own_openrouter_key(monkeypatch):
+    config = cfg(OPENROUTER_API_KEY="prod-key", OPENROUTER_SLOT_API_KEY="slot-key")
+    assert deploy_slot.openrouter_api_key(config) == "prod-key"
+    slot(monkeypatch, "shared")
+    assert deploy_slot.openrouter_api_key(config) == "slot-key"
+    assert deploy_slot.openrouter_api_key(cfg(OPENROUTER_API_KEY="prod-key")) is None

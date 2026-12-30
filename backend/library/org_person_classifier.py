@@ -6,6 +6,7 @@ import json
 import logging
 import re
 
+from library import deploy_slot
 from library.prompt_templates import load_active_prompt, resolve_document_analysis_prompt
 from library.config_loader import load_config
 from library.entity_sense_classifier import _enabled
@@ -256,7 +257,7 @@ def classify_org_person_candidates(
         if not candidates:
             return []
         config = load_config()
-        if not _enabled(config.get("OPENROUTER_ENABLED", False)) or not config.get("OPENROUTER_API_KEY"):
+        if not _enabled(config.get("OPENROUTER_ENABLED", False)) or not deploy_slot.openrouter_api_key(config):
             return []
         return classify_candidates(candidates, title, document_id, _model(config))
     except (Exception, SystemExit):
