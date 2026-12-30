@@ -29,7 +29,9 @@ failed because NER merged the place with an adjacent country mention across
 missing punctuation (country_gazetteer.strip_country_edge — doc #9394's
 "Al-Faszirze Emiraty"). If so, the country is split off and the remaining
 place name retried on its own, canonicalized first the same way a clean
-mention would be.
+mention would be. For a remaining miss, a high-confidence context verdict can
+supply an inflection recovery anchored in a literal NER surface. The normal
+geocode check must confirm the proposed name before merging or tagging it.
 
 Known geopolitical macro-regions ("Sahel", "Bliski Wschód" — see
 geopolitical_region_gazetteer.py) never reach the live geocoder at all:
@@ -75,6 +77,7 @@ PLACE_ENTITY_TYPES = ("geogName", "placeName")
 # The LLM relevance check exists to filter out passing mentions, and mention
 # count is a direct signal of that.
 AUTO_CONFIRM_MENTIONS = 3
+MAX_CONTEXT_GEOCODE_RETRIES = 8
 
 
 def _slugify(name: str) -> str:
@@ -615,6 +618,24 @@ def _canonicalize_and_merge_places(
     return [row for row in survivors if row not in deleted]
 
 
+def _context_geocode_query(result: dict, entity: DocumentEntity) -> str | None:
+    """Accept an inflection recovery anchored in a literal NER surface."""
+    if (result["predicted_class"] != "place" or result["confidence"] != "high"
+            or entity.place_verification_status is not None or entity.entity_type not in PLACE_ENTITY_TYPES):
+        return None
+    proposal = result.get("full_name", "")
+    if not 4 <= len(proposal) <= 80 or not all(word.isalpha() for word in proposal.split()):
+        return None
+    if _is_country(proposal):
+        return None
+    base = unidecode(proposal).casefold()
+    surface = unidecode(result["entity_text"]).casefold()
+    if not (base != unidecode(entity.entity_text).casefold()
+            and 0 < len(surface) - len(base) <= 4 and surface.startswith(base)):
+        return None
+    return proposal
+
+
 def verify_document_places(session, doc, text: str, progress_callback=None) -> dict:
     """Geocode the document's place entities, canonicalize/merge duplicates
     and tag confirmed places.
@@ -682,6 +703,88 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
                 resolved_names.append(resolved_name)
 
         candidates = [ent for ent in candidates if id(ent) not in unavailable_ids]
+        from functools import cache, partial
+
+        from library.place_context_classifier import TASK, classify_place_context_candidates
+        from library.prompt_templates import load_active_prompt
+
+        get_template = cache(partial(load_active_prompt, TASK, TASK))
+        # Retry an inflected name only after the context and geocoder agree.
+        # Apply the result before canonicalization so ordinary merges and tags see it.
+        recovered_surfaces: dict[str, str] = {}
+        resolved_before_context = {
+            canonical_place_name(ent.entity_text, ent.geocode.display_name or "").casefold()
+            for ent in candidates if ent.geocode is not None and ent.geocode.resolved
+        }
+        unresolved_by_text = {
+            ent.entity_text: ent for ent in candidates
+            if not place_needs_review(ent) and (ent.geocode is None or not ent.geocode.resolved)
+        }
+        if unresolved_by_text:
+            unresolved_groups = {
+                text_: {"surface": text_, "variants": ent.variants or []} for text_, ent in unresolved_by_text.items()
+            }
+            unresolved_results = classify_place_context_candidates(
+                text, doc.title or "", unresolved_groups, doc.id, get_template,
+            )
+            if unresolved_results:
+                from library.db.models import NerContextClassification
+
+                session.add_all([
+                    NerContextClassification(
+                        document_id=doc.id,
+                        entity_type="placeName",
+                        entity_text=result["entity_text"],
+                        predicted_class=result["predicted_class"],
+                        confidence=result["confidence"],
+                        rationale=result["rationale"],
+                        context_excerpt=result["context"][:2000],
+                        model=result["model"],
+                        dropped=result["dropped"],
+                        prompt_version=result.get("prompt_version"),
+                    )
+                    for result in unresolved_results
+                ])
+                for result in unresolved_results:
+                    ent = unresolved_by_text.get(result["key"])
+                    if (result["predicted_class"] in {"not_place", "part_of_name"} and result["dropped"]
+                            and not result["organization"] and ent is not None
+                            and ent.place_verification_status != "confirmed" and ent.source != "manual"):
+                        ent.place_verification_status = "rejected"
+                        ent.place_review_reason = "context_" + result["predicted_class"]
+                        _set_place_context_evidence(ent, result)
+                recovered = {}
+                organizations = [result for result in unresolved_results if result["organization"]]
+                for result in organizations:
+                    ent = unresolved_by_text.get(result["key"])
+                    if ent is not None:
+                        _set_place_context_evidence(ent, result)
+                        _reclassify_as_organization(session, doc, ent, text)
+                for result in unresolved_results:
+                    if len(recovered) >= MAX_CONTEXT_GEOCODE_RETRIES:
+                        break
+                    ent = unresolved_by_text[result["key"]]
+                    query = _context_geocode_query(result, ent)
+                    if query is None:
+                        continue
+                    if query not in recovered:
+                        recovered[query] = _get_or_create_geocode(session, query)
+                    row = recovered[query]
+                    if (row is None or not row.resolved or not row.display_name
+                            or row.display_name.split(",", 1)[0].strip().casefold() != query.casefold()
+                            or canonical_place_name(ent.entity_text, row.display_name).casefold() != query.casefold()):
+                        continue
+                    ent.geocode = row
+                    recovered_surfaces[query.casefold()] = result["entity_text"]
+                    resolved_names.append(query)
+                    _set_place_context_evidence(ent, result)
+                if organizations:
+                    logger.info(
+                        "Context verification reclassified %d unresolved place(s) as organizations for doc %s: %s",
+                        len(organizations), doc.id, [result["key"] for result in organizations],
+                    )
+
+        candidates = [ent for ent in candidates if ent.entity_type in PLACE_ENTITY_TYPES]
         before_merge = candidates
         candidates = _canonicalize_and_merge_places(session, candidates, existing=entities)
         # Rows merged into another one are deleted: they must not keep a tag alive at the end.
@@ -690,42 +793,34 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
         # canonical name -> {"mentions": summed count, "surface": most-mentioned NER form}
         groups: dict[str, dict] = {}
         entity_by_canonical: dict[str, DocumentEntity] = {}
-        # entity_text -> entity, for candidates the geocoder never resolved at all
-        # (a real place the geocoder just doesn't have, OR a government-seat name
-        # used metonymically — geocode_aliases.py can't fix the latter, since
-        # there IS no single correct place to alias it to).
-        unresolved_by_text: dict[str, DocumentEntity] = {}
         for ent in candidates:
             if place_needs_review(ent):
                 continue
             if ent.geocode is not None and ent.geocode.resolved:
                 canonical = canonical_place_name(ent.entity_text, ent.geocode.display_name or "")
-                group = groups.setdefault(canonical, {"mentions": 0, "surface": ent.entity_text, "surface_mentions": 0})
+                surface = recovered_surfaces.get(canonical.casefold(), ent.entity_text)
+                group = groups.setdefault(canonical, {"mentions": 0, "surface": surface, "surface_mentions": 0})
                 group.setdefault("variants", []).extend(ent.variants or [])
                 mentions = (ent.mention_count or 0) + len(ent.scoped_mentions or [])
                 mentions = mentions or 1
                 group["mentions"] += mentions
                 if mentions > group["surface_mentions"]:
-                    group["surface"] = ent.entity_text
+                    group["surface"] = surface
                     group["surface_mentions"] = mentions
                 entity_by_canonical[canonical] = ent  # canonicalized above, entity_text == canonical
-            else:
-                unresolved_by_text.setdefault(ent.entity_text, ent)
 
-        from functools import cache, partial
-
-        from library.place_context_classifier import TASK, classify_place_context_candidates
-        from library.prompt_templates import load_active_prompt
-
-        get_template = cache(partial(load_active_prompt, TASK, TASK))
         tagged: list[str] = []
         if groups:
 
-            # Capitals are decided mention by mention (capital_metonymy), not once per name.
+            # Capitals use per-mention decisions. Recovered names already have a
+            # context verdict, unless they also had an independently resolved row.
+            context_groups = {
+                name: group for name, group in groups.items() if name not in CAPITALS
+                and (name.casefold() not in recovered_surfaces or name.casefold() in resolved_before_context)
+            }
             context_results = classify_place_context_candidates(
-                text, doc.title or "", {name: g for name, g in groups.items() if name not in CAPITALS}, doc.id,
-                get_template,
-            )
+                text, doc.title or "", context_groups, doc.id, get_template,
+            ) if context_groups else []
             if context_results:
                 from library.db.models import NerContextClassification
 
@@ -799,51 +894,6 @@ def verify_document_places(session, doc, text: str, progress_callback=None) -> d
 
                 doc.tags = ",".join(existing + tagged)
                 add_tag_versions(doc, versions)
-
-        if unresolved_by_text:
-            unresolved_groups = {
-                text_: {"surface": text_, "variants": ent.variants or []} for text_, ent in unresolved_by_text.items()
-            }
-            unresolved_results = classify_place_context_candidates(
-                text, doc.title or "", unresolved_groups, doc.id, get_template,
-            )
-            if unresolved_results:
-                from library.db.models import NerContextClassification
-
-                session.add_all([
-                    NerContextClassification(
-                        document_id=doc.id,
-                        entity_type="placeName",
-                        entity_text=result["entity_text"],
-                        predicted_class=result["predicted_class"],
-                        confidence=result["confidence"],
-                        rationale=result["rationale"],
-                        context_excerpt=result["context"][:2000],
-                        model=result["model"],
-                        dropped=result["dropped"],
-                        prompt_version=result.get("prompt_version"),
-                    )
-                    for result in unresolved_results
-                ])
-                for result in unresolved_results:
-                    ent = unresolved_by_text.get(result["key"])
-                    if (result["predicted_class"] in {"not_place", "part_of_name"} and result["dropped"]
-                            and not result["organization"] and ent is not None
-                            and ent.place_verification_status != "confirmed" and ent.source != "manual"):
-                        ent.place_verification_status = "rejected"
-                        ent.place_review_reason = "context_" + result["predicted_class"]
-                        _set_place_context_evidence(ent, result)
-                organizations = [result for result in unresolved_results if result["organization"]]
-                for result in organizations:
-                    ent = unresolved_by_text.get(result["key"])
-                    if ent is not None:
-                        _set_place_context_evidence(ent, result)
-                        _reclassify_as_organization(session, doc, ent, text)
-                if organizations:
-                    logger.info(
-                        "Context verification reclassified %d unresolved place(s) as organizations for doc %s: %s",
-                        len(organizations), doc.id, [result["key"] for result in organizations],
-                    )
 
         pruned: list[str] = []
         if not unavailable_ids:

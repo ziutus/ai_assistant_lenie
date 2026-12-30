@@ -53,6 +53,7 @@ from library.document_sources_routes import bp as document_sources_bp
 from library.concept_routes import bp as concepts_bp
 from library.product_routes import bp as products_bp
 from library.project_card_routes import bp as project_cards_bp
+from library.meal_plan_routes import bp as meal_plan_bp
 from library.recipe_routes import bp as recipes_bp
 from library.topic_routes import bp as topics_bp
 from library.cleanup_rules_routes import bp as cleanup_rules_bp
@@ -176,6 +177,7 @@ app.register_blueprint(concepts_bp)
 app.register_blueprint(products_bp)
 app.register_blueprint(project_cards_bp)
 app.register_blueprint(recipes_bp)
+app.register_blueprint(meal_plan_bp)
 app.register_blueprint(topics_bp)
 app.register_blueprint(cleanup_rules_bp)
 app.register_blueprint(transcript_corrections_bp)
@@ -3535,8 +3537,8 @@ def _organization_location_fields(organization) -> dict:
 def organization_countries(organization_id: int):
     """Countries an organization is based in / operates in / linked to.
 
-    GET: {countries, suggestions, relations} — suggestions are the kraj-* tags of
-    the organization's documents (candidates only, never auto-assigned).
+    GET: {countries, suggestions, seat_suggestions, relations}. The general
+    suggestions use document tags; seat suggestions carry a source quotation.
     POST: {"country_slug": "jemen", "relation": "operates_in", "note": "..."}
     (relation: based_in | operates_in | linked_to); 201 when created, 200 when
     the pair already existed."""
@@ -3551,10 +3553,17 @@ def organization_countries(organization_id: int):
         return {"status": "error", "message": "Organization not found"}, 404
 
     if request.method == 'GET':
+        from library.organization_seat_suggestions import headquarters_suggestions
+
+        countries = organization_location.list_countries(session, organization_id)
+        seat_suggestions = []
+        if not any(country["relation"] == "based_in" for country in countries):
+            seat_suggestions = headquarters_suggestions(session, organization_id)
         return {
             "status": "success",
-            "countries": organization_location.list_countries(session, organization_id),
+            "countries": countries,
             "suggestions": organization_location.country_suggestions(session, organization_id),
+            "seat_suggestions": seat_suggestions,
             "relations": organization_location.COUNTRY_RELATIONS,
         }, 200
 

@@ -1102,6 +1102,19 @@ class TestAggregateNormalization:
         expected = {} if label in {"geogName", "placeName"} else {(label, "Europejka"): 1}
         assert aggregate_entities(entities) == expected
 
+    def test_doc_11423_swede_is_a_demonym_but_szwedy_is_a_place(self):
+        # "To bardzo dziwne dla Szwedów" (#11423), beside a genuine place name.
+        entities = [
+            {"text": "Szwedów", "lemma": "Szwed", "label": "placeName", "pos": "NOUN"},
+            {"text": "Szwecja", "lemma": "Szwecja", "label": "placeName", "pos": "PROPN"},
+            {"text": "Szwedy", "lemma": "Szwedy", "label": "placeName", "pos": "PROPN"},
+        ]
+        groups = aggregate_entities_detailed(entities)
+        sweden = groups[("placeName", "Szwecja")]
+        assert sweden["count"] == 2
+        assert sweden["country_mentions"][("Szwedów", "Szwed", True)] == 1
+        assert groups[("placeName", "Szwedy")]["count"] == 1
+
     def test_doc_10756_demonyms_merge_with_country_mentions(self):
         # Real sentence from doc #10756; raw NER retained the inflected lemmas.
         sentence = (
