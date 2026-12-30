@@ -296,13 +296,16 @@ przedstaw użytkownikowi w rozmowie:
 1. **Dlaczego błąd się pojawił** — konkretny mechanizm z Etapu 2/2b: który
    plik/funkcja zawiodła (albo: nie zawiodła, tylko rekord jest starszy niż
    poprawka), z cytatem zdania źródłowego z Etapu 1.
-2. **Jak chcesz go poprawić** — jawnie rozróżnij:
-   - poprawka kodu (nowy plik/funkcja do zmiany, zakres, test regresyjny) —
-     wymaga PR + deployu na NAS,
-   - poprawka samych danych (PATCH/POST/SQL na już istniejącym rekordzie) —
-     bez zmian w kodzie, ale nadal działanie na produkcyjnej bazie NAS,
-   - albo obie naraz (poprawka kodu na przyszłość + osobna naprawa
-     konkretnego zepsutego rekordu, jak w Etapie 4 pkt 3-4).
+2. **Jak ograniczysz pracę przy nowych dokumentach** — nazwij klasę błędu
+   i wskaż najwcześniejszy etap, na którym można mu wiarygodnie zapobiec.
+   Najpierw przedstaw trwałą poprawkę produktu. Może to być reguła w bazie,
+   uzupełnienie rejestru używanego także dla nowych dokumentów albo zmiana
+   pipeline'u (ze wskazaniem zakresu, testu regresyjnego, PR i deployu na NAS).
+   Opisz wynik pierwszej analizy nowego dokumentu z takim samym problemem,
+   sposób jego weryfikacji i przypadki, które nadal wymagają decyzji
+   użytkownika. Przy niejednoznaczności wskaż przykład, który powinien
+   zachować dotychczasowe zachowanie. Osobno opisz naprawę istniejących danych
+   oraz to, czy potrzebne będzie odświeżenie zgłoszonego dokumentu.
 3. Zaczekaj na wyraźną zgodę użytkownika, zanim przejdziesz do Etapu 4.
    Użytkownik może mieć inną sugestię co do podejścia — nie zakładaj, że
    zaproponowany kierunek jest jedynym słusznym.
