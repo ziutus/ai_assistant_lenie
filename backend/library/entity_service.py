@@ -1262,7 +1262,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     [key[1] for key in dropped_by_context],
                 )
 
-        from library.org_person_classifier import classify_org_person_candidates
+        from library.org_person_classifier import PHRASE, classify_org_person_candidates
 
         # Protect surviving manual organizations before an automatic retype can
         # create a person with the same identity. Review decisions replay below.
@@ -1285,8 +1285,26 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             session, text, getattr(doc, "title", None) or "", person_candidates, document_id,
             document_type=getattr(doc, "document_type", None),
         )
+        approved_org_names = set()
+        if any(result["dropped"] and result["predicted_class"] == PHRASE for result in org_person_results):
+            approved_entities = session.scalars(
+                select(DocumentEntity)
+                .join(DocumentOrganization, DocumentOrganization.document_entity_id == DocumentEntity.id)
+                .where(DocumentOrganization.document_id == document_id, DocumentOrganization.review_status == "approved")
+            ).all()
+            approved_org_names = {
+                name.casefold() for row in approved_entities for name in [row.entity_text, *(row.variants or [])]
+            }
         for result in org_person_results:
-            converted = result["dropped"] and result["key"] in groups
+            key = result["key"]
+            if result["dropped"] and result["predicted_class"] == PHRASE:
+                group = person_candidates.get(key)
+                protected = group is not None and approved_org_names.intersection(
+                    name.casefold() for name in [key[1], *identity_variants(group)]
+                )
+                result["dropped"] = group is not None and not protected and groups.pop(key, None) is not None
+                continue
+            converted = result["dropped"] and key in groups
             if converted and exclusions:
                 group = groups[result["key"]]
                 converted = not is_excluded(
@@ -1313,14 +1331,16 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                         target.setdefault("prompt_evidence", []).extend(evidence)
                 else:
                     groups[target_key] = group
+            result["dropped"] = converted
+        if org_person_results:
             session.add_all([NerContextClassification(
                 document_id=document_id, entity_type="orgName", entity_text=result["entity_text"],
                 predicted_class=result["predicted_class"][:20], confidence=result["confidence"],
                 rationale=result["rationale"], context_excerpt=result["context"][:2000],
-                model=result["model"], dropped=converted,
+                model=result["model"], dropped=result["dropped"],
                 prompt_version=result.get("prompt_version"),
                 confirmation_prompt_version=result.get("confirmation_prompt_version"),
-            )])
+            ) for result in org_person_results])
 
         # orgName groups: merge same-organization spelling splits within this one
         # NER result (e.g. "Interia"/"Interii" both present as separate lemma
@@ -1353,6 +1373,9 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
 
             org_groups_by_name = {key[1]: groups[key] for key in org_keys}
             merged_org_groups = merge_ner_groups(org_groups_by_name)
+            from library.org_parenthetical_names import merge_parenthetical_names
+
+            merge_parenthetical_names(session, merged_org_groups, text)
             for key in org_keys:
                 del groups[key]
             for name, group in merged_org_groups.items():

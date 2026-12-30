@@ -83,6 +83,23 @@ def test_unconfirmed_second_pass(monkeypatch, second):
     assert len(results) == 1 and not results[0]["dropped"]
 
 
+@pytest.mark.parametrize(("second", "dropped"), [("phrase", True), ("person", False), ("organization", False)])
+def test_phrase_requires_same_high_verdict(monkeypatch, second, dropped):
+    calls = iter(["phrase", second])
+
+    def classify(candidates, *_args):
+        verdict = next(calls)
+        return [{
+            **candidates[0], "predicted_class": verdict, "confidence": "high", "rationale": "",
+            "dropped": verdict in {"person", "phrase"}, "prompt_version": "test-version",
+        }]
+
+    monkeypatch.setattr(classifier, "_classify_all", classify)
+    result = classifier.classify_candidates([{"entity_text": "Policji Myśli"}], "", 11423, "test-model", template=object())
+    assert result[0]["dropped"] is dropped
+    assert result[0]["confirmation_prompt_version"] == "test-version"
+
+
 def test_model_failure(monkeypatch):
     monkeypatch.setattr("library.ai.ai_ask", MagicMock(side_effect=RuntimeError("offline")))
     assert classifier.classify_org_person_candidates(None, TEXT, "", group(), 11316, document_type="youtube") == []
@@ -103,7 +120,7 @@ def test_confirmation_changes_batch_order(monkeypatch):
     orders = []
     def classify(candidates, *args):
         orders.append([c["entity_text"] for c in candidates])
-        return [{**c, "dropped": True, "rationale": ""} for c in candidates]
+        return [{**c, "dropped": True, "predicted_class": "person", "rationale": ""} for c in candidates]
     monkeypatch.setattr(classifier, "_classify_all", classify)
     candidates = [{"entity_text": str(i)} for i in range(12)]
     assert all(r["dropped"] for r in classifier.classify_candidates(candidates, "", None, "test"))
@@ -187,7 +204,7 @@ def test_public_types_use_openrouter(monkeypatch, document_type):
     assert ask.call_args.kwargs["max_token_count"] == 2000
 
 
-@pytest.mark.parametrize("kind", ["organization", "place", "group", "thing", "phrase", "uncertain"])
+@pytest.mark.parametrize("kind", ["organization", "place", "group", "thing", "uncertain"])
 def test_non_person_high_does_not_convert(monkeypatch, kind):
     ask = MagicMock(return_value=answer(kind))
     monkeypatch.setattr("library.ai.ai_ask", ask)
