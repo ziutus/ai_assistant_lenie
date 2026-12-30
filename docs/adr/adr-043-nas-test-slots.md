@@ -1,6 +1,6 @@
 # ADR-043: Test slots on the NAS, with an optional database copy
 
-**Status:** Accepted (implementation in progress: stages 0 to 3 done)
+**Status:** Accepted (implementation in progress: stages 0 to 4 done)
 
 ## Context
 
@@ -76,6 +76,8 @@ The ledger holds what Lenie calculates from price lists. The provider's figure i
 
 `lenie-template` is a nightly copy of production (`pg_dump` and `pg_restore` inside the database container), with queued and running jobs cancelled and the data of `llm_call_payloads` left out. It is restored under a temporary name and renamed when complete, and accepts no connections. A slot gets its database with `CREATE DATABASE ... TEMPLATE`, then runs the branch's migrations. `--refresh-db` drops and recreates it. The template can be up to a day behind production.
 
+`infra/docker/nas/refresh-slot-template.sh` builds it at 03:45; a slot keeps its copy until release. In a slot with its own database the shopping-list sync is off, because it would send stale data to the phone.
+
 The copy holds private data. It stays in the same PostgreSQL server and follows the same access rules as production.
 
 ### Deploy script
@@ -125,6 +127,12 @@ Consequences for stage 4:
 - A slot database is ready in under half a minute, the template takes about five minutes to build.
 - The template is built at night: the load reaches the number of cores.
 - `pg_dump` holds `ACCESS SHARE` locks, so a migration that alters a table waits until the dump ends. The template job does not start while a deploy lock exists, and a production deploy waits for a running job.
+
+## Stage 4 results
+
+Measured on 2026-12-30: building the template took 4 min 50 s (613 MB). A branch with a probe migration was
+deployed to slot 1: the database was cloned and migrated, the production `alembic_version` and schema did not
+change, and `--release` dropped the slot database.
 
 ## Consequences
 

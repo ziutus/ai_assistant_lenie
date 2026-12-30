@@ -11,6 +11,7 @@ import re
 from flask import Blueprint, jsonify, request
 from sqlalchemy import delete, select
 
+from library import deploy_slot
 from library import shopping_cloud
 from library.config_loader import load_config
 from library.db.engine import get_scoped_session
@@ -216,7 +217,7 @@ def _aliases(session) -> dict[str, str]:
 @bp.route("/shopping_list", methods=["GET"])
 def get_shopping_list():
     week = _monday(request.args.get("week") or datetime.date.today().isoformat())
-    cloud = bool(load_config().get(shopping_cloud.CREDENTIALS_KEY))
+    cloud = bool(deploy_slot.shopping_cloud_key(load_config()))
     return jsonify({**_shopping_payload(get_scoped_session(), week), "cloud": cloud})
 
 
@@ -285,7 +286,7 @@ def _apply_phone_changes(session, week: datetime.date, changes: dict) -> None:
 def sync_with_phone():
     """Take over what was ticked on the phone and send it the current list of the week."""
     week = _monday(_body().get("week"))
-    key = load_config().get(shopping_cloud.CREDENTIALS_KEY)
+    key = deploy_slot.shopping_cloud_key(load_config())
     if not key:
         raise BadRequest("Wysyłka na telefon nie jest skonfigurowana")
     session = get_scoped_session()

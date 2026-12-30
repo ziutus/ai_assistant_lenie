@@ -208,15 +208,22 @@ Zmianę backendu lub frontendu użytkownik testuje w slocie obok produkcji
 2. Po akceptacji użytkownika zmerguj PR, wdróż na produkcję z aktualnego `origin/main`
    i zwolnij slot (`--slot auto --release`).
 
-Slot działa na **produkcyjnej bazie**: zmiany danych są prawdziwe i obowiązują zasady
-z sekcji „Ostrożność przy danych i środowisku”. Sloty 1 i 2 są standardowe, 3 i 4
+Slot domyślnie działa na **produkcyjnej bazie**: zmiany danych są prawdziwe i obowiązują
+zasady z sekcji „Ostrożność przy danych i środowisku”. Sloty 1 i 2 są standardowe, 3 i 4
 powstają w razie potrzeby, jeśli NAS ma zapas. Cudzego slotu nie przejmuj ani nie
 zwalniaj bez zgody użytkownika (`--list-deploys` pokazuje zajęte).
 
+**Własna baza slotu.** Gałąź z nową migracją Alembica dostaje ją automatycznie, więc migrację
+też testuje się w slocie, nie na produkcji. `--own-db` (PowerShell `-OwnDb`) wymusza kopię,
+gdy test ma zapisywać dane bez dotykania produkcji; `--refresh-db` bierze świeżą. To kopia
+z nocnego szablonu (`lenie-template`, do doby opóźnienia), usuwana przy `--release`. Pliki
+zostają tylko do odczytu, `worker` w slocie nie działa. Migracja trafia na produkcję dopiero
+po merge'u, z `origin/main`; podaj użytkownikowi, że slot testował ją na kopii.
+
 **Wyjątki** (slot ich nie obejmuje, więc test idzie z brancha na produkcji, zasadami
-poniżej): nowa migracja Alembica, zmiany `worker`/importów/zadań w kolejce, wgrywanie
-i usuwanie plików, `document-worker`, `ner-service`, `whatsapp-bridge`, `lenie-mcp`,
-`db`, `compose.nas.yaml` i `site_rules.json`. W raporcie napisz, który wyjątek zaszedł.
+poniżej): zmiany `worker`/importów/zadań w kolejce, wgrywanie i usuwanie plików,
+`document-worker`, `ner-service`, `whatsapp-bridge`, `lenie-mcp`, `db`, `compose.nas.yaml`
+i `site_rules.json`. W raporcie napisz, który wyjątek zaszedł.
 Szczegóły: [test-slots.md](docs/deployment/nas/test-slots.md).
 
 ## Obrazy: z GHCR, zapasowo Cloud Build, na końcu lokalny Docker

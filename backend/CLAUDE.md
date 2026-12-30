@@ -10,7 +10,9 @@ Without `LENIE_SLOT` nothing changes. With `LENIE_SLOT=1..4` the process needs
 production); S3 storage needs `LENIE_SLOT_STORAGE_ACCESS_KEY` / `..._SECRET_KEY` (a read-only
 user). Anything missing stops the start-up. A `shared` slot does not run the analysis queue
 thread, and no slot sees the WhatsApp bridge. A slot uses only `OPENROUTER_SLOT_API_KEY`
-(`deploy_slot.openrouter_api_key`), never the production key. New code that reaches production data by another route (a second database connection,
+(`deploy_slot.openrouter_api_key`), never the production key.
+A slot with its own database (`own`) migrates it with `python -m library.deploy_slot migrate` and
+does not sync the shopping list to Google (`deploy_slot.shopping_cloud_key`). New code that reaches production data by another route (a second database connection,
 another S3 client, a background consumer) must go through this module.
 
 ## Versioned prompts

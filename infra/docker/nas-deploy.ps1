@@ -38,6 +38,8 @@ param(
     [string]$MarkDoneName,
     [ValidateSet("1", "2", "3", "4", "auto")][string]$Slot,
     [switch]$Release,
+    [switch]$OwnDb,
+    [switch]$RefreshDb,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$PassThrough = @()
 )
@@ -59,6 +61,8 @@ if ($NoImplied)     { $flags += "--no-implied" }
 if ($ListDeploys)   { $flags += "--list-deploys" }
 if ($Slot)          { $flags += "--slot=$Slot" }
 if ($Release)       { $flags += "--release" }
+if ($OwnDb)       { $flags += "--own-db" }
+if ($RefreshDb)   { $flags += "--refresh-db" }
 if ($Reason)        { $flags += "--reason=$Reason" }
 if ($MarkDone)      { $flags += $(if ($MarkDoneName) { "--mark-done=$MarkDoneName" } else { "--mark-done" }) }
 

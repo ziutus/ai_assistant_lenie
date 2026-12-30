@@ -130,3 +130,17 @@ def test_slot_uses_only_its_own_openrouter_key(monkeypatch):
     slot(monkeypatch, "shared")
     assert deploy_slot.openrouter_api_key(config) == "slot-key"
     assert deploy_slot.openrouter_api_key(cfg(OPENROUTER_API_KEY="prod-key")) is None
+
+
+@pytest.mark.parametrize(("mode", "database", "expected"), [("shared", None, "k"), ("own", "lenie-slot1", None)])
+def test_shopping_sync_is_off_with_a_database_copy(monkeypatch, mode, database, expected):
+    slot(monkeypatch, mode, database)
+    assert deploy_slot.shopping_cloud_key(cfg(SHOPPING_CLOUD_SERVICE_ACCOUNT_KEY="k")) == expected
+
+
+@pytest.mark.parametrize(("mode", "database"), [(None, None), ("shared", None)])
+def test_migrate_refuses_outside_an_own_database_slot(monkeypatch, mode, database):
+    if mode:
+        slot(monkeypatch, mode, database)
+    with pytest.raises(deploy_slot.SlotConfigError):
+        deploy_slot.migrate()

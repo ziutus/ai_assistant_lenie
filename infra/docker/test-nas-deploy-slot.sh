@@ -12,6 +12,8 @@ NAS_COMPOSE_DIR="$TMP_ROOT/lenie-compose"
 NAS_HOST="test-nas"
 NAS_DOCKER="docker"
 ACK_OVERWRITE="false"
+OWN_DB="false"
+REFRESH_DB="false"
 mkdir -p "$NAS_COMPOSE_DIR"
 nas_ssh() { bash -c "$1"; }
 log() { :; }
@@ -78,7 +80,25 @@ check "branch bez izolacji jest odrzucany" $((1 - $(passes slot_check_branch)))
 echo x >"$PROJECT_ROOT/backend/library/deploy_slot.py"; commit isolation
 check "branch bez migracji przechodzi" "$(passes slot_check_branch)"
 echo x >"$PROJECT_ROOT/backend/alembic/versions/new.py"; commit migration
-check "branch z migracja jest odrzucany" $((1 - $(passes slot_check_branch)))
+slot_check_branch >/dev/null 2>&1
+[ "$OWN_DB" = "true" ]; check "branch z migracja dostaje wlasna baze" $?
+
+# Baza slotu: psql i compose podmienione na zapis do pliku.
+calls="$TMP_ROOT/calls"
+slot_psql() { echo "$1" >>"$calls"; case "$1" in SELECT*) echo "$DB_EXISTS" ;; esac; }
+slot_compose() { shift; echo "compose $*" >>"$calls"; }
+AGENT_BRANCH="agent-a"; SLOT_DB_MODE="own"; DB_EXISTS="1"
+own_entry=$'branch=agent-a\ndb=own'
+: >"$calls"; slot_db_prepare 1 "$own_entry"
+! grep -qE "DROP|CREATE" "$calls"; check "ten sam branch zachowuje swoja baze" $?
+: >"$calls"; REFRESH_DB="true"; slot_db_prepare 1 "$own_entry"; REFRESH_DB="false"
+grep -q 'CREATE DATABASE "lenie-slot1" TEMPLATE "lenie-template"' "$calls"; check "--refresh-db kopiuje od nowa" $?
+: >"$calls"; slot_db_prepare 1 $'branch=agent-b\ndb=own'
+grep -q 'DROP DATABASE IF EXISTS "lenie-slot1"' "$calls" && grep -q CREATE "$calls"; check "po innym branchu baza jest nowa" $?
+: >"$calls"; SLOT_DB_MODE="shared"; slot_db_prepare 1 $'branch=agent-b\ndb=own'
+grep -q DROP "$calls" && ! grep -q CREATE "$calls"; check "slot wspolny usuwa porzucona kopie" $?
+DB_EXISTS=""; SLOT_DB_MODE="own"
+check "brak szablonu = blad" $((1 - $(passes slot_db_prepare 1 "")))
 
 if [ "$fails" -ne 0 ]; then echo "$fails testow nie przeszlo"; exit 1; fi
 echo "Wszystkie testy slotow przeszly"
