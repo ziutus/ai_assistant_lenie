@@ -1,0 +1,66 @@
+# NAS test slot: one branch's backend and frontend next to production
+# (docs/adr/adr-043-nas-test-slots.md, runbook docs/deployment/nas/test-slots.md).
+# Project name is lenie-slot<N>; PostgreSQL, Vault, MinIO and ner-service are
+# the production ones, reached over lenie-net.
+#
+#   LENIE_SLOT=1 LENIE_SLOT_DB_MODE=shared \
+#     docker compose -p lenie-slot1 -f compose.slot.yaml up -d
+
+services:
+  server:
+    # Never :latest - a production `compose up` must not pick up branch code.
+    image: 192.168.200.7:5005/lenie-ai-server:slot${LENIE_SLOT:?set LENIE_SLOT to 1 or 2}
+    container_name: lenie-slot${LENIE_SLOT}-server
+    restart: unless-stopped
+    mem_limit: 768m
+    mem_reservation: 256m
+    cpus: 0.5
+    pids_limit: 256
+    ports:
+      - "510${LENIE_SLOT}:5000"
+    env_file:
+      - /share/Container/lenie-env/.env
+      # Read-only MinIO user, written by infra/docker/nas-slot-minio-user.sh.
+      - /share/Container/lenie-env/slot.env
+    environment:
+      LENIE_SLOT: ${LENIE_SLOT}
+      LENIE_SLOT_DB_MODE: ${LENIE_SLOT_DB_MODE:?set LENIE_SLOT_DB_MODE to shared or own}
+      LENIE_SLOT_POSTGRESQL_DATABASE: ${LENIE_SLOT_DB_NAME:-}
+      SITE_RULES_PATH: /app/config/site_rules.json
+      OBSIDIAN_VAULT_PATH: /app/obsidian-vault
+    # An image built before library/deploy_slot.py would ignore the variables
+    # above and run as a second production backend: refuse to start it.
+    command:
+      - /bin/sh
+      - -c
+      - /app/.venv/bin/python -c 'import library.deploy_slot' && exec /app/.venv/bin/python server.py
+    volumes:
+      - data:/app/data
+      - /share/Container/lenie-config:/app/config:ro
+      - obsidian-vault:/app/obsidian-vault:ro
+    networks:
+      - lenie-net
+
+  frontend:
+    image: 192.168.200.7:5005/lenie-ai-frontend:slot${LENIE_SLOT}
+    container_name: lenie-slot${LENIE_SLOT}-frontend
+    restart: unless-stopped
+    mem_limit: 128m
+    mem_reservation: 32m
+    cpus: 0.25
+    pids_limit: 128
+    ports:
+      - "310${LENIE_SLOT}:80"
+    networks:
+      - lenie-net
+
+networks:
+  lenie-net:
+    name: lenie-net
+    external: true
+
+volumes:
+  data:
+  obsidian-vault:
+    name: lenie-obsidian-vault-data
+    external: true

@@ -1,6 +1,6 @@
 # ADR-043: Two test slots on the NAS, with an optional database copy
 
-**Status:** Accepted (implementation in progress: stages 0 and 1 done)
+**Status:** Accepted (implementation in progress: stages 0 to 2 done)
 
 ## Context
 
@@ -51,7 +51,23 @@ These are requirements, not options.
 5. **Object storage.** A cloned database points at the real MinIO objects, so deleting a document in a slot would delete real files. Slots use a MinIO user with read-only access. Uploads and deletes fail in a slot; a change to file handling is tested through the production path until there is a need for a per-slot bucket.
 6. **Vault folder.** The Obsidian vault is mounted read-only.
 7. **Images.** A slot never pushes or pulls `:latest`. It uses its own tag (`:slot1`, `:slot2`), so a later `compose up` of production cannot pick up branch code.
-8. **Compose file.** Slots live in `infra/docker/compose.slot.yaml`. A slot deploy does not sync `compose.nas.yaml` or `site_rules.json` and does not run `lenie-migrate` against production.
+8. **Older branches.** An image without `library/deploy_slot.py` would ignore `LENIE_SLOT` and run as a second production backend, so the slot's start command imports it first and stops when it is missing.
+9. **WhatsApp bridge.** A slot does not see the bridge: its pairing and avatar endpoints would drive the real device.
+10. **Compose file.** Slots live in `infra/docker/compose.slot.yaml`. A slot deploy does not sync `compose.nas.yaml` or `site_rules.json` and does not run `lenie-migrate` against production.
+
+### Cost ledger
+
+A slot with its own database records its model calls there, and they disappear when the database is dropped. All instances therefore also write to one shared database, `lenie-costs`, in the same PostgreSQL server.
+
+- `llm_usage_logs` stays in each instance's database: it has foreign keys to documents, analysis runs and jobs, and the cost report and progress views use them.
+- Every call adds a short row to `lenie-costs`: unique id, environment (`prod`, `slot1`, `slot2`, `dev`), branch, provider, model, operation, tokens, cost with currency and status, time. No content, titles or document data.
+- `lenie-costs` is never cloned into a slot and never dropped with one. Its name is not covered by the slot database override.
+- The total cost and the CloudFerro balance estimate in production are read from `lenie-costs`.
+- A ledger that cannot be reached never fails a model call; the local row remains and the gap can be filled later.
+
+A separate cost service (own container, authentication, buffering) is not needed while every writer reaches this PostgreSQL server. It becomes worth it for writers outside the home network or for blocking calls over a budget; the row format allows adding it later.
+
+The ledger holds what Lenie calculates from price lists. The provider's figure is the real one, so slots use their **own OpenRouter API key with a spending limit** (`LENIE_SLOT_OPENROUTER_API_KEY` in `slot.env`): the dashboard then shows what slots really spent, and a loop in branch code cannot exhaust the production budget.
 
 ### Template database
 
@@ -79,6 +95,7 @@ One PR per stage, each usable or harmless on its own.
 | 1 | Backend: slot override helper, fail-closed start-up, switch for the analysis thread | unit tests; production behaviour unchanged without `LENIE_SLOT` |
 | 2 | `compose.slot.yaml`, read-only MinIO user, resource limits (backend 768 MB and 0.5 CPU, frontend 128 MB and 0.25 CPU) | one slot started by hand; a delete of a stored file is refused |
 | 3 | `nas-deploy.sh --slot` in shared mode: tags, lock, registry, release; PowerShell wrapper and parity test | two branches tested at the same time |
+| 3b | Cost ledger `lenie-costs` (writer, backfill from production, report reads it); slots use their own OpenRouter key | a call made in a slot shows in the production total with its environment |
 | 4 | Template job and `--own-db`, with automatic mode selection | a branch with a migration runs in a slot; production `alembic_version` unchanged |
 | 5 | Optional worker in an own-DB slot, job types limited to the ones the branch changes; never feeds, Obsidian or WhatsApp | a worker change tested in a slot |
 | 6 | Update `AGENTS.md`, `docs/CICD/NAS_Deployment.md`, `infra/docker/README.md` | agents use slots by default |
@@ -110,7 +127,7 @@ Consequences for stage 4:
 
 - Two more changes can be tested without blocking each other. About 270 MB of RAM per slot at rest, so memory is not the limit; CPU is, when heavy analyses run in several places at once.
 - Model calls made from a slot cost real money, in both modes.
-- A slot with its own database records its model usage there, so those costs disappear from production statistics when the database is dropped. Compare with the provider balance if it matters.
+- Stage 3b comes before own-database slots, so no slot costs are lost.
 - Merging two branches is not tested by two separate slots. A combined branch can still be deployed to one slot.
 - The deploy script grows; the slot logic goes into its own sourced file, like `nas-deploy-agents.sh`.
 

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from sqlalchemy import or_, select, text, update
 
+from library import deploy_slot
 from library.chat_contact_service import (
     _channel_group, _default_category_id, channel_change_note, channel_group_name, enrich_whatsapp_contact,
     group_community_name, sender_nickname,
@@ -313,7 +314,7 @@ def execute_whatsapp_groups_sync(session, job):
     from library.config_loader import load_config
 
     config = load_config()
-    url, token = config.get("WHATSAPP_BRIDGE_URL"), config.get("WHATSAPP_BRIDGE_TOKEN")
+    url, token = deploy_slot.whatsapp_bridge(config)
     if not url or not token:
         return {"status": "not_configured"}
     return sync_groups(session, BridgeClient(url, token))

@@ -9,7 +9,7 @@ Without `LENIE_SLOT` nothing changes. With `LENIE_SLOT=1|2` the process needs
 `LENIE_SLOT_DB_MODE=shared|own`; `own` needs `LENIE_SLOT_POSTGRESQL_DATABASE` (other than
 production); S3 storage needs `LENIE_SLOT_STORAGE_ACCESS_KEY` / `..._SECRET_KEY` (a read-only
 user). Anything missing stops the start-up. A `shared` slot does not run the analysis queue
-thread. New code that reaches production data by another route (a second database connection,
+thread, and no slot sees the WhatsApp bridge. New code that reaches production data by another route (a second database connection,
 another S3 client, a background consumer) must go through this module.
 
 ## Versioned prompts

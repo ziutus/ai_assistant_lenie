@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 from flask import Blueprint, abort, g, jsonify, request
 from sqlalchemy import func, select
 
-from library import chat_avatars
+from library import chat_avatars, deploy_slot
 from library.chat_contact_service import (
     SenderError,
     bridge_name,
@@ -362,7 +362,7 @@ def _bridge():
     from library.whatsapp_sync_service import BridgeClient
 
     config = load_config()
-    url, token = config.get("WHATSAPP_BRIDGE_URL"), config.get("WHATSAPP_BRIDGE_TOKEN")
+    url, token = deploy_slot.whatsapp_bridge(config)
     return BridgeClient(url, token) if url and token else None
 
 
