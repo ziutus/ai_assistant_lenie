@@ -6,6 +6,7 @@ import json
 import logging
 import re
 
+from library import deploy_slot
 from library.prompt_templates import load_active_prompt, resolve_document_analysis_prompt
 from library.config_loader import load_config
 from library.entity_sense_classifier import _enabled
@@ -158,7 +159,7 @@ def _classify_batch(batch: list[dict], title: str, document_id: int, model: str,
             "rationale": str(result.get("rationale") or "")[:500],
             "model": model,
             "prompt_version": prompt.label,
-            "dropped": predicted_class == PERSON and confidence == HIGH,
+            "dropped": predicted_class in {PERSON, PHRASE} and confidence == HIGH,
         })
     return classified
 
@@ -216,7 +217,7 @@ def _second_pass_order(candidates: list[dict]) -> list[dict]:
 def classify_candidates(
     candidates: list[dict], title: str, document_id: int | None, model: str, *, template=None,
 ) -> list[dict]:
-    """Convert human names only after two agreeing passes with different batch neighbours."""
+    """Require two agreeing passes before retyping a person or dropping a phrase."""
     if not candidates:
         return []
     if template is None:
@@ -233,7 +234,8 @@ def classify_candidates(
         confirmation = confirmations.get(result["entity_text"])
         if confirmation is not None:
             result["confirmation_prompt_version"] = confirmation.get("prompt_version")
-        if confirmation is None or not confirmation["dropped"]:
+        if (confirmation is None or not confirmation["dropped"]
+                or confirmation["predicted_class"] != result["predicted_class"]):
             result["dropped"] = False
             result["rationale"] = (result["rationale"] + " [niepotwierdzone drugim przebiegiem]")[:500]
     return results
@@ -255,7 +257,7 @@ def classify_org_person_candidates(
         if not candidates:
             return []
         config = load_config()
-        if not _enabled(config.get("OPENROUTER_ENABLED", False)) or not config.get("OPENROUTER_API_KEY"):
+        if not _enabled(config.get("OPENROUTER_ENABLED", False)) or not deploy_slot.openrouter_api_key(config):
             return []
         return classify_candidates(candidates, title, document_id, _model(config))
     except (Exception, SystemExit):

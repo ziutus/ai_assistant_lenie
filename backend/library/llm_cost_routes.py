@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 
 from library.db.engine import get_scoped_session
 from library.db.models import Document, DocumentAnalysisJob, LlmCallPayload, LlmUsageLog
+from library.llm_usage import ledger
 
 bp = Blueprint("llm_costs", __name__)
 
@@ -143,6 +144,10 @@ def llm_costs():
         "status": "success", "from": date_from.isoformat() if date_from else None,
         "to": date_to.isoformat() if date_to else None,
         "document_id": document_id,
+        # Every environment, from the shared ledger; a document report has no ledger counterpart.
+        "ledger": None if document_id is not None else ledger.totals(
+            datetime.combine(date_from, time.min) if date_from else None,
+            datetime.combine(date_to + timedelta(days=1), time.min) if date_to else None),
         "totals": [{"currency": r.cost_currency, "calls": r.calls, "tokens": r.tokens,
                     "cost": _money(r.cost), "unknown_calls": r.unknown_calls} for r in totals],
         "providers": [{"provider": r.provider, "currency": r.cost_currency, "calls": r.calls, "tokens": r.tokens,

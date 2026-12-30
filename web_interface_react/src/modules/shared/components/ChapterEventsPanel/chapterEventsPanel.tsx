@@ -608,6 +608,16 @@ export const ChapterEventsDetectButton = ({ onClick, busy }: { onClick: () => vo
  * timeline. Nothing is turned into a named-event entity automatically; a proposal can be promoted by hand to the
  * registry of world events ("➕ Do rejestru wydarzeń", `PromoteForm`).
  */
+/** Drops a passage that only repeats a part of a longer one (same stance): it says nothing new. */
+const withoutContainedQuotes = (sources: RegistrySource[]) => {
+  const bare = (quote: string) => quote.replace(/\s+/g, " ").replace(/^[\s„”"]+|[\s„”".!?…]+$/g, "").toLowerCase();
+  return sources.filter((source, index) => !sources.some((other, otherIndex) => {
+    const [mine, theirs] = [bare(source.anchor_quote), bare(other.anchor_quote)];
+    return otherIndex !== index && other.stance === source.stance && theirs.includes(mine)
+      && (theirs.length > mine.length || otherIndex < index);
+  }));
+};
+
 const ChapterEventsPanel = ({
   apiUrl, apiKey, docId, position, detectSignal, onBusyChange, onSourcesChanged, onMarksChange,
   refreshKey = 0,
@@ -624,6 +634,7 @@ const ChapterEventsPanel = ({
   const [documentInfo, setDocumentInfo] = React.useState<{ title?: string; published_on?: string | null }>({});
   const [promoting, setPromoting] = React.useState<number | null>(null);
   const [convertingToSource, setConvertingToSource] = React.useState<number | null>(null);
+  const [pendingOnly, setPendingOnly] = React.useState(false);
 
   const markConvertedToSource = (eventId: number, name: string) => {
     setEvents((current) => (current ?? []).filter((item) => item.id !== eventId));
@@ -660,7 +671,7 @@ const ChapterEventsPanel = ({
   };
 
   // The panel is always expanded: proposals saved by an earlier run are loaded as soon as it appears.
-  const load = async () => {
+  const load = async (afterDetection = false) => {
     try {
       const { data } = await axios.get<{
         events: EventProposal[]; registry_sources?: RegistrySource[]; title?: string; published_on?: string | null;
@@ -672,8 +683,10 @@ const ChapterEventsPanel = ({
       setRegistrySources(Array.isArray(data?.registry_sources) ? data.registry_sources : []);
       setDocumentInfo({ title: data?.title, published_on: data?.published_on });
     } catch {
-      setEvents([]);
-      setRegistrySources([]);
+      if (!afterDetection) {
+        setEvents([]);
+        setRegistrySources([]);
+      }
     }
   };
 
@@ -696,6 +709,7 @@ const ChapterEventsPanel = ({
       setEvents((current) => [
         ...(current ?? []).filter((entry) => entry.ignored || entry.review_requested), ...data.events,
       ]);
+      await load(true);
       const publications = data.publications_as_sources ?? 0;
       if (publications > 0) onSourcesChanged?.();
       const rejected = data.rejected_without_quote + data.rejected_without_date;
@@ -737,18 +751,140 @@ const ChapterEventsPanel = ({
   // Only a change of the proposals is reported (the host usually passes a fresh callback on every render).
   React.useEffect(() => {
     if (events === null) return;
-    onMarksChange?.(shown.filter((entry) => entry.anchor_quote).map((entry) => ({
-      id: entry.id,
-      quote: entry.anchor_quote as string,
-      title: `${entry.date_text} — ${entry.description}`,
-    })));
-  }, [events]); // eslint-disable-line react-hooks/exhaustive-deps
+    onMarksChange?.([
+      ...shown.filter((entry) => entry.anchor_quote).map((entry) => ({
+        id: entry.id,
+        quote: entry.anchor_quote as string,
+        title: `${entry.date_text} — ${entry.description}`,
+      })),
+      ...registrySources.map((source) => ({
+        quote: source.anchor_quote, title: `#${source.event.id} ${source.event.title}`,
+      })),
+    ]);
+  }, [events, registrySources]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // One registry event may be backed by several passages of the chapter: list the event once.
+  const registryEvents = Array.from(registrySources.reduce(
+    (groups, source) => groups.set(source.event.id, [...(groups.get(source.event.id) ?? []), source]),
+    new Map<number, RegistrySource[]>(),
+  ).values());
+
+  const timelineItem = (event: EventProposal, index: number) => {
+    const registry = event.world_events ?? [];
+    const addButton = promoting !== event.id && event.id != null;
+    return (
+      <li key={event.id ?? `${event.date_text}-${index}`} style={{ marginBottom: 6 }}>
+        <strong>{event.date_text}</strong>
+        {event.event_date && (
+          <small style={{ color: "#64748b" }}>
+            {" "}({formatPreciseRange(event.event_date, event.event_date_end, event.date_precision)})
+          </small>
+        )}
+        {" — "}{event.description}
+        {event.anchor_quote && <div style={{ color: "#64748b", fontSize: "0.85em" }}>„{event.anchor_quote}”</div>}
+        {registry.map((entry) => (
+          <div key={entry.id} style={{ fontSize: "0.85em", color: "#166534" }}>
+            ✓ W rejestrze wydarzeń:{" "}
+            <Link to={`/world-events?id=${entry.id}`} target="_blank" rel="noopener noreferrer">#{entry.id} {entry.title}</Link>
+          </div>
+        ))}
+        {registry.length === 0 && addButton && (
+          <button type="button" onClick={() => setPromoting(event.id ?? null)}
+            title="Zapisuje to wydarzenie w globalnym rejestrze wydarzeń świata (/world-events)">
+            ➕ Do rejestru wydarzeń
+          </button>
+        )}
+        {event.id != null && (
+          <details open={event.review_requested || undefined}
+            style={{ display: "inline-block", verticalAlign: "top", marginLeft: 6 }}>
+            <summary title="Poprawki wpisu" aria-label="Poprawki wpisu"
+              style={{ cursor: "pointer", color: "#64748b", listStyle: "none" }}>⋯</summary>
+            {event.id != null && (
+              <EventReviewControls apiUrl={apiUrl} headers={headers} docId={docId} position={position}
+                documentInfo={documentInfo} event={{ ...event, id: event.id }}
+                onChange={(requested, comment) => setEvents((current) => (current ?? []).map((entry) => (
+                  entry.id === event.id ? { ...entry, review_requested: requested, review_comment: comment } : entry
+                )))} />
+            )}
+            {registry.length > 0 && addButton && (
+              <button type="button" onClick={() => setPromoting(event.id ?? null)}
+                title="Gdy fragment opisuje jeszcze inne wydarzenie albo dopasowanie jest błędne">
+                Fragment dotyczy też innego wydarzenia
+              </button>
+            )}
+            {registry.length === 0 && convertingToSource !== event.id && (
+              <>
+                <button type="button" onClick={() => setConvertingToSource(event.id ?? null)}
+                  title="To badanie, książka lub raport, a nie wydarzenie ze świata: zapisz je jako źródło informacji dokumentu">
+                  📚 To źródło, nie wydarzenie
+                </button>
+                {" "}
+              </>
+            )}
+            {registry.length === 0 && (
+              <button type="button" onClick={() => void setIgnored(event, true)}
+                title="To nie jest wydarzenie: ukryj je i nie pokazuj przy kolejnym wykrywaniu tego rozdziału">
+                🚫 Ignoruj
+              </button>
+            )}
+          </details>
+        )}
+        {event.id != null && promoting === event.id && (
+          <PromoteForm apiUrl={apiUrl} headers={headers} event={event}
+            docId={docId} position={position} documentInfo={documentInfo}
+            onMarked={(comment) => setEvents((current) => (current ?? []).map((entry) => (
+              entry.id === event.id ? { ...entry, review_requested: true, review_comment: comment } : entry
+            )))}
+            onDone={(registry) => markPromoted(event.id as number, registry)}
+            onCancel={() => setPromoting(null)} />
+        )}
+        {event.id != null && convertingToSource === event.id && (
+          <SourceForm apiUrl={apiUrl} headers={headers} event={event}
+            onDone={(name) => markConvertedToSource(event.id as number, name)}
+            onCancel={() => setConvertingToSource(null)} />
+        )}
+      </li>
+    );
+  };
+
+  const registryItem = (sources: RegistrySource[]) => {
+    const { event } = sources[0];
+    return (
+      <li key={`registry-${event.id}`} style={{ marginBottom: 6 }}>
+        <strong>{event.event_date ? formatPrecise(event.event_date, event.date_precision) : "bez daty"}</strong>
+        {" — "}
+        <span style={{ color: "#166534" }}>✓ </span>
+        <Link to={`/world-events?id=${event.id}`} target="_blank" rel="noopener noreferrer">#{event.id} {event.title}</Link>
+        {event.status !== "confirmed" && (
+          <small style={{ color: "#64748b" }}> ({STATUS_LABEL[event.status] ?? event.status})</small>
+        )}
+        {withoutContainedQuotes(sources).map((source) => (
+          <div key={source.id} style={{ color: "#64748b", fontSize: "0.85em" }}>
+            „{source.anchor_quote}”{source.stance === "disputes" ? " (przeczy)" : ""}
+          </div>
+        ))}
+      </li>
+    );
+  };
+
+  // One chronological list, wherever an entry comes from; undated ones go last.
+  const year = (date: string | null) => (date ? parseInt(date, 10) : Number.POSITIVE_INFINITY);
+  const pending = shown.filter((entry) => (entry.world_events ?? []).length === 0);
+  const onlyPending = pendingOnly && events !== null;
+  const items = [
+    ...(onlyPending ? pending : shown).map((event, index) => ({
+      year: year(event.event_date), date: event.event_date ?? "", node: timelineItem(event, index),
+    })),
+    ...(onlyPending ? [] : registryEvents).map((sources) => ({
+      year: year(sources[0].event.event_date), date: sources[0].event.event_date ?? "", node: registryItem(sources),
+    })),
+  ].sort((first, second) => (first.year === second.year ? first.date.localeCompare(second.date) : first.year < second.year ? -1 : 1));
 
   return (
     <div style={{ marginTop: 6 }}>
       {/* Same look as the label of the "Nazwy wydarzeń" chip row. */}
       <strong>
-        Wydarzenia z datą w rozdziale{events && shown.length + registrySources.length > 0 ? ` (${shown.length + registrySources.length})` : ""}:
+        Wydarzenia z datą w rozdziale{events && shown.length + registryEvents.length > 0 ? ` (${shown.length + registryEvents.length})` : ""}:
       </strong>
       {(
         <div style={{ marginTop: 6, paddingLeft: 8, borderLeft: "3px solid #fbcfe8" }}>
@@ -782,91 +918,17 @@ const ChapterEventsPanel = ({
           {events !== null && shown.length === 0 && registrySources.length === 0 && !busy && (
             <small style={{ color: "#64748b" }}>Brak zapisanych propozycji wydarzeń dla tego rozdziału.</small>
           )}
-          {registrySources.length > 0 && (
-            <div aria-label="Wydarzenia z rejestru cytujące ten rozdział" style={{ margin: "6px 0" }}>
-              <strong style={{ fontSize: "0.9em" }}>W rejestrze wydarzeń ({registrySources.length})</strong>
-              <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
-                {registrySources.map((source) => (
-                  <li key={source.id} style={{ marginBottom: 4 }}>
-                    <span style={{ color: "#166534" }}>✓ </span>
-                    <Link to={`/world-events?id=${source.event.id}`} target="_blank" rel="noopener noreferrer">#{source.event.id} {source.event.title}</Link>
-                    <small style={{ color: "#64748b" }}>
-                      {" "}({source.event.event_date ? formatPrecise(source.event.event_date, source.event.date_precision) : "bez daty"}, {STATUS_LABEL[source.event.status] ?? source.event.status}
-                      {source.stance === "disputes" ? ", przeczy" : ""})
-                    </small>
-                    <div style={{ color: "#64748b", fontSize: "0.85em" }}>„{source.anchor_quote}”</div>
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {shown.length + registryEvents.length > 0 && (
+            <label style={{ display: "block", margin: "6px 0" }}
+              title="Pokaż tylko wpisy, których nie ma jeszcze w rejestrze wydarzeń">
+              <input type="checkbox" checked={pendingOnly} onChange={(e) => setPendingOnly(e.target.checked)} />
+              {" "}Tylko do decyzji ({pending.length})
+            </label>
           )}
-          {events !== null && shown.length > 0 && (
-            <ul style={{ margin: "6px 0", paddingLeft: 18 }}>
-              {shown.map((event, index) => (
-                <li key={event.id ?? `${event.date_text}-${index}`} style={{ marginBottom: 4 }}>
-                  <strong>{event.date_text}</strong>
-                  {event.event_date && (
-                    <small style={{ color: "#64748b" }}>
-                      {" "}({formatPreciseRange(event.event_date, event.event_date_end, event.date_precision)})
-                    </small>
-                  )}
-                  {" — "}{event.description}
-                  {event.anchor_quote && <div style={{ color: "#64748b", fontSize: "0.85em" }}>„{event.anchor_quote}”</div>}
-                  {(event.world_events ?? []).map((registry) => (
-                    <div key={registry.id} style={{ fontSize: "0.85em", color: "#166534" }}>
-                      ✓ W rejestrze wydarzeń:{" "}
-                      <Link to={`/world-events?id=${registry.id}`} target="_blank" rel="noopener noreferrer">#{registry.id} {registry.title}</Link>
-                    </div>
-                  ))}
-                  {event.id != null && (
-                    <EventReviewControls apiUrl={apiUrl} headers={headers} docId={docId} position={position}
-                      documentInfo={documentInfo} event={{ ...event, id: event.id }}
-                      onChange={(requested, comment) => setEvents((current) => (current ?? []).map((entry) => (
-                        entry.id === event.id ? { ...entry, review_requested: requested, review_comment: comment } : entry
-                      )))} />
-                  )}
-                  {event.id != null && promoting !== event.id && (
-                    <button type="button" onClick={() => setPromoting(event.id ?? null)}
-                      title="Zapisuje to wydarzenie w globalnym rejestrze wydarzeń świata (/world-events)">
-                      {(event.world_events ?? []).length > 0 ? "➕ Dodaj do kolejnego wydarzenia" : "➕ Do rejestru wydarzeń"}
-                    </button>
-                  )}
-                  {event.id != null && promoting === event.id && (
-                    <PromoteForm apiUrl={apiUrl} headers={headers} event={event}
-                      docId={docId} position={position} documentInfo={documentInfo}
-                      onMarked={(comment) => setEvents((current) => (current ?? []).map((entry) => (
-                        entry.id === event.id ? { ...entry, review_requested: true, review_comment: comment } : entry
-                      )))}
-                      onDone={(registry) => markPromoted(event.id as number, registry)}
-                      onCancel={() => setPromoting(null)} />
-                  )}
-                  {event.id != null && convertingToSource !== event.id && (event.world_events ?? []).length === 0 && (
-                    <>
-                      {" "}
-                      <button type="button" onClick={() => setConvertingToSource(event.id ?? null)}
-                        title="To badanie, książka lub raport, a nie wydarzenie ze świata: zapisz je jako źródło informacji dokumentu">
-                        📚 To źródło, nie wydarzenie
-                      </button>
-                    </>
-                  )}
-                  {event.id != null && convertingToSource === event.id && (
-                    <SourceForm apiUrl={apiUrl} headers={headers} event={event}
-                      onDone={(name) => markConvertedToSource(event.id as number, name)}
-                      onCancel={() => setConvertingToSource(null)} />
-                  )}
-                  {event.id != null && (event.world_events ?? []).length === 0 && (
-                    <>
-                      {" "}
-                      <button type="button" onClick={() => void setIgnored(event, true)}
-                        title="To nie jest wydarzenie: ukryj je i nie pokazuj przy kolejnym wykrywaniu tego rozdziału">
-                        🚫 Ignoruj
-                      </button>
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
+          {onlyPending && pending.length === 0 && shown.length + registryEvents.length > 0 && (
+            <small style={{ color: "#64748b" }}>Nic nie czeka na decyzję w tym rozdziale.</small>
           )}
+          {items.length > 0 && <ul style={{ margin: "6px 0", paddingLeft: 18 }}>{items.map((item) => item.node)}</ul>}
           {dismissed.length > 0 && (
             <details style={{ margin: "6px 0" }}>
               <summary style={{ cursor: "pointer", color: "#64748b" }}>Zignorowane ({dismissed.length})</summary>

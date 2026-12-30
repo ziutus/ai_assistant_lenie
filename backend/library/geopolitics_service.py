@@ -35,7 +35,7 @@ from library.db.models import (
     Organization,
     Person,
 )
-from library.geo_event_source_anchor import locate_quote
+from library.geo_event_source_anchor import locate_quote, same_passage
 from library.partial_dates import format_partial_date
 
 # axis -> (label, what -2 and +2 mean). Scores are -2..+2 on every axis.
@@ -664,6 +664,20 @@ def _add_source(session, event: GeoEvent, source: dict) -> GeoEventSource | None
             return existing
     document = session.get(Document, document_id)
     chapter_position, char_offset = locate_quote(document.text, quote)
+    # A quote contained in an already cited one (or the other way round) is the same source: keep the longer.
+    for existing in event.sources:
+        if existing.document_id != document_id or existing.stance != stance:
+            continue
+        if not same_passage(existing.anchor_quote, quote):
+            continue
+        # A longer wording that is not in the text must not replace one that is.
+        if len(quote) > len(existing.anchor_quote) and (chapter_position is not None or existing.chapter_position is None):
+            existing.anchor_quote, existing.content_hash = quote, digest
+            existing.chapter_position, existing.char_offset = chapter_position, char_offset
+        if existing.document_event_id is None:
+            existing.document_event_id = document_event_id
+        session.flush()
+        return existing
     row = GeoEventSource(
         event_id=event.id,
         document_id=document_id,

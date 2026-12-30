@@ -84,3 +84,32 @@ it("replaces the headquarters country from the chip menu", async () => {
   expect(axios.post).toHaveBeenCalledWith(expect.stringContaining("/organizations/103/countries"),
     { country_slug: "polska", relation: "based_in" }, expect.anything());
 });
+
+
+it("offers a headquarters proposal with the source quote and saves only after confirmation", async () => {
+  const name = "Agencja Obrony Psychologicznej";
+  const quote = "szwedzkiej Agencji Obrony Psychologicznej";
+  mockEntities([org(8, name)]);
+  vi.mocked(axios.get).mockImplementationOnce(async () => ({
+    data: { entities: { persName: [], orgName: [org(8, name)], geogName: [], placeName: [] } },
+  }));
+  vi.mocked(axios.post).mockResolvedValue({ data: {} });
+  vi.mocked(axios.post).mockClear();
+  renderPanel();
+  fireEvent.click(await screen.findByRole("button", { name }));
+  vi.mocked(axios.get).mockImplementationOnce(async () => ({
+    data: { countries: [], seat_suggestions: [{ country_slug: "szwecja", name_pl: "Szwecja", quote, document_id: 11423 }] },
+  }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Kraj siedziby…" }));
+  const form = screen.getByRole("form", { name: `Kraj siedziby: ${name}` });
+  fireEvent.click(await within(form).findByRole("button", { name: "Wybierz Szwecja" }));
+  expect(within(form).getByText(quote)).toBeTruthy();
+  expect(within(form).getByRole("link", { name: /Dokument #11423/ }).getAttribute("href")).toBe("/read/11423");
+  expect(axios.post).not.toHaveBeenCalled();
+  fireEvent.click(within(form).getByRole("button", { name: "Zapisz" }));
+  await waitFor(() => expect(axios.post).toHaveBeenCalledWith(
+    expect.stringContaining("/organizations/108/countries"),
+    { country_slug: "szwecja", relation: "based_in", note: `Dokument #11423 – „${quote}”` },
+    expect.anything(),
+  ));
+});

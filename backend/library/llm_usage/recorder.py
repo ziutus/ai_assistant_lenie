@@ -243,6 +243,11 @@ def record_llm_usage(
             store_payload(session, usage_log_id=log.id, document_id=document_id,
                           operation=operation, provider=provider, model=model, payload=payload)
         session.commit()
+        if session_factory is get_session:
+            # Only the real application database feeds the shared ledger; an injected session never does.
+            from library.llm_usage import ledger
+
+            ledger.record(log)
         return UsageRecord(
             usage_log_id=log.id,
             cost=cost,

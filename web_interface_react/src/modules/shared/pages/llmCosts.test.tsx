@@ -35,6 +35,17 @@ const renderPage = () => render(
 describe("LlmCosts provider breakdown", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+  it("shows the shared ledger per environment", async () => {
+    const ledger = { status: "ok", rows: [{ environment: "slot1", currency: "USD", calls: 2, tokens: 10, cost: "0.25", unknown_calls: 0 }] };
+    vi.mocked(axios.get).mockResolvedValue({ data: { ...report, ledger } });
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ balance: { status: "not_configured" } }) })));
+    renderPage();
+
+    const table = await screen.findByRole("table", { name: "Koszty wszystkich środowisk" });
+    expect(table.textContent).toContain("slot1");
+    expect(table.textContent).toContain("0.250000 USD");
+  });
+
   it("lists every provider with its own cost, currency, unpriced calls and errors", async () => {
     vi.mocked(axios.get).mockResolvedValue({ data: report });
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ balance: { status: "not_configured" } }) })));

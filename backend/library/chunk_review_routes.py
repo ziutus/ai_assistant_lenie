@@ -33,6 +33,7 @@ import re
 import threading
 import time
 import uuid
+from calendar import monthrange
 from collections import Counter
 from datetime import date, datetime
 
@@ -41,6 +42,7 @@ from sqlalchemy import func, or_, select, text as sa_text, update as sa_update
 from sqlalchemy.exc import InvalidRequestError
 
 from library import automatic_document_processing as automatic
+from library import deploy_slot
 from library.analysis_progress import clear_combined_retry, record_combined_checks
 from library.db.engine import get_scoped_session
 from library.db.models import (
@@ -287,6 +289,8 @@ def _analysis_worker() -> None:
 def start_analysis_worker() -> None:
     """Start the process-local queue worker once (safe to call repeatedly)."""
     global _analysis_worker_started
+    if not deploy_slot.consumes_analysis_queue():
+        return
     with _analysis_worker_lock:
         if _analysis_worker_started:
             return
@@ -2406,6 +2410,8 @@ def document_events(doc_id: int):
         .all()
     )
     promoted = _promoted_world_events(session, [row.id for row in rows])
+    sources = _registry_sources(session, doc, chapter_filter)
+    matched_sources = _match_timeline_sources(doc.text or "", rows, sources, promoted)
     return jsonify({
         "status": "success",
         "doc_id": doc_id,
@@ -2417,7 +2423,7 @@ def document_events(doc_id: int):
              "context": _event_context(doc, row)}
             for row in rows
         ],
-        "registry_sources": _registry_sources(session, doc, chapter_filter),
+        "registry_sources": [source for source in sources if source["id"] not in matched_sources],
     })
 
 
@@ -2461,11 +2467,59 @@ def _registry_sources(session, doc, chapter_position: int | None) -> list[dict]:
                 "status": event.status,
                 "event_date": event.event_date.isoformat() if event.event_date else None,
                 "date_precision": event.date_precision,
+                "event_date_end": event.event_date_end.isoformat() if event.event_date_end else None,
             },
         }
         for source, event in rows
         if chapter_text is None or _fold_whitespace(source.anchor_quote) in chapter_text
     ]
+
+
+def _match_timeline_sources(text: str, rows, sources: list[dict], promoted: dict[int, list[dict]]) -> set[int]:
+    """Show an unlinked registry source inline when its passage and timeline entry are unambiguous."""
+    from library.geo_event_source_anchor import locate_quote, same_passage
+
+    rows_by_quote = {}
+    for row in rows:
+        quote = _fold_whitespace(row.anchor_quote)
+        if quote:
+            rows_by_quote.setdefault(quote, []).append(row)
+    sources_by_quote = {
+        quote: [source for source in sources if same_passage(source["anchor_quote"], quote)] for quote in rows_by_quote
+    }
+    # A long source may cover the quotes of several entries; which one it backs is then unknown.
+    hits = Counter(source["id"] for candidates in sources_by_quote.values() for source in candidates)
+
+    folded_text = _fold_whitespace(text)
+    matched = set()
+    for quote, candidates in sources_by_quote.items():
+        timeline = rows_by_quote[quote]
+        if len(candidates) != 1 or hits[candidates[0]["id"]] != 1 or len(timeline) != 1 or folded_text.count(quote) != 1:
+            continue
+        row, source = timeline[0], candidates[0]
+        event = source["event"]
+        if row.ignored_at or promoted.get(row.id) or source["stance"] != "supports" or event["status"] != "confirmed":
+            continue
+        position, _ = locate_quote(text, source["anchor_quote"])
+        if position is None or position != row.chapter_position:
+            continue
+        if (
+            row.event_date is None
+            or row.event_date.isoformat() != event["event_date"]
+            or row.date_precision != event["date_precision"]
+        ):
+            continue
+        if row.event_date_end or event["event_date_end"]:
+            period_end = row.event_date
+            if row.date_precision == "year":
+                period_end = period_end.replace(month=12, day=31)
+            elif row.date_precision == "month":
+                period_end = period_end.replace(day=monthrange(period_end.year, period_end.month)[1])
+            if (row.event_date_end or period_end).isoformat() != (event["event_date_end"] or period_end.isoformat()):
+                continue
+        promoted[row.id] = [{"id": event["id"], "title": event["title"]}]
+        matched.add(source["id"])
+    return matched
 
 
 def _editor_chapter_body(text: str, position: int) -> str:

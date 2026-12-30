@@ -43,6 +43,9 @@ LOCAL_SITE_RULES_FILE="${PROJECT_ROOT}/backend/data/site_rules.json"
 # Rejestr wdrozen agentow (kto, z jakiego brancha, po co, czy czeka na test).
 # shellcheck source=nas-deploy-agents.sh
 source "${SCRIPT_DIR}/nas-deploy-agents.sh"
+# Sloty testowe (--slot): jeden branch obok produkcji.
+# shellcheck source=nas-deploy-slot.sh
+source "${SCRIPT_DIR}/nas-deploy-slot.sh"
 
 # Service definitions: name | local image | registry image | dockerfile
 # worker / cloud-bridge share the backend image (lenie-ai-server:latest) and
@@ -656,6 +659,9 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
     echo "                    (only with the user's consent)"
     echo "  --list-deploys    Print the NAS agent registry (who deployed what, why, awaiting test) and exit"
     echo "  --mark-done[=NAME]  Mark this branch's (or NAME's) registry entry as tested by the user, then exit"
+    echo "  --slot N|auto     Deploy this branch's backend and frontend to a test slot next to production"
+    echo "                    (N 1-4, ports 310N/510N, production database; docs/deployment/nas/test-slots.md)"
+    echo "  --release         With --slot: stop the slot and free it"
     echo "  --no-implied      Deploy exactly the named services. By default 'backend' also recreates"
     echo "                    worker and cloud-bridge, which run the same image (lenie-ai-server)"
     echo "  (a live log is always written to \$TMPDIR/lenie-nas-deploy-<time>.log; only one deploy runs at a time)"
@@ -690,6 +696,8 @@ LIST_DEPLOYS="false"
 MARK_DONE="false"
 MARK_DONE_NAME=""
 SERVICES=""
+SLOT=""
+RELEASE="false"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -707,6 +715,9 @@ while [[ $# -gt 0 ]]; do
         --reason=*)      AGENT_REASON="${1#--reason=}"; shift ;;
         --ack-overwrite) ACK_OVERWRITE="true"; shift ;;
         --list-deploys)  LIST_DEPLOYS="true"; shift ;;
+        --slot)          if [ $# -lt 2 ]; then error "--slot wymaga numeru 1-4 albo auto"; fi; SLOT="$2"; shift 2 ;;
+        --slot=*)        SLOT="${1#--slot=}"; shift ;;
+        --release)       RELEASE="true"; shift ;;
         --mark-done)     MARK_DONE="true"; shift ;;
         --mark-done=*)   MARK_DONE="true"; MARK_DONE_NAME="${1#--mark-done=}"; shift ;;
         --help|-h)       usage ;;
@@ -720,6 +731,7 @@ if [ "$LIST_DEPLOYS" = "true" ]; then
     echo "Rejestr wdrozen agentow (${AGENTS_DIR}):"
     agent_scan list
     if [ "$AGENT_HITS" -eq 0 ]; then echo "  (pusty)"; fi
+    slot_list
     exit 0
 fi
 if [ "$MARK_DONE" = "true" ]; then
@@ -727,6 +739,12 @@ if [ "$MARK_DONE" = "true" ]; then
     agent_mark_done "${MARK_DONE_NAME:-$AGENT_ENTRY_NAME}"
     exit 0
 fi
+
+if [ -n "$SLOT" ]; then
+    slot_main
+    exit 0
+fi
+if [ "$RELEASE" = "true" ]; then error "--release wymaga --slot N|auto"; fi
 
 # Default: all services
 if [ -z "$SERVICES" ]; then

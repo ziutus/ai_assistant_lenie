@@ -535,6 +535,21 @@ groups:
         type: secret
         required: false
         used_by: [local]
+      LLM_LEDGER_DATABASE:
+        description: "Shared LLM cost ledger database (lenie-costs); empty = ledger off (ADR-043)"
+        type: config
+        required: false
+        used_by: [docker, local]
+      LLM_LEDGER_ENVIRONMENT:
+        description: "Label of this instance in the cost ledger (prod on the NAS, default dev); set in compose, not in Vault"
+        type: config
+        required: false
+        used_by: [docker]
+      OPENROUTER_SLOT_API_KEY:
+        description: "OpenRouter API key with a spending limit, used only by NAS test slots (ADR-043)"
+        type: secret
+        required: false
+        used_by: [docker]
       MISTRAL_API_KEY:
         description: "Mistral API key (direct mistral/<model> calls, OCR experiments)"
         type: secret

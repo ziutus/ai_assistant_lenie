@@ -7,6 +7,7 @@ import json
 import os
 from sqlalchemy import select
 
+from library import deploy_slot
 from library.config_loader import load_config
 from library.db.engine import get_scoped_session
 from library.db.models import ContentGroup, TranscriptionLog, Document, EmailFooterRule
@@ -96,6 +97,10 @@ elif secrets_backend == "vault":
     logging.info("Secrets loaded from Vault (ENV_DATA not required)")
 elif secrets_backend == "aws":
     logging.info("Secrets loaded from AWS SSM (ENV_DATA not required)")
+
+deploy_slot.validate(cfg)
+if deploy_slot.slot_id():
+    logging.info("Test slot %s, database mode: %s", deploy_slot.slot_id(), deploy_slot.db_mode())
 
 llm_provider = cfg.require("LLM_PROVIDER")
 
@@ -3537,8 +3542,8 @@ def _organization_location_fields(organization) -> dict:
 def organization_countries(organization_id: int):
     """Countries an organization is based in / operates in / linked to.
 
-    GET: {countries, suggestions, relations} — suggestions are the kraj-* tags of
-    the organization's documents (candidates only, never auto-assigned).
+    GET: {countries, suggestions, seat_suggestions, relations}. The general
+    suggestions use document tags; seat suggestions carry a source quotation.
     POST: {"country_slug": "jemen", "relation": "operates_in", "note": "..."}
     (relation: based_in | operates_in | linked_to); 201 when created, 200 when
     the pair already existed."""
@@ -3553,10 +3558,17 @@ def organization_countries(organization_id: int):
         return {"status": "error", "message": "Organization not found"}, 404
 
     if request.method == 'GET':
+        from library.organization_seat_suggestions import headquarters_suggestions
+
+        countries = organization_location.list_countries(session, organization_id)
+        seat_suggestions = []
+        if not any(country["relation"] == "based_in" for country in countries):
+            seat_suggestions = headquarters_suggestions(session, organization_id)
         return {
             "status": "success",
-            "countries": organization_location.list_countries(session, organization_id),
+            "countries": countries,
             "suggestions": organization_location.country_suggestions(session, organization_id),
+            "seat_suggestions": seat_suggestions,
             "relations": organization_location.COUNTRY_RELATIONS,
         }, 200
 
