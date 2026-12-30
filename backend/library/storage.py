@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from library import deploy_slot
+
 
 class ObjectStorage(Protocol):
     def put_bytes(self, key: str, data: bytes, content_type: str | None = None) -> None: ...
@@ -167,12 +169,16 @@ def storage_from_config(cfg, *, local_root: str = "/app/data") -> ObjectStorage:
     bucket = cfg.get("STORAGE_BUCKET") or cfg.get("AWS_S3_WEBSITE_CONTENT")
     if not bucket:
         raise ValueError("STORAGE_BUCKET is required for S3/MinIO storage")
+    access_key, secret_key = deploy_slot.storage_credentials(
+        cfg.get("STORAGE_ACCESS_KEY") or cfg.get("AWS_ACCESS_KEY_ID"),
+        cfg.get("STORAGE_SECRET_KEY") or cfg.get("AWS_SECRET_ACCESS_KEY"),
+    )
     return S3Storage(
         bucket=bucket,
         endpoint_url=cfg.get("STORAGE_ENDPOINT_URL") or cfg.get("S3_ENDPOINT_URL"),
         region=cfg.get("STORAGE_REGION") or cfg.get("AWS_REGION"),
-        access_key=cfg.get("STORAGE_ACCESS_KEY") or cfg.get("AWS_ACCESS_KEY_ID"),
-        secret_key=cfg.get("STORAGE_SECRET_KEY") or cfg.get("AWS_SECRET_ACCESS_KEY"),
+        access_key=access_key,
+        secret_key=secret_key,
         public_endpoint_url=cfg.get("STORAGE_PUBLIC_ENDPOINT_URL"),
     )
 

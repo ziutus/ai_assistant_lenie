@@ -7,6 +7,7 @@ import json
 import os
 from sqlalchemy import select
 
+from library import deploy_slot
 from library.config_loader import load_config
 from library.db.engine import get_scoped_session
 from library.db.models import ContentGroup, TranscriptionLog, Document, EmailFooterRule
@@ -96,6 +97,10 @@ elif secrets_backend == "vault":
     logging.info("Secrets loaded from Vault (ENV_DATA not required)")
 elif secrets_backend == "aws":
     logging.info("Secrets loaded from AWS SSM (ENV_DATA not required)")
+
+deploy_slot.validate(cfg)
+if deploy_slot.slot_id():
+    logging.info("Test slot %s, database mode: %s", deploy_slot.slot_id(), deploy_slot.db_mode())
 
 llm_provider = cfg.require("LLM_PROVIDER")
 
