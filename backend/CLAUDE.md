@@ -5,7 +5,7 @@ Flask REST API backend for Project Lenie. Provides document management, AI/LLM o
 ## NAS test slots
 
 `library/deploy_slot.py` isolates a slot container ([ADR-043](../docs/adr/adr-043-nas-test-slots.md)).
-Without `LENIE_SLOT` nothing changes. With `LENIE_SLOT=1|2` the process needs
+Without `LENIE_SLOT` nothing changes. With `LENIE_SLOT=1..4` the process needs
 `LENIE_SLOT_DB_MODE=shared|own`; `own` needs `LENIE_SLOT_POSTGRESQL_DATABASE` (other than
 production); S3 storage needs `LENIE_SLOT_STORAGE_ACCESS_KEY` / `..._SECRET_KEY` (a read-only
 user). Anything missing stops the start-up. A `shared` slot does not run the analysis queue

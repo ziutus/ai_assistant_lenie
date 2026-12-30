@@ -659,8 +659,8 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
     echo "                    (only with the user's consent)"
     echo "  --list-deploys    Print the NAS agent registry (who deployed what, why, awaiting test) and exit"
     echo "  --mark-done[=NAME]  Mark this branch's (or NAME's) registry entry as tested by the user, then exit"
-    echo "  --slot 1|2        Deploy this branch's backend and frontend to a test slot next to production"
-    echo "                    (ports 310N/510N, production database; see docs/deployment/nas/test-slots.md)"
+    echo "  --slot N|auto     Deploy this branch's backend and frontend to a test slot next to production"
+    echo "                    (N 1-4, ports 310N/510N, production database; docs/deployment/nas/test-slots.md)"
     echo "  --release         With --slot: stop the slot and free it"
     echo "  --no-implied      Deploy exactly the named services. By default 'backend' also recreates"
     echo "                    worker and cloud-bridge, which run the same image (lenie-ai-server)"
@@ -715,7 +715,7 @@ while [[ $# -gt 0 ]]; do
         --reason=*)      AGENT_REASON="${1#--reason=}"; shift ;;
         --ack-overwrite) ACK_OVERWRITE="true"; shift ;;
         --list-deploys)  LIST_DEPLOYS="true"; shift ;;
-        --slot)          if [ $# -lt 2 ]; then error "--slot wymaga numeru 1 albo 2"; fi; SLOT="$2"; shift 2 ;;
+        --slot)          if [ $# -lt 2 ]; then error "--slot wymaga numeru 1-4 albo auto"; fi; SLOT="$2"; shift 2 ;;
         --slot=*)        SLOT="${1#--slot=}"; shift ;;
         --release)       RELEASE="true"; shift ;;
         --mark-done)     MARK_DONE="true"; shift ;;
@@ -744,7 +744,7 @@ if [ -n "$SLOT" ]; then
     slot_main
     exit 0
 fi
-if [ "$RELEASE" = "true" ]; then error "--release wymaga --slot 1|2"; fi
+if [ "$RELEASE" = "true" ]; then error "--release wymaga --slot N|auto"; fi
 
 # Default: all services
 if [ -z "$SERVICES" ]; then

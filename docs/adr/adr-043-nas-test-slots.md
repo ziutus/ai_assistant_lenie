@@ -1,4 +1,4 @@
-# ADR-043: Two test slots on the NAS, with an optional database copy
+# ADR-043: Test slots on the NAS, with an optional database copy
 
 **Status:** Accepted (implementation in progress: stages 0 to 3 done)
 
@@ -21,13 +21,15 @@ The development machine (2 cores, 3.5 GB free RAM) is not an option for extra in
 
 ## Decision
 
-Add **two test slots** next to production. A slot is a backend and a frontend built from one branch. Everything else is shared.
+Add **test slots** next to production: two as standard, up to four on demand (`--slot auto`). A slot is a backend and a frontend built from one branch. Everything else is shared.
 
-| | Production | Slot 1 | Slot 2 |
-|---|---|---|---|
-| Frontend | 3000 | 3101 | 3102 |
-| Backend | 5055 | 5101 | 5102 |
-| Database (own-DB mode) | `lenie-ai` | `lenie-slot1` | `lenie-slot2` |
+| | Production | Slot N (1-4) |
+|---|---|---|
+| Frontend | 3000 | 310N |
+| Backend | 5055 | 510N |
+| Database (own-DB mode) | `lenie-ai` | `lenie-slotN` |
+
+Slots 3 and 4 are extra: they start only when the NAS has at least 2000 MB available and a load below 3, because each backend may take half of one of the 4 cores.
 
 Shared: PostgreSQL server, Vault, MinIO, `ner-service`. A slot never runs `cloud-bridge`, `whatsapp-bridge`, `obsidian-headless-sync`, `lenie-mcp`, `vault` or a registry. A branch that changes one of those services, `ner-service` or `document-worker` is still tested through the production path.
 
@@ -77,7 +79,7 @@ The copy holds private data. It stays in the same PostgreSQL server and follows 
 
 ### Deploy script
 
-`nas-deploy.sh --slot 1|2 [--own-db] [--refresh-db] backend frontend` and `--slot N --release`; `nas-deploy.ps1` gets `-Slot`, `-OwnDb`, `-RefreshDb`, `-Release` (logic stays in `.sh`). Each slot has its own lock and its own entry in the deploy registry. A slot belongs to one branch until it is released; another branch cannot take it without the user's consent. The preflight checks of a production deploy apply.
+`nas-deploy.sh --slot N|auto [--own-db] [--refresh-db] backend frontend` and `--slot N --release`; `nas-deploy.ps1` gets `-Slot`, `-OwnDb`, `-RefreshDb`, `-Release` (logic stays in `.sh`). Each slot has its own lock and its own entry in the deploy registry. A slot belongs to one branch until it is released; another branch cannot take it without the user's consent. The preflight checks of a production deploy apply.
 
 Frontend settings are stored per origin, so the API address and key are entered once per slot. API keys are copied with the database, so the same key works.
 
@@ -125,7 +127,7 @@ Consequences for stage 4:
 
 ## Consequences
 
-- Two more changes can be tested without blocking each other. About 270 MB of RAM per slot at rest, so memory is not the limit; CPU is, when heavy analyses run in several places at once.
+- Two more changes (four with extra slots) can be tested without blocking each other. About 270 MB of RAM per slot at rest, so memory is not the limit; CPU is, when heavy analyses run in several places at once.
 - Model calls made from a slot cost real money, in both modes.
 - Stage 3b comes before own-database slots, so no slot costs are lost.
 - Merging two branches is not tested by two separate slots. A combined branch can still be deployed to one slot.

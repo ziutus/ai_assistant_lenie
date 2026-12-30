@@ -8,6 +8,13 @@ exists so far.
 |---|---|---|
 | 1 | http://192.168.200.7:3101 | http://192.168.200.7:5101 |
 | 2 | http://192.168.200.7:3102 | http://192.168.200.7:5102 |
+| 3 (extra) | http://192.168.200.7:3103 | http://192.168.200.7:5103 |
+| 4 (extra) | http://192.168.200.7:3104 | http://192.168.200.7:5104 |
+
+A slot exists only while it is in use. `--slot auto` takes this branch's slot or
+the first free one, so 3 and 4 are used only when 1 and 2 are busy. An extra slot
+starts only with at least 2000 MB available on the NAS and a load below 3
+(`LENIE_SLOT_MIN_FREE_MB`, `LENIE_SLOT_MAX_LOAD`; `--skip-preflight` overrides).
 
 In a `shared` slot every write changes production data and every model call costs
 money. Files can be read but not uploaded or deleted. Analyses started there are
@@ -28,12 +35,12 @@ deleting are refused.
 ## Deploy a branch to a slot
 
 ```bash
-bash ./infra/docker/nas-deploy.sh --slot 1 --reason "why"
+bash ./infra/docker/nas-deploy.sh --slot auto --reason "why"
 bash ./infra/docker/nas-deploy.sh --list-deploys      # who holds which slot
-bash ./infra/docker/nas-deploy.sh --slot 1 --release  # after the test
+bash ./infra/docker/nas-deploy.sh --slot auto --release  # after the test
 ```
 
-PowerShell: `.\infra\docker\nas-deploy.ps1 -Slot 1 -Reason "why"`, `-Release`.
+PowerShell: `.\infra\docker\nas-deploy.ps1 -Slot auto -Reason "why"`, `-Release`.
 
 - A slot gets the backend and the frontend of the branch, from GHCR (or
   `--cloud-build`), so push and wait for the `Images` checks first.

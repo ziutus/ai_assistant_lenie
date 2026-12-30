@@ -50,7 +50,7 @@ def test_slot_setting_without_slot_number_is_refused(monkeypatch, name):
         deploy_slot.database_name(cfg())
 
 
-@pytest.mark.parametrize(("number", "mode"), [("3", "own"), ("1", ""), ("1", "copy")])
+@pytest.mark.parametrize(("number", "mode"), [("5", "own"), ("1", ""), ("1", "copy")])
 def test_bad_slot_number_or_mode_is_refused(monkeypatch, number, mode):
     monkeypatch.setenv("LENIE_SLOT", number)
     monkeypatch.setenv("LENIE_SLOT_DB_MODE", mode)

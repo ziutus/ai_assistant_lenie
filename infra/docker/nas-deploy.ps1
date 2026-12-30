@@ -10,7 +10,7 @@
 #   .\nas-deploy.ps1 -Service backend -Reason "po co to wdrozenie"
 #   .\nas-deploy.ps1 -Service frontend,app2 -Reason "..."
 #   .\nas-deploy.ps1 -ListDeploys                 # rejestr agentow na NAS
-#   .\nas-deploy.ps1 -Slot 1 -Reason "..."         # ten branch w slocie testowym; -Release zwalnia
+#   .\nas-deploy.ps1 -Slot auto -Reason "..."         # ten branch w slocie testowym; -Release zwalnia
 #   .\nas-deploy.ps1 -MarkDone                    # wpis wlasnego brancha: przetestowane
 #   .\nas-deploy.ps1 -MarkDone -MarkDoneName NAZWA
 #   .\nas-deploy.ps1 -Service backend -SkipBuild | -CloudBuild | -LocalBuild | -ComposeOnly | -SyncCompose
@@ -36,7 +36,7 @@ param(
     [switch]$ListDeploys,
     [switch]$MarkDone,
     [string]$MarkDoneName,
-    [ValidateSet("1", "2")][string]$Slot,
+    [ValidateSet("1", "2", "3", "4", "auto")][string]$Slot,
     [switch]$Release,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$PassThrough = @()
