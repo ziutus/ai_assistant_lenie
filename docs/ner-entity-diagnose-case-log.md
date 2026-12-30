@@ -1724,3 +1724,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** kod (`library/named_weapon_detector.py`, `entity_service._add_named_weapons()`) i dane (jednoznaczne nazwy w rejestrze produktów). Cała fraza jest formą powierzchniową produktu.
 - **Test regresyjny:** `backend/tests/unit/test_named_weapon_detector.py`.
 - **Status:** żywy bug naprawiony w kodzie.
+
+### E136 — „Ruski mir” rozpoznany jako osoba (dok. #11423, 2026-12-30)
+
+- **Typ encji:** `conceptName` (spaCy: `persName`).
+- **Fragment źródłowy:** „zmierzyć się z ideą Ruskiego Miru”.
+- **Objaw:** „Ruski miru” wśród osób, bez powiązania z pojęciem.
+- **Przyczyna źródłowa:** spaCy rozpoznawało formę zależną jako nazwę osoby. Rejestr nie zawierał pojęcia, a wzorzec mianownika „Ruski mir” nie dopasowuje krótkiej formy „Miru”.
+- **Poprawka:** pojęcie 17 „Ruski mir” z aliasem „Ruskiego Miru”. Globalne reguły 86 i 87 obejmują tylko `persName` dla obu pełnych form. Kolejne dokumenty z aliasem skorzystają z rejestru przy pierwszym NER.
+- **Weryfikacja:** świeży NER dokumentu #11423 zapisał jedną wzmiankę `conceptName` powiązaną z pojęciem 17. Błędnej encji `persName` brak. Wzbogacanie zakończone bez ostrzeżeń.
+- **Status:** naprawione w danych NAS.
