@@ -931,3 +931,56 @@ def test_promoted_entries_are_reported_back_to_the_timeline_panel(client, sessio
 
     assert promoted == {20: [{"id": created.get_json()["event"]["id"], "title": "Nord Stream 1 wstrzymany"}]}
     assert chunk_review_routes._promoted_world_events(session, []) == {}
+
+
+@pytest.mark.parametrize(
+    "scenario", ["match", "two_events", "two_rows", "different_date", "different_range", "repeated_quote"],
+)
+def test_timeline_matches_a_confirmed_registry_source(session, monkeypatch, scenario):
+    from datetime import date
+
+    from library import chunk_review_routes
+    from library.db.models import DocumentEvent
+
+    quote = "2027 to w Polsce rok wyborczy."
+    doc = session.get(StubDocument, 1)
+    doc.text = quote if scenario != "repeated_quote" else f"{quote}\n\n## Inny rozdzia\u0142\n\n{quote}"
+    doc.published_on = None
+    doc.enrichment_run_at = None
+    session.flush()
+    event = make(session, "Rok wyborczy w Polsce", event_date="2027", kind="election", status="confirmed",
+                 source={"document_id": doc.id, "quote": quote})
+    if scenario == "two_events":
+        make(session, "Rozmowa o wyborach", event_date="2027", status="confirmed",
+             source={"document_id": doc.id, "quote": quote})
+
+    row = DocumentEvent(
+        id=2629, document_id=doc.id, chapter_position=0, date_text="2027",
+        event_date=date(2028 if scenario == "different_date" else 2027, 1, 1),
+        event_date_end=date(2028 if scenario in {"different_date", "different_range"} else 2027, 12, 31),
+        date_precision="year", sort_year=2027,
+        description="Rok wyborczy w Polsce.", anchor_quote="2027 to w Polsce\nrok wyborczy.",
+    )
+    session.add(row)
+    if scenario == "two_rows":
+        session.add(DocumentEvent(
+            id=2630, document_id=doc.id, chapter_position=0, date_text="2027", event_date=date(2027, 1, 1),
+            date_precision="year", sort_year=2027, description="Inne wydarzenie", anchor_quote=quote,
+        ))
+    session.commit()
+
+    monkeypatch.setattr(chunk_review_routes, "Document", StubDocument)
+    monkeypatch.setattr(chunk_review_routes, "get_scoped_session", lambda: session)
+    app = Flask(__name__)
+    app.register_blueprint(chunk_review_routes.bp)
+    response = app.test_client().get("/document/1/events?chapter_position=0")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["events"][0]["id"] == 2629
+    if scenario == "match":
+        assert data["events"][0]["world_events"] == [{"id": event.id, "title": event.title}]
+        assert data["registry_sources"] == []
+    else:
+        assert all(not row["world_events"] for row in data["events"])
+        assert len(data["registry_sources"]) == (2 if scenario == "two_events" else 1)
+    assert event.sources[0].document_event_id is None
