@@ -2474,24 +2474,24 @@ def _registry_sources(session, doc, chapter_position: int | None) -> list[dict]:
 
 def _match_timeline_sources(text: str, rows, sources: list[dict], promoted: dict[int, list[dict]]) -> set[int]:
     """Show an unlinked registry source inline when its passage and timeline entry are unambiguous."""
-    from library.geo_event_source_anchor import locate_quote
+    from library.geo_event_source_anchor import locate_quote, same_passage
 
     rows_by_quote = {}
     for row in rows:
         quote = _fold_whitespace(row.anchor_quote)
         if quote:
             rows_by_quote.setdefault(quote, []).append(row)
-    sources_by_quote = {}
-    for source in sources:
-        quote = _fold_whitespace(source["anchor_quote"])
-        if quote in rows_by_quote:
-            sources_by_quote.setdefault(quote, []).append(source)
+    sources_by_quote = {
+        quote: [source for source in sources if same_passage(source["anchor_quote"], quote)] for quote in rows_by_quote
+    }
+    # A long source may cover the quotes of several entries; which one it backs is then unknown.
+    hits = Counter(source["id"] for candidates in sources_by_quote.values() for source in candidates)
 
     folded_text = _fold_whitespace(text)
     matched = set()
     for quote, candidates in sources_by_quote.items():
         timeline = rows_by_quote[quote]
-        if len(candidates) != 1 or len(timeline) != 1 or folded_text.count(quote) != 1:
+        if len(candidates) != 1 or hits[candidates[0]["id"]] != 1 or len(timeline) != 1 or folded_text.count(quote) != 1:
             continue
         row, source = timeline[0], candidates[0]
         event = source["event"]
