@@ -1734,3 +1734,13 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** ponowne geokodowanie nazwy potwierdzonej kontekstem i formą wzmianki, zamknięta lista odmian etnonimu, podwójne potwierdzenie `phrase`, lokalne łączenie par z nawiasu i propozycje siedziby z cytatem.
 - **Test regresyjny:** `test_place_verification.py`, `test_ner_client.py`, `test_org_person_classifier.py`, `test_entity_service.py`, `test_organization_seat_suggestions.py` i `organizationGroups.test.tsx`. Publiczny przypadek ewaluacji miejsc zachowuje kolejność paczki z audytu 35208 oraz skrócony cytat.
 - **Status:** zaimplementowane.
+
+### E136 — „Ruski mir” rozpoznany jako osoba (dok. #11423, 2026-12-30)
+
+- **Typ encji:** `conceptName` (spaCy: `persName`).
+- **Fragment źródłowy:** „zmierzyć się z ideą Ruskiego Miru”.
+- **Objaw:** „Ruski miru” wśród osób, bez powiązania z pojęciem.
+- **Przyczyna źródłowa:** spaCy rozpoznawało formę zależną jako nazwę osoby. Rejestr nie zawierał pojęcia, a wzorzec mianownika „Ruski mir” nie dopasowuje krótkiej formy „Miru”.
+- **Poprawka:** pojęcie 17 „Ruski mir” z aliasem „Ruskiego Miru”. Globalne reguły 86 i 87 obejmują tylko `persName` dla obu pełnych form. Kolejne dokumenty z aliasem skorzystają z rejestru przy pierwszym NER.
+- **Weryfikacja:** świeży NER dokumentu #11423 zapisał jedną wzmiankę `conceptName` powiązaną z pojęciem 17. Błędnej encji `persName` brak. Wzbogacanie zakończone bez ostrzeżeń.
+- **Status:** naprawione w danych NAS.
