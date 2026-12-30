@@ -1,5 +1,6 @@
 """The plan's and list's endpoints on an in-memory database holding only their own tables."""
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from library import meal_plan_routes as routes  # noqa: E402
+from library import shopping_cloud  # noqa: E402
 from library.db.models import IngredientAlias, ShoppingItem  # noqa: E402
 from library.recipe_book_parser import Recipe, recipe_to_markdown  # noqa: E402
 
@@ -33,6 +35,7 @@ def client(monkeypatch):
         IngredientAlias.__table__.create(connection)
     session = Session(engine)
     monkeypatch.setattr(routes, "get_scoped_session", lambda: session)
+    monkeypatch.setattr(routes, "load_config", lambda: {})
     monkeypatch.setattr(routes, "_recipes", lambda s, ids: {1: DOC} if 1 in ids else {})
     monkeypatch.setattr(routes, "stored_rows", lambda s, doc_id, lines: [ROW])
     monkeypatch.setattr(routes, "as_dict", lambda row: row)
@@ -68,3 +71,44 @@ def test_copy_switch_off_and_reject_bad_input(client):
                  {"date": "2027-01-04", "meal": "obiad", "recipe_id": 99},
                  {"date": "2027-01-04", "meal": "obiad", "portions": 0}):
         assert client.put("/meal_plan/slot", json=body).status_code == 400
+
+
+def test_sync_takes_phone_changes_and_sends_the_list(client, monkeypatch):
+    client.put("/meal_plan/slot", json={"date": "2027-01-04", "meal": "obiad", "recipe_id": 1})
+    body = {"week": "2027-01-04"}
+    assert client.post("/shopping_list/sync", json=body).status_code == 400
+
+    changes = {"mapValue": {"fields": {
+        "dynia": {"mapValue": {"fields": {"checked": {"booleanValue": True}}}},
+        "kawa": {"mapValue": {"fields": {"own": {"booleanValue": True}}}},
+    }}}
+    calls = []
+
+    class Response:
+        def __init__(self, status, data=None, text=""):
+            self.status_code, self._data, self.text = status, data, text
+
+        def json(self):
+            return self._data
+
+        def raise_for_status(self):
+            assert self.status_code < 400
+
+    class Http:
+        def get(self, url, timeout):
+            return Response(200, {"updateTime": "t", "fields": {"changes": changes}})
+
+        def patch(self, url, params, json, timeout):
+            calls.append(json["fields"])
+            # The first write loses the race against the phone and is repeated.
+            return Response(400, text="FAILED_PRECONDITION") if len(calls) == 1 else Response(200, {})
+
+    key = '{"project_id": "p"}'
+    monkeypatch.setattr(routes, "load_config", lambda: {shopping_cloud.CREDENTIALS_KEY: key})
+    monkeypatch.setattr(shopping_cloud, "_session", lambda info: Http())
+    answer = client.post("/shopping_list/sync", json=body).get_json()
+
+    assert answer == {"status": "success", "taken": 2} and len(calls) == 2
+    sent = json.loads(calls[-1]["data"]["stringValue"])
+    assert sent["items"] == [{"name": "dynia", "category": "warzywa i owoce", "text": "150 g", "checked": True}]
+    assert sent["own_items"] == [{"name": "kawa", "checked": False}]

@@ -1,0 +1,20 @@
+rules_version = '2';
+
+// The NAS writes with a service account, which these rules do not apply to.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner() {
+      return request.auth != null
+        && request.auth.token.email == '${owner_email}'
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    match /lists/{week} {
+      allow read: if owner();
+      // The phone may only record its own changes.
+      allow update: if owner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['changes']);
+    }
+  }
+}

@@ -5,11 +5,14 @@ its recipe may still be empty. ``<week>`` is any date of the week, stored and an
 """
 
 import datetime
+import logging
 import re
 
 from flask import Blueprint, jsonify, request
 from sqlalchemy import delete, select
 
+from library import shopping_cloud
+from library.config_loader import load_config
 from library.db.engine import get_scoped_session
 from library.db.models import Document, IngredientAlias, MealPlanEntry, ShoppingItem
 from library.recipe_ingredients import as_dict, ingredient_lines, stored_rows
@@ -17,6 +20,7 @@ from library.recipe_routes import MEAL_TAGS, _recipe_conditions, parse_recipe_ma
 from library.shopping_list import build_list, canonical_name, servings_count
 
 bp = Blueprint("meal_plan", __name__)
+logger = logging.getLogger(__name__)
 
 DAYS = ("poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela")
 _BOOK_MEALS = {
@@ -212,7 +216,11 @@ def _aliases(session) -> dict[str, str]:
 @bp.route("/shopping_list", methods=["GET"])
 def get_shopping_list():
     week = _monday(request.args.get("week") or datetime.date.today().isoformat())
-    session = get_scoped_session()
+    cloud = bool(load_config().get(shopping_cloud.CREDENTIALS_KEY))
+    return jsonify({**_shopping_payload(get_scoped_session(), week), "cloud": cloud})
+
+
+def _shopping_payload(session, week: datetime.date) -> dict:
     entries = [e for e in _entries(session, week) if e.document_id]
     recipes = _recipes(session, [e.document_id for e in entries])
     aliases = _aliases(session)
@@ -242,13 +250,62 @@ def get_shopping_list():
     items = build_list(list(dishes.values()), aliases)
     for item in items:
         item["checked"] = item["name"] in checked
-    return jsonify({
+    return {
         "status": "success", "week": week.isoformat(), "items": items,
         "own_items": [{"name": m.name, "checked": m.checked} for m in marks if m.own],
         "dishes": [{k: v for k, v in d.items() if k != "rows"} for d in dishes.values()],
         "missing": missing,
         "aliases": [{"alias": a, "canonical": c} for a, c in sorted(aliases.items())],
-    })
+    }
+
+
+def _apply_phone_changes(session, week: datetime.date, changes: dict) -> None:
+    """Ticks, own items and removals recorded by the phone page."""
+    rows = {m.name: m for m in session.execute(select(ShoppingItem).where(ShoppingItem.week == week)).scalars().all()}
+    for raw, change in changes.items():
+        name = " ".join(str(raw).split()).lower()
+        if not 0 < len(name) <= 200 or not isinstance(change, dict):
+            continue
+        row = rows.get(name)
+        if change.get("removed"):
+            if row:
+                session.delete(row)
+            continue
+        if row is None:
+            row = rows[name] = ShoppingItem(week=week, name=name, checked=False, own=False)
+            session.add(row)
+        if "checked" in change:
+            row.checked = bool(change["checked"])
+        if change.get("own"):
+            row.own = True
+    session.commit()
+
+
+@bp.route("/shopping_list/sync", methods=["POST"])
+def sync_with_phone():
+    """Take over what was ticked on the phone and send it the current list of the week."""
+    week = _monday(_body().get("week"))
+    key = load_config().get(shopping_cloud.CREDENTIALS_KEY)
+    if not key:
+        raise BadRequest("Wysyłka na telefon nie jest skonfigurowana")
+    session = get_scoped_session()
+    try:
+        taken = shopping_cloud.sync(
+            week.isoformat(), key,
+            lambda changes: _apply_phone_changes(session, week, changes),
+            lambda: _shopping_payload(session, week),
+        )
+    except shopping_cloud.ShoppingCloudError:  # its only case: the phone kept changing the list
+        session.rollback()
+        logger.exception("shopping list sync failed")
+        message = "Lista zmieniała się na telefonie w trakcie wysyłania, spróbuj ponownie"
+        return jsonify({"status": "error", "message": message}), 502
+    except Exception:  # network, permissions, a bad key: details go to the log only
+        session.rollback()
+        logger.exception("shopping list sync failed")
+        message = "Nie udało się wysłać listy do Google Cloud, szczegóły w logach backendu"
+        return jsonify({"status": "error", "message": message}), 502
+    return jsonify({"status": "success", "taken": taken})
 
 
 def _name(value) -> str:

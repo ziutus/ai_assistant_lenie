@@ -44,7 +44,7 @@ def _value(field: dict[str, Any]) -> Any:
     return value
 
 
-def _service_account_info(raw: str) -> dict[str, Any]:
+def _service_account_info(raw: str, key: str = CREDENTIALS_KEY) -> dict[str, Any]:
     """Accept the key file as JSON or as base64 of it (one line, safe for env files)."""
     try:
         text = raw.strip()
@@ -54,7 +54,7 @@ def _service_account_info(raw: str) -> dict[str, Any]:
         info["project_id"]
     except (ValueError, KeyError, TypeError):
         # Never let the parser's message carry parts of the key into job results.
-        raise ValueError(f"{CREDENTIALS_KEY} is not a service account key") from None
+        raise ValueError(f"{key} is not a service account key") from None
     return info
 
 
