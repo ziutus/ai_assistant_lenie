@@ -115,3 +115,10 @@ def test_analysis_thread_starts_only_with_an_own_queue(monkeypatch, mode, databa
     monkeypatch.setattr(chunk_review_routes.threading, "Thread", FakeThread)
     chunk_review_routes.start_analysis_worker()
     assert len(threads) == started
+
+
+def test_slot_never_reaches_the_whatsapp_bridge(monkeypatch):
+    config = cfg(WHATSAPP_BRIDGE_URL="http://bridge", WHATSAPP_BRIDGE_TOKEN="t")
+    assert deploy_slot.whatsapp_bridge(config) == ("http://bridge", "t")
+    slot(monkeypatch, "own", "lenie-slot1")
+    assert deploy_slot.whatsapp_bridge(config) == (None, None)

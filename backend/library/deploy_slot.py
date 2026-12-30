@@ -72,6 +72,13 @@ def storage_credentials(access_key: str | None, secret_key: str | None) -> tuple
     return access, secret
 
 
+def whatsapp_bridge(cfg) -> tuple[str | None, str | None]:
+    """Return the bridge URL and token; a slot never drives the real WhatsApp device."""
+    if slot_id() is not None:
+        return None, None
+    return cfg.get("WHATSAPP_BRIDGE_URL"), cfg.get("WHATSAPP_BRIDGE_TOKEN")
+
+
 def consumes_analysis_queue() -> bool:
     """False in a shared-database slot: the queue there belongs to production."""
     return db_mode() != "shared"

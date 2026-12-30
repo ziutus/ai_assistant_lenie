@@ -51,7 +51,9 @@ These are requirements, not options.
 5. **Object storage.** A cloned database points at the real MinIO objects, so deleting a document in a slot would delete real files. Slots use a MinIO user with read-only access. Uploads and deletes fail in a slot; a change to file handling is tested through the production path until there is a need for a per-slot bucket.
 6. **Vault folder.** The Obsidian vault is mounted read-only.
 7. **Images.** A slot never pushes or pulls `:latest`. It uses its own tag (`:slot1`, `:slot2`), so a later `compose up` of production cannot pick up branch code.
-8. **Compose file.** Slots live in `infra/docker/compose.slot.yaml`. A slot deploy does not sync `compose.nas.yaml` or `site_rules.json` and does not run `lenie-migrate` against production.
+8. **Older branches.** An image without `library/deploy_slot.py` would ignore `LENIE_SLOT` and run as a second production backend, so the slot's start command imports it first and stops when it is missing.
+9. **WhatsApp bridge.** A slot does not see the bridge: its pairing and avatar endpoints would drive the real device.
+10. **Compose file.** Slots live in `infra/docker/compose.slot.yaml`. A slot deploy does not sync `compose.nas.yaml` or `site_rules.json` and does not run `lenie-migrate` against production.
 
 ### Template database
 
