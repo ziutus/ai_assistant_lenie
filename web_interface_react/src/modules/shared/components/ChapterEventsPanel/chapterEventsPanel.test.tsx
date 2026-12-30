@@ -521,5 +521,37 @@ it("lists a registry event once and hides a passage contained in a longer one", 
   expect(screen.getAllByText(/spalenia Koranu/)).toHaveLength(1);
   expect(screen.getByText(/Następnie doszło do spalenia Koranu/)).toBeTruthy();
   expect(screen.getByText(/Inne zdanie o kryzysie/)).toBeTruthy();
-  expect(screen.getByText("W rejestrze wydarzeń (1)")).toBeTruthy();
+  expect(screen.getByText(/Tylko do decyzji \(0\)/)).toBeTruthy();
+});
+
+it("lists timeline and registry entries in one chronological list and can narrow it to the undecided", async () => {
+  const onMarksChange = vi.fn();
+  const registry = (id: number, title: string, date: string | null) => ({
+    id, stance: "supports", anchor_quote: `cytat ${title}`,
+    event: { id, title, status: "confirmed", event_date: date, date_precision: "year" },
+  });
+  mocked.get.mockResolvedValue({
+    data: {
+      events: [
+        { ...proposal, id: 1, description: "Wpis z 2015", event_date: "2015-01-01", world_events: [] },
+        { ...proposal, id: 2, description: "Wpis z 2022", event_date: "2022-01-01", world_events: [{ id: 9, title: "W rejestrze" }] },
+      ],
+      registry_sources: [registry(5, "Bez daty", null), registry(6, "Z roku 2018", "2018-01-01")],
+    },
+  });
+  render(
+    <MemoryRouter>
+      <ChapterEventsPanel apiUrl="http://api" apiKey="k" docId={5} position={2} onMarksChange={onMarksChange} />
+    </MemoryRouter>,
+  );
+
+  await screen.findByText(/Wpis z 2015/);
+  const order = () => screen.getAllByRole("listitem").map((item) => (
+    ["Wpis z 2015", "Z roku 2018", "Wpis z 2022", "Bez daty"].find((name) => item.textContent?.includes(name))
+  ));
+  expect(order()).toEqual(["Wpis z 2015", "Z roku 2018", "Wpis z 2022", "Bez daty"]);
+  expect(onMarksChange.mock.lastCall?.[0].map((mark: { quote: string }) => mark.quote)).toContain("cytat Bez daty");
+
+  fireEvent.click(screen.getByLabelText(/Tylko do decyzji \(1\)/));
+  expect(order()).toEqual(["Wpis z 2015"]);
 });
