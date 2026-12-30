@@ -493,6 +493,30 @@ it("shows a registry match inline and counts registry-only and timeline entries 
   const link = await screen.findByRole("link", { name: "#197 Rok wyborczy w Polsce" });
   expect(link.getAttribute("href")).toBe("/world-events?id=197");
   expect(link.closest("li")?.textContent).toContain("2027 to w Polsce rok wyborczy.");
+  expect(screen.queryByRole("button", { name: /Do rejestru wydarzeń/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Fragment dotyczy też innego wydarzenia" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "#57 Inne wydarzenie" })).toBeTruthy();
   expect(screen.getByText(/Wydarzenia z dat. w rozdziale \(2\):/)).toBeTruthy();
+});
+
+it("lists a registry event once when several passages of the chapter back it", async () => {
+  const event = { id: 195, title: "Kryzys szwedzko-turecki", status: "proposed", event_date: null };
+  mocked.get.mockResolvedValue({
+    data: {
+      events: [],
+      registry_sources: [
+        { id: 183, stance: "supports", anchor_quote: "doszło do spalenia Koranu", event },
+        { id: 199, stance: "supports", anchor_quote: "Następnie doszło do spalenia Koranu.", event },
+      ],
+    },
+  });
+  render(
+    <MemoryRouter>
+      <ChapterEventsPanel apiUrl="http://api" apiKey="k" docId={11423} position={0} />
+    </MemoryRouter>,
+  );
+
+  expect(await screen.findAllByRole("link", { name: "#195 Kryzys szwedzko-turecki" })).toHaveLength(1);
+  expect(screen.getByText(/Następnie doszło do spalenia Koranu/)).toBeTruthy();
+  expect(screen.getByText("W rejestrze wydarzeń (1)")).toBeTruthy();
 });

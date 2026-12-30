@@ -747,11 +747,17 @@ const ChapterEventsPanel = ({
     })));
   }, [events]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // One registry event may be backed by several passages of the chapter: list the event once.
+  const registryEvents = Array.from(registrySources.reduce(
+    (groups, source) => groups.set(source.event.id, [...(groups.get(source.event.id) ?? []), source]),
+    new Map<number, RegistrySource[]>(),
+  ).values());
+
   return (
     <div style={{ marginTop: 6 }}>
       {/* Same look as the label of the "Nazwy wydarzeń" chip row. */}
       <strong>
-        Wydarzenia z datą w rozdziale{events && shown.length + registrySources.length > 0 ? ` (${shown.length + registrySources.length})` : ""}:
+        Wydarzenia z datą w rozdziale{events && shown.length + registryEvents.length > 0 ? ` (${shown.length + registryEvents.length})` : ""}:
       </strong>
       {(
         <div style={{ marginTop: 6, paddingLeft: 8, borderLeft: "3px solid #fbcfe8" }}>
@@ -787,19 +793,25 @@ const ChapterEventsPanel = ({
           )}
           {registrySources.length > 0 && (
             <div aria-label="Wydarzenia z rejestru cytujące ten rozdział" style={{ margin: "6px 0" }}>
-              <strong style={{ fontSize: "0.9em" }}>W rejestrze wydarzeń ({registrySources.length})</strong>
+              <strong style={{ fontSize: "0.9em" }}>W rejestrze wydarzeń ({registryEvents.length})</strong>
               <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
-                {registrySources.map((source) => (
-                  <li key={source.id} style={{ marginBottom: 4 }}>
-                    <span style={{ color: "#166534" }}>✓ </span>
-                    <Link to={`/world-events?id=${source.event.id}`} target="_blank" rel="noopener noreferrer">#{source.event.id} {source.event.title}</Link>
-                    <small style={{ color: "#64748b" }}>
-                      {" "}({source.event.event_date ? formatPrecise(source.event.event_date, source.event.date_precision) : "bez daty"}, {STATUS_LABEL[source.event.status] ?? source.event.status}
-                      {source.stance === "disputes" ? ", przeczy" : ""})
-                    </small>
-                    <div style={{ color: "#64748b", fontSize: "0.85em" }}>„{source.anchor_quote}”</div>
-                  </li>
-                ))}
+                {registryEvents.map((sources) => {
+                  const { event } = sources[0];
+                  return (
+                    <li key={event.id} style={{ marginBottom: 4 }}>
+                      <span style={{ color: "#166534" }}>✓ </span>
+                      <Link to={`/world-events?id=${event.id}`} target="_blank" rel="noopener noreferrer">#{event.id} {event.title}</Link>
+                      <small style={{ color: "#64748b" }}>
+                        {" "}({event.event_date ? formatPrecise(event.event_date, event.date_precision) : "bez daty"}, {STATUS_LABEL[event.status] ?? event.status})
+                      </small>
+                      {sources.map((source) => (
+                        <div key={source.id} style={{ color: "#64748b", fontSize: "0.85em" }}>
+                          „{source.anchor_quote}”{source.stance === "disputes" ? " (przeczy)" : ""}
+                        </div>
+                      ))}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}
@@ -828,12 +840,21 @@ const ChapterEventsPanel = ({
                         entry.id === event.id ? { ...entry, review_requested: requested, review_comment: comment } : entry
                       )))} />
                   )}
-                  {event.id != null && promoting !== event.id && (
+                  {event.id != null && promoting !== event.id && ((event.world_events ?? []).length === 0 ? (
                     <button type="button" onClick={() => setPromoting(event.id ?? null)}
                       title="Zapisuje to wydarzenie w globalnym rejestrze wydarzeń świata (/world-events)">
-                      {(event.world_events ?? []).length > 0 ? "➕ Dodaj do kolejnego wydarzenia" : "➕ Do rejestru wydarzeń"}
+                      ➕ Do rejestru wydarzeń
                     </button>
-                  )}
+                  ) : (
+                    <button type="button" onClick={() => setPromoting(event.id ?? null)}
+                      title="Gdy fragment opisuje jeszcze inne wydarzenie albo dopasowanie jest błędne"
+                      style={{
+                        display: "block", background: "none", border: "none", padding: 0, cursor: "pointer",
+                        color: "#64748b", fontSize: "0.8em", textDecoration: "underline",
+                      }}>
+                      Fragment dotyczy też innego wydarzenia
+                    </button>
+                  ))}
                   {event.id != null && promoting === event.id && (
                     <PromoteForm apiUrl={apiUrl} headers={headers} event={event}
                       docId={docId} position={position} documentInfo={documentInfo}
