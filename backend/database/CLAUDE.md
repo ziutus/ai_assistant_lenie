@@ -381,6 +381,11 @@ and rebuildable. Key `(document_id, line_no, item_no)`; `name`, `quantity`/`quan
 (shop department), `variant` (`main`/`alternative`/`wege`), `optional`, `needs_review` + `review_reason`,
 `prompt_version`, `model`. Rows whose `source_hash` no longer matches the recipe's ingredient lines are ignored.
 
+### Tables: `public.meal_plan_entries`, `public.shopping_items`, `public.ingredient_aliases`
+
+Weekly meal plan (a row = a meal switched on for a date, optional recipe, portions, wege), what was ticked or added on
+a week's shopping list, and product names the reader merged.
+
 ### Table: `public.document_images`
 
 Images belonging to a document, from one of two independent sources — distinguished by which of `url`/`storage_key` is set (`document_images_source_present` CHECK: exactly one required):
