@@ -91,7 +91,7 @@ curl -i -X POST "$URL" -H "x-api-key: $KLUCZ" -H 'Content-Type: application/json
 
 ## 7. Pobieranie na NAS
 
-NAS czyta bufor kluczem konta `ingest-nas@`, które niczego nie może zmienić. Klucz nie trafia do repozytorium ani do stanu Terraforma. W bashu:
+NAS czyta bufor kluczem konta `ingest-nas@`, które w buforze niczego nie może zmienić. Tym samym kluczem NAS zapisuje [listę zakupów na telefon](gcloud-shopping-list.md) (baza `shopping`), więc przy wymianie klucza zaktualizuj też `SHOPPING_CLOUD_SERVICE_ACCOUNT_KEY`. Klucz nie trafia do repozytorium ani do stanu Terraforma. W bashu:
 
 ```bash
 P=TWOJ_PROJECT_ID

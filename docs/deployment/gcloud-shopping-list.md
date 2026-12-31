@@ -6,14 +6,16 @@ once opened, and records ticks and own items. The next synchronisation takes the
 sent automatically. Only the list leaves the NAS: product names, amounts, ticks.
 
 Access: Google sign-in, one account (Firestore rules, `infra/gcloud/shopping/firestore.rules.tftpl`). The NAS
-writes with the key of `shopping-nas@`, limited to that database.
+writes with the key of `ingest-nas@`, the account it reads the ingest buffer with: read-only on `ingest`,
+read and write on `shopping`.
 
 Cost: a second database is outside the Firestore free tier (the free one holds the ingest buffer), so reads and
 writes are billed; for one person this is cents a month.
 
 ## Setup
 
-Needs the project set up for the landing page (Firebase added, `infra-manager@`). `P` is the project id.
+Needs the project set up for the landing page (Firebase added, `infra-manager@`) and for the ingest buffer
+(`ingest-nas@` and its key in Vault, [gcloud-ingest-setup.md](gcloud-ingest-setup.md)). `P` is the project id.
 
 ```bash
 bash infra/gcloud/bootstrap/shopping.sh $P
@@ -29,14 +31,11 @@ Then, once, in the Firebase console (Authentication):
 1. Sign-in method: enable **Google**.
 2. Settings, Authorized domains: add `lenie-zakupy.web.app`.
 
-NAS: create a key of `shopping-nas@`, store it base64-encoded in the Vault secret as
-`SHOPPING_CLOUD_SERVICE_ACCOUNT_KEY`, delete the local file and restart the backend.
+NAS: store the value of `GCP_INGEST_PULL_SERVICE_ACCOUNT_KEY` in the Vault secret also as
+`SHOPPING_CLOUD_SERVICE_ACCOUNT_KEY` and restart the backend. No new key is created, because
+`constraints/iam.disableServiceAccountKeyCreation` blocks that in the organization. When the `ingest-nas@` key is
+replaced, update both values.
 
-```bash
-gcloud iam service-accounts keys create shopping-nas.json --iam-account=shopping-nas@$P.iam.gserviceaccount.com
-```
-
-`constraints/iam.disableServiceAccountKeyCreation` blocks this by default in the organization; the temporary
-project-level exception is described in [gcloud-ingest-setup.md](gcloud-ingest-setup.md).
+In a test slot with its own database the synchronisation is off ([test-slots.md](nas/test-slots.md)).
 
 A different site name (`site_id`) must also be set in `web_shopping/firebase.json`.
