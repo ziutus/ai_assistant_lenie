@@ -81,3 +81,5 @@
     margin-left: auto !important;
   }
 }
+
+.confirm > button { white-space: nowrap; }
