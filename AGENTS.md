@@ -37,6 +37,21 @@ zrobił. Opis pól i kolejność diagnozy: [docs/search-hybrid.md](docs/search-h
 - Dokumentacja opisuje stan bieżący, nie jest dziennikiem prac.
 - W PR i issues nie podawaj numerów kont AWS (pisz "personal AWS account").
 
+## Widok na telefonie
+
+Każda nowa lub zmieniana strona frontendu ma działać także na telefonie (szerokość ok. 412 px), nie tylko na komputerze.
+
+- Strona nie przewija się w bok: `document.documentElement.scrollWidth` równa się szerokości ekranu.
+  Szeroka tabela lub kod przewija się wewnątrz siebie.
+- Układ wielokolumnowy przechodzi w jedną kolumnę do 768 px; przyklejone panele przestają być przyklejone,
+  a długie spisy, filtry i rzędy rzadziej używanych przycisków są domyślnie zwinięte.
+- Przyciski mają ok. 44 px wysokości, a akcja usuwająca nie stoi tuż obok zwykłej.
+- Element `sticky` używa `top: var(--top-bar-height, 0px)`, bo na telefonie jest stały pasek u góry.
+- Zwijanie i układ rób w CSS (`@media (max-width: 768px)`), nie przez `matchMedia` (`jsdom` go nie ma);
+  wspólne reguły są w `src/modules/shared/styles/index.css`. Widok komputerowy ma zostać bez zmian.
+- Przy zmianie widoku sprawdź render w obu szerokościach (emulacja telefonu, tylko odczyt) i napisz
+  w raporcie, co sprawdziłeś.
+
 ## Ostrożność przy danych i środowisku
 
 - Przed zmianą danych produkcyjnych (PATCH/POST/SQL na NAS, SSM) wyjaśnij, co i dlaczego
