@@ -95,6 +95,24 @@ From any device on the local network:
 - **Registry catalog:** http://192.168.200.7:5005/v2/_catalog
 - **MCP endpoint:** http://192.168.200.7:8765/mcp (bearer token, for MCP clients — not a web page)
 
+Test slot N (1-4), only while in use: frontend `http://192.168.200.7:310N`, backend `http://192.168.200.7:510N`.
+
+## Test slots and production
+
+A branch is tested in a **test slot** next to production, and production is deployed from `main`:
+
+1. Push the branch, open a pull request and wait for the checks.
+2. `bash ./infra/docker/nas-deploy.sh --slot auto --reason "..."` and test at the address the script prints.
+3. Merge, deploy production from an up-to-date `origin/main`, then `--slot auto --release`.
+
+A slot holds the backend and frontend of one branch (`lenie-slot<N>`, `compose.slot.yaml`). It uses the
+production database unless it has its own copy (`--own-db`, automatic for a new Alembic revision or a changed
+`backend/worker.py`), and can run a worker for selected job types (`--worker`). PostgreSQL, Vault, MinIO
+(read-only) and `ner-service` are shared with production. Changes a slot cannot run (`document-worker`,
+`ner-service`, `whatsapp-bridge`, `lenie-mcp`, `db`, `compose.nas.yaml`, `site_rules.json`, file uploads and
+deletes, the scheduler) are tested through a production deploy. Commands, limits and setup:
+[test-slots.md](../deployment/nas/test-slots.md).
+
 ## Prerequisites
 
 ### SSH Access
@@ -237,6 +255,10 @@ Alembic migration run succeeded. All 12 distinct image copies (including the
 registry/UI bootstrap mirrors) were verified between Docker Desktop and the
 NAS registry and retained in Container Station Images.
 
+For the test slots and the cost report also restore the `lenie-costs` database (dumped by the same backup
+script), recreate `lenie-template` with its crontab line and `slot.env` with `nas-slot-minio-user.sh`
+([test-slots.md](../deployment/nas/test-slots.md), [cost-ledger.md](../deployment/nas/cost-ledger.md)).
+
 The `scheduled_tasks` row `obsidian_reimport` is now **disabled**; its former
 03:30 Europe/Warsaw time is retained. This prevents the restored full-vault
 schedule from becoming an unintended post-migration backfill. The coordinator
@@ -362,6 +384,10 @@ $DOCKER exec lenie-registry du -sh /var/lib/registry
 # Agent registry: who deployed what, mark your own change as tested
 .\infra\docker\nas-deploy.ps1 -ListDeploys
 .\infra\docker\nas-deploy.ps1 -MarkDone            # or -MarkDone -MarkDoneName NAME
+
+# Test slot: deploy this branch, with its own database or a worker if needed, then free it
+.\infra\docker\nas-deploy.ps1 -Slot auto -Reason "..."          # -OwnDb, -RefreshDb, -Worker TYPES
+.\infra\docker\nas-deploy.ps1 -Slot auto -Release
 
 # Other flags: -PreflightOnly -SkipPreflight -ForceUnlock -AckOverwrite -NoImplied
 # Any other nas-deploy.sh flag is passed through unchanged, e.g. --help
@@ -509,6 +535,10 @@ $DOCKER compose -f /share/Container/lenie-compose/compose.nas.yaml up -d
 ```
 
 #### Several agents deploying to one NAS
+
+Test slots have their own lock and registry (`lenie-compose/.nas-slots/`), so a slot never blocks a
+production deploy; `--list-deploys` shows both. A slot belongs to its branch until `--release`, and another
+branch needs `--ack-overwrite` (with the user's consent). The rest of this section is about production.
 
 `nas-deploy.sh` takes a lock on the NAS (`lenie-compose/.nas-deploy.lock`, atomic
 `mkdir`) so two deploys never run at once, and keeps an agent registry in

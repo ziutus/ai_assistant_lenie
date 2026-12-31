@@ -1,6 +1,6 @@
 # NAS test slots
 
-A test slot runs one branch's backend and frontend next to production
+A test slot runs one branch's backend and frontend (optionally a worker) next to production
 ([ADR-043](../../adr/adr-043-nas-test-slots.md)). A slot uses the production
 database, or its own copy of it (see [Own database](#own-database)).
 

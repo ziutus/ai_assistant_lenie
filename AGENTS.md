@@ -270,6 +270,10 @@ wdrożenia (`docker`, `ssh`, `scp`, `curl`, blokada, preflight, rejestr).
 
 ## Kilku agentów wdraża na jeden NAS
 
+Domyślnie testuje się w slocie („Test w slocie, produkcja tylko z `main`”); sloty mają
+własne blokady i rejestr i nie blokują produkcji. Poniższe zasady dotyczą wdrożeń na
+produkcję: z `main` po merge'u oraz z brancha w wyjątkach.
+
 `nas-deploy.sh` prowadzi na NAS rejestr wdrożeń (`lenie-compose/.nas-agents/`,
 jeden wpis na branch) obok blokady `.nas-deploy.lock`. Blokada mówi tylko, że ktoś
 wdraża w tej chwili; rejestr mówi kto, z jakiego brancha, po co i czy wdrożona
