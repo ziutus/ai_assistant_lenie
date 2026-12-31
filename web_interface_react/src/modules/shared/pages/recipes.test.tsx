@@ -67,6 +67,38 @@ it("shows one recipe split into ingredients, method and meal-plan slots", async 
   expect((screen.getByAltText("gulasz") as HTMLImageElement).src).toBe("http://minio/11.jpg");
 });
 
+const olek = { user_id: 2, name: "Olek", liked: false, comment: "za ostre", mine: false };
+
+it("rates a recipe and shows what the others think", async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: { recipe: { ...detail, ratings: [olek], can_rate: true } } });
+  const mine = { user_id: 1, name: "Ala", liked: true, comment: null, mine: true };
+  vi.mocked(axios.put).mockResolvedValueOnce({ data: { ratings: [mine, olek] } })
+    .mockResolvedValueOnce({ data: { ratings: [{ ...mine, comment: "pyszne" }, olek] } });
+  render(<MemoryRouter initialEntries={["/recipes/11"]}><Routes><Route path="/recipes/:id" element={<Recipe />} /></Routes></MemoryRouter>);
+  expect(await screen.findByText("👎 Olek nie lubi: za ostre")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "👍 Lubię" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "👍 Lubię" }).getAttribute("aria-pressed")).toBe("true"));
+  expect(vi.mocked(axios.put)).toHaveBeenLastCalledWith("/recipes/11/rating", { liked: true }, expect.anything());
+
+  fireEvent.change(screen.getByLabelText("Moja opinia i wrażenia"), { target: { value: "pyszne" } });
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz opinię" }));
+  expect(await screen.findByText("Zapisano opinię.")).toBeTruthy();
+  expect(vi.mocked(axios.put)).toHaveBeenLastCalledWith("/recipes/11/rating", { comment: "pyszne" }, expect.anything());
+});
+
+it("marks ratings on the list and filters by my own", async () => {
+  const rated = { ...list, can_rate: true, recipes: [{ ...list.recipes[0], ratings: [{ ...olek, liked: true }] }] };
+  vi.mocked(axios.get).mockResolvedValue({ data: rated });
+  render(<MemoryRouter initialEntries={["/recipes?rated=liked"]}><Routes><Route path="/recipes" element={<Recipes />} /></Routes></MemoryRouter>);
+  expect(await screen.findByText("👍 Olek lubi")).toBeTruthy();
+  expect(vi.mocked(axios.get)).toHaveBeenCalledWith("/recipes", expect.objectContaining({
+    params: { limit: "50", offset: "0", rated: "liked" } }));
+  fireEvent.click(screen.getByRole("button", { name: "Bez „nie lubię”" }));
+  await waitFor(() => expect(vi.mocked(axios.get)).toHaveBeenCalledWith("/recipes", expect.objectContaining({
+    params: { limit: "50", offset: "0", rated: "not_disliked" } })));
+});
+
 const meals = [{ tag: "śniadanie", label: "Śniadanie" }, { tag: "obiad", label: "Obiad" }];
 const plan = (slots: unknown[]) => ({ week: "2027-01-04", meals, slots });
 const openPlanForm = async (slots: unknown[]) => {

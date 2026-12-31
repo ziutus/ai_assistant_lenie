@@ -381,6 +381,12 @@ and rebuildable. Key `(document_id, line_no, item_no)`; `name`, `quantity`/`quan
 (shop department), `variant` (`main`/`alternative`/`wege`), `optional`, `needs_review` + `review_reason`,
 `prompt_version`, `model`. Rows whose `source_hash` no longer matches the recipe's ingredient lines are ignored.
 
+### Table: `public.recipe_ratings`
+
+One household member's opinion on a recipe: `document_id` + `user_id` (unique, both cascade), `liked`
+(true / false / NULL), `comment`, `updated_at`. A row with neither is deleted. Written by
+`PUT /recipes/<id>/rating` (`library/recipe_routes.py`).
+
 ### Tables: `public.meal_plan_entries`, `public.shopping_items`, `public.ingredient_aliases`
 
 Weekly meal plan (a row = a meal switched on for a date, optional recipe, portions, wege), what was ticked or added on

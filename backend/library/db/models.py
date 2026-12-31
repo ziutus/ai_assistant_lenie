@@ -1823,6 +1823,20 @@ class RecipeIngredient(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class RecipeRating(Base):
+    """What one household member thinks of a recipe: like / dislike and a comment (library/recipe_routes.py)."""
+
+    __tablename__ = "recipe_ratings"
+    __table_args__ = (UniqueConstraint("document_id", "user_id", name="uq_recipe_ratings_document_user"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    liked: Mapped[bool | None] = mapped_column(Boolean)
+    comment: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
 class MealPlanEntry(Base):
     """A meal switched on in the weekly plan (library/meal_plan_routes.py); the recipe may still be empty."""
 
