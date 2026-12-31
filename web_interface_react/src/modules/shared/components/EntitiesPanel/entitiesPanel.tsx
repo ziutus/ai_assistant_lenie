@@ -3,6 +3,7 @@ import React from "react";
 import CountryDetectionHistory from "../CountryDetectionHistory/countryDetectionHistory";
 import ChapterSourcesPanel from "../ChapterSourcesPanel/chapterSourcesPanel";
 import "./entitiesPanel.css";
+import actionStyles from "./documentActions.module.css";
 import axios from "axios";
 import { Link } from "react-router-dom";
 import { AuthorizationContext } from "../../context/authorizationContext";
@@ -784,6 +785,8 @@ const EntitiesPanel = ({
   // miejsce-* tags of Document.tags (summary of verified places), read-only.
   const [placeTags, setPlaceTags] = React.useState<string[]>([]);
   const [editMode, setEditMode] = React.useState(false);
+  // Phones only: the long list of whole-document buttons starts folded on the per-chapter page.
+  const [actionsOpen, setActionsOpen] = React.useState(false);
   const [researchFor, setResearchFor] = React.useState<{
     item: EntityItem; kind: "person" | "place" | "organization"; storedText?: StoredDescriptionText;
   } | null>(null);
@@ -2480,8 +2483,13 @@ const EntitiesPanel = ({
         return (
           <>
             <div role="group" aria-label="Akcje dla całego dokumentu"
+              className={chapterRenderer && !actionsOpen ? actionStyles.closed : undefined}
               style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
               <strong>Osoby, miejsca i obiekty (NER)</strong>
+              {chapterRenderer && <button type="button" className={actionStyles.toggle} aria-expanded={actionsOpen}
+                onClick={() => setActionsOpen((open) => !open)}>
+                {actionsOpen ? "▾" : "▸"} Akcje dla całego dokumentu
+              </button>}
               {actionGroups?.first}
               {actionGroups?.text}
               {detectButtons}

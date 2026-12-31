@@ -1,4 +1,5 @@
 import React from "react";
+import styles from "./nerChapters.module.css";
 import axios from "axios";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
@@ -268,6 +269,9 @@ const NerChapters = () => {
   const [kinds, setKinds] = React.useState<Set<HighlightKind>>(new Set(KINDS));
   const [onlyWithEntities, setOnlyWithEntities] = React.useState(false);
   const [query, setQuery] = React.useState("");
+  // Used only on phones, where both blocks start folded (nerChapters.module.css).
+  const [chapterListOpen, setChapterListOpen] = React.useState(false);
+  const [filtersOpen, setFiltersOpen] = React.useState(false);
   const [sectionsVersion, setSectionsVersion] = React.useState(0);
   const [merging, setMerging] = React.useState(false);
   const [mergeError, setMergeError] = React.useState("");
@@ -980,8 +984,13 @@ const NerChapters = () => {
           </div>
         </div>
       )}
-      <div style={{ display: "grid", gridTemplateColumns: chaptered ? "230px minmax(0, 1fr)" : "minmax(0, 1fr)", gap: 16, alignItems: "start" }}>
-        {chaptered && <nav aria-label="Rozdziały" style={{ position: "sticky", top: 8, maxHeight: "calc(100vh - 16px)", overflowY: "auto", fontSize: "0.85em" }}>
+      <div className={chaptered ? `${styles.layout} ${styles.chaptered}` : styles.layout}>
+        {chaptered && <nav aria-label="Rozdziały" className={styles.chapterNav}>
+          <button type="button" className={styles.mobileToggle} aria-expanded={chapterListOpen}
+            onClick={() => setChapterListOpen((open) => !open)}>
+            {chapterListOpen ? "▾" : "▸"} Spis rozdziałów ({sections.length})
+          </button>
+          <div className={chapterListOpen ? undefined : styles.mobileClosed} onClick={() => setChapterListOpen(false)}>
           {(chapterMode ? chapters : visible).map(({ section, type, count }) => (
             <div key={section.position} style={{ marginBottom: 6 }}>
               {chapterMode ? <Link to={`/ner/${id}/${section.position}`}
@@ -996,6 +1005,7 @@ const NerChapters = () => {
               </span>
             </div>
           ))}
+          </div>
         </nav>}
         <main style={{ minWidth: 0 }}>
           {chapterMode && chaptered && <nav aria-label="Nawigacja rozdziału" style={{ display: "flex", gap: 16, marginBottom: 12 }}>
@@ -1003,7 +1013,12 @@ const NerChapters = () => {
             <Link to={`/ner/${id}`}>Wszystkie rozdziały</Link>
             {next && <Link to={`/ner/${id}/${next.position}`}>Następny →</Link>}
           </nav>}
-          {!noText && <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center", marginBottom: 8 }}>
+          {!noText && <button type="button" className={styles.mobileToggle} aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((open) => !open)}>
+            {filtersOpen ? "▾" : "▸"} Filtry encji
+          </button>}
+          {!noText && <div className={filtersOpen ? undefined : styles.mobileClosed}
+            style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center", marginBottom: 8 }}>
             {KINDS.map((kind) => (
               <label key={kind}>
                 <input type="checkbox" checked={kinds.has(kind)} onChange={() => toggleKind(kind)} />{" "}
@@ -1186,7 +1201,7 @@ const NerChapters = () => {
                         )}
                       </>
                     ) : (
-                      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap: 14, marginTop: 8 }}>
+                      <div className={styles.chapterGrid}>
                         <div style={{ lineHeight: 1.65, fontSize: "0.9em", whiteSpace: "pre-line" }} onContextMenu={e => openSelectionMenu(e, section)}>
                           {(() => { let bold = false; return section.sentences?.map((sentence) => {
                             const laidOut = layoutSentence(sentence.text);

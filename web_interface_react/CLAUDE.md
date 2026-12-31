@@ -79,6 +79,13 @@ odrzucił`, `Model zaproponował`). Never mix the voices within one label set;
 action buttons stay imperative. The short rule for agents lives in
 [AGENTS.md](AGENTS.md); keep the two in sync.
 
+### Phone layout (`/ner/:id`)
+
+Up to 768 px the page is one column (`pages/nerChapters.module.css`): the chapter list is not sticky and starts folded
+("Spis rozdziałów"), so do the kind filters ("Filtry encji") and the whole-document buttons of the panel
+("Akcje dla całego dokumentu", `EntitiesPanel/documentActions.module.css`); a chapter's buttons and chips go under its
+text. Folding is CSS only (jsdom has no `matchMedia`), so desktop is unaffected.
+
 ### Chapter button bar (`/ner/:id`)
 
 A content chapter has ONE bar of buttons (`renderChapterBar`, `aria-label` "Przyciski rozdziału N") at the top of its
