@@ -1,0 +1,29 @@
+/* Phone layout of the registry pages (/organizations, /persons): nothing may be wider than the screen. */
+@media (max-width: 768px) {
+  .page form {
+    flex-wrap: wrap;
+  }
+
+  .page input:not([type="checkbox"]):not([type="radio"]),
+  .page select,
+  .page textarea {
+    min-width: 0 !important;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .page form > input:not([type="checkbox"]) {
+    flex: 1 1 200px;
+  }
+
+  .page a {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  /* A wide table (organization types) scrolls inside itself. */
+  .page table {
+    display: block;
+    overflow-x: auto;
+  }
+}

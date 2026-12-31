@@ -1,5 +1,6 @@
 import { RegistryRelations } from "../components/EntityRelations/relationPanels";
 import React from "react";
+import styles from "./registry.module.css";
 import axios from "axios";
 import OrganizationIdentifiers from "../components/OrganizationIdentifiers";
 import RelatedCompanies from "../components/RelatedCompanies";
@@ -632,7 +633,7 @@ const Organizations = () => {
   };
 
   return (
-    <div>
+    <div className={styles.page}>
       <h2 style={{ marginBottom: "10px" }}>Organizacje</h2>
       {!id && <NavLink to="/company-registry">Rejestr firm - sprawdź po NIP lub KRS</NavLink>}
 
