@@ -17,7 +17,9 @@ from library.config_loader import load_config
 from library.db.engine import get_scoped_session
 from library.db.models import Document, IngredientAlias, MealPlanEntry, ShoppingItem
 from library.recipe_ingredients import as_dict, ingredient_lines, stored_rows
-from library.recipe_routes import MEAL_TAGS, _recipe_conditions, parse_recipe_markdown, split_tags
+from library.recipe_routes import (
+    MEAL_TAGS, _recipe_conditions, parse_recipe_markdown, reader_id, recipe_ratings, split_tags,
+)
 from library.shopping_list import build_list, canonical_name, servings_count
 
 bp = Blueprint("meal_plan", __name__)
@@ -98,13 +100,20 @@ def get_plan():
 
 @bp.route("/meal_plan/recipes", methods=["GET"])
 def plan_recipes():
-    """Every recipe as ``{id, title, meals}`` for the pickers of the grid."""
-    rows = get_scoped_session().execute(
+    """Every recipe as ``{id, title, meals, liked}`` for the pickers of the grid; ``liked`` is the caller's."""
+    session, user_id = get_scoped_session(), reader_id()
+    rows = session.execute(
         select(Document.id, Document.title, Document.tags)
         .where(*_recipe_conditions(None, False, None)).order_by(Document.title)
     ).all()
+    mine = {
+        document_id: ratings[0]["liked"]
+        for document_id, ratings in recipe_ratings(session, [row.id for row in rows], user_id).items()
+        if ratings[0]["mine"]
+    }
     return jsonify({"status": "success", "recipes": [
-        {"id": row.id, "title": row.title, "meals": [t for t in split_tags(row.tags) if t in MEAL_TAGS]}
+        {"id": row.id, "title": row.title, "meals": [t for t in split_tags(row.tags) if t in MEAL_TAGS],
+         "liked": mine.get(row.id)}
         for row in rows
     ]})
 

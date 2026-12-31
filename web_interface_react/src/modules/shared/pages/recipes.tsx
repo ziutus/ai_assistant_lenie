@@ -3,6 +3,7 @@ import axios from "axios";
 import { NavLink, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
+import { ratingLabel, type Rating } from "../components/RecipeRating/recipeRating";
 
 // Recipes imported from cookbooks (documents tagged `przepis`, GET /recipes).
 // Search folds diacritics on the server ("peczak" finds "pęczak") and covers
@@ -18,6 +19,7 @@ export interface RecipeSummary {
   ingredient_count: number;
   note: string | null;
   thumb_url?: string | null;
+  ratings?: Rating[];
 }
 
 interface MealCount {
@@ -35,11 +37,13 @@ const Recipes = () => {
   const [meals, setMeals] = React.useState<MealCount[]>([]);
   const [wegeCount, setWegeCount] = React.useState(0);
   const [total, setTotal] = React.useState(0);
+  const [canRate, setCanRate] = React.useState(false);
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState("");
 
   const meal = searchParams.get("meal") ?? "";
   const wege = searchParams.get("wege") === "1";
+  const rated = searchParams.get("rated") ?? "";
   const appliedQuery = searchParams.get("q") ?? "";
   const requestedPage = Number(searchParams.get("page") ?? "1");
   const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
@@ -63,6 +67,7 @@ const Recipes = () => {
       const params: Record<string, string> = { limit: String(pageSize), offset: String((page - 1) * pageSize) };
       if (meal) params.meal = meal;
       if (wege) params.wege = "1";
+      if (rated) params.rated = rated;
       if (appliedQuery.trim()) params.q = appliedQuery.trim();
       try {
         const response = await axios.get(`${apiUrl}/recipes`, { headers, params });
@@ -71,6 +76,7 @@ const Recipes = () => {
         setMeals(response.data.meals ?? []);
         setWegeCount(response.data.wege_count ?? 0);
         setTotal(response.data.total ?? 0);
+        setCanRate(Boolean(response.data.can_rate));
       } catch (e: any) {
         if (cancelled) return;
         console.error("Error fetching recipes", e);
@@ -82,7 +88,7 @@ const Recipes = () => {
     return () => {
       cancelled = true;
     };
-  }, [meal, wege, appliedQuery, page, pageSize, apiUrl, apiKey]);
+  }, [meal, wege, rated, appliedQuery, page, pageSize, apiUrl, apiKey]);
 
   const chip = (active: boolean): React.CSSProperties => ({
     padding: "3px 12px",
@@ -132,6 +138,18 @@ const Recipes = () => {
         <button type="button" style={chip(wege)} onClick={() => updateParams({ wege: wege ? "" : "1" })}>
           Z wersją wege ({wegeCount})
         </button>
+        {(canRate || rated) && (
+          <>
+            {([["liked", "👍 Tylko lubię"], ["not_disliked", "Bez „nie lubię”"]] as const).map(([value, label]) => (
+              <button
+                key={value} type="button" aria-pressed={rated === value} style={chip(rated === value)}
+                onClick={() => updateParams({ rated: rated === value ? "" : value })}
+              >
+                {label}
+              </button>
+            ))}
+          </>
+        )}
       </div>
 
       {isLoading && <div className={"loader"}></div>}
@@ -157,6 +175,11 @@ const Recipes = () => {
                 {recipe.servings && <span style={tag("#eef2ff")}>porcje: {recipe.servings}</span>}
                 {recipe.meals.map((m) => <span key={m} style={tag("#f1f5f9")}>{m}</span>)}
                 {recipe.wege && <span style={tag("#dcfce7")}>wege</span>}
+                {(recipe.ratings ?? []).map((r) => (
+                  <span key={r.user_id} style={tag(r.liked === false ? "#fee2e2" : "#fef9c3")} title={r.comment ?? undefined}>
+                    {ratingLabel(r)}
+                  </span>
+                ))}
               </div>
               <div style={{ color: "#667", marginTop: 4 }}>
                 {recipe.ingredient_count} składników{recipe.note ? ` · ${recipe.note}` : ""}

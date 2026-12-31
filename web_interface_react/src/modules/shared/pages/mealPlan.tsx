@@ -21,7 +21,13 @@ interface RecipeOption {
   id: number;
   title: string;
   meals: string[];
+  liked?: boolean | null;
 }
+
+// My own rating in front of the title, so a disliked dish is not planned by mistake.
+const option = (r: RecipeOption) => (
+  <option key={r.id} value={r.id}>{r.liked === true ? "👍 " : r.liked === false ? "👎 " : ""}{r.title}</option>
+);
 
 const cell: React.CSSProperties = { border: "1px solid #e5e7eb", padding: 4, verticalAlign: "top" };
 
@@ -181,10 +187,10 @@ const MealPlan = () => {
                           >
                             <option value="">— wybierz —</option>
                             <optgroup label={meal.label}>
-                              {fitting.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
+                              {fitting.map(option)}
                             </optgroup>
                             <optgroup label="Pozostałe">
-                              {other.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
+                              {other.map(option)}
                             </optgroup>
                           </select>
                           {slot.recipe_id && <NavLink to={`/recipes/${slot.recipe_id}`}>{slot.title}</NavLink>}

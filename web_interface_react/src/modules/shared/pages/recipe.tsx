@@ -3,6 +3,7 @@ import axios from "axios";
 import { NavLink, useParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 import AddToMealPlan from "../components/AddToMealPlan/addToMealPlan";
+import RecipeRating, { type Rating } from "../components/RecipeRating/recipeRating";
 
 // One recipe (GET /recipes/:id): ingredients, method and where the meal plan
 // of the source book serves it. The text is the same Document as in /list and
@@ -44,6 +45,8 @@ interface RecipeDetail {
   menu_slots: string[];
   products?: Product[];
   photos?: { url: string; thumb_url: string; caption: string | null }[];
+  ratings?: Rating[];
+  can_rate?: boolean;
 }
 
 const sectionTitle: React.CSSProperties = { marginTop: 18, marginBottom: 6 };
@@ -168,6 +171,14 @@ const Recipe = () => {
             {" · "}
             <NavLink to={`/text/${recipe.id}`}>edytuj dokument</NavLink>
           </p>
+
+          {/* Content first, the opinion last (AGENTS.md). */}
+          {recipe.ratings && (
+            <>
+              <h3 style={sectionTitle}>Ocena</h3>
+              <RecipeRating key={`rating-${recipe.id}`} recipeId={recipe.id} initial={recipe.ratings} canRate={Boolean(recipe.can_rate)} />
+            </>
+          )}
         </>
       )}
     </div>
