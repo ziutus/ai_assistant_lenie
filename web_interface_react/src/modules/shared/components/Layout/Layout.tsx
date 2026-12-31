@@ -30,6 +30,7 @@ const MENU_GROUPS: { name: string; items: MenuItem[] }[] = [
     name: "Geopolityka",
     items: [
       { to: "/geopolitics", label: "Mapa i relacje" },
+      { to: "/control-questions", label: "Pytania kontrolne" },
       { to: "/world-events", label: "Wydarzenia świata" },
       { to: "/persons", label: "Osoby" },
       { to: "/organizations", label: "Organizacje" },
@@ -53,7 +54,6 @@ const MENU_GROUPS: { name: string; items: MenuItem[] }[] = [
       { to: "/topics", label: "Tematy" },
       { to: "/sources", label: "Źródła wiedzy" },
       { to: "/project-cards", label: "Karty projektów" },
-      { to: "/control-questions", label: "Pytania kontrolne" },
       { to: "/company-registry", label: "Rejestr firm" },
     ],
   },
