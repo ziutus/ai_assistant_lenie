@@ -69,7 +69,8 @@ One client profile per device. Never share one `.ovpn` between two devices: `dup
 |---|---|---|
 | `nas` | startup-script | `ccd/nas`: `iroute 192.168.200.0/24` + `push-reset` (NAS keeps its own default gateway) |
 | `demo-laptop` | startup-script | full tunnel (server's default `redirect-gateway` + Cloudflare DNS push) |
-| additional devices (e.g. `android-phone`) | by hand, see below | full tunnel by default; split tunnel via a ccd file, see below |
+| `android-phone` | by hand, 2026-12-31 | split tunnel, `ccd/android-phone` as below |
+| further devices | by hand, see below | full tunnel by default; split tunnel via a ccd file, see below |
 
 **Adding a client** (VM must be running). Don't add clients to the startup-script: any `metadata_startup_script` change forces a VM replace, which invalidates every profile, see above. New clients pick up the hostname endpoint and `tls-crypt` mode from the server's `client-template.txt` automatically.
 
@@ -82,11 +83,13 @@ exit
 gcloud compute scp lenie-vpn-relay:/root/android-phone.ovpn . --zone=europe-central2-a
 ```
 
-**Split tunnel (recommended for phones).** Without it, all of the phone's traffic goes through GCP: billable egress and extra latency, for no benefit when only the NAS is the target. A per-client ccd file replaces the server's default push with just the NAS route. It's read on every connect, so no server restart is needed:
+**Split tunnel (recommended for phones).** Without it, all of the phone's traffic goes through GCP: billable egress and extra latency, for no benefit when only the NAS is the target. A per-client ccd file removes the pushed default route and adds just the NAS route. Don't use `push-reset` for this: it also drops `topology subnet`, the gateway and the keepalive (the NAS shows `peer 255.255.255.0` because of it). The file is read on every connect, so no server restart is needed:
 
 ```bash
 sudo tee /etc/openvpn/server/ccd/android-phone <<'EOF'
-push-reset
+push-remove redirect-gateway
+push-remove dhcp-option
+push-remove block-ipv6
 push "route 192.168.200.0 255.255.255.0"
 EOF
 ```
