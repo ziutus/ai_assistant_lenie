@@ -14,6 +14,7 @@ python scripts/dev_metrics.py --no-github          # local logs only
 | Waiting for a test environment (`queue`, `overwrite_conflict`, `deploy_lock`; parallel waits counted once) | `agent-tasks/logs/waits.jsonl` ([AGENTS.md](../../AGENTS.md), "Dziennik oczekiwań") |
 | Combined branches (`combo`, `deploy/...`) | branch names in both logs |
 | Deploy steps: median, p90, count, failures | `agent-tasks/logs/deploy-steps.jsonl` |
+| Git hooks `pre-commit`, `pre-push`: median, p90, count, total, failures | `agent-tasks/logs/hooks.jsonl` |
 | Pull request from opening to merge | `gh pr list` |
 | `Images` and tests workflow duration | GitHub Actions API, last 100 runs |
 
@@ -34,6 +35,14 @@ python scripts/dev_metrics.py --no-github          # local logs only
 | `total` | the whole run; the user's test is not part of it |
 
 A pull is fast when the layers are already on the NAS, so compare medians of many deploys, not single runs.
+
+## Git hooks
+
+`scripts/hook-timing.sh install` (run by `scripts/setup-dev-hooks.ps1`) wraps the installed `pre-commit` and
+`pre-push` hooks and writes one line per run. It measures the whole hook, not the single scanners; to find the
+slow one, time `pre-commit run <hook-id> --all-files`. Manual `pre-commit run` is not logged. `pre-commit install`
+removes the wrapper, so run the setup script (or `bash scripts/hook-timing.sh install`) again after it.
+Test: `bash scripts/tests/test_hook_timing.sh`.
 
 ## Comparing build hosts
 

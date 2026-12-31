@@ -51,3 +51,15 @@ def test_report_reads_both_logs(tmp_path, monkeypatch, capsys):
     assert "łącznie bez nakładania: 15 min" in out
     assert "deploy-combo-1-2" in out
     assert "5 s /     4 s / 2  nieudane: 1" in out
+
+
+def test_hook_report_groups_runs_and_counts_failures(capsys):
+    rows = [{"epoch": 10, "hook": "pre-commit", "ms": 4000, "code": 0},
+            {"epoch": 20, "hook": "pre-commit", "ms": 8000, "code": 1},
+            {"epoch": 999, "hook": "pre-push", "ms": 1000, "code": 0}]  # outside the period
+
+    dev_metrics.report_hooks(rows, 0, 100)
+
+    out = capsys.readouterr().out
+    assert "pre-commit" in out and "razem 12 s" in out and "nieudane: 1" in out
+    assert "pre-push" not in out

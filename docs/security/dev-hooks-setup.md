@@ -36,7 +36,8 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-dev-hooks.ps1
 
 The script installs `pre-commit` with `uv tool install`, warns about missing binaries, installs the
 `pre-commit` and `pre-push` hooks, and runs every hook once against the whole tree (`-SkipRun` skips that; the
-first run downloads hook environments and takes a while). It is safe to re-run.
+first run downloads hook environments and takes a while). It is safe to re-run. It also wraps both hooks to
+log how long they take ([deploy-metrics.md](../CICD/deploy-metrics.md#git-hooks)).
 
 Hooks live in the main checkout's `.git/hooks`, so worktrees under `.claude/worktrees/` share them — no per-worktree setup.
 
