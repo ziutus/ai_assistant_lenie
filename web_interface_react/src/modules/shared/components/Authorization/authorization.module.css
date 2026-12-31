@@ -34,3 +34,10 @@
 .stopped{
     color: #ea1b55;
 }
+
+/* Phones keep one line: connection state, version and the two buttons. */
+@media (max-width: 768px) {
+  .desktopOnly {
+    display: none;
+  }
+}

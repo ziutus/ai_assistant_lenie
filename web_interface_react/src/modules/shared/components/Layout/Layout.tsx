@@ -232,6 +232,7 @@ const Layout = ({ children }: LayoutProps) => {
 
     return (
         <main>
+            <div className={classes.topBar} aria-hidden="true" />
             <button className={classes.hamburger} onClick={toggleMenu}>
                 &#9776;
             </button>
