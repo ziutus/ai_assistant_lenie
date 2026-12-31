@@ -37,6 +37,11 @@
     display: none;
 }
 
+/* Phone-only strip behind the hamburger, so scrolled text never runs under the icon. */
+.topBar {
+    display: none;
+}
+
 .logo{
     margin-left: 50px;
     padding: 20px ;
@@ -142,7 +147,26 @@
     .content,
     .menuOpen ~ .content {
         margin-left: 0;
-        padding: 55px 16px 16px; /* top clears the fixed hamburger; sides keep text off the screen edge */
+        padding: 60px 16px 16px; /* top clears the fixed top bar; sides keep text off the screen edge */
+    }
+
+    .topBar {
+        display: block;
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: var(--top-bar-height);
+        background: #fff;
+        border-bottom: 1px solid rgb(226, 232, 240);
+        z-index: 800; /* above page content, below the reader's drawer (901) and the menu */
+    }
+
+    .hamburger {
+        top: 3px;
+        left: 8px;
+        padding: 0 8px;
+        min-height: 44px;
     }
 
     .scrim {

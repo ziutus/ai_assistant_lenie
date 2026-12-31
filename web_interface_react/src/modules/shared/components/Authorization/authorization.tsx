@@ -35,10 +35,10 @@ const Authorization = () => {
 
   return (
     <div className={classes.authorizationBox}>
-      <h4>Backend Connection</h4>
+      <h4 className={classes.desktopOnly}>Backend Connection</h4>
       <div style={{ marginBottom: "10px", fontSize: "13px" }}>
         <span style={{ color: "#28a745", fontWeight: 500 }}>Connected</span>
-        {" "}({apiType}) — {apiUrl}
+        <span className={classes.desktopOnly}>{" "}({apiType}) — {apiUrl}</span>
         {backendVersion && <span style={{ marginLeft: "10px", color: "#6c757d" }}>Backend v{backendVersion}</span>}
         <button
           type="button"
@@ -58,7 +58,7 @@ const Authorization = () => {
         </button>
       </div>
 
-      <div>
+      <div className={classes.desktopOnly}>
         <span> Document type: {selectedDocumentType} </span>
         <span> Document status: {selectedDocumentState}</span>
         <span> Search in documents: {searchInDocument}</span>

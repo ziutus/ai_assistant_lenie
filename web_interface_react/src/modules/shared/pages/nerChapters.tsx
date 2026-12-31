@@ -974,7 +974,7 @@ const NerChapters = () => {
       )}
       {paragraphizing !== null && (
         <div role="status" aria-busy="true" style={{ marginBottom: 10, padding: "8px 12px", background: "#e0f2fe",
-          border: "1px solid #38bdf8", borderRadius: 6, position: "sticky", top: 0, zIndex: 5 }}>
+          border: "1px solid #38bdf8", borderRadius: 6, position: "sticky", top: "var(--top-bar-height, 0px)", zIndex: 5 }}>
           ⏳ Bielik dzieli {paragraphizing === "all" ? "cały tekst" : `rozdział ${paragraphizing}`} na akapity… {paragraphSeconds} s
           <div style={{ fontSize: "0.85em", color: "#475569" }}>
             {paragraphizing === "all"

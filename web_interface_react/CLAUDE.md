@@ -23,6 +23,12 @@ belongs to a foldable group of `MENU_GROUPS` (Geopolityka, Wiedza IT, Wiedza inn
 System). A new page goes into one of the groups, not onto the top level. The group of the current page opens by
 itself; unfolded groups are kept in `localStorage` (`lenie_menuOpenGroups`).
 
+## Phone header
+
+Up to 768 px `Layout` draws a fixed top bar (`--top-bar-height`, `styles/index.css`) behind the hamburger, and the
+"Backend Connection" block shrinks to one line (state, version, Settings, Disconnect). A sticky element must use
+`top: var(--top-bar-height, 0px)`.
+
 ## UX conventions
 
 Collapsible sections use native `<details><summary>` via `CollapsibleSection`,
