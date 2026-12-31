@@ -34,6 +34,9 @@ rest) and each row reads top to bottom: title, address, status, buttons, with De
 
 In the document editors the Document ID buttons wrap under the field and the tags fold under "Tagi (N)".
 
+`/organizations` and `/persons` use `pages/registry.module.css`: forms wrap, fields never exceed the screen and wide
+tables scroll inside themselves.
+
 ## UX conventions
 
 Collapsible sections use native `<details><summary>` via `CollapsibleSection`,
