@@ -43,6 +43,10 @@ try {
     & pre-commit install --hook-type pre-commit --hook-type pre-push
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+    # Timing wrapper (scripts/hook-timing.sh). The git alias runs it in Git's own shell, not WSL bash.
+    & git -c "alias.lenie-hook-timing=!bash scripts/hook-timing.sh install" lenie-hook-timing
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Hook timing was not installed; the secret scanners work without it." }
+
     if (-not $SkipRun) {
         # First run downloads/builds the hook environments, which takes a while.
         Write-Host "Running all hooks once against the whole tree..."

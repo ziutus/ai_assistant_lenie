@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Development cycle metrics: waiting for the NAS, combined deploys, PR lead time, CI and deploy step times.
+"""Development cycle metrics: waiting for the NAS, combined deploys, PR lead time, CI, deploy step and git hook times.
 
     python scripts/dev_metrics.py --days 30
     python scripts/dev_metrics.py --split 2026-12-31      # before and after a change, side by side in turn
 
-Sources: <agent-tasks>/logs/waits.jsonl (agent-log.sh), <agent-tasks>/logs/deploy-steps.jsonl (nas-deploy.sh)
+Sources: <agent-tasks>/logs/waits.jsonl (agent-log.sh), <agent-tasks>/logs/deploy-steps.jsonl (nas-deploy.sh),
+<agent-tasks>/logs/hooks.jsonl (hook-timing.sh)
 and, unless --no-github, the `gh` CLI. Standard library only. See docs/CICD/deploy-metrics.md.
 """
 
@@ -156,6 +157,22 @@ def report_steps(rows: list[dict], since: float, until: float) -> None:
         print(f"  {key[0]:5} {key[1]:14} {key[2]:28} {timing}{errors}")
 
 
+def report_hooks(rows: list[dict], since: float, until: float) -> None:
+    print("\nHooki git (hook-timing.sh): mediana / p90 / liczba, łącznie")
+    groups = defaultdict(list)
+    for row in rows:
+        if since <= row["epoch"] < until:
+            groups[row["hook"]].append(row)
+    if not groups:
+        print("  brak zapisów w tym okresie")
+    for hook, runs in sorted(groups.items()):
+        values = [r["ms"] / 1000 for r in runs]
+        failed = sum(1 for r in runs if r["code"] != 0)
+        errors = f"  nieudane: {failed}" if failed else ""
+        print(f"  {hook:12} {duration(statistics.median(values)):>7} / {duration(percentile(values, 0.9)):>7} / "
+              f"{len(values)}, razem {duration(sum(values))}{errors}")
+
+
 def report_pull_requests(since: float, until: float) -> None:
     print("\nPR od otwarcia do scalenia")
     prs = gh("pr", "list", "--state", "merged", "--limit", "500", "--json", "createdAt,mergedAt")
@@ -208,6 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     logs = tasks_dir() / "logs"
     events = read_jsonl(logs / "waits.jsonl")
     steps = read_jsonl(logs / "deploy-steps.jsonl")
+    hooks = read_jsonl(logs / "hooks.jsonl")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
@@ -217,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
         report_waiting(events, start, end)
         report_combined(events + steps, start, end)
         report_steps(steps, start, end)
+        report_hooks(hooks, start, end)
         if not args.no_github:
             report_pull_requests(start, end)
             report_ci(start, end)
