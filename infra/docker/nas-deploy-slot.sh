@@ -294,15 +294,16 @@ slot_main() {
         CLOUD_BUILD="true"
     fi
     [ "$CLOUD_BUILD" = "true" ] || resolve_ghcr_tag
-    check_nas_connection
-    preflight_nas
+    TIMING_TARGET="slot$n"
+    step connect "" check_nas_connection
+    step preflight "" preflight_nas
     slot_check_capacity "$n"
     if [ "$PREFLIGHT_ONLY" = "true" ]; then return 0; fi
     nas_ssh "test -f '${SLOT_ENV_FILE}'" || error "Brak ${SLOT_ENV_FILE} na NAS. Uruchom: bash infra/docker/nas-slot-minio-user.sh"
 
-    trap 'rc=$?; release_lock; notify_result "$rc"' EXIT
+    trap 'rc=$?; timing_finish "$rc"; release_lock; notify_result "$rc"' EXIT
     trap 'exit 130' INT TERM
-    if [ "$CLOUD_BUILD" = "true" ]; then cloud_build_images; fi
+    if [ "$CLOUD_BUILD" = "true" ]; then step cloud_build "" cloud_build_images; fi
 
     agent_init
     DEPLOY_LOCK_DIR="${NAS_COMPOSE_DIR}/.nas-slot$n.lock"
@@ -326,14 +327,14 @@ slot_main() {
     local done_ok="false"
     if scp -q "${SCRIPT_DIR}/compose.slot.yaml" "${NAS_USER}@${NAS_HOST}:${SLOT_COMPOSE_FILE}"; then
         if [ "$CLOUD_BUILD" = "true" ]; then
-            pull_from_cloud backend && pull_from_cloud frontend
+            step pull_cloud backend pull_from_cloud backend && step pull_cloud frontend pull_from_cloud frontend
         else
             pull_from_ghcr backend && pull_from_ghcr frontend
         fi && slot_worker_stop "$n" \
-            && slot_db_prepare "$n" "$prev" \
-            && { [ "$SLOT_DB_MODE" != "own" ] || slot_migrate "$n"; } \
-            && slot_compose "$n" "up -d server frontend" && slot_health "$n" \
-            && slot_worker_up "$n" && done_ok="true"
+            && step db_prepare "" slot_db_prepare "$n" "$prev" \
+            && { [ "$SLOT_DB_MODE" != "own" ] || step migrate "" slot_migrate "$n"; } \
+            && step compose_up "" slot_compose "$n" "up -d server frontend" && step health "" slot_health "$n" \
+            && step worker_up "" slot_worker_up "$n" && done_ok="true"
     fi
     if [ "$done_ok" != "true" ]; then
         slot_write "$n" failed

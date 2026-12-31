@@ -43,6 +43,9 @@ LOCAL_SITE_RULES_FILE="${PROJECT_ROOT}/backend/data/site_rules.json"
 # Rejestr wdrozen agentow (kto, z jakiego brancha, po co, czy czeka na test).
 # shellcheck source=nas-deploy-agents.sh
 source "${SCRIPT_DIR}/nas-deploy-agents.sh"
+# Czasy krokow wdrozenia (docs/CICD/deploy-metrics.md).
+# shellcheck source=nas-deploy-timing.sh
+source "${SCRIPT_DIR}/nas-deploy-timing.sh"
 # Sloty testowe (--slot): jeden branch obok produkcji.
 # shellcheck source=nas-deploy-slot.sh
 source "${SCRIPT_DIR}/nas-deploy-slot.sh"
@@ -481,7 +484,10 @@ pull_from_ghcr() {
     ref=$(ghcr_image_ref "$svc" "${GHCR_TAG[$svc]}")
     target="${SVC_REGISTRY_IMAGE[$svc]}"
     log "NAS: pobieranie ${ref} i publikacja jako ${target}..."
-    nas_ssh "${NAS_DOCKER} pull -q ${ref} && ${NAS_DOCKER} tag ${ref} ${target} && ${NAS_DOCKER} push -q ${target} && ${NAS_DOCKER} rmi ${ref} >/dev/null"
+    # Osobno: czas pobrania przez internet i czas zapisu do registry na NAS.
+    step pull_image "$svc" nas_ssh "${NAS_DOCKER} pull -q ${ref}" \
+        && step registry_push "$svc" nas_ssh "${NAS_DOCKER} tag ${ref} ${target} && ${NAS_DOCKER} push -q ${target} && ${NAS_DOCKER} rmi ${ref} >/dev/null" \
+        || return 1
     ok "Obraz ${target} w registry (z GHCR)"
 }
 
@@ -626,17 +632,17 @@ deploy_service() {
     fi
 
     if [ "$FROM_GHCR" = "true" ] && has_ghcr_image "$svc"; then
-        if [ "$CLOUD_BUILD" = "true" ]; then pull_from_cloud "$svc"; else pull_from_ghcr "$svc"; fi
+        if [ "$CLOUD_BUILD" = "true" ]; then step pull_cloud "$svc" pull_from_cloud "$svc"; else pull_from_ghcr "$svc"; fi
         return
     fi
 
     if [ "$skip_build" = "false" ]; then
-        build_image "$svc"
+        step build_local "$svc" build_image "$svc"
     else
         warn "Pomijanie buildu (--skip-build)"
     fi
 
-    push_image "$svc"
+    step push_local "$svc" push_image "$svc"
     ok "Deploy ${svc} — obraz w registry"
 }
 
@@ -827,19 +833,19 @@ if [ "$FROM_GHCR" = "true" ] && [ "$PREFLIGHT_ONLY" != "true" ]; then
     [ "$CLOUD_BUILD" = "true" ] || resolve_ghcr_tag
 fi
 
-check_nas_connection
-preflight_nas
+step connect "" check_nas_connection
+step preflight "" preflight_nas
 if [ "$PREFLIGHT_ONLY" = "true" ]; then
     exit 0
 fi
 
 # Od tego miejsca kazde zakonczenie (takze nieudany Cloud Build) jest zglaszane.
-trap 'rc=$?; release_lock; notify_result "$rc"' EXIT
+trap 'rc=$?; timing_finish "$rc"; release_lock; notify_result "$rc"' EXIT
 trap 'exit 130' INT TERM
 
 # Przed blokada, zeby dlugi build nie wstrzymywal innych wdrozen.
 if [ "$FROM_GHCR" = "true" ] && [ "$CLOUD_BUILD" = "true" ]; then
-    cloud_build_images
+    step cloud_build "" cloud_build_images
 fi
 
 # Jedna instancja naraz (takze z innej maszyny/agenta). Zdejmowana przy wyjsciu,
@@ -864,7 +870,7 @@ if [ -z "$AGENT_REASON" ]; then
     warn "Brak --reason: inni agenci nie dowiedza sie, po co to wdrozenie (podaj --reason \"...\")"
 fi
 # Nocny szablon slotow (pg_dump) blokuje tabele, wiec migracje czekaja na jego koniec.
-wait_for_template
+step template_wait "" wait_for_template
 
 agent_write_entry deploying
 wait_log deploy_start --detail="${SERVICES}"
@@ -877,7 +883,7 @@ sync_compose
 
 if [ "$COMPOSE_ONLY" = "true" ]; then
     # Only compose up — no build, no push
-    deploy_on_nas "$SERVICES"
+    step compose_up "" deploy_on_nas "$SERVICES"
     show_status
 else
     # Full workflow: build → push → deploy
@@ -900,9 +906,9 @@ else
     # instead of failing fast, silently eating the rest of the deploy's time
     # budget (later services in a multi-service run then never get pulled/
     # recreated, with no error printed).
-    nas_docker "compose -f ${NAS_COMPOSE_FILE} run --rm -T lenie-migrate"
+    step migrate "" nas_docker "compose -f ${NAS_COMPOSE_FILE} run --rm -T lenie-migrate"
     ok "Migracje zakończone"
-    deploy_on_nas "$SERVICES"
+    step compose_up "" deploy_on_nas "$SERVICES"
     show_status
 fi
 
