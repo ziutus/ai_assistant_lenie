@@ -66,3 +66,40 @@ it("shows one recipe split into ingredients, method and meal-plan slots", async 
   expect(screen.getByText("Gotowy w 20 minut.")).toBeTruthy();
   expect((screen.getByAltText("gulasz") as HTMLImageElement).src).toBe("http://minio/11.jpg");
 });
+
+const meals = [{ tag: "śniadanie", label: "Śniadanie" }, { tag: "obiad", label: "Obiad" }];
+const plan = (slots: unknown[]) => ({ week: "2027-01-04", meals, slots });
+const openPlanForm = async (slots: unknown[]) => {
+  vi.mocked(axios.get).mockImplementation(async (url: string) => (
+    url.endsWith("/recipes/11")
+      ? { data: { recipe: { ...detail, tags: ["przepis", "obiad"] } } }
+      : { data: plan(slots) }));
+  render(<MemoryRouter initialEntries={["/recipes/11"]}><Routes><Route path="/recipes/:id" element={<Recipe />} /></Routes></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: /Dodaj do planu posiłków/ }));
+  fireEvent.change(screen.getByLabelText("Dzień"), { target: { value: "2027-01-05" } });
+  await waitFor(() => expect((screen.getByLabelText("Posiłek") as HTMLSelectElement).value).toBe("obiad"));
+};
+
+it("adds the recipe to a day of the meal plan, preselecting the meal from its tags", async () => {
+  const added = { date: "2027-01-05", meal: "obiad", recipe_id: 11, title: detail.title };
+  vi.mocked(axios.put).mockResolvedValue({ data: plan([added]) });
+  await openPlanForm([]);
+  fireEvent.click(screen.getByRole("button", { name: "Dodaj" }));
+  expect((await screen.findByRole("status")).textContent).toContain("Dodano do planu: Obiad, wt 05.01.");
+  expect(vi.mocked(axios.put)).toHaveBeenCalledWith(
+    "/meal_plan/slot",
+    { date: "2027-01-05", meal: "obiad", enabled: true, recipe_id: 11, portions: 1, wege: false },
+    expect.anything(),
+  );
+  const link = screen.getByRole("link", { name: "Zobacz plan tygodnia" });
+  expect(link.getAttribute("href")).toBe("/meal-plan?week=2027-01-04");
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.querySelector('[data-new-tab="lenie"]')).toBeTruthy();
+});
+
+it("warns before replacing another recipe in the meal plan", async () => {
+  await openPlanForm([{ date: "2027-01-05", meal: "obiad", recipe_id: 99, title: "Zupa dyniowa" }]);
+  expect(screen.getByText(/jest już „Zupa dyniowa”/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Zastąp" })).toBeTruthy();
+  expect(vi.mocked(axios.put)).not.toHaveBeenCalled();
+});

@@ -2,6 +2,7 @@ import React from "react";
 import axios from "axios";
 import { NavLink, useParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
+import AddToMealPlan from "../components/AddToMealPlan/addToMealPlan";
 
 // One recipe (GET /recipes/:id): ingredients, method and where the meal plan
 // of the source book serves it. The text is the same Document as in /list and
@@ -91,6 +92,7 @@ const Recipe = () => {
               .filter(Boolean)
               .join(" · ")}
           </div>
+          <AddToMealPlan key={recipe.id} recipeId={recipe.id} tags={recipe.tags} />
           {(recipe.photos ?? []).map((photo) => (
             <img
               key={photo.url} src={photo.url} alt={photo.caption ?? recipe.title}
