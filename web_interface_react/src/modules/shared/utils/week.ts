@@ -8,10 +8,13 @@ export const addDays = (day: string, count: number) => {
   return iso(date);
 };
 
+/** Today on the user's calendar (not the UTC day). */
+export const todayIso = (now: Date = new Date()) => iso(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
+
 /** Monday of the week of `day`; today's week when `day` is missing or not a date. */
 export const mondayOf = (day: string | null, now: Date = new Date()) => {
   const valid = day && /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day));
-  const base = valid ? day : iso(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
+  const base = valid ? day : todayIso(now);
   return addDays(base, -((new Date(`${base}T00:00:00Z`).getUTCDay() + 6) % 7));
 };
 
