@@ -8,6 +8,11 @@
   display: none;
 }
 
+.confirm {
+  display: inline-flex;
+  gap: 16px;
+}
+
 @media (max-width: 768px) {
   .search {
     width: 100%;
@@ -76,3 +81,5 @@
     margin-left: auto !important;
   }
 }
+
+.confirm > button { white-space: nowrap; }
