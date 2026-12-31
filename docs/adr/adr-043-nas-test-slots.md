@@ -140,7 +140,9 @@ change, and `--release` dropped the slot database.
 
 ## Stage 5 results
 
-Not yet measured on the NAS.
+Measured on 2026-12-31: a branch was deployed to slot 1 with `--worker retention_sweep`. A job queued in the slot
+database was done by the slot worker (89 MB at rest) and did not appear in production; `worker.py` refused
+`feed_daily` and `--scheduler`; `--release` removed the containers and the database.
 
 ## Consequences
 

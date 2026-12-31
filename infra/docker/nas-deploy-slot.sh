@@ -136,7 +136,8 @@ slot_check_branch() {
     workers=$(git -C "$PROJECT_ROOT" diff --name-only origin/main...HEAD -- backend/worker.py)
     if [ -n "$workers" ]; then
         OWN_DB="true"
-        warn "Branch zmienia backend/worker.py - slot dostanie wlasna kopie bazy. Zeby uruchomic zmiane, dodaj --worker TYPY"
+        warn "Branch zmienia backend/worker.py - slot dostanie wlasna kopie bazy"
+        [ -n "$WORKER" ] || warn "Zeby uruchomic zmiane workera w slocie, dodaj --worker TYPY"
     fi
     imports=$(git -C "$PROJECT_ROOT" diff --name-only origin/main...HEAD -- backend/imports)
     [ -z "$imports" ] || warn "Zmiany backend/imports nie beda testowane: nie ma ich w obrazie"
