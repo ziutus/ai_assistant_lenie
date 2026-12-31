@@ -1,6 +1,6 @@
 # ADR-043: Test slots on the NAS, with an optional database copy
 
-**Status:** Accepted (implementation in progress: stages 0 to 5 done)
+**Status:** Accepted, implemented (stages 0 to 6)
 
 ## Context
 
@@ -92,7 +92,7 @@ Frontend settings are stored per origin, so the API address and key are entered 
 
 ### Workflow after adoption
 
-Deploy to a free slot, the user tests there, merge the PR, deploy production from `main`. Production no longer holds untested branch code. `AGENTS.md` changes accordingly in the last stage.
+Deploy to a free slot, the user tests there, merge the PR, deploy production from `main`. Production no longer holds untested branch code. The rule for agents is in `AGENTS.md`.
 
 ## Plan
 
