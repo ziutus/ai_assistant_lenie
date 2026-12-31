@@ -56,6 +56,8 @@ const List = () => {
   const [copyMessage, setCopyMessage] = React.useState("");
   // Phones only: the less used filters start folded (list.module.css).
   const [filtersOpen, setFiltersOpen] = React.useState(false);
+  // Deleting takes two clicks: the row being confirmed.
+  const [confirmDeleteId, setConfirmDeleteId] = React.useState<number | null>(null);
   const [expandedObsidian, setExpandedObsidian] = React.useState<Set<number>>(new Set());
   const [contentGroups, setContentGroups] = React.useState<ContentGroup[]>([]);
   const readerListContext = searchParams.toString();
@@ -533,13 +535,25 @@ const List = () => {
                   {item.processing_status === "URL_ADDED" ? "Pobierz napisy" : "Pobierz napisy ponownie"}
                 </button>
               )}
-              <button
-                className={"button"}
-                style={{ margin: "0 0 0 10px" }}
-                onClick={() => handleDocumentDeleteOnThisPage(item.id)}
-              >
-                Delete
-              </button>
+              {confirmDeleteId === item.id ? (
+                <span role="group" aria-label={`Potwierdź usunięcie dokumentu ${item.id}`} className={styles.confirm}
+                  style={{ margin: "0 0 0 10px" }}>
+                  <button type="button" className="button" autoFocus onClick={() => setConfirmDeleteId(null)}>Anuluj</button>
+                  <button type="button" className="button" style={{ background: "#b91c1c" }}
+                    onClick={() => { setConfirmDeleteId(null); void handleDocumentDeleteOnThisPage(item.id); }}>
+                    Usuń na pewno
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className={"button"}
+                  style={{ margin: "0 0 0 10px" }}
+                  onClick={() => setConfirmDeleteId(item.id)}
+                >
+                  Delete
+                </button>
+              )}
               </span>
             </div>
             {isExpanded && obsidian && (

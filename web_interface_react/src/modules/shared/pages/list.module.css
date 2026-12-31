@@ -8,6 +8,11 @@
   display: none;
 }
 
+.confirm {
+  display: inline-flex;
+  gap: 16px;
+}
+
 @media (max-width: 768px) {
   .search {
     width: 100%;
