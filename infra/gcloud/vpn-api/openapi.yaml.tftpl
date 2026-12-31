@@ -1,0 +1,32 @@
+# API Gateway accepts OpenAPI 2.0. Rendered by main.tf.
+swagger: "2.0"
+info:
+  title: Lenie VPN relay control
+  version: "1.0.0"
+schemes:
+  - https
+securityDefinitions:
+  api_key:
+    type: apiKey
+    name: x-api-key
+    in: header
+paths:
+  /vpn:
+    post:
+      summary: Start, stop or check the relay VM
+      operationId: vpnControl
+      security:
+        - api_key: []
+      parameters:
+        - name: action
+          in: query
+          required: true
+          type: string
+          description: start, stop or status
+      x-google-backend:
+        address: ${function_uri}
+        # A cold start of the function takes longer than the 15 s default.
+        deadline: 60.0
+      responses:
+        "200":
+          description: Result as plain text
