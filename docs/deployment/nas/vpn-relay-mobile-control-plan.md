@@ -5,8 +5,12 @@
 > kluczem endpoint HTTP dla Cloud Function `vpn-relay-control` oraz mała aplikacja na
 > Androida, która go używa (status / start / stop relaya `lenie-vpn-relay`).
 >
-> **Status:** PLAN — nic z tego dokumentu nie jest jeszcze zaimplementowane.
-> **Ostatnia aktualizacja:** 2026-10-22
+> **Status:** start/stop z telefonu działa przez API Gateway i skróty w HTTP Shortcuts
+> ([`infra/gcloud/vpn-api/`](../../../infra/gcloud/vpn-api/CLAUDE.md), `POST /vpn?action=…`), a relay
+> sam się zatrzymuje po 6 h od startu (`max_run_duration` zamiast Cloud Schedulera). Z planu
+> pozostaje tylko aplikacja na Androida (Etap 3), jeśli skróty okażą się za mało wygodne. Kontrakt
+> HTTP i Etapy 1, 2 i 4 poniżej opisują pierwotny zamysł, nie wdrożone rozwiązanie.
+> **Ostatnia aktualizacja:** 2026-12-31
 
 ## Punkt wyjścia (stan na 2026-10-22)
 
