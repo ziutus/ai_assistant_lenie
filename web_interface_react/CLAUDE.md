@@ -29,6 +29,9 @@ Up to 768 px `Layout` draws a fixed top bar (`--top-bar-height`, `styles/index.c
 "Backend Connection" block shrinks to one line (state, version, Settings, Disconnect). A sticky element must use
 `top: var(--top-bar-height, 0px)`.
 
+On `/list` (`pages/list.module.css`) only the type, status and search fields stay visible ("Więcej filtrów" holds the
+rest) and each row reads top to bottom: title, address, status, buttons, with Delete at the far edge.
+
 ## UX conventions
 
 Collapsible sections use native `<details><summary>` via `CollapsibleSection`,

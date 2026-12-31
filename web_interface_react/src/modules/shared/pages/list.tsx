@@ -2,6 +2,7 @@ import { filterCsv, filterValues } from "../utils/multiValueFilter";
 import MultiSelectFilter from "../components/MultiSelectFilter/MultiSelectFilter";
 import { BrowseTelemetry, listOrigins, type BrowseAction } from "../utils/browseTelemetry";
 import React from "react";
+import styles from "./list.module.css";
 import { useList } from "../hooks/useList";
 import { useDocumentStates } from "../hooks/useDocumentStates";
 import { NavLink, useSearchParams } from "react-router-dom";
@@ -53,6 +54,8 @@ const List = () => {
     searchParams.get("without_embedding") === "1",
   );
   const [copyMessage, setCopyMessage] = React.useState("");
+  // Phones only: the less used filters start folded (list.module.css).
+  const [filtersOpen, setFiltersOpen] = React.useState(false);
   const [expandedObsidian, setExpandedObsidian] = React.useState<Set<number>>(new Set());
   const [contentGroups, setContentGroups] = React.useState<ContentGroup[]>([]);
   const readerListContext = searchParams.toString();
@@ -308,6 +311,8 @@ const List = () => {
       <input
         type="text"
         id="search"
+        className={styles.search}
+        aria-label="Szukana fraza"
         name="search"
         size={40}
         value={searchInDocument}
@@ -353,6 +358,11 @@ const List = () => {
       >
         Wyczyść
       </button>
+      <button type="button" className={styles.filtersToggle} aria-expanded={filtersOpen}
+        onClick={() => setFiltersOpen((open) => !open)}>
+        {filtersOpen ? "▾" : "▸"} Więcej filtrów
+      </button>
+      <div className={filtersOpen ? styles.moreFilters : `${styles.moreFilters} ${styles.closed}`}>
       <br />
       <label htmlFor="obsidian_filter"> 📝 Notatki Obsidian: </label>
       <select id="obsidian_filter" value={obsidianFilter} onChange={handleObsidianFilterChange} disabled={isLoading}>
@@ -392,6 +402,7 @@ const List = () => {
         style={{ marginLeft: 12 }} onClick={() => { void copyListLink(); }}>
         Kopiuj link
       </button>
+      </div>
       {copyMessage && <span role="status" style={{ marginLeft: 8, fontSize: ".85rem" }}>{copyMessage}</span>}
       {pagination("top")}
       <div>
@@ -418,7 +429,7 @@ const List = () => {
                 borderBottom: "1px solid rgb(179, 179, 179)",
               }}
             >
-            <div className={"flexBox"}>
+            <div className={`flexBox ${styles.row}`}>
               {item.id}&nbsp;&nbsp;|&nbsp;&nbsp;
               {item.title} &nbsp;
               {item.groups?.map((group: ContentGroup) => <span key={group.id} style={{ background: group.kind === "priority" ? "#dbeafe" : "#f1f5f9", borderRadius: 10, padding: "2px 6px", marginRight: 4, fontSize: ".8em" }}>{group.name}</span>)}
@@ -427,6 +438,7 @@ const List = () => {
               )}
               <a
                 href={toOpenableSourceUrl(item.url)}
+                className={styles.link}
                 style={{ color: "rgba(0,122,255)" }}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -467,9 +479,10 @@ const List = () => {
                   )}
                 </NavLink>
               )}
-              <span style={{ margin: "0 0 0 auto", fontWeight: "500" }}>
+              <span className={styles.type} style={{ margin: "0 0 0 auto", fontWeight: "500" }}>
                 {item.document_type}
               </span>
+              <span className={styles.actions}>
               {hasReadableText ? (
                 <NavLink
                   className={"button"}
@@ -527,6 +540,7 @@ const List = () => {
               >
                 Delete
               </button>
+              </span>
             </div>
             {isExpanded && obsidian && (
               <div style={{ marginTop: 6, paddingLeft: 20, fontSize: "0.85em", color: "#475569" }}>
