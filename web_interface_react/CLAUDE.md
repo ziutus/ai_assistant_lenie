@@ -16,6 +16,13 @@ All protected routes wrapped in `RequireAuth` → `Layout` → `Authorization`. 
 
 `/feeds` supports adding and editing feed sources (including renaming) with shared configuration fields. The name field has a "Pobierz tytuł" button (`POST /feed_sources/fetch_title`) that fills it from the feed's own title once the URL or YouTube channel ID is entered; the name stays editable and is still required on save.
 
+## Side menu
+
+`components/Layout/Layout.tsx`: Dokumenty, Szukaj, Nowy dokument and Kuracja feedów stay on top, everything else
+belongs to a foldable group of `MENU_GROUPS` (Geopolityka, Wiedza IT, Wiedza inna, Dieta, Kontakty, NER i porządki,
+System). A new page goes into one of the groups, not onto the top level. The group of the current page opens by
+itself; unfolded groups are kept in `localStorage` (`lenie_menuOpenGroups`).
+
 ## UX conventions
 
 Collapsible sections use native `<details><summary>` via `CollapsibleSection`,

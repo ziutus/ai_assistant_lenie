@@ -102,6 +102,26 @@
     padding: 4px 10px;
     text-decoration: none;
 }
+.groupList{
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px solid rgb(179, 179, 179);
+}
+.groupSummary{
+    cursor: pointer;
+    list-style: none;
+    padding: 7px 10px;
+    margin-bottom: 6px;
+    border-radius: 4px;
+    font-size: 18px;
+    user-select: none;
+}
+.groupSummary::-webkit-details-marker{
+    display: none;
+}
+.groupSummary:hover{
+    color: rgba(0, 122, 255);
+}
 /*.content{*/
 /*    margin-left: 50px;*/
 /*    padding: 20px 20px 20px 240px;*/
