@@ -32,6 +32,8 @@ Up to 768 px `Layout` draws a fixed top bar (`--top-bar-height`, `styles/index.c
 On `/list` (`pages/list.module.css`) only the type, status and search fields stay visible ("Więcej filtrów" holds the
 rest) and each row reads top to bottom: title, address, status, buttons, with Delete at the far edge.
 
+In the document editors the Document ID buttons wrap under the field and the tags fold under "Tagi (N)".
+
 ## UX conventions
 
 Collapsible sections use native `<details><summary>` via `CollapsibleSection`,

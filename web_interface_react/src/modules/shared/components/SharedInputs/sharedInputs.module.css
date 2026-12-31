@@ -1,0 +1,17 @@
+/* Phones only: the Document ID field takes its own line and the five buttons wrap under it. */
+@media (max-width: 768px) {
+  .idRow {
+    flex-wrap: wrap;
+    column-gap: 8px;
+  }
+
+  .idRow > :first-child {
+    flex-basis: 100%;
+  }
+
+  .idRow > a,
+  .idRow > button {
+    margin: 0 0 8px !important;
+    min-height: 40px;
+  }
+}
