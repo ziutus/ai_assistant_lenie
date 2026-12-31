@@ -32,5 +32,10 @@ Keep sources flat in this directory: gcloud on Windows uploads a subdirectory as
 
 [HTTP Shortcuts](https://play.google.com/store/apps/details?id=ch.rmy.android.http_shortcuts): copy the file
 written by `vpn-api-phone.sh` to the phone (cable or another private channel, it contains the key), then in the
-app's menu choose "Import / Export" and import from file. Put both shortcuts on the home screen and delete the
+app's menu choose "Import / Export" and import from file. Put the shortcuts on the home screen and delete the
 file from the phone and the computer.
+
+"VPN status" shows the relay's state in a short message. All three shortcuts also write it, with the time, to the
+global variable `vpn_status`; to see it without tapping, add the app's "Variable Widget" (Android widget list)
+for that variable and set "VPN status" as its click action. The widget shows the last known state: it does not
+poll, so after the 6 h auto-stop it is stale until tapped.

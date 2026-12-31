@@ -95,7 +95,7 @@ Like the hand-patched `client-template.txt`, hand-made clients and ccd files liv
 
 **Android:** import the profile into **OpenVPN for Android** (`de.blinkt.openvpn`, recommended: it has an API that the planned control app can use to connect a profile) or **OpenVPN Connect**. Test with `http://192.168.200.7:5055/` in the phone's browser over mobile data (Wi-Fi off), not with ping (ICMP is unreliable through the tunnel, see above). The server listens on `udp/1194` only. If a mobile carrier or public Wi-Fi blocks UDP, there is no TCP/443 fallback yet.
 
-**Starting the relay from a phone:** two HTTP Shortcuts buttons calling API Gateway, see [`../vpn-api/`](../vpn-api/CLAUDE.md) (Google Cloud Console works too). A dedicated Android control app is only planned, in [`docs/deployment/nas/vpn-relay-mobile-control-plan.md`](../../../docs/deployment/nas/vpn-relay-mobile-control-plan.md).
+**Starting the relay from a phone:** HTTP Shortcuts buttons (start, stop, status) calling API Gateway, see [`../vpn-api/`](../vpn-api/CLAUDE.md) (Google Cloud Console works too). A dedicated Android control app is only planned, in [`docs/deployment/nas/vpn-relay-mobile-control-plan.md`](../../../docs/deployment/nas/vpn-relay-mobile-control-plan.md).
 
 ## Usage
 
