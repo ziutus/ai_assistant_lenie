@@ -334,7 +334,7 @@ slot_main() {
             && step db_prepare "" slot_db_prepare "$n" "$prev" \
             && { [ "$SLOT_DB_MODE" != "own" ] || step migrate "" slot_migrate "$n"; } \
             && step compose_up "" slot_compose "$n" "up -d server frontend" && step health "" slot_health "$n" \
-            && step worker_up "" slot_worker_up "$n" && done_ok="true"
+            && { [ -z "$SLOT_WORKER" ] || step worker_up "" slot_worker_up "$n"; } && done_ok="true"
     fi
     if [ "$done_ok" != "true" ]; then
         slot_write "$n" failed
