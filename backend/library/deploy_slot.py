@@ -18,6 +18,18 @@ import os
 
 SLOTS = ("1", "2", "3", "4")
 DB_MODES = ("shared", "own")
+# Job types a slot worker may run: they write only to the slot's database and call models. Feed checks,
+# Obsidian, WhatsApp, the cloud queues (production's messages) and file processing are never run in a slot.
+WORKER_JOB_TYPES = frozenset({
+    "channel_auto_analysis",
+    "content_group_suggest",
+    "entity_enrichment",
+    "finish_chapter_analysis",
+    "link_embedding",
+    "model_catalog_check",
+    "retention_sweep",
+    "tool_candidate_detect",
+})
 
 
 class SlotConfigError(RuntimeError):
@@ -99,6 +111,20 @@ def whatsapp_bridge(cfg) -> tuple[str | None, str | None]:
 def consumes_analysis_queue() -> bool:
     """False in a shared-database slot: the queue there belongs to production."""
     return db_mode() != "shared"
+
+
+def check_worker(job_types: set[str], scheduler: bool) -> None:
+    """Refuse a slot worker that could reach production data or act on the outside world."""
+    if slot_id() is None:
+        return
+    if db_mode() != "own":
+        raise SlotConfigError("a slot worker needs the slot's own database")
+    if scheduler:
+        raise SlotConfigError("a slot worker never runs the scheduler")
+    forbidden = sorted(set(job_types) - WORKER_JOB_TYPES)
+    if forbidden or not job_types:
+        allowed = ", ".join(sorted(WORKER_JOB_TYPES))
+        raise SlotConfigError(f"job types not allowed in a slot: {forbidden or 'none given'}; allowed: {allowed}")
 
 
 def validate(cfg) -> None:

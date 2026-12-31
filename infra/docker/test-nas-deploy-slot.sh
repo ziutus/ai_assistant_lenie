@@ -14,6 +14,7 @@ NAS_DOCKER="docker"
 ACK_OVERWRITE="false"
 OWN_DB="false"
 REFRESH_DB="false"
+WORKER=""
 mkdir -p "$NAS_COMPOSE_DIR"
 nas_ssh() { bash -c "$1"; }
 log() { :; }
@@ -79,6 +80,10 @@ git -C "$PROJECT_ROOT" update-ref refs/remotes/origin/main HEAD
 check "branch bez izolacji jest odrzucany" $((1 - $(passes slot_check_branch)))
 echo x >"$PROJECT_ROOT/backend/library/deploy_slot.py"; commit isolation
 check "branch bez migracji przechodzi" "$(passes slot_check_branch)"
+echo x >"$PROJECT_ROOT/backend/worker.py"; commit worker
+OWN_DB="false"; slot_check_branch >/dev/null 2>&1
+[ "$OWN_DB" = "true" ]; check "branch ze zmiana workera dostaje wlasna baze" $?
+OWN_DB="false"
 echo x >"$PROJECT_ROOT/backend/alembic/versions/new.py"; commit migration
 slot_check_branch >/dev/null 2>&1
 [ "$OWN_DB" = "true" ]; check "branch z migracja dostaje wlasna baze" $?
@@ -99,6 +104,20 @@ grep -q 'DROP DATABASE IF EXISTS "lenie-slot1"' "$calls" && grep -q CREATE "$cal
 grep -q DROP "$calls" && ! grep -q CREATE "$calls"; check "slot wspolny usuwa porzucona kopie" $?
 DB_EXISTS=""; SLOT_DB_MODE="own"
 check "brak szablonu = blad" $((1 - $(passes slot_db_prepare 1 "")))
+
+# Worker slotu: lista typow i dziedziczenie przy ponownym wdrozeniu.
+WORKER="entity_enrichment,link_embedding"; check "dozwolone typy workera" "$(passes slot_check_worker_types)"
+for bad in feed_daily obsidian_reimport whatsapp_sync gcp_ingest_pull document_prepare 'x;rm'; do
+    WORKER="$bad"; check "worker odrzuca $bad" $((1 - $(passes slot_check_worker_types)))
+done
+worker_entry=$'branch=agent-a\ndb=own\nworker=link_embedding'
+WORKER=""; OWN_DB="false"; slot_set_worker "$worker_entry"
+[ "$SLOT_WORKER" = "link_embedding" ] && [ "$OWN_DB" = "true" ]; check "ten sam branch zachowuje workera" $?
+slot_set_worker $'branch=agent-b\nworker=link_embedding'
+[ -z "$SLOT_WORKER" ]; check "inny branch nie dziedziczy workera" $?
+WORKER="none"; slot_set_worker "$worker_entry"
+[ -z "$SLOT_WORKER" ]; check "--worker none usuwa workera" $?
+WORKER=""
 
 if [ "$fails" -ne 0 ]; then echo "$fails testow nie przeszlo"; exit 1; fi
 echo "Wszystkie testy slotow przeszly"

@@ -675,6 +675,7 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
     echo "  --release         With --slot: stop the slot and free it"
     echo "  --own-db          With --slot: give the slot its own copy of the database (automatic for migrations)"
     echo "  --refresh-db      With --slot: drop that copy and take it again from the template"
+    echo "  --worker TYPES    With --slot: also run a worker for these job types (own database); none removes it"
     echo "  --no-implied      Deploy exactly the named services. By default 'backend' also recreates"
     echo "                    worker and cloud-bridge, which run the same image (lenie-ai-server)"
     echo "  (a live log is always written to \$TMPDIR/lenie-nas-deploy-<time>.log; only one deploy runs at a time)"
@@ -713,6 +714,7 @@ SLOT=""
 RELEASE="false"
 OWN_DB="false"
 REFRESH_DB="false"
+WORKER=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -735,6 +737,8 @@ while [[ $# -gt 0 ]]; do
         --release)       RELEASE="true"; shift ;;
         --own-db)        OWN_DB="true"; shift ;;
         --refresh-db)    OWN_DB="true"; REFRESH_DB="true"; shift ;;
+        --worker)        if [ $# -lt 2 ]; then error "--worker wymaga typow zadan albo none"; fi; WORKER="$2"; shift 2 ;;
+        --worker=*)      WORKER="${1#--worker=}"; shift ;;
         --mark-done)     MARK_DONE="true"; shift ;;
         --mark-done=*)   MARK_DONE="true"; MARK_DONE_NAME="${1#--mark-done=}"; shift ;;
         --help|-h)       usage ;;
@@ -763,6 +767,7 @@ if [ -n "$SLOT" ]; then
 fi
 if [ "$RELEASE" = "true" ]; then error "--release wymaga --slot N|auto"; fi
 if [ "$OWN_DB" = "true" ]; then error "--own-db i --refresh-db wymagaja --slot N|auto"; fi
+if [ -n "$WORKER" ]; then error "--worker wymaga --slot N|auto (worker produkcyjny to usluga 'worker')"; fi
 
 # Default: all services
 if [ -z "$SERVICES" ]; then

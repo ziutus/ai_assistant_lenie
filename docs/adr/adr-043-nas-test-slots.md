@@ -1,6 +1,6 @@
 # ADR-043: Test slots on the NAS, with an optional database copy
 
-**Status:** Accepted (implementation in progress: stages 0 to 4 done)
+**Status:** Accepted (implementation in progress: stages 0 to 5 done)
 
 ## Context
 
@@ -21,7 +21,7 @@ The development machine (2 cores, 3.5 GB free RAM) is not an option for extra in
 
 ## Decision
 
-Add **test slots** next to production: two as standard, up to four on demand (`--slot auto`). A slot is a backend and a frontend built from one branch. Everything else is shared.
+Add **test slots** next to production: two as standard, up to four on demand (`--slot auto`). A slot is a backend and a frontend built from one branch, optionally with a worker. Everything else is shared.
 
 | | Production | Slot N (1-4) |
 |---|---|---|
@@ -57,6 +57,10 @@ These are requirements, not options.
 9. **WhatsApp bridge.** A slot does not see the bridge: its pairing and avatar endpoints would drive the real device.
 10. **Compose file.** Slots live in `infra/docker/compose.slot.yaml`. A slot deploy does not sync `compose.nas.yaml` or `site_rules.json` and does not run `lenie-migrate` against production.
 
+### Slot worker
+
+`--worker TYPES` adds a container from the slot's backend image that runs `worker.py` for the listed job types, on the slot's own database only. The types are named by the caller, not derived from the changed files. It never runs the scheduler, so feeds, retention and polling start only when somebody queues them. `deploy_slot.check_worker` allows a closed list of types that write only to the database and call models; feed checks, Obsidian reimport, WhatsApp, the cloud queues (they would consume production's messages) and `document_prepare` (needs the document-worker image and writes files) are refused.
+
 ### Cost ledger
 
 A slot with its own database records its model calls there, and they disappear when the database is dropped. All instances therefore also write to one shared database, `lenie-costs`, in the same PostgreSQL server.
@@ -82,7 +86,7 @@ The copy holds private data. It stays in the same PostgreSQL server and follows 
 
 ### Deploy script
 
-`nas-deploy.sh --slot N|auto [--own-db] [--refresh-db] backend frontend` and `--slot N --release`; `nas-deploy.ps1` gets `-Slot`, `-OwnDb`, `-RefreshDb`, `-Release` (logic stays in `.sh`). Each slot has its own lock and its own entry in the deploy registry. A slot belongs to one branch until it is released; another branch cannot take it without the user's consent. The preflight checks of a production deploy apply.
+`nas-deploy.sh --slot N|auto [--own-db] [--refresh-db] [--worker TYPES] backend frontend` and `--slot N --release`; `nas-deploy.ps1` gets `-Slot`, `-OwnDb`, `-RefreshDb`, `-Release` (logic stays in `.sh`). Each slot has its own lock and its own entry in the deploy registry. A slot belongs to one branch until it is released; another branch cannot take it without the user's consent. The preflight checks of a production deploy apply.
 
 Frontend settings are stored per origin, so the API address and key are entered once per slot. API keys are copied with the database, so the same key works.
 
@@ -133,6 +137,12 @@ Consequences for stage 4:
 Measured on 2026-12-30: building the template took 4 min 50 s (613 MB). A branch with a probe migration was
 deployed to slot 1: the database was cloned and migrated, the production `alembic_version` and schema did not
 change, and `--release` dropped the slot database.
+
+## Stage 5 results
+
+Measured on 2026-12-31: a branch was deployed to slot 1 with `--worker retention_sweep`. A job queued in the slot
+database was done by the slot worker (89 MB at rest) and did not appear in production; `worker.py` refused
+`feed_daily` and `--scheduler`; `--release` removed the containers and the database.
 
 ## Consequences
 

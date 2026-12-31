@@ -47,7 +47,7 @@ deploys until `--release`, which drops it; `--refresh-db` takes a new copy.
 
 In such a slot analyses run in the slot itself (branch code, the slot's
 OpenRouter key), and the shopping-list sync with the phone is off. Files stay
-read-only. There is still no worker, so queued jobs wait.
+read-only. Queued jobs wait unless the slot has a worker (see below).
 
 `lenie-template` is rebuilt at night by `infra/docker/nas/refresh-slot-template.sh`,
 so it is up to a day old. It holds private production data. Install it once:
@@ -62,6 +62,28 @@ crontab /etc/config/crontab
 /etc/init.d/crond.sh restart
 ```
 
+## Worker in a slot
+
+To test a change of a queued job, name the job types to run:
+
+```bash
+bash ./infra/docker/nas-deploy.sh --slot auto --worker entity_enrichment,link_embedding --reason "why"
+```
+
+(PowerShell: `-Worker entity_enrichment,link_embedding`.) It starts
+`lenie-slot<N>-worker` from the branch's backend image on the slot's own database
+(`--own-db` is implied) with only those types. List only what the branch changes.
+Redeploys of the same branch keep it; `--worker none` removes it, `--release`
+removes it with the slot.
+
+Allowed: `channel_auto_analysis`, `content_group_suggest`, `entity_enrichment`,
+`finish_chapter_analysis`, `link_embedding`, `model_catalog_check`,
+`retention_sweep`, `tool_candidate_detect`. Feed checks, Obsidian, WhatsApp, the
+cloud queues and `document_prepare` never run in a slot; `worker.py` refuses them.
+
+The slot worker has no scheduler, so nothing is queued by itself: start the job
+from the slot's frontend or API. Model calls are paid with the slots' key.
+
 ## Deploy a branch to a slot
 
 ```bash
@@ -74,8 +96,9 @@ PowerShell: `.\infra\docker\nas-deploy.ps1 -Slot auto -Reason "why"`, `-Release`
 
 - A slot gets the backend and the frontend of the branch, from GHCR (or
   `--cloud-build`), so push and wait for the `Images` checks first.
-- The branch must contain `backend/library/deploy_slot.py` and add no Alembic
-  revision compared with `origin/main`. Worker changes are not exercised.
+- The branch must contain `backend/library/deploy_slot.py`. A branch that adds an
+  Alembic revision or changes `backend/worker.py` gets an own database.
+  `backend/imports` is not in the image, so its changes are not exercised.
 - A slot belongs to a branch until `--release`. Taking over another branch's slot
   needs the user's consent and `--ack-overwrite`.
 - A slot deploy does not touch production containers or `compose.nas.yaml`, and
