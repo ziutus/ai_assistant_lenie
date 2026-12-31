@@ -6,6 +6,10 @@
 #   agent-log.sh resumed --reason=ci                             # juz nie czekam
 #   agent-log.sh --report [--days=7]                             # podsumowanie
 #
+# Czekanie konczy `resumed`, kolejny `deploy_start` tego brancha albo scalenie
+# jego PR: --report dopisuje wtedy `resumed` z godzina scalenia (przez gh; bez gh
+# pomija). Wiszace ponad 48 h to osobna lista - zapewne ktos nie zapisal konca.
+#
 # Przyczyny (--reason): deploy_lock, overwrite_conflict, preflight, user_test
 # (te cztery zapisuje nas-deploy.sh), queue (celowo czekam na swoja kolej, zeby
 # nie mieszac pracy agentow), tests (lokalny przebieg testow), ci,
@@ -46,15 +50,48 @@ current_branch() {
     echo "$br"
 }
 
+# Scalony PR konczy czekanie na test, zgode i CI jego brancha.
+close_merged() {
+    local file="$1" open merged branch reason start at
+    open=$(waits "$file" 0 open)
+    [ -n "$open" ] || return 0
+    merged=$(cd "$SCRIPT_DIR" && gh pr list --state merged --limit 200 --json headRefName,mergedAt \
+        --jq '.[] | "\(.headRefName)\t\(.mergedAt | fromdate)"' 2>/dev/null | tr -d '\r') || return 0
+    while IFS=$'\t' read -r branch reason start; do
+        case "$reason" in user_test|user_approval|ci) ;; *) continue ;; esac
+        # Najwczesniejsze scalenie po rozpoczeciu czekania (nazwy branchy wracaja).
+        at=$(printf '%s\n' "$merged" | awk -F'\t' -v b="$branch" -v s="$start" \
+            '$1 == b && $2 >= s && (min == "" || $2 < min) { min = $2 } END { print min }')
+        [ -n "$at" ] || continue
+        write_event "$file" "$at" agent-log "$branch" "" resumed "$reason" "PR scalony"
+    done <<< "$open"
+}
+
+write_event() { # file epoch agent branch task event reason detail
+    printf '{"ts":"%s","epoch":%s,"agent":"%s","branch":"%s","task":"%s","event":"%s","reason":"%s","detail":"%s"}\n' \
+        "$(date -d "@$2" +%Y-%m-%dT%H:%M:%S%z)" "$2" \
+        "$(clean "$3")" "$(clean "$4")" "$(clean "$5")" "$6" "$(clean "$7")" "$(clean "$8")" \
+        >> "$1"
+}
+
 report() {
-    local file="$1" days="$2" since=0
+    local file="$1" days="$2"
     if [ ! -f "$file" ]; then echo "Brak dziennika: $file"; return 0; fi
-    if [ "$days" -gt 0 ]; then since=$(( $(date +%s) - days * 86400 )); fi
+    close_merged "$file"
     echo "Dziennik: $file$([ "$days" -gt 0 ] && echo " (ostatnie ${days} dni)")"
+    waits "$file" "$days" report
+}
+
+# mode=report: tabela; mode=open: niezamkniete czekania jako "branch TAB przyczyna TAB start".
+waits() {
+    local file="$1" days="$2" mode="$3" since=0
+    if [ "$days" -gt 0 ]; then since=$(( $(date +%s) - days * 86400 )); fi
     # Czekanie trwa od pierwszego `blocked` (branch + przyczyna) do zamkniecia:
     # `resumed` z ta przyczyna, `acquired` (deploy_lock, preflight) albo
-    # `deploy_start` (overwrite_conflict, queue). Kolejne `blocked` to nieudane proby.
-    awk -v since="$since" -v now="$(date +%s)" '
+    # `deploy_start` (overwrite_conflict, queue, user_test, user_approval).
+    # Kolejne `blocked` to nieudane proby. Sortowanie po epoch, bo `resumed` po
+    # scaleniu PR jest dopisywane z data wsteczna.
+    LC_ALL=C sort -s -t, -k2.9n,2 "$file" | awk -v since="$since" -v now="$(date +%s)" -v mode="$mode" '
     function field(name,   re) {
         re = "\"" name "\":\"[^\"]*\""
         if (!match($0, re)) return ""
@@ -86,13 +123,17 @@ report() {
         }
         else if (e == "resumed") finish(b, r)
         else if (e == "acquired") { finish(b, "deploy_lock"); finish(b, "preflight") }
-        else if (e == "deploy_start") { finish(b, "overwrite_conflict"); finish(b, "queue"); dstart[b] = t }
+        else if (e == "deploy_start") { finish(b, "overwrite_conflict"); finish(b, "queue"); finish(b, "user_test"); finish(b, "user_approval"); dstart[b] = t }
         else if (e == "deploy_end" && (b in dstart)) {
             if (dstart[b] >= since) add("(wdrozenie " r ")", t - dstart[b], b)
             delete dstart[b]
         }
     }
     END {
+        if (mode == "open") {
+            for (k in start) { split(k, p, SUBSEP); print p[1] "\t" p[2] "\t" start[k] }
+            exit
+        }
         printf "\n%-24s %5s %14s %14s %14s\n", "przyczyna", "ile", "razem", "mediana", "najdluzej"
         for (r in n) {
             for (i = 2; i <= n[r]; i++) {
@@ -109,11 +150,16 @@ report() {
         print "\nNadal czekaja:"
         for (k in start) {
             split(k, p, SUBSEP)
-            print "  " p[1] ": " p[2] " od " dur(now - start[k]) (info[k] != "" ? " - " info[k] : "")
-            open++
+            line = "  " p[1] ": " p[2] " od " dur(now - start[k]) (info[k] != "" ? " - " info[k] : "")
+            if (now - start[k] > 172800) old[++stale] = line
+            else { print line; open++ }
         }
         if (!open) print "  (nikt)"
-    }' "$file"
+        if (stale) {
+            print "\nNiezamkniete od ponad 48 h (zamknij: resumed --reason=... --branch=...):"
+            for (i = 1; i <= stale; i++) print old[i]
+        }
+    }'
 }
 
 EVENT=""; REASON=""; DETAIL=""; TASK=""; BRANCH=""; AGENT=""; REPORT="false"; DAYS=0
@@ -127,7 +173,7 @@ while [ $# -gt 0 ]; do
         --task=*)   TASK="${1#--task=}" ;;
         --branch=*) BRANCH="${1#--branch=}" ;;
         --agent=*)  AGENT="${1#--agent=}" ;;
-        --help|-h)  sed -n 2,18p "${BASH_SOURCE[0]}"; exit 0 ;;
+        --help|-h)  sed -n 2,22p "${BASH_SOURCE[0]}"; exit 0 ;;
         *) echo "Nieznany argument: $1 (--help)" >&2; exit 2 ;;
     esac
     shift
@@ -149,8 +195,5 @@ if [ -z "$DIR" ] || [ ! -d "$DIR" ]; then
     exit 0
 fi
 mkdir -p "$DIR/logs"
-printf '{"ts":"%s","epoch":%s,"agent":"%s","branch":"%s","task":"%s","event":"%s","reason":"%s","detail":"%s"}\n' \
-    "$(date +%Y-%m-%dT%H:%M:%S%z)" "$(date +%s)" \
-    "$(clean "${AGENT:-$(detect_agent)}")" "$(clean "${BRANCH:-$(current_branch)}")" \
-    "$(clean "$TASK")" "$EVENT" "$(clean "$REASON")" "$(clean "$DETAIL")" \
-    >> "$DIR/logs/waits.jsonl"
+write_event "$DIR/logs/waits.jsonl" "$(date +%s)" "${AGENT:-$(detect_agent)}" \
+    "${BRANCH:-$(current_branch)}" "$TASK" "$EVENT" "$REASON" "$DETAIL"
