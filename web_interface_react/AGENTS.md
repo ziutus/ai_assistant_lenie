@@ -73,6 +73,14 @@ code second.
   retype endpoint, update that matrix and the tests in `entitiesPanel.test.tsx`
   (they assert the exact menu lists).
 
+## Content first, feedback after
+
+A page that shows something to read (a recipe, a document, a card) shows the content first. Asking for the reader's
+opinion (like / dislike, a rating, a comment) comes at the END of the page: somebody looking at something new has
+nothing to judge yet. Opinions already given may show as small marks where items are listed or picked, because they
+help to choose. Screens whose job is the decision itself (feed curation, NER and chunk review) are not covered.
+Keep this in sync with `CLAUDE.md` (UX conventions). A test asserts the order (`recipes.test.tsx` is the model).
+
 ## Collapsible sections
 
 Use native `<details><summary>` through `CollapsibleSection` for collapsible sections.

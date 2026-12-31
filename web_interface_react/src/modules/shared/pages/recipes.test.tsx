@@ -76,6 +76,9 @@ it("rates a recipe and shows what the others think", async () => {
     .mockResolvedValueOnce({ data: { ratings: [{ ...mine, comment: "pyszne" }, olek] } });
   render(<MemoryRouter initialEntries={["/recipes/11"]}><Routes><Route path="/recipes/:id" element={<Recipe />} /></Routes></MemoryRouter>);
   expect(await screen.findByText("👎 Olek nie lubi: za ostre")).toBeTruthy();
+  // Content first, the opinion last.
+  const rating = screen.getByRole("region", { name: "Oceny przepisu" });
+  expect(screen.getByText("Dodaj soczewicę.").compareDocumentPosition(rating) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "👍 Lubię" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "👍 Lubię" }).getAttribute("aria-pressed")).toBe("true"));

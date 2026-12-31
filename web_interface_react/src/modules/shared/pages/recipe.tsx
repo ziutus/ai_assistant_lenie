@@ -96,9 +96,6 @@ const Recipe = () => {
               .join(" · ")}
           </div>
           <AddToMealPlan key={recipe.id} recipeId={recipe.id} tags={recipe.tags} />
-          {recipe.ratings && (
-            <RecipeRating key={`rating-${recipe.id}`} recipeId={recipe.id} initial={recipe.ratings} canRate={Boolean(recipe.can_rate)} />
-          )}
           {(recipe.photos ?? []).map((photo) => (
             <img
               key={photo.url} src={photo.url} alt={photo.caption ?? recipe.title}
@@ -174,6 +171,14 @@ const Recipe = () => {
             {" · "}
             <NavLink to={`/text/${recipe.id}`}>edytuj dokument</NavLink>
           </p>
+
+          {/* Content first, the opinion last (AGENTS.md). */}
+          {recipe.ratings && (
+            <>
+              <h3 style={sectionTitle}>Ocena</h3>
+              <RecipeRating key={`rating-${recipe.id}`} recipeId={recipe.id} initial={recipe.ratings} canRate={Boolean(recipe.can_rate)} />
+            </>
+          )}
         </>
       )}
     </div>
