@@ -7,6 +7,7 @@ import os
 import time
 from zoneinfo import ZoneInfo
 from sqlalchemy import text, select
+from library import deploy_slot
 from library.db.engine import get_session
 from library.db.models import Job, ScheduledTask
 from library.feed_monitor_service import run_check
@@ -250,6 +251,7 @@ def main() -> int:
     unsupported = allowed_types - JOB_TYPES
     if not allowed_types or unsupported:
         parser.error(f"invalid worker types: {sorted(unsupported) or 'empty list'}")
+    deploy_slot.check_worker(allowed_types, args.scheduler)
     session = get_session()
     heartbeat_path = os.getenv("WORKER_HEARTBEAT_PATH", HEARTBEAT_PATH)
     if args.healthcheck:
@@ -285,8 +287,10 @@ def main() -> int:
     while True:
         with open(heartbeat_path, "a", encoding="utf-8"):
             os.utime(heartbeat_path, None)
-        if coordinator:
+        # A slot worker is the only one on its database and has no coordinator to requeue its jobs.
+        if coordinator or deploy_slot.slot_id():
             recover_stale(session)
+        if coordinator:
             scheduler(session, dt.datetime.now(dt.timezone.utc))
         decision = admission_gate.evaluate()
         if not decision.allowed:

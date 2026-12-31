@@ -217,12 +217,17 @@ zwalniaj bez zgody użytkownika (`--list-deploys` pokazuje zajęte).
 też testuje się w slocie, nie na produkcji. `--own-db` (PowerShell `-OwnDb`) wymusza kopię,
 gdy test ma zapisywać dane bez dotykania produkcji; `--refresh-db` bierze świeżą. To kopia
 z nocnego szablonu (`lenie-template`, do doby opóźnienia), usuwana przy `--release`. Pliki
-zostają tylko do odczytu, `worker` w slocie nie działa. Migracja trafia na produkcję dopiero
-po merge'u, z `origin/main`; podaj użytkownikowi, że slot testował ją na kopii.
+zostają tylko do odczytu. Migracja trafia na produkcję dopiero po merge'u, z `origin/main`;
+podaj użytkownikowi, że slot testował ją na kopii.
+
+**Worker w slocie.** Zmianę zadania z kolejki testuj z `--worker typ1,typ2` (PowerShell
+`-Worker`): podaj tylko typy, które branch zmienia; baza jest wtedy własna. Worker slotu nie ma
+schedulera, więc zadanie trzeba zakolejkować w slocie. Feedów, Obsidiana, WhatsAppa, kolejek
+chmurowych i `document_prepare` slot nie uruchamia.
 
 **Wyjątki** (slot ich nie obejmuje, więc test idzie z brancha na produkcji, zasadami
-poniżej): zmiany `worker`/importów/zadań w kolejce, wgrywanie i usuwanie plików,
-`document-worker`, `ner-service`, `whatsapp-bridge`, `lenie-mcp`, `db`, `compose.nas.yaml`
+poniżej): zmiany `backend/imports` i zadań, których worker slotu nie uruchamia, harmonogram
+(scheduler), wgrywanie i usuwanie plików, `document-worker`, `ner-service`, `whatsapp-bridge`, `lenie-mcp`, `db`, `compose.nas.yaml`
 i `site_rules.json`. W raporcie napisz, który wyjątek zaszedł.
 Szczegóły: [test-slots.md](docs/deployment/nas/test-slots.md).
 

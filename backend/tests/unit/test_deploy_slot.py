@@ -1,8 +1,12 @@
 """Isolation of a NAS test slot (library/deploy_slot.py, ADR-043)."""
 
+import re
+from pathlib import Path
+
 import pytest
 
 from library import chunk_review_routes, deploy_slot
+from library.job_queue import JOB_TYPES
 from library.storage import storage_from_config
 
 SLOT_VARS = (
@@ -37,6 +41,7 @@ def slot(monkeypatch, mode, database=None):
 
 
 def test_outside_a_slot_nothing_changes():
+    deploy_slot.check_worker({"feed_daily"}, scheduler=True)
     assert deploy_slot.database_name(cfg()) == "lenie-ai"
     assert deploy_slot.storage_credentials("key", "secret") == ("key", "secret")
     assert deploy_slot.consumes_analysis_queue()
@@ -144,3 +149,37 @@ def test_migrate_refuses_outside_an_own_database_slot(monkeypatch, mode, databas
         slot(monkeypatch, mode, database)
     with pytest.raises(deploy_slot.SlotConfigError):
         deploy_slot.migrate()
+
+
+def test_slot_worker_runs_only_listed_types_on_its_own_database(monkeypatch):
+    slot(monkeypatch, "own", "lenie-slot1")
+
+    deploy_slot.check_worker({"entity_enrichment", "link_embedding"}, scheduler=False)
+
+
+@pytest.mark.parametrize(
+    "job_type",
+    ["feed_check", "feed_daily", "obsidian_reimport", "whatsapp_sync", "legacy_aws_pull", "gcp_ingest_pull",
+     "document_prepare"],
+)
+def test_slot_worker_refuses_types_that_act_outside_its_database(monkeypatch, job_type):
+    slot(monkeypatch, "own", "lenie-slot1")
+
+    with pytest.raises(deploy_slot.SlotConfigError, match=job_type):
+        deploy_slot.check_worker({job_type}, scheduler=False)
+
+
+@pytest.mark.parametrize("mode, scheduler", [("shared", False), ("own", True)])
+def test_slot_worker_refuses_shared_database_and_scheduler(monkeypatch, mode, scheduler):
+    slot(monkeypatch, mode, "lenie-slot1" if mode == "own" else None)
+
+    with pytest.raises(deploy_slot.SlotConfigError):
+        deploy_slot.check_worker({"link_embedding"}, scheduler=scheduler)
+
+
+def test_deploy_script_has_the_same_worker_types():
+    script = Path(__file__).parents[3] / "infra" / "docker" / "nas-deploy-slot.sh"
+    match = re.search(r'^SLOT_WORKER_JOB_TYPES="([^"]+)"', script.read_text(encoding="utf-8"), re.MULTILINE)
+
+    assert set(match.group(1).split()) == deploy_slot.WORKER_JOB_TYPES
+    assert deploy_slot.WORKER_JOB_TYPES <= JOB_TYPES

@@ -40,6 +40,7 @@ param(
     [switch]$Release,
     [switch]$OwnDb,
     [switch]$RefreshDb,
+    [string[]]$Worker = @(),
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$PassThrough = @()
 )
@@ -63,6 +64,7 @@ if ($Slot)          { $flags += "--slot=$Slot" }
 if ($Release)       { $flags += "--release" }
 if ($OwnDb)       { $flags += "--own-db" }
 if ($RefreshDb)   { $flags += "--refresh-db" }
+if ($Worker)      { $flags += "--worker=$($Worker -join ',')" }
 if ($Reason)        { $flags += "--reason=$Reason" }
 if ($MarkDone)      { $flags += $(if ($MarkDoneName) { "--mark-done=$MarkDoneName" } else { "--mark-done" }) }
 

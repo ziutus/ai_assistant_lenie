@@ -42,6 +42,38 @@ services:
     networks:
       - lenie-net
 
+  # Only with `--worker TYPES` (profile "worker"): branch code for the listed job
+  # types on the slot's own database. No scheduler, so nothing enqueues by itself.
+  worker:
+    profiles: ["worker"]
+    image: 192.168.200.7:5005/lenie-ai-server:slot${LENIE_SLOT}
+    container_name: lenie-slot${LENIE_SLOT}-worker
+    restart: unless-stopped
+    mem_limit: 768m
+    mem_reservation: 256m
+    cpus: 0.5
+    pids_limit: 192
+    env_file:
+      - /share/Container/lenie-env/.env
+      - /share/Container/lenie-env/slot.env
+    environment:
+      LENIE_SLOT: ${LENIE_SLOT}
+      LENIE_SLOT_DB_MODE: ${LENIE_SLOT_DB_MODE}
+      LENIE_SLOT_POSTGRESQL_DATABASE: ${LENIE_SLOT_DB_NAME:-}
+      LENIE_BRANCH: ${LENIE_BRANCH:-}
+      LENIE_SLOT_WORKER_TYPES: ${LENIE_SLOT_WORKER_TYPES:-}
+      OBSIDIAN_VAULT_PATH: /app/obsidian-vault
+    # worker.py itself refuses other job types; an image without that check is not started.
+    command:
+      - /bin/sh
+      - -c
+      - /app/.venv/bin/python -c 'from library.deploy_slot import check_worker' && exec /app/.venv/bin/python worker.py --types "$$LENIE_SLOT_WORKER_TYPES"
+    volumes:
+      - obsidian-vault:/app/obsidian-vault:ro
+      - /share/Container/lenie-host-health:/run/lenie-host-health:ro
+    networks:
+      - lenie-net
+
   frontend:
     image: 192.168.200.7:5005/lenie-ai-frontend:slot${LENIE_SLOT}
     container_name: lenie-slot${LENIE_SLOT}-frontend
