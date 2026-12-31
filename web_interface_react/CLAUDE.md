@@ -34,8 +34,8 @@ rest) and each row reads top to bottom: title, address, status, buttons, with De
 
 In the document editors the Document ID buttons wrap under the field and the tags fold under "Tagi (N)".
 
-`/organizations` and `/persons` use `pages/registry.module.css`: forms wrap, fields never exceed the screen and wide
-tables scroll inside themselves.
+Shared phone rules in `styles/index.css` keep every page within the screen: forms wrap, fields shrink, a wide table
+scrolls inside itself. The rule for new views is in the root [AGENTS.md](../AGENTS.md#widok-na-telefonie).
 
 ## UX conventions
 

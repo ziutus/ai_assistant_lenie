@@ -1,6 +1,5 @@
 import { RegistryRelations } from "../components/EntityRelations/relationPanels";
 import React from "react";
-import styles from "./registry.module.css";
 import axios from "axios";
 import { NavLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
@@ -312,7 +311,7 @@ const Persons = () => {
   }, [id]);
 
   return (
-    <div className={styles.page}>
+    <div>
       <h2 style={{ marginBottom: "10px" }}>Osoby</h2>
 
       <form
