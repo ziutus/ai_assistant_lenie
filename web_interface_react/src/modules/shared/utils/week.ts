@@ -23,4 +23,8 @@ const short = (day: string) => `${day.slice(8, 10)}.${day.slice(5, 7)}`;
 export const dayLabel = (day: string) =>
   `${["nd", "pn", "wt", "śr", "cz", "pt", "so"][new Date(`${day}T00:00:00Z`).getUTCDay()]} ${short(day)}`;
 
-export const weekLabel = (monday: string) => `${short(monday)} – ${short(addDays(monday, 6))}.${monday.slice(0, 4)}`;
+/** "28.12 – 03.01.2027": the year is the Sunday's, also for a week that crosses New Year. */
+export const weekLabel = (monday: string) => {
+  const sunday = addDays(monday, 6);
+  return `${short(monday)} – ${short(sunday)}.${sunday.slice(0, 4)}`;
+};
