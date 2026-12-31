@@ -99,7 +99,8 @@ odblokowaniu `... resumed --reason=<ta sama przyczyna>` (PowerShell: `agent-log.
   nie dubluj ich.
 - Czekając na użytkownika, zapisz `blocked` przed oddaniem tury; `resumed` po odpowiedzi.
 - Bez sekretów i danych osobowych w `--detail`.
-- Raport: `bash ./infra/docker/agent-log.sh --report [--days=7]`.
+- Raport: `bash ./infra/docker/agent-log.sh --report [--days=7]`. Zamyka przy tym
+  czekania, których PR został scalony; wiszące ponad 48 h pokazuje osobno.
   Dziennik leży w `agent-tasks\logs\waits.jsonl`.
 
 ## Początek pracy: najnowszy remote
