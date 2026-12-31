@@ -2,7 +2,7 @@ import { ModelCatalogWarning } from "../../pages/llmModels";
 import React from "react";
 import classes from "./layout.module.css";
 import { lenie_version } from "../../constants/variables";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import axios from "axios";
 import { AuthorizationContext } from "../../context/authorizationContext";
 
@@ -12,253 +12,179 @@ interface SideNavigationProps {
 }
 
 const MOBILE_BREAKPOINT = 768;
+const OPEN_GROUPS_KEY = "lenie_menuOpenGroups";
+
+type MenuItem = { to: string; label: string; end?: boolean };
+
+const NEW_DOCUMENT_ITEMS: MenuItem[] = [
+  { to: "/link", label: "Link" },
+  { to: "/webpage", label: "Strona WWW (Alfa)" },
+  { to: "/movie", label: "Film (Alfa)" },
+  { to: "/youtube", label: "YouTube (Alfa)" },
+  { to: "/email", label: "Email (Alfa)" },
+  { to: "/upload-file", label: "Plik (Alfa)" },
+];
+
+const MENU_GROUPS: { name: string; items: MenuItem[] }[] = [
+  {
+    name: "Geopolityka",
+    items: [
+      { to: "/geopolitics", label: "Mapa i relacje" },
+      { to: "/world-events", label: "Wydarzenia świata" },
+      { to: "/persons", label: "Osoby" },
+      { to: "/organizations", label: "Organizacje" },
+      { to: "/places", label: "Miejsca" },
+      { to: "/concepts", label: "Pojęcia i ideologie" },
+      { to: "/products", label: "Produkty i systemy" },
+      { to: "/pr-analyses", label: "Analizy działań PR" },
+      { to: "/information-sources", label: "Źródła informacji" },
+    ],
+  },
+  {
+    name: "Wiedza IT",
+    items: [
+      { to: "/tool-recommendations", label: "Radar narzędzi" },
+      { to: "/tools", label: "Spis narzędzi" },
+    ],
+  },
+  {
+    name: "Wiedza inna",
+    items: [
+      { to: "/topics", label: "Tematy" },
+      { to: "/sources", label: "Źródła wiedzy" },
+      { to: "/project-cards", label: "Karty projektów" },
+      { to: "/control-questions", label: "Pytania kontrolne" },
+      { to: "/company-registry", label: "Rejestr firm" },
+    ],
+  },
+  {
+    name: "Dieta",
+    items: [
+      { to: "/recipes", label: "Przepisy" },
+      { to: "/meal-plan", label: "Plan posiłków", end: true },
+      { to: "/meal-plan/shopping", label: "Lista zakupów" },
+    ],
+  },
+  {
+    name: "Kontakty",
+    items: [
+      { to: "/contacts", label: "Kontakty", end: true },
+      { to: "/contacts/duplicates", label: "Duplikaty kontaktów" },
+      { to: "/contact-events", label: "Wydarzenia kontaktów" },
+      { to: "/contact-birthdays", label: "Urodziny" },
+      { to: "/chats", label: "Rozmowy" },
+      { to: "/whatsapp-groups", label: "Grupy WhatsApp" },
+    ],
+  },
+  {
+    name: "NER i porządki",
+    items: [
+      { to: "/persons-review", label: "Przegląd osób" },
+      { to: "/ner-corrections", label: "Poprawki NER" },
+      { to: "/ner-gazetteer", label: "Gazetteer NER" },
+      { to: "/dictionaries", label: "Słowniki poprawek" },
+      { to: "/ner-decisions", label: "Decyzje NER" },
+      { to: "/chapter-groups", label: "Kategorie fragmentów" },
+      { to: "/content-groups", label: "Zarządzanie tematami" },
+      { to: "/feed-review-reasons", label: "Powody pominięcia" },
+      { to: "/feeds", label: "Feedy" },
+    ],
+  },
+  {
+    name: "System",
+    items: [
+      { to: "/llm-models", label: "Modele LLM" },
+      { to: "/llm-costs", label: "Koszty LLM" },
+      { to: "/prompt-templates", label: "Prompty LLM" },
+      { to: "/llm-analysis", label: "Analizy LLM" },
+      { to: "/service-status", label: "Status usług" },
+      { to: "/jobs", label: "Joby" },
+      { to: "/scheduler", label: "Scheduler" },
+      { to: "/stats", label: "Statystyki" },
+      { to: "/connect", label: "Ustawienia" },
+    ],
+  },
+];
+
+const matches = (pathname: string, item: MenuItem) => pathname === item.to || pathname.startsWith(`${item.to}/`);
+
+const readOpenGroups = (): string[] => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(OPEN_GROUPS_KEY) ?? "[]");
+    return Array.isArray(stored) ? stored : [];
+  } catch {
+    return [];
+  }
+};
+
+const mainLinkClass = ({ isActive }: { isActive: boolean }) => (isActive ? classes.activeLink : classes.link);
+const subLinkClass = ({ isActive }: { isActive: boolean }) =>
+  `${classes.subLink} ${isActive ? classes.activeLink : classes.link}`;
+
+interface MenuGroupProps {
+  name: string;
+  items: MenuItem[];
+  isOpen: boolean;
+  onToggle: () => void;
+}
+
+const MenuGroup = ({ name, items, isOpen, onToggle }: MenuGroupProps) => (
+  <details open={isOpen}>
+    <summary
+      className={classes.groupSummary}
+      onClick={(e) => {
+        // The state is ours, and a click on a header must not close the menu on a phone.
+        e.preventDefault();
+        e.stopPropagation();
+        onToggle();
+      }}
+    >
+      {isOpen ? "▾" : "▸"} {name}
+    </summary>
+    <div className={classes.subLinkBox}>
+      {items.map(({ to, label, end }) => (
+        <NavLink key={to} to={to} end={end} className={subLinkClass}>
+          {label}
+        </NavLink>
+      ))}
+    </div>
+  </details>
+);
 
 const SideNavigation = ({ isMenuOpen, closeMenuOnMobile }: SideNavigationProps) => {
-  const [addOpened, setAddOpened] = React.useState(false);
+  const { pathname } = useLocation();
+  const activeGroup = [{ name: "Nowy dokument", items: NEW_DOCUMENT_ITEMS }, ...MENU_GROUPS]
+    .find((group) => group.items.some((item) => matches(pathname, item)))?.name;
+  const [openGroups, setOpenGroups] = React.useState<string[]>(readOpenGroups);
+
+  // Entering a page opens its group; the reader may still fold it afterwards.
+  React.useEffect(() => {
+    if (activeGroup) setOpenGroups((open) => (open.includes(activeGroup) ? open : [...open, activeGroup]));
+  }, [activeGroup, pathname]);
+
+  const toggle = (name: string) => {
+    const next = openGroups.includes(name) ? openGroups.filter((group) => group !== name) : [...openGroups, name];
+    setOpenGroups(next);
+    localStorage.setItem(OPEN_GROUPS_KEY, JSON.stringify(next));
+  };
+
+  const group = (name: string, items: MenuItem[]) => (
+    <MenuGroup key={name} name={name} items={items} isOpen={openGroups.includes(name)} onToggle={() => toggle(name)} />
+  );
+
   return (
     <aside className={`${classes.sideNavigation} ${isMenuOpen ? classes.menuOpen : classes.menuClosed}`}>
       <div className={classes.logo}>
         <h1>Lenie</h1>
         <span>v{lenie_version}</span>
       </div>
-      <div className={classes.linksContent} onClick={closeMenuOnMobile}>
-        <NavLink to="/list" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
-          Documents List
-        </NavLink>
-        <button
-          className={classes.link}
-          onClick={(e) => {
-            e.stopPropagation();
-            setAddOpened(!addOpened);
-          }}
-        >
-          {addOpened ? "▾" : "▸"} Nowy dokument
-        </button>
-
-        {!!addOpened ? (
-          <div className={classes.subLinkBox}>
-            <NavLink
-              to="/link"
-              className={({ isActive }) =>
-                isActive
-                  ? `${classes.subLink} ${classes.activeLink}`
-                  : `${classes.subLink} ${classes.link}`
-              }
-            >
-              Link
-            </NavLink>
-            <NavLink
-              to="/webpage" className={({ isActive }) =>
-                isActive
-                  ? `${classes.subLink} ${classes.activeLink}`
-                  : `${classes.subLink} ${classes.link}`
-              }
-            > Webpage (Alfa)
-            </NavLink>
-            <NavLink
-              to="/movie"
-              className={({ isActive }) =>
-                isActive
-                  ? `${classes.subLink} ${classes.activeLink}`
-                  : `${classes.subLink} ${classes.link}`
-              }
-            >
-              Movie (Alfa)
-            </NavLink>
-            <NavLink
-              to="/youtube"
-              className={({ isActive }) =>
-                isActive
-                  ? `${classes.subLink} ${classes.activeLink}`
-                  : `${classes.subLink} ${classes.link}`
-              }
-            >
-              Youtube (Alfa)
-            </NavLink>
-            <NavLink
-              to="/email"
-              className={({ isActive }) =>
-                isActive
-                  ? `${classes.subLink} ${classes.activeLink}`
-                  : `${classes.subLink} ${classes.link}`
-              }
-            >
-              Email (Alfa)
-            </NavLink>
-          </div>
-        ) : null}
-        <NavLink
-          to="/search"
-          className={({ isActive }) =>
-            isActive ? classes.activeLink : classes.link
-          }
-        >
-          Search
-        </NavLink>
-        <NavLink
-          to="/persons"
-          className={({ isActive }) =>
-            isActive ? classes.activeLink : classes.link
-          }
-        >
-          Persons
-        </NavLink>
-        <NavLink
-          to="/persons-review"
-          className={({ isActive }) =>
-            isActive ? classes.activeLink : classes.link
-          }
-        >
-          Persons Review
-        </NavLink>
-        <NavLink
-          to="/ner-corrections"
-          className={({ isActive }) =>
-            isActive ? classes.activeLink : classes.link
-          }
-        >
-          NER Corrections
-        </NavLink>
-        <NavLink to="/ner-gazetteer" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
-          NER Gazetteer
-        </NavLink>
-        <NavLink to="/ner-glossary" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
-          NER Słownik kanału
-        </NavLink>
-        <NavLink to="/dictionaries" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
-          Słowniki poprawek
-        </NavLink>
-        <NavLink to="/ner-decisions" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
-          NER Decisions
-        </NavLink>
-        <NavLink
-          to="/organizations"
-          className={({ isActive }) =>
-            isActive ? classes.activeLink : classes.link
-          }
-        >
-          Organizations
-        </NavLink>
-        <NavLink to="/company-registry" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
-          Rejestr firm
-        </NavLink>
-        <NavLink to="/places" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
-          Miejsca
-        </NavLink>
-        <NavLink to="/world-events" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
-          Wydarzenia świata
-        </NavLink>
-        <NavLink to="/geopolitics" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
-          Geopolityka
-        </NavLink>
-        <NavLink to="/products" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
-          Produkty i systemy
-        </NavLink>
-        <NavLink to="/concepts" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
-          Pojęcia i ideologie
-        </NavLink>
-        <NavLink
-          to="/contacts"
-          className={({ isActive }) =>
-            isActive ? classes.activeLink : classes.link
-          }
-        >
-          Kontakty
-        </NavLink>
-        <NavLink
-          to="/contacts/duplicates"
-          className={({ isActive }) =>
-            isActive ? classes.activeLink : classes.link
-          }
-        >
-          Duplikaty kontaktów
-        </NavLink>
-        <NavLink to="/chats" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Rozmowy</NavLink>
-        <NavLink to="/whatsapp-groups" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Grupy WhatsApp</NavLink>
-        <NavLink to="/topics" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Tematy</NavLink>
-        <NavLink to="/project-cards" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Karty projektów</NavLink>
-        <NavLink to="/recipes" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Przepisy</NavLink>
-        <NavLink to="/meal-plan" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Plan posiłków</NavLink>
-        <NavLink to="/control-questions" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Pytania kontrolne</NavLink>
-        <NavLink
-          to="/contact-events"
-          className={({ isActive }) => isActive ? classes.activeLink : classes.link}
-        >
-          Wydarzenia kontaktów
-        </NavLink>
-        <NavLink
-          to="/contact-birthdays"
-          className={({ isActive }) => isActive ? classes.activeLink : classes.link}
-        >
-          Urodziny
-        </NavLink>
-        <NavLink
-          to="/sources"
-          className={({ isActive }) =>
-            isActive ? classes.activeLink : classes.link
-          }
-        >
-          Sources
-        </NavLink>
-        <NavLink
-          to="/information-sources"
-          className={({ isActive }) =>
-            isActive ? classes.activeLink : classes.link
-          }
-        >
-          Information Sources
-        </NavLink>
-        <NavLink to="/llm-models" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>
-          Modele LLM
-        </NavLink>
-        <NavLink
-          to="/llm-costs"
-          className={({ isActive }) => isActive ? classes.activeLink : classes.link}
-        >
-          LLM Costs
-        </NavLink>
-        <NavLink
-          to="/service-status"
-          className={({ isActive }) => isActive ? classes.activeLink : classes.link}
-        >
-          Status usług
-        </NavLink>
-        <NavLink
-          to="/upload-file"
-          className={({ isActive }) =>
-            isActive ? classes.activeLink : classes.link
-          }
-        >
-          Upload File (Alfa)
-        </NavLink>
-        <NavLink
-          to="/stats"
-          className={({ isActive }) =>
-            isActive ? classes.activeLink : classes.link
-          }
-        >
-          Statystyki
-        </NavLink>
-        <NavLink to="/feeds" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Feedy</NavLink>
-        <NavLink to="/chapter-groups" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Kategorie fragmentów</NavLink>
-        <NavLink to="/content-groups" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Tematy (zarządzanie)</NavLink>
-        <NavLink to="/feed-review-reasons" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Powody pominięcia</NavLink>
-        <NavLink to="/feed-review" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Kuracja feedów</NavLink>
-        <NavLink to="/prompt-templates" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Prompty LLM</NavLink>
-        <NavLink to="/tool-recommendations" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Radar narzędzi</NavLink>
-        <NavLink to="/tools" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Spis narzędzi</NavLink>
-        <NavLink to="/llm-analysis" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Analizy LLM</NavLink>
-        <NavLink to="/pr-analyses" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Analizy działań PR</NavLink>
-        <NavLink to="/jobs" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Joby</NavLink>
-        <NavLink to="/scheduler" className={({ isActive }) => isActive ? classes.activeLink : classes.link}>Scheduler</NavLink>
-        <NavLink
-          to="/connect"
-          className={classes.link}
-          style={{ marginTop: 20, borderTop: "1px solid rgb(179, 179, 179)", paddingTop: 17 }}
-        >
-          Settings
-        </NavLink>
-      </div>
+      <nav className={classes.linksContent} onClick={closeMenuOnMobile}>
+        <NavLink to="/list" className={mainLinkClass}>Dokumenty</NavLink>
+        <NavLink to="/search" className={mainLinkClass}>Szukaj</NavLink>
+        {group("Nowy dokument", NEW_DOCUMENT_ITEMS)}
+        <NavLink to="/feed-review" className={mainLinkClass}>Kuracja feedów</NavLink>
+        <div className={classes.groupList}>{MENU_GROUPS.map(({ name, items }) => group(name, items))}</div>
+      </nav>
     </aside>
   );
 };

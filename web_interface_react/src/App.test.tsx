@@ -43,7 +43,6 @@ describe("App", () => {
     expect(container.querySelector(".App")).toBeTruthy();
     const registryLink = container.querySelector('a[href="/company-registry"]');
     expect(registryLink?.textContent).toBe("Rejestr firm");
-    expect(registryLink?.previousElementSibling?.getAttribute("href")).toBe("/organizations");
     localStorage.clear();
   });
 
