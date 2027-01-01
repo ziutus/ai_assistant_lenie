@@ -25,10 +25,22 @@ ssh $NAS "cd $DIR && <docker> compose --env-file monitoring.env up -d"
 
 The password is applied only when Grafana creates its database; change it later in the Grafana UI.
 
+## Development machine: windows_exporter
+
+In PowerShell started as administrator, from the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup-windows-exporter.ps1
+```
+
+It installs the pinned release after a SHA-256 check, opens port 9182 for the NAS only and reports the processes
+of agents and their tools, **without command lines** (they can hold keys). `-Uninstall` removes it. The machine
+needs the address listed in `infra/docker/monitoring/prometheus/targets/windows.yml`.
+
 ## Checks
 
 - `http://192.168.200.7:9090/targets`: `prometheus` and `victorialogs` are up; `windows` is down until
-  `windows_exporter` listens on the development machine (port 9182, allowed in its firewall from the NAS only).
+  `windows_exporter` is installed on the development machine, and while that machine is away or off.
 - Grafana, *Connections, Data sources*: both sources pass *Save & test*.
 
 ## Sending a file by hand
