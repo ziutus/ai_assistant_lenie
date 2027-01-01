@@ -1,4 +1,5 @@
 import ElementMenu from "../ElementMenu/elementMenu";
+import type { ElementAction } from "../../utils/debugData";
 import React from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
@@ -591,7 +592,7 @@ interface Props {
 }
 
 /** One proposal as the host needs it to highlight its sentence: the verbatim quote and a tooltip. */
-export interface DatedEventMark { id?: number; quote: string; title: string }
+export interface DatedEventMark { id?: number; quote: string; title: string; actions?: ElementAction[] }
 
 const DETECT_TITLE = "Model szuka w tym rozdziale wydarzeń z datą; wynik zastępuje wcześniejsze propozycje tego rozdziału";
 
@@ -749,6 +750,21 @@ const ChapterEventsPanel = ({
   const shown = (events ?? []).filter((entry) => !entry.ignored);
   const dismissed = (events ?? []).filter((entry) => entry.ignored);
 
+  // What the menu of a proposal can do, the same in the list and on its sentence in the text. A proposal already
+  // in the registry keeps only the minimum.
+  const eventActions = (event: EventProposal): ElementAction[] => {
+    const id = event.id;
+    if (id == null || (event.world_events ?? []).length > 0) return [];
+    return [
+      { label: "Do rejestru wydarzeń", onSelect: () => {
+        setPromoting(id);
+        // Chosen in the text, the form opens further down, in this list.
+        window.setTimeout(() => document.getElementById(`dated-event-${id}`)?.scrollIntoView?.({ block: "nearest" }), 0);
+      } },
+      { label: "Ignoruj", onSelect: () => void setIgnored(event, true) },
+    ];
+  };
+
   // Only a change of the proposals is reported (the host usually passes a fresh callback on every render).
   React.useEffect(() => {
     if (events === null) return;
@@ -757,6 +773,7 @@ const ChapterEventsPanel = ({
         id: entry.id,
         quote: entry.anchor_quote as string,
         title: `${entry.date_text} — ${entry.description}`,
+        actions: eventActions(entry),
       })),
       ...registrySources.map((source) => ({
         quote: source.anchor_quote, title: `#${source.event.id} ${source.event.title}`,
@@ -774,7 +791,8 @@ const ChapterEventsPanel = ({
     const registry = event.world_events ?? [];
     const addButton = promoting !== event.id && event.id != null;
     return (
-      <li key={event.id ?? `${event.date_text}-${index}`} style={{ marginBottom: 6 }}>
+      <li key={event.id ?? `${event.date_text}-${index}`} id={event.id != null ? `dated-event-${event.id}` : undefined}
+        style={{ marginBottom: 6 }}>
         <strong>{event.date_text}</strong>
         {event.event_date && (
           <small style={{ color: "#64748b" }}>
@@ -782,7 +800,7 @@ const ChapterEventsPanel = ({
           </small>
         )}
         {" — "}{event.description}
-        <ElementMenu docId={docId} chapter={{ position }} element="Wydarzenie z datą" name={event.description}
+        <ElementMenu docId={docId} chapter={{ position }} element="Wydarzenie z datą" name={event.description} actions={eventActions(event)}
           details={[["ID wydarzenia", event.id], ["Data w tekście", event.date_text], ["Cytat", event.anchor_quote]]} />
         {event.anchor_quote && <div style={{ color: "#64748b", fontSize: "0.85em" }}>„{event.anchor_quote}”</div>}
         {registry.map((entry) => (

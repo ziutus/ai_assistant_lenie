@@ -102,3 +102,12 @@ describe("OfficesPanel", () => {
     expect(screen.getByRole("alert").textContent).toContain("http://api/document/1/chapter/0/offices/detect");
   });
 });
+
+it("decides an office from its dropdown menu", async () => {
+  mocked.request.mockResolvedValue({ data: {} });
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "Menu: premier Norwegii" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Zatwierdź" }));
+  await waitFor(() => expect(mocked.request).toHaveBeenCalledWith(expect.objectContaining({
+    method: "patch", url: "http://api/office_mentions/7", data: { status: "confirmed" } })));
+});

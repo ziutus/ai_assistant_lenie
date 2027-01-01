@@ -1,6 +1,7 @@
 import ElementMenu from "../ElementMenu/elementMenu";
 import React from "react";
 import axios from "axios";
+import type { ElementAction } from "../../utils/debugData";
 import { Link } from "react-router-dom";
 import { AuthorizationContext } from "../../context/authorizationContext";
 import { describeRequestError, type RequestErrorInfo } from "../../utils/requestError";
@@ -22,6 +23,13 @@ export interface OfficeMention {
 export function officeTitle(row: OfficeMention): string {
   const name = row.person_name || row.candidates.map(c => c.name).join(" lub ");
   return `${name || "Osoba nierozpoznana"} — ${row.phrase}; ${row.evidence}${row.status === "proposed" ? " (przypuszczenie)" : ""}`;
+}
+
+export function officeActions(row: OfficeMention, decide: (status: "confirmed" | "rejected") => void, suffix = ""): ElementAction[] {
+  return [
+    ...(row.status !== "confirmed" ? [{ label: `Zatwierdź${suffix}`, onSelect: () => decide("confirmed") }] : []),
+    ...(row.status !== "rejected" ? [{ label: `Odrzuć${suffix}`, onSelect: () => decide("rejected") }] : []),
+  ];
 }
 
 export async function officeError(error: unknown, apiUrl: string, docId?: string, startedAt?: number) {
@@ -67,6 +75,7 @@ function OfficeRow({ docId, row, busy, action, search }: {
     <strong>{row.phrase}</strong>{" — "}
     {row.person_id ? <Link to={`/persons/${row.person_id}`}>{row.person_name}</Link> : row.person_name || "Osoba nierozpoznana"}
     <ElementMenu docId={docId} chapter={{ position: row.chapter_position }} element="Stanowisko" name={row.phrase}
+      actions={busy ? undefined : officeActions(row, (status) => void action("patch", path, { status }))}
       details={[["ID stanowiska", row.id], ["Osoba", row.person_name], ["ID osoby w rejestrze", row.person_id], ["Status", row.status]]} />
     <div>{row.evidence}</div>
     <div>{row.status === "confirmed" && row.evidence.startsWith("nazwisko w tekście i Wikidata") ? "Zatwierdzone automatycznie"
@@ -163,6 +172,10 @@ export default function OfficesPanel({ docId, currentChapter, items, onChanged, 
       : <li key={group[0].id} style={{ marginBottom: 12 }}>
         <strong>{[...new Set(group.map(r => r.phrase))].join(" / ")}</strong> — {group[0].person_name} ({group.length} wystąpień)
         <ElementMenu docId={docId} element="Grupa stanowisk" name={group[0].phrase}
+          actions={busy ? undefined : [
+            { label: "Zatwierdź wszystkie", onSelect: () => void decideGroup(group, "confirmed") },
+            { label: "Odrzuć wszystkie", onSelect: () => void decideGroup(group, "rejected") },
+          ]}
           details={[["ID stanowisk", group.map(r => r.id).join(", ")], ["Osoba", group[0].person_name]]} />
         <div>{group[0].evidence}</div>
         <button disabled={busy} onClick={() => void decideGroup(group, "confirmed")}>Zatwierdź wszystkie</button>{" "}

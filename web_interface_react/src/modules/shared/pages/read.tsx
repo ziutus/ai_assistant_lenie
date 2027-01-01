@@ -1,4 +1,6 @@
 import { useElementMenu } from "../components/ElementMenu/elementMenu";
+import { countrySearchActions } from "../utils/countryActions";
+import type { ElementAction } from "../utils/debugData";
 import { DocumentRelations } from "../components/EntityRelations/relationPanels";
 import { listNavigationParams } from "../utils/listNavigationParams";
 import SkillHint from "../components/SkillHint";
@@ -16,7 +18,7 @@ import { entityDescription, placeWithCountry, KIND_COLORS, KIND_LABELS, SOFT_COU
 import ChannelBadge from "../components/ChannelBadge";
 import TimelinePanel, { type EventItem } from "../components/TimelinePanel/timelinePanel";
 import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
-import { useOffices, officeTitle, OfficeError, type OfficeMention } from "../components/OfficesPanel/officesPanel";
+import { useOffices, officeActions, officeTitle, OfficeError, type OfficeMention } from "../components/OfficesPanel/officesPanel";
 import TonePanel from "../components/TonePanel/tonePanel";
 import ToneSpansPanel, { useToneSpans } from "../components/ToneSpansPanel/toneSpansPanel";
 import { splitOutliersAroundKeys, toneSpanStyle, toneSpanToNote, visibleToneSpans } from "../utils/toneSpans";
@@ -1300,7 +1302,8 @@ const ALL_CHAPTERS_VIEW_MAX = 30;
 
 const Read: React.FC = () => {
   const { id } = useParams();
-  const offices = useOffices(id);
+  const [officeVersion, setOfficeVersion] = React.useState(0);
+  const offices = useOffices(id, officeVersion);
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -1382,7 +1385,7 @@ const Read: React.FC = () => {
   const [datedEvents, setDatedEvents] = React.useState(() => {
     try { return localStorage.getItem(READER_DATED_EVENTS_KEY) === "1"; } catch { return false; }
   });
-  const [datedEventList, setDatedEventList] = React.useState<{ quote: string; title: string }[]>([]);
+  const [datedEventList, setDatedEventList] = React.useState<{ id?: number; quote: string; title: string }[]>([]);
   const toggleDatedEvents = (on: boolean) => {
     setDatedEvents(on);
     try { localStorage.setItem(READER_DATED_EVENTS_KEY, on ? "1" : "0"); } catch { /* storage blocked */ }
@@ -1414,6 +1417,7 @@ const Read: React.FC = () => {
   const contentRef = React.useRef<HTMLDivElement>(null);
   // Every highlighted fragment of the text is marked with data-element; one click handler serves them all.
   const elementMenu = useElementMenu(id);
+  const [elementActionError, setElementActionError] = React.useState<string | null>(null);
   const isDesktop = useIsDesktop();
 
   // ── Reading progress ──
@@ -1427,6 +1431,33 @@ const Read: React.FC = () => {
     initialRedirectDone.current = false;
   });
   const { userId, headers, jsonHeaders } = identity;
+  const postElementAction = async (method: "POST" | "PATCH", path: string, body: object, done: () => void) => {
+    setElementActionError(null);
+    try {
+      const response = await fetch(`${apiUrl}${path}`, { method, headers: jsonHeaders, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      done();
+    } catch (e) { setElementActionError(`Nie udało się wykonać działania (${method} ${path}): ${(e as Error).message}`); }
+  };
+  // Actions of a highlighted fragment, above the minimum of its menu (same decisions as on /ner/:id).
+  const markedActions = (kind: string, name: string, title: string): ElementAction[] | undefined => {
+    if (kind === "Państwo") return countrySearchActions(name);
+    if (kind === "Wydarzenie z datą") {
+      const found = datedEventList.filter(event => event.id != null && title === `Wydarzenie z datą: ${event.title}`);
+      return found.flatMap(event => [
+        { label: "Otwórz w przeglądzie rozdziałów", href: `/ner/${id}` },
+        { label: "Ignoruj", onSelect: () => void postElementAction("POST", `/document_events/${event.id}/ignore`, { ignored: true },
+          () => setDatedEventList(list => list.filter(other => other.id !== event.id))) },
+      ]);
+    }
+    const rows = offices.items.filter(row => row.status !== "rejected"
+      && (title === officeTitle(row) || (kind === "Stanowisko" && name.toLowerCase().startsWith(`${row.phrase.toLowerCase()} `))));
+    // The same phrase in several chapters gives several rows: the chapter being read narrows them.
+    const here = rows.filter(row => row.reader_chapter_position === content?.position);
+    const row = here[0] ?? rows[0];
+    return row && officeActions(row, status => void postElementAction("PATCH", `/office_mentions/${row.id}`, { status },
+      () => setOfficeVersion(version => version + 1)));
+  };
   const approveInformationSource = async (source: InformationSourceLink) => {
     const response = await fetch(`${apiUrl}/document/${id}/information_sources/${source.id}/approve`, {
       method: "POST", headers: jsonHeaders,
@@ -1562,11 +1593,11 @@ const Read: React.FC = () => {
       try {
         const response = await fetch(`${apiUrl}/document/${id}/events`, { headers });
         const data = await response.json();
-        const rows: { anchor_quote?: string | null; date_text?: string; description?: string }[] =
+        const rows: { id?: number; anchor_quote?: string | null; date_text?: string; description?: string }[] =
           Array.isArray(data) ? data : data.events ?? [];
         if (!cancelled) {
           setDatedEventList(rows.filter(row => row.anchor_quote).map(row => ({
-            quote: row.anchor_quote as string, title: `${row.date_text ?? ""} — ${row.description ?? ""}`,
+            id: row.id, quote: row.anchor_quote as string, title: `${row.date_text ?? ""} — ${row.description ?? ""}`,
           })));
         }
       } catch { if (!cancelled) setDatedEventList([]); /* the backdrop is optional reader enrichment */ }
@@ -2420,9 +2451,11 @@ const Read: React.FC = () => {
             if (!marked || target.closest("a, button") || window.getSelection()?.toString()) return;
             const title = marked.getAttribute("title");
             elementMenu.open(event, { element: marked.dataset.element!, name: marked.textContent ?? "",
+              actions: markedActions(marked.dataset.element!, marked.textContent ?? "", title ?? ""),
               details: [["Rozdział", content?.position], ["Opis", title]] }, marked);
           }}>
           {elementMenu.node}
+          {elementActionError && <div role="alert">{elementActionError}</div>}
           {countryPopover && (
             <button type="button" onMouseEnter={keepCountryPopover}
               onClick={() => {

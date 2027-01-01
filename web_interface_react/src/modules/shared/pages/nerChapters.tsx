@@ -1,4 +1,5 @@
 import ElementMenu, { useElementMenu } from "../components/ElementMenu/elementMenu";
+import { countrySearchActions } from "../utils/countryActions";
 import React from "react";
 import styles from "./nerChapters.module.css";
 import axios from "axios";
@@ -18,7 +19,7 @@ import ChapterEventsPanel, { ChapterEventsDetectButton, type DatedEventMark } fr
 import ChapterRegionDictionary from "../components/ChapterRegionDictionary/chapterRegionDictionary";
 import ChapterTitleEditor from "../components/ChapterTitleEditor/chapterTitleEditor";
 import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
-import OfficesPanel, { useOffices, officeTitle, OfficeError } from "../components/OfficesPanel/officesPanel";
+import OfficesPanel, { useOffices, officeActions, officeError, officeTitle, OfficeError } from "../components/OfficesPanel/officesPanel";
 import TonePanel from "../components/TonePanel/tonePanel";
 import ToneSpansPanel, { useToneSpans } from "../components/ToneSpansPanel/toneSpansPanel";
 import PrAnalysisPanel from "../components/PrAnalysisPanel/prAnalysisPanel";
@@ -27,7 +28,7 @@ import type { RegionDictionaryInfo } from "../utils/regionDictionary";
 import SelectionEntityMenu, { selectedFragment } from "../components/SelectionEntityMenu/selectionEntityMenu";
 import DebugDataDialog from "../components/DebugDataDialog/debugDataDialog";
 import { copyText } from "../utils/copyText";
-import { buildDebugData, type DebugData } from "../utils/debugData";
+import { buildDebugData, type DebugData, type ElementAction } from "../utils/debugData";
 import EventDescriptionDialog from "../components/EventDescriptionDialog/eventDescriptionDialog";
 import EventRegistryDialog from "../components/EventRegistryDialog/eventRegistryDialog";
 import ConceptRegistryDialog from "../components/ConceptRegistryDialog/conceptRegistryDialog";
@@ -695,6 +696,8 @@ const NerChapters = () => {
       const shown = event.currentTarget.textContent ?? "";
       elementMenu.open(event, { chapter: { position, title }, name: shown,
         element: `Wzmianka w tekście (${KIND_LABELS[segment.kind]})`,
+        actions: segment.kind === "office" ? officeMentionActions(position, shown)
+          : segment.kind === "country" ? countrySearchActions(segment.label ?? shown) : undefined,
         details: [["Etykieta", segment.label !== shown ? segment.label : undefined]] });
       return;
     }
@@ -719,6 +722,22 @@ const NerChapters = () => {
   const [officeVersion, setOfficeVersion] = React.useState(0);
   const offices = useOffices(id, officeVersion + panelKey);
   const officesChanged = () => setOfficeVersion(v => v + 1);
+  const [officeDecisionError, setOfficeDecisionError] = React.useState<RequestErrorInfo | null>(null);
+  const decideOffice = async (officeId: number, status: "confirmed" | "rejected") => {
+    setOfficeDecisionError(null);
+    const startedAt = Date.now();
+    try {
+      await axios.patch(`${apiUrl}/office_mentions/${officeId}`, { status }, { headers: { "x-api-key": apiKey ?? "" } });
+      officesChanged();
+    } catch (e) { setOfficeDecisionError(await officeError(e, apiUrl, id, startedAt)); }
+  };
+  // The menu of an office mention in the text: the same decisions as on its row in the "Stanowiska" panel.
+  const officeMentionActions = (position: number, shown: string) => {
+    const rows = offices.items.filter((row) => row.chapter_position === position && row.status !== "rejected"
+      && shown.toLowerCase().includes(row.phrase.toLowerCase()));
+    return rows.flatMap((row) => officeActions(row, (status) => void decideOffice(row.id, status),
+      rows.length > 1 ? `: ${row.phrase} (${row.person_name ?? `#${row.id}`})` : ""));
+  };
   // Tone / period / office / event runs started from the chapter bar or for the whole document.
   const [eventsVersion, setEventsVersion] = React.useState(0);
   const [periodVersion, setPeriodVersion] = React.useState(0);
@@ -822,6 +841,7 @@ const NerChapters = () => {
       ...groupHighlights(groups), ...adjectiveHighlights(adjectives)] : [];
     // sentence.index -> tooltip of the dated events quoted in it; the sentence is wrapped, so entity marks stay on top.
     const datedSentences = new Map<number, string>();
+    const datedActions = new Map<number, ElementAction[]>();
     // sentences that hold the quote a registry link points at (`?quote=`): backed yellow, the view scrolls to them
     const quoteSentences = new Set<number>();
     if (sourceQuote && type === "TEMAT" && section.sentences) {
@@ -834,11 +854,18 @@ const NerChapters = () => {
         for (const at of sentenceIndexesForQuote(texts, mark.quote)) {
           const key = section.sentences[at].index;
           datedSentences.set(key, [datedSentences.get(key), mark.title].filter(Boolean).join(" · "));
+          datedActions.set(key, [...(datedActions.get(key) ?? []), ...(mark.actions ?? []).map((action) => ({
+            ...action,
+            // Several events may share a sentence: the label says which one it acts on.
+            label: (datedMarks[section.position] ?? []).filter((other) => sentenceIndexesForQuote(texts, other.quote)
+              .some((index) => section.sentences![index].index === key)).length > 1
+              ? `${action.label}: ${mark.title.slice(0, 40)}` : action.label,
+          }))]);
         }
       }
     }
     return {
-      section, type, entities, count: entityCount(entities), countryHighlights, groups, datedSentences, quoteSentences,
+      section, type, entities, count: entityCount(entities), countryHighlights, groups, datedSentences, datedActions, quoteSentences,
       countries, adjectiveOnly,
     };
   });
@@ -957,6 +984,7 @@ const NerChapters = () => {
   return (
     <div>
       {elementMenu.node}
+      <OfficeError error={officeDecisionError} />
       {debugData && <DebugDataDialog {...debugData} onClose={() => setDebugData(null)} />}
       <h2 style={{ marginBottom: 4 }}>{chaptered ? "NER per rozdział" : "Przegląd NER"}</h2>
       <div style={{ color: "#475569", marginBottom: 8 }}>
@@ -1166,7 +1194,7 @@ const NerChapters = () => {
                 {/* A failed request is reported where its data would be. */}
                 {loadError && <p role="alert" style={{ color: "#a33" }}>{loadError}</p>}
                 {entityError && (sections.length === 0 || (!chapterMode && visible.length === 0)) && entityErrorNote}
-                {visible.map(({ section, type, entities, count, countries, adjectiveOnly, countryHighlights, groups, datedSentences, quoteSentences }) => (
+                {visible.map(({ section, type, entities, count, countries, adjectiveOnly, countryHighlights, groups, datedSentences, datedActions, quoteSentences }) => (
                   <section key={section.position} id={`ner-chapter-${section.position}`}
                     aria-label={headless ? "Cały tekst" : chapterTitle(section)}
                     style={{ marginTop: 12, padding: 10, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
@@ -1236,7 +1264,7 @@ const NerChapters = () => {
                               onClick: (event: React.MouseEvent) => {
                                 if (selectedFragment(window.getSelection())) return;
                                 elementMenu.open(event, { chapter: { position: section.position, title: section.title },
-                                  element: "Wydarzenie z datą (zdanie w tekście)",
+                                  element: "Wydarzenie z datą (zdanie w tekście)", actions: datedActions.get(sentence.index),
                                   name: datedSentences.get(sentence.index) ?? "", details: [["Zdanie", sentence.text]] });
                               },
                             } : {})}>
@@ -1318,14 +1346,16 @@ const NerChapters = () => {
                                 <span key={country} title="Państwo wspomniane w rozdziale"
                                   style={{ fontSize: "0.85em", padding: "0 6px", borderRadius: 3, background: "#fde68a" }}>
                                   <ElementMenu docId={id} chapter={{ position: section.position, title: section.title }}
-                                    element="Państwa rozdziału" name={country}>🌍 {country}</ElementMenu>
+                                    element="Państwa rozdziału" name={country}
+                                    actions={countrySearchActions(country)}>🌍 {country}</ElementMenu>
                                 </span>
                               ))}
                               {adjectiveOnly.map((item) => (
                                 <span key={item.name} title={`Tylko przymiotnik: ${item.variants.join(", ")} (×${item.count})`}
                                   style={{ fontSize: "0.85em", padding: "0 6px", borderRadius: 3, ...SOFT_COUNTRY_STYLE }}>
                                   <ElementMenu docId={id} chapter={{ position: section.position, title: section.title }}
-                                    element="Państwa rozdziału (przymiotnik)" name={item.name}>🌍 {item.name}</ElementMenu>
+                                    element="Państwa rozdziału (przymiotnik)" name={item.name}
+                                    actions={countrySearchActions(item.name)}>🌍 {item.name}</ElementMenu>
                                 </span>
                               ))}
                               {groups.map((group) => (

@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import ElementMenu from "./elementMenu";
+import { countrySearchActions } from "../../utils/countryActions";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -28,4 +29,14 @@ it("uses the children as the trigger and closes on Escape", () => {
   expect(screen.getByRole("menu", { name: "Działania: Rosja" })).toBeTruthy();
   fireEvent.keyDown(document, { key: "Escape" });
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+it("puts the element's own actions above the minimum", () => {
+  render(<ElementMenu docId={5} element="Państwa rozdziału" name="Rosja" actions={countrySearchActions("Rosja")}>Rosja</ElementMenu>);
+  fireEvent.click(screen.getByRole("button", { name: "Rosja" }));
+  const link = screen.getByRole("menuitem", { name: "Szukaj dokumentów o tym kraju" });
+  expect(screen.getAllByRole("menuitem")[0]).toBe(link);
+  const url = new URL(link.getAttribute("href")!, "http://app");
+  expect(url.pathname).toBe("/search");
+  expect(JSON.parse(url.searchParams.get("criteria")!).query).toBe("Rosja");
 });
