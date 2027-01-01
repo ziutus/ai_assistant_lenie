@@ -1864,6 +1864,19 @@ class ShoppingItem(Base):
     own: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
 
 
+class ShoppingDish(Base):
+    """A recipe put on a week's shopping list without being planned for a day."""
+
+    __tablename__ = "shopping_dishes"
+    __table_args__ = (UniqueConstraint("week", "document_id", name="uq_shopping_dishes_week_document"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    week: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    portions: Mapped[decimal.Decimal] = mapped_column(Numeric(4, 2), nullable=False, server_default=sa_text("1"))
+    wege: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+
+
 class IngredientAlias(Base):
     """A product name the reader merged into another one."""
 

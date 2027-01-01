@@ -1,3 +1,4 @@
+import { useElementMenu } from "../components/ElementMenu/elementMenu";
 import { DocumentRelations } from "../components/EntityRelations/relationPanels";
 import { listNavigationParams } from "../utils/listNavigationParams";
 import SkillHint from "../components/SkillHint";
@@ -812,6 +813,7 @@ function renderParagraphWithNotes(
       nodes.push(
         <mark
           key={`note-${m.note.id}-${i}`}
+          data-element="Notatka czytelnika"
           className={tone ? "tone-span-highlight" : undefined}
           title={`${tone?.icon ?? STANCE_ICON[m.note.stance ?? ""] ?? "📝"} ${m.note.note_text}`}
           style={tone
@@ -834,6 +836,7 @@ function renderParagraphWithNotes(
       nodes.push(
         <span
           key={`dated-${i}`}
+          data-element="Wydarzenie z datą"
           className="dated-event-highlight"
           data-dated-event=""
           title={`Wydarzenie z datą: ${m.description}`}
@@ -849,6 +852,7 @@ function renderParagraphWithNotes(
       nodes.push(
         <mark
           key={`timeline-${i}`}
+          data-element="Wydarzenie na osi czasu"
           className="timeline-highlight"
           style={{ background: "#fed7aa", padding: "0 1px" }}
         >
@@ -860,6 +864,7 @@ function renderParagraphWithNotes(
       nodes.push(
         <mark
           key={`gloss-${i}`}
+          data-element="Poprawka ze słownika kanału"
           className="glossary-substitution"
           title={m.description}
           style={{ background: GLOSSARY_COLOR, padding: "0 1px", cursor: "help" }}
@@ -869,7 +874,7 @@ function renderParagraphWithNotes(
       );
     } else if (m.kind === "officeHolder") {
       nodes.push(
-        <mark key={`holder-${i}`} className="entity-colored" title={m.description}
+        <mark key={`holder-${i}`} data-element="Stanowisko" className="entity-colored" title={m.description}
           style={{ background: KIND_COLORS.persName, padding: "0 2px", borderRadius: 3, cursor: "help" }}>
           {renderParagraphWithNotes(quoted, [], refs, undefined, null, onAnchorClick, images, wikiLinks,
             { terms: [], descriptionByTerm: new Map(), countryNotes: described?.countryNotes }, onWikiLinkClick).nodes}
@@ -879,6 +884,7 @@ function renderParagraphWithNotes(
       nodes.push(
         <mark
           key={`col-${i}`}
+          data-element={`Encja (${KIND_LABELS[m.entityKind]})`}
           className="entity-colored"
           {...countryNoteAttributes(countryNoteAt(m.idx, m.len))}
           title={m.description}
@@ -890,7 +896,7 @@ function renderParagraphWithNotes(
       );
     } else if (m.kind === "country") {
       nodes.push(
-        <span key={`country-${i}`} {...countryNoteAttributes(countryNoteAt(m.idx, m.len))}
+        <span key={`country-${i}`} data-element="Państwo" {...countryNoteAttributes(countryNoteAt(m.idx, m.len))}
           style={{ borderBottom: "1px dotted #0369a1", cursor: "help" }}>
           {renderInline(quoted, refs, onAnchorClick, images, wikiLinks, onWikiLinkClick)}
         </span>
@@ -899,6 +905,7 @@ function renderParagraphWithNotes(
       nodes.push(
         <span
           key={`desc-${i}`}
+          data-element="Encja z opisem"
           {...countryNoteAttributes(countryNoteAt(m.idx, m.len))}
           title={m.description}
           style={{ borderBottom: "1px dotted #64748b", cursor: "help" }}
@@ -910,6 +917,7 @@ function renderParagraphWithNotes(
       nodes.push(
         <mark
           key={`ent-${i}`}
+          data-element="Podświetlona encja"
           className="entity-highlight"
           // Blue means "person" when all entities are shown, so the chosen one turns yellow then.
           style={{ background: colored ? "#fde047" : "#bfdbfe", padding: "0 1px" }}
@@ -1404,6 +1412,8 @@ const Read: React.FC = () => {
   // scrolling to it below, modeled on the timelineHighlight effect.
   const [pendingAnchorScroll, setPendingAnchorScroll] = React.useState<string | null>(null);
   const contentRef = React.useRef<HTMLDivElement>(null);
+  // Every highlighted fragment of the text is marked with data-element; one click handler serves them all.
+  const elementMenu = useElementMenu(id);
   const isDesktop = useIsDesktop();
 
   // ── Reading progress ──
@@ -2403,7 +2413,16 @@ const Read: React.FC = () => {
             otherwise refuse to shrink below the article's content min-content width and
             starve the right column of the space it's supposed to grow into. */}
         <div ref={contentRef} style={{ flex: "0 1 760px", minWidth: 0 }}
-          onMouseOver={onCountryHover} onMouseOut={dropCountryPopover}>
+          onMouseOver={onCountryHover} onMouseOut={dropCountryPopover}
+          onClick={event => {
+            const target = event.target as HTMLElement;
+            const marked = target.closest<HTMLElement>("[data-element]");
+            if (!marked || target.closest("a, button") || window.getSelection()?.toString()) return;
+            const title = marked.getAttribute("title");
+            elementMenu.open(event, { element: marked.dataset.element!, name: marked.textContent ?? "",
+              details: [["Rozdział", content?.position], ["Opis", title]] }, marked);
+          }}>
+          {elementMenu.node}
           {countryPopover && (
             <button type="button" onMouseEnter={keepCountryPopover}
               onClick={() => {

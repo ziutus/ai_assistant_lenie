@@ -15,7 +15,7 @@ from library import deploy_slot
 from library import shopping_cloud
 from library.config_loader import load_config
 from library.db.engine import get_scoped_session
-from library.db.models import Document, IngredientAlias, MealPlanEntry, ShoppingItem
+from library.db.models import Document, IngredientAlias, MealPlanEntry, ShoppingDish, ShoppingItem
 from library.recipe_ingredients import as_dict, ingredient_lines, stored_rows
 from library.recipe_routes import (
     MEAL_TAGS, _recipe_conditions, parse_recipe_markdown, reader_id, recipe_ratings, split_tags,
@@ -59,6 +59,12 @@ def _body() -> dict:
     if not isinstance(data, dict):
         raise BadRequest("JSON object expected")
     return data
+
+
+def _portions(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 20:
+        raise BadRequest("portions must be a number between 0 and 20")
+    return value
 
 
 def _entries(session, week: datetime.date) -> list[MealPlanEntry]:
@@ -143,10 +149,7 @@ def put_slot():
                 raise BadRequest("unknown recipe")
             entry.document_id = recipe_id
         if "portions" in data:
-            portions = data["portions"]
-            if isinstance(portions, bool) or not isinstance(portions, (int, float)) or not 0 < portions <= 20:
-                raise BadRequest("portions must be a number between 0 and 20")
-            entry.portions = portions
+            entry.portions = _portions(data["portions"])
         if "wege" in data:
             entry.wege = bool(data["wege"])
     session.commit()
@@ -232,18 +235,22 @@ def get_shopping_list():
 
 def _shopping_payload(session, week: datetime.date) -> dict:
     entries = [e for e in _entries(session, week) if e.document_id]
-    recipes = _recipes(session, [e.document_id for e in entries])
+    extras = list(session.execute(select(ShoppingDish).where(ShoppingDish.week == week)).scalars().all())
+    recipes = _recipes(session, [e.document_id for e in [*entries, *extras]])
     aliases = _aliases(session)
     dishes: dict[tuple[int, bool], dict] = {}
-    for entry in entries:
+    for entry in [*entries, *extras]:
         doc = recipes.get(entry.document_id)
         if doc is None:
             continue
         servings = parse_recipe_markdown(doc.text_md)["servings"]
         dish = dishes.setdefault((doc.id, entry.wege), {
             "id": doc.id, "title": doc.title, "wege": entry.wege, "servings": servings, "portions": 0.0,
+            "extra_portions": 0.0,  # the part added straight to the list, without a day
         })
         dish["portions"] += float(entry.portions)
+        if isinstance(entry, ShoppingDish):
+            dish["extra_portions"] += float(entry.portions)
 
     missing = []
     for dish in dishes.values():
@@ -345,6 +352,32 @@ def put_shopping_item():
             row.checked = bool(data["checked"])
         if data.get("own"):
             row.own = True
+    session.commit()
+    return jsonify({"status": "success"})
+
+
+@bp.route("/shopping_list/dish", methods=["PUT"])
+def put_shopping_dish():
+    """Put a recipe on the week's list without planning it (``portions``, ``wege``), or take it off (``remove``)."""
+    data = _body()
+    week, recipe_id = _monday(data.get("week")), data.get("recipe_id")
+    if not isinstance(recipe_id, int):
+        raise BadRequest("unknown recipe")
+    session = get_scoped_session()
+    row = session.execute(
+        select(ShoppingDish).where(ShoppingDish.week == week, ShoppingDish.document_id == recipe_id)
+    ).scalar_one_or_none()
+    if data.get("remove"):
+        if row:
+            session.delete(row)
+    else:
+        if recipe_id not in _recipes(session, [recipe_id]):
+            raise BadRequest("unknown recipe")
+        portions = _portions(data.get("portions", 1))
+        if row is None:
+            row = ShoppingDish(week=week, document_id=recipe_id)
+            session.add(row)
+        row.portions, row.wege = portions, bool(data.get("wege"))
     session.commit()
     return jsonify({"status": "success"})
 

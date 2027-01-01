@@ -966,6 +966,18 @@ it.each([
   expect(screen.getByTestId("mention-menu").textContent).toBe(`${kind}:Bez nazw:77`);
 });
 
+it("opens the minimal menu on a mention with no entity behind it", async () => {
+  const withoutId = { ...entities, sections: entities.sections.map((section) => section.position !== 3 ? section : ({
+    ...section, entities: { ...emptyGroups, eventName: [{ text: "Bez nazw", count: 1, variants: ["nazw własnych"] }] },
+  })) };
+  mockApi({ "/document/42/chapter_entities": withoutId });
+  await open();
+  vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "" } as Selection);
+  fireEvent.click(screen.getByRole("region", { name: "#3 Pusty" }).querySelector("mark") as HTMLElement);
+  expect(screen.queryByTestId("mention-menu")).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Dane do debug" })).toBeTruthy();
+});
+
 it("keeps the browser menu when nothing is selected", async () => {
   await open();
   vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "" } as Selection);

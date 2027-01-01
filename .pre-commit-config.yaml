@@ -3,6 +3,7 @@ repos:
     rev: v8.30.0
     hooks:
       - id: gitleaks
+        verbose: true  # prints durations for scripts/hook-timing.sh
         name: gitleaks - Detect secrets in code
         description: Detect hardcoded secrets using regex patterns (offline, fast).
         stages: ["pre-commit", "pre-push"]
@@ -11,6 +12,7 @@ repos:
       # Upstream hook (trufflesecurity/trufflehog) is language: golang, so pre-commit compiles TruffleHog from
       # source on first run (20-40 min). Use the trufflehog binary from PATH instead; same entry as upstream.
       - id: trufflehog
+        verbose: true  # prints durations for scripts/hook-timing.sh
         name: TruffleHog - Detect verified secrets
         description: Detect secrets with online verification.
         entry: bash ./scripts/trufflehog-hook.sh
@@ -18,6 +20,7 @@ repos:
         pass_filenames: false
         stages: ["pre-commit", "pre-push"]
       - id: scan-history-secrets
+        verbose: true  # prints durations for scripts/hook-timing.sh
         name: Scan unpushed commit history for secrets
         description: Scans all commits between local branch and remote for secrets using TruffleHog.
         entry: ./scripts/scan-history-secrets.sh

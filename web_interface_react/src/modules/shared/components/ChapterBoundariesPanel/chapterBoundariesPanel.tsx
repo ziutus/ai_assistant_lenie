@@ -1,3 +1,5 @@
+import { DEBUG_DATA_LABEL } from "../../utils/debugData";
+import { useElementMenu } from "../ElementMenu/elementMenu";
 import React from "react";
 import axios from "axios";
 import CollapsibleSection from "../CollapsibleSection/collapsibleSection";
@@ -88,6 +90,11 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
   const [typeConflict, setTypeConflict] = React.useState<{ kept: ChapterType; dropped: ChapterType } | null>(null);
   const headers = { "x-api-key": apiKey };
   const base = apiUrl + "/document/" + docId;
+  const elementMenu = useElementMenu(docId);
+  const chipDebug = (element: string, { position, title }: { position: number; title: string }) =>
+    (item: { id?: number; text: string; entity_type?: string }) => [{ label: DEBUG_DATA_LABEL,
+      action: () => elementMenu.showDebug({ chapter: { position, title }, element, name: item.text,
+        entityType: item.entity_type, item }) }];
   const blocked = busy || disabled || hasEmbeddings;
 
   const chapters = sections.filter(section => section.position > 0);
@@ -197,6 +204,7 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
   const frameStyle: React.CSSProperties = { marginBottom: 14, padding: 12, border: "1px solid #cbd5e1", borderRadius: 6, background: "#f8fafc" };
   const body = (
     <>
+      {elementMenu.node}
       <p>Zapisuje od razu w bazie. Po zmianie formularz zostanie odświeżony — wcześniej zapisz inne zmiany.</p>
       {hasEmbeddings && <p role="status">Dokument ma embeddingi — otwórz go ponownie do edycji przed zmianą granic rozdziałów.</p>}
       {stale && <p role="status" style={{ color: "#92400e" }}>
@@ -269,9 +277,10 @@ export default function ChapterBoundariesPanel({ docId, disabled = false, defaul
             {skipped ? <p>Rozdział pominięty w NER (typ: {typeLabels[section.type]})</p>
               : entityData?.has_entities === false ? <p>Brak zapisanych encji — użyj „Wykryj osoby, miejsca i obiekty” poniżej.</p>
               : entities && <>
-                <EntityChips label="Osoby" items={entities.persName ?? []} />
-                <EntityChips label="Miejsca" items={[...(entities.geogName ?? []), ...(entities.placeName ?? [])]} />
-                <EntityChips label="Organizacje" items={entities.orgName ?? []} />
+                <EntityChips label="Osoby" items={entities.persName ?? []} menuActions={chipDebug("Osoby", section)} />
+                <EntityChips label="Miejsca" items={[...(entities.geogName ?? []), ...(entities.placeName ?? [])]}
+                  menuActions={chipDebug("Miejsca", section)} />
+                <EntityChips label="Organizacje" items={entities.orgName ?? []} menuActions={chipDebug("Organizacje", section)} />
               </>}
           </details>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>

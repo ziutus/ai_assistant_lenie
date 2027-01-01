@@ -33,6 +33,9 @@ def client(monkeypatch):
             " portions numeric default 1, wege boolean default 0, unique(date, meal))")
         ShoppingItem.__table__.create(connection)
         IngredientAlias.__table__.create(connection)
+        connection.exec_driver_sql(
+            "create table shopping_dishes (id integer primary key, week date, document_id integer,"
+            " portions numeric default 1, wege boolean default 0, unique(week, document_id))")
     session = Session(engine)
     monkeypatch.setattr(routes, "get_scoped_session", lambda: session)
     monkeypatch.setattr(routes, "load_config", lambda: {})
@@ -59,6 +62,25 @@ def test_plan_a_meal_and_get_its_shopping_list(client):
     data = client.get("/shopping_list?week=2027-01-04").get_json()
     assert data["items"][0]["name"] == "dynia piżmowa"
     assert data["own_items"] == [{"name": "kawa", "checked": False}]
+
+
+def test_recipe_goes_on_the_list_without_a_day(client):
+    week = "2027-01-04"
+    body = {"week": "2027-01-06", "recipe_id": 1, "portions": 2}
+    assert client.put("/shopping_list/dish", json=body).status_code == 200
+    client.put("/shopping_list/dish", json={**body, "portions": 4})  # again: replaced, not added up
+    data = client.get(f"/shopping_list?week={week}").get_json()
+    assert [(i["name"], i["grams"]) for i in data["items"]] == [("dynia", 600)]
+    assert [(d["portions"], d["extra_portions"]) for d in data["dishes"]] == [(4, 4)]
+
+    client.put("/meal_plan/slot", json={"date": week, "meal": "obiad", "recipe_id": 1})
+    data = client.get(f"/shopping_list?week={week}").get_json()
+    assert [(d["portions"], d["extra_portions"]) for d in data["dishes"]] == [(5, 4)]
+
+    client.put("/shopping_list/dish", json={"week": week, "recipe_id": 1, "remove": True})
+    assert client.get(f"/shopping_list?week={week}").get_json()["dishes"][0]["extra_portions"] == 0
+    for bad in ({"week": week, "recipe_id": 99}, {"week": week}, {"week": week, "recipe_id": 1, "portions": 0}):
+        assert client.put("/shopping_list/dish", json=bad).status_code == 400
 
 
 def test_copy_switch_off_and_reject_bad_input(client):

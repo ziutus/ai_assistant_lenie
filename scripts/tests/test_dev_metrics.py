@@ -63,3 +63,12 @@ def test_hook_report_groups_runs_and_counts_failures(capsys):
     out = capsys.readouterr().out
     assert "pre-commit" in out and "razem 12 s" in out and "nieudane: 1" in out
     assert "pre-push" not in out
+
+
+def test_hook_report_shows_scanner_times(capsys):
+    rows = [{"epoch": 10, "hook": "pre-commit", "ms": 4000, "code": 0, "scanners": {"gitleaks": 1.0}},
+            {"epoch": 20, "hook": "pre-commit", "ms": 90000, "code": 0, "scanners": {"gitleaks": 20.0}}]
+
+    dev_metrics.report_hooks(rows, 0, 100)
+
+    assert "gitleaks 10.5 / 20.0 s" in capsys.readouterr().out
