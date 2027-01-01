@@ -420,7 +420,7 @@ groups:
         required: false
         used_by: [docker]
       SHOPPING_CLOUD_SERVICE_ACCOUNT_KEY:
-        description: "Base64 of the shopping-nas service account key (shopping list on the phone); unset hides the sync button"
+        description: "Base64 of the ingest-nas service account key, same value as GCP_INGEST_PULL_SERVICE_ACCOUNT_KEY (shopping list on the phone); unset hides the sync button"
         type: secret
         required: false
         used_by: [docker]

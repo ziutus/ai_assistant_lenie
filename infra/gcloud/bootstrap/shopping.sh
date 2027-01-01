@@ -14,10 +14,9 @@ for ROLE in roles/datastore.owner roles/firebaserules.admin roles/firebase.admin
     --role="$ROLE" --condition=None --format=none
 done
 
-# The NAS writes the list from outside Google Cloud with a key of this account: the `shopping` database only.
-NAS=shopping-nas@$P.iam.gserviceaccount.com
-gcloud iam service-accounts describe "$NAS" --project "$P" >/dev/null 2>&1 ||
-  gcloud iam service-accounts create shopping-nas --project "$P" --display-name="Shopping list: NAS"
+# The NAS writes the list with the key it already has for the ingest buffer (account created by ingest.sh, run it
+# first): the organization blocks new service account keys. This adds write access to the `shopping` database only.
+NAS=ingest-nas@$P.iam.gserviceaccount.com
 gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:$NAS" --role=roles/datastore.user \
   --condition="title=only-shopping-database,expression=resource.name=='projects/$P/databases/shopping'" \
   --format=none
