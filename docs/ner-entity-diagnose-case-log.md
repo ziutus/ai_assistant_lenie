@@ -1744,3 +1744,23 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** pojęcie 17 „Ruski mir” z aliasem „Ruskiego Miru”. Globalne reguły 86 i 87 obejmują tylko `persName` dla obu pełnych form. Kolejne dokumenty z aliasem skorzystają z rejestru przy pierwszym NER.
 - **Weryfikacja:** świeży NER dokumentu #11423 zapisał jedną wzmiankę `conceptName` powiązaną z pojęciem 17. Błędnej encji `persName` brak. Wzbogacanie zakończone bez ostrzeżeń.
 - **Status:** naprawione w danych NAS.
+
+### E137 — stolica liczona dwa razy po błędnym lemacie (dok. #11443, 2027-01-01)
+
+- **Typ encji:** `placeName`.
+- **Fragment źródłowy:** „gotowość do współpracy z Kijowem”.
+- **Objaw:** obok organizacji „Kijów” osobne miejsce „Kijoew”.
+- **Przyczyna źródłowa:** spaCy daje dla „Kijowem” lemat „Kijoew”, a `capital_metonymy` dobierało wiersze tylko po nazwie grupy.
+- **Poprawka:** kod (`library/capital_metonymy.py`): wiersz miejsca, którego wszystkie formy w tekście są odmianami stolicy, należy do tej stolicy.
+- **Test regresyjny:** `test_capital_metonymy.py`.
+- **Status:** naprawione w kodzie.
+
+### E138 — geokoder odbiera polskie znaki: „Kijow” (dok. #11443, 2027-01-01)
+
+- **Typ encji:** `placeName`.
+- **Fragment źródłowy:** „Byłem w Kijowie”.
+- **Objaw:** encja „Kijów” przemianowana na „Kijow”.
+- **Przyczyna źródłowa:** odpowiedź geokodera „Kijow, Ukraina” i `canonical_place_name()`, które brało jej pisownię.
+- **Poprawka:** kod (`library/locationiq_client.py`, `library/place_verification.py`): pisownia z polskimi znakami wygrywa z tą samą nazwą bez nich.
+- **Test regresyjny:** `test_locationiq_client.py`, `test_place_verification.py`.
+- **Status:** naprawione w kodzie.

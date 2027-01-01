@@ -570,6 +570,18 @@ def _canonicalize_and_merge_places(
         canonical = canonical_place_name(ent.entity_text, ent.geocode.display_name or "")
         by_canonical.setdefault(canonical, []).append(ent)
 
+    # One geocoder answer without Polish letters ("Kijow, Ukraina") keeps "Kijów" for a row spelled so but
+    # gives "Kijow" for "Kijowa": the same answer under both spellings is one place.
+    for plain in [name for name in by_canonical if name.isascii()]:
+        answers = {row.geocode.display_name for row in by_canonical[plain]}
+        accented = next((
+            name for name, rows in by_canonical.items()
+            if not name.isascii() and unidecode(name).lower() == plain.lower()
+            and answers & {row.geocode.display_name for row in rows}
+        ), None)
+        if accented is not None:
+            by_canonical[accented].extend(by_canonical.pop(plain))
+
     survivors: list[DocumentEntity] = list(unresolved)
     deleted = set()
     renames = []

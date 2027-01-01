@@ -814,7 +814,7 @@ class TestVerifyDocumentPlaces:
 
         with patch("library.place_verification._is_country", return_value=False):
             with patch("library.article_tagging.confirm_places_with_llm",
-                       return_value=["Kijow"]):
+                       return_value=["Kijów"]):
                 summary = verify_document_places(session, doc, "tekst")
 
         assert summary["tagged"] == ["miejsce-kijow"]
@@ -1039,12 +1039,25 @@ class TestCanonicalizeAndMergePlaces:
         keys = [(ent.document_id, ent.entity_type, ent.entity_text) for ent in live]
         assert len(keys) == len(set(keys))
         assert set(survivors) == set(live) == {home, ukrainian}
-        assert ukrainian.entity_text == "Kijow"
+        assert ukrainian.entity_text == "Kijów"
         assert ukrainian.geocode_id == 8
         assert ukrainian.mention_count == 2
         assert set(ukrainian.variants) == {"Kijowa", "Kijowie"}
         assert home.entity_text == "Dom"
         assert home.geocode_id == 19 and home.mention_count == 1 and home.variants == ["Domu"]
+
+    def test_accentless_answer_joins_the_accented_name(self):
+        """Doc 11443: "Kijów" and "Kijowa" got the same "Kijow, Ukraina" answer."""
+        nominative = _entity("Kijów", etype="placeName", geocode=_resolved_geocode("Kijow, Ukraina"))
+        genitive = _entity("Kijowa", etype="placeName", geocode=_resolved_geocode("Kijow, Ukraina"))
+        for ent, entity_id in ((nominative, 1), (genitive, 2)):
+            ent.id, ent.document_id, ent.variants = entity_id, 11443, []
+            ent.source, ent.place_verification_status = "ner", None
+        session = self._session()
+
+        [survivor] = _canonicalize_and_merge_places(session, [nominative, genitive])
+
+        assert survivor.entity_text == "Kijów" and survivor.mention_count == 2
 
     def test_two_entities_with_same_canonical_name_are_merged(self):
         """'Port Sudan' (placeName) and 'Port Sudanem' (geogName) never
