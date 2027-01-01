@@ -8,21 +8,19 @@
 # One line per run goes to <agent-tasks>/logs/hooks.jsonl (LENIE_AGENT_TASKS_DIR overrides the directory);
 # no agent-tasks directory = nothing is written. Report: python scripts/dev_metrics.py
 # Fields for finding why a run was slow: free RAM at start and end, the number of staged files or pushed commits,
-# the time of each scanner (needs `verbose: true` in .pre-commit-config.yaml; the extra output of passed hooks
-# is filtered out again) and, on Windows, CPU load and agent processes (hook-load.ps1, hooks-load.jsonl).
+# and the time of each scanner (needs `verbose: true` in .pre-commit-config.yaml; the extra output of passed
+# hooks is filtered out again).
 # `pre-commit install` overwrites the hooks: run `install` again afterwards (setup-dev-hooks.ps1 does).
 # A logging problem must never change the result of the hook.
 set -u
 
 MARKER='# lenie-hook-timing'
 COPY=lenie-hook-timing.sh
-PROBE=lenie-hook-load.ps1
 
 install_wrappers() {
     local dir hook file
     dir=$(git rev-parse --git-path hooks) || return 1
     cp "${BASH_SOURCE[0]}" "$dir/$COPY" || return 1
-    cp "$(dirname "${BASH_SOURCE[0]}")/hook-load.ps1" "$dir/$PROBE" || return 1
     for hook in pre-commit pre-push; do
         file="$dir/$hook"
         if [ ! -f "$file" ]; then echo "hook-timing: brak hooka $hook, pomijam" >&2; continue; fi
@@ -59,16 +57,6 @@ free_ram_mb() { # null where /proc/meminfo is missing
     mb=$(awk '/^MemAvailable:/ { a = $2 } /^MemFree:/ { f = $2 } END { v = a ? a : f; if (v) printf "%d", v / 1024 }' \
         /proc/meminfo 2>/dev/null)
     echo "${mb:-null}"
-}
-
-# Fully detached: git waits for everyone who holds its output, so the probe must hold none.
-start_probe() { # run_id log_dir
-    local probe log
-    probe="$(dirname "${BASH_SOURCE[0]}")/$PROBE"
-    [ -f "$probe" ] && command -v powershell.exe >/dev/null 2>&1 || return 0
-    log="$2/hooks-load.jsonl"
-    if command -v cygpath >/dev/null 2>&1; then probe=$(cygpath -w "$probe"); log=$(cygpath -w "$log"); fi
-    ( cd "$2" && exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$probe" -Run "$1" -Log "$log" ) </dev/null >/dev/null 2>&1 &
 }
 
 staged_files() {
@@ -110,7 +98,6 @@ run_hook() {
     ram=$(free_ram_mb)
     # pre-push gets the refs on stdin: keep a copy to count the commits, and give the same to the hook.
     if [ "$hook" = pre-push ]; then cat > "$tmp/stdin"; items=$(pushed_commits "$tmp/stdin"); else items=$(staged_files); fi
-    start_probe "$run" "$logs"
     if [ -t 1 ]; then export PRE_COMMIT_COLOR="${PRE_COMMIT_COLOR:-always}"; fi
     start=$(date +%s%3N)
     if [ "$hook" = pre-push ]; then

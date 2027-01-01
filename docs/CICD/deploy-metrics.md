@@ -49,12 +49,8 @@ Test: `bash scripts/tests/test_hook_timing.sh`.
 | `scanners` | seconds of each scanner (`verbose: true` in `.pre-commit-config.yaml`) |
 | `ram_start_mb`, `ram_end_mb` | free physical memory |
 | `items` | staged files (`pre-commit`) or pushed commits (`pre-push`) |
-| `cpu`, `claude`, `codex` | in `hooks-load.jsonl`, joined by `run`; Windows only |
 
-The load probe (`scripts/hook-load.ps1`) takes several seconds, so it runs in the background and does not delay
-the hook; its CPU value therefore includes the hook and the probe itself. `claude` counts Claude Code sessions,
-`codex` all `codex.exe` processes; an idle process counts too. All scanners slow at once points to the machine,
-TruffleHog alone to the network (it verifies secrets online).
+All scanners slow at once points to the machine, TruffleHog alone to the network (it verifies secrets online).
 
 ## Comparing build hosts
 
