@@ -4,6 +4,7 @@ import type React from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EntitiesPanel, { EntityChips, placeMentionMenu } from "./entitiesPanel";
+import ConceptRegistryDialog from "../ConceptRegistryDialog/conceptRegistryDialog";
 import EntityResearchDialog from "./entityResearchDialog";
 import { buildDebugData, type DebugData } from "../../utils/debugData";
 
@@ -1723,4 +1724,22 @@ it("opens the concept menu for a mention clicked in the text", async () => {
   for (const label of ["🔗 W rejestrze: #9 FIMI", "Zmień powiązanie z rejestrem…", "Odłącz od pojęcia z rejestru",
     "Popraw nazwę", "× Usuń encję"]) expect(within(menu).getByText(label)).toBeTruthy();
   await act(async () => {});
+});
+
+it("the registry dialog stores further forms of a new concept", async () => {
+  vi.mocked(axios.get).mockImplementation((url: string) => Promise.resolve({ data: url.endsWith("/concepts/candidates")
+    ? { candidates: [] } : {} }));
+  vi.mocked(axios.post).mockResolvedValue({ data: { concept: { id: 21, name: "interregnum" } } });
+  vi.mocked(axios.patch).mockResolvedValue({ data: {} });
+  const onDone = vi.fn();
+  render(<ConceptRegistryDialog name="Interregna" docId={5} apiUrl="http://x" headers={{}}
+    onClose={vi.fn()} onDone={onDone} />);
+  fireEvent.change(screen.getByLabelText("Nazwa pojęcia"), { target: { value: "interregnum" } });
+  fireEvent.change(screen.getByLabelText(/Inne formy/), { target: { value: "bezkrólewie\n\n interregnami " } });
+  fireEvent.click(screen.getByRole("button", { name: "Utwórz pojęcie i powiąż" }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(axios.post).toHaveBeenCalledWith("http://x/concepts",
+    { name: "interregnum", aliases: ["Interregna", "bezkrólewie", "interregnami"] }, { headers: {} });
+  expect(axios.patch).toHaveBeenCalledWith("http://x/concepts/21",
+    { aliases: ["bezkrólewie", "interregnami"] }, { headers: {} });
 });
