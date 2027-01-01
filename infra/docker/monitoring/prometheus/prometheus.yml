@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: victorialogs
+    static_configs:
+      - targets: ["victorialogs:9428"]
+
+  # Development machines with windows_exporter. The file is re-read without a restart.
+  - job_name: windows
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/windows.yml"]

@@ -1,0 +1,4 @@
+# windows_exporter of the development machine. Keep the address stable (DHCP reservation on the router).
+- targets: ["192.168.200.123:9182"]
+  labels:
+    host: devbox
