@@ -52,10 +52,27 @@ A capital used for a government ("Kijów", "Moskwa" as an organization, marked b
 is intentional metonymy, not a wrong type. A bloc or an international organization may rightly
 have no country: say "nie dotyczy" instead of forcing one.
 
+## Durability: classify every fix
+
+A fix of the current rows is not enough. For each item say in the plan how long it holds:
+
+| Class | Meaning | Typical mechanisms |
+|---|---|---|
+| **trwałe** | holds after a re-run and in new documents | registry data: person / organization names and aliases (`real_name`, `PATCH /persons`, organization rename and merge), descriptions, product and concept registry, `POST /ner_exclusions` (scope `global`), `/ner_gazetteer` (geocoder aliases, cities), `ner_corrections` |
+| **ten dokument** | replayed after NER on this document only; a new document gets the error again | entity delete, retype, split, rename of a place (`entity_review_decisions`, `backend/library/entity_overrides.py`) |
+| **wymaga kodu** | no data rule covers the class of error | a recurring mechanism: inflected or wrong base forms from NER, a capital's mention counted twice, a wrong classifier verdict |
+
+- Check the claim in the code before making it (`entity_overrides.py` `REPLAYED_DECISIONS` and
+  `replay_*`, `entity_service.py` refresh); when unsure write "do sprawdzenia", never "trwałe".
+- For **ten dokument** offer the global rule as a separate item when one exists (for example an
+  exclusion for a room named as an organization), and say where it could wrongly apply.
+- For **wymaga kodu** still repair the document, then hand the class of error to
+  `/lenie-entity-diagnose`. This skill does not change code.
+
 ## Step 3: Present the plan and WAIT
 
 One message in Polish: a short count of the gaps, then a table per group with the problem, the
-proposed action, the tool and your confidence. Mark what you would leave as it is and why. Say
+proposed action, the tool, the durability class and your confidence. Mark what you would leave as it is and why. Say
 which steps search the web, call a paid model or have global effects (aliases, organization merge,
 shared descriptions, channel glossary). The user picks the groups or items.
 
@@ -90,7 +107,7 @@ problem: propose `/lenie-entity-diagnose` for it and do not patch every occurren
 ## Step 5: Verify and report
 
 Run the script again and report in Polish: before / after counts per group, what was changed, what
-was left on purpose, what stays open and why, and the cost of paid calls if any
+was left on purpose, what stays open and why, what still needs code, and the cost of paid calls if any
 (`llm_usage_logs`). Link `http://192.168.200.7:3000/ner/<DOC>`. Say that the page was not opened
 in a browser unless it was.
 
