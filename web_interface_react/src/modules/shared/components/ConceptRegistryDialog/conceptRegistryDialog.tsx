@@ -33,6 +33,7 @@ const ConceptRegistryDialog = ({ name, docId, apiUrl, headers, current, onClose,
   const [description, setDescription] = React.useState("");
   const [expansionPl, setExpansionPl] = React.useState("");
   const [expansionEn, setExpansionEn] = React.useState("");
+  const [otherForms, setOtherForms] = React.useState("");
   const [candidates, setCandidates] = React.useState<Candidate[]>([]);
   const [target, setTarget] = React.useState<number | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -71,17 +72,22 @@ const ConceptRegistryDialog = ({ name, docId, apiUrl, headers, current, onClose,
     setBusy(true);
     setError(null);
     const startedAt = Date.now();
+    const forms = otherForms.split("\n").map((form) => form.trim()).filter(Boolean);
     try {
       let conceptId = target;
       let conceptName = candidates.find((c) => c.concept.id === target)?.concept.name ?? title.trim();
       if (conceptId === null) {
         const { data } = await axios.post<{ concept: { id: number; name: string } }>(`${apiUrl}/concepts`, {
-          name: title.trim(), aliases: [name], ...(description.trim() && { description: description.trim() }),
+          name: title.trim(), aliases: [name, ...forms], ...(description.trim() && { description: description.trim() }),
           ...(expansionPl.trim() && { expansion_pl: expansionPl.trim() }),
           ...(expansionEn.trim() && { expansion_en: expansionEn.trim() }),
         }, { headers });
         conceptId = data.concept.id;
         conceptName = data.concept.name;
+      }
+      // Also for a new concept: POST answers with the existing one, unchanged, when a name is already taken.
+      if (forms.length > 0) {
+        await axios.patch(`${apiUrl}/concepts/${conceptId}`, { aliases: forms }, { headers });
       }
       if (current && current.id !== conceptId) {
         await axios.post(`${apiUrl}/concepts/mentions/unlink`,
@@ -108,12 +114,19 @@ const ConceptRegistryDialog = ({ name, docId, apiUrl, headers, current, onClose,
       <p style={{ margin: "4px 0 8px", color: "#64748b", fontSize: "0.9em" }}>
         {current && <strong>Teraz powiązane z pojęciem #{current.id}. </strong>}
         Zaznaczona nazwa to jeszcze nie wpis w rejestrze. Tu wiążesz ją z pojęciem z rejestru (<code>/concepts</code>)
-        albo tworzysz nowe, z opisem; powiązanie dotyczy tego dokumentu.
+        albo tworzysz nowe, z opisem; powiązanie dotyczy tego dokumentu. Nazwę nowego pojęcia wpisz w liczbie
+        pojedynczej — zaznaczona forma zostanie zapisana jako dodatkowa.
       </p>
       <label style={{ display: "block", marginBottom: 6 }}>
         Nazwa pojęcia
         <input type="text" value={title} disabled={target !== null} style={{ width: "100%", padding: "4px 6px", boxSizing: "border-box" }}
           onChange={(e) => setTitle(e.target.value)} onBlur={() => void lookup(title)} />
+      </label>
+      <label style={{ display: "block", marginBottom: 6 }}>
+        Inne formy (opcjonalnie, jedna w wierszu)
+        <textarea value={otherForms} rows={2} placeholder="np. interregna"
+          style={{ width: "100%", padding: "4px 6px", boxSizing: "border-box" }}
+          onChange={(e) => setOtherForms(e.target.value)} />
       </label>
       {([["Rozwinięcie polskie", expansionPl, setExpansionPl], ["Rozwinięcie angielskie", expansionEn, setExpansionEn]] as const)
         .map(([label, value, change]) => (

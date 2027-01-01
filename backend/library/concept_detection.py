@@ -42,6 +42,10 @@ def _word_pattern(word: str) -> str:
         else:
             forms.update(word + ending for ending in ("a", "u", "em", "iem", "i", "y", "ów", "ami", "ach",
                                                      "om", "owi", "ie"))
+            # Latin neuter nouns take their plural from the stem: interregnum → interregna, kryteriów.
+            # The longer endings leave out Polish words such as "rozum".
+            if lower.endswith(("ium", "uum", "num", "dum", "tum", "rum")):
+                forms.update(word[:-2] + ending for ending in ("a", "ów", "om", "ami", "ach"))
     return "(?i:" + "|".join(re.escape(form) for form in sorted(forms, key=lambda value: (-len(value), value))) + ")"
 
 
