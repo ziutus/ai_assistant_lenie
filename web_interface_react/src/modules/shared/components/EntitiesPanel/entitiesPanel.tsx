@@ -1,3 +1,5 @@
+import ElementMenu from "../ElementMenu/elementMenu";
+import { useElementMenu } from "../ElementMenu/elementMenu";
 import { ordinaryPlaceCount, PLACE_KIND_LABELS } from "../../utils/placeKinds";
 import React from "react";
 import CountryDetectionHistory from "../CountryDetectionHistory/countryDetectionHistory";
@@ -683,7 +685,7 @@ const EntitiesPanel = ({
   onMergeProducts,
   mentionMenu,
   onMentionMenuClose,
-  onDebugData,
+  onDebugData: hostDebugData,
 }: {
   docId?: string | number;
   // A click on a highlighted mention in the text (the /ner/:id page): opens the same action menu a
@@ -859,6 +861,9 @@ const EntitiesPanel = ({
   // Further persons (entity ids) folded into the same target together with the one the menu was opened on.
   const [personMergeExtra, setPersonMergeExtra] = React.useState<number[]>([]);
   // Floating action menu of a mention clicked in the host's text (see the mentionMenu prop).
+  // Hosts without their own debug dialog get the shared one, so "Dane do debug" is in every chip menu.
+  const elementMenu = useElementMenu(docId);
+  const onDebugData = hostDebugData ?? elementMenu.showDebug;
   const [openMentionSub, setOpenMentionSub] = React.useState<string | null>(null);
   const mentionMenuRef = React.useRef<HTMLDivElement>(null);
   // Real placement of that menu: measured from its content so it never runs off the bottom of the
@@ -2296,10 +2301,10 @@ const EntitiesPanel = ({
   );
 
   const debugEntries = (item: EntityItem, element: string, entityType?: string, chapter?: StoredDescriptionText): MenuEntry[] =>
-    onDebugData ? [{
+    [{
       label: DEBUG_DATA_LABEL,
       action: () => onDebugData({ chapter, element, name: entityLabel(item), entityType: item.entity_type ?? entityType, item }),
-    }] : [];
+    }];
 
   const withDebugData = (menuActions: (item: EntityItem) => MenuEntry[], element: string,
     entityType?: string, chapter?: StoredDescriptionText) =>
@@ -2557,7 +2562,11 @@ const EntitiesPanel = ({
         <div style={{ marginTop: "6px" }}>
           <strong>Państwa:</strong>{" "}
           {[...countries].sort((a, b) => a.name_pl.localeCompare(b.name_pl, "pl")).map((country) => (
-            <span key={country.slug} style={chipStyle}>{country.name_pl}</span>
+            <span key={country.slug} style={chipStyle}>
+              <ElementMenu docId={docId} element="Państwa dokumentu" name={country.name_pl} details={[["Tag", country.slug]]}>
+                {country.name_pl}
+              </ElementMenu>
+            </span>
           ))}
         </div>
       )}
@@ -2624,7 +2633,9 @@ const EntitiesPanel = ({
           </InfoTip>
         </div>
       )}
-      <EntityChips label={"Obiekty infrastruktury"} items={facilities.filter((item) => !item.place_kind)} />
+      <EntityChips label={"Obiekty infrastruktury"} items={facilities.filter((item) => !item.place_kind)}
+        menuActions={withDebugData(() => [], "Obiekty infrastruktury", "facility")} />
+      {elementMenu.node}
 
       <div style={chapterRenderer ? { position: "sticky", bottom: 0, zIndex: 5, maxHeight: "50vh", overflowY: "auto" } : undefined}>
       {mergeHint && (

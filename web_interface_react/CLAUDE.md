@@ -475,6 +475,14 @@ Retype endpoints: person/organization/place → product, event or concept `POST 
 event keeps counts and spellings; an event's approved description is not carried over. The tests in
 `entitiesPanel.test.tsx` assert the exact menu lists — change the matrix and the tests together.
 
+### Menu of every shown element
+
+Anything shown as a thing of its own has a menu (rule: root [AGENTS.md](../AGENTS.md#menu-rozwijane-elementów)).
+Entities use the chip menus above. Everything else (dated events, sources, tone, periods, offices, countries,
+text marks with no entity behind them) uses `components/ElementMenu`: `<ElementMenu>` for a chip label or a "⋮"
+on a list row, `useElementMenu` for text marks. `/read/:id` opens it by delegation from any `data-element` node.
+Extra debug lines go in `DebugData.details`.
+
 ## Architecture
 
 ### Graphs

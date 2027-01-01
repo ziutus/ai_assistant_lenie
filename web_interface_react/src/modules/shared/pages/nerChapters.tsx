@@ -1,3 +1,4 @@
+import ElementMenu, { useElementMenu } from "../components/ElementMenu/elementMenu";
 import React from "react";
 import styles from "./nerChapters.module.css";
 import axios from "axios";
@@ -661,6 +662,8 @@ const NerChapters = () => {
   // (retype, rename, delete, ...) right there, so the reviewer does not have to look for the chip in the side column.
   const [mentionMenu, setMentionMenu] = React.useState<React.ComponentProps<typeof EntitiesPanel>["mentionMenu"]>(null);
   const closeMentionMenu = React.useCallback(() => setMentionMenu(null), []);
+  // Marks and sentences with no entity behind them (offices, anonymous sources, dated events, ...).
+  const elementMenu = useElementMenu(id);
   const openMentionMenu = ({ position, title }: Section, segment: { kind?: HighlightKind; label?: string }) => (event: React.MouseEvent) => {
     // Selecting text (to add an entity) must not pop the menu.
     if (!segment.kind || selectedFragment(window.getSelection())) return;
@@ -688,7 +691,13 @@ const NerChapters = () => {
               ...(raw?.orgName ?? []).filter((item) => item.is_country).map((item) => ({ item, kind: "orgName" as const }))]
             : [];
     const found = candidates.find(({ item }) => itemName(item) === segment.label);
-    if (!found || found.item.id === undefined) return;
+    if (!found || found.item.id === undefined) {
+      const shown = event.currentTarget.textContent ?? "";
+      elementMenu.open(event, { chapter: { position, title }, name: shown,
+        element: `Wzmianka w tekście (${KIND_LABELS[segment.kind]})`,
+        details: [["Etykieta", segment.label !== shown ? segment.label : undefined]] });
+      return;
+    }
     event.stopPropagation();
     setAddedMessage("");
     setMentionMenu({ ...found, x: event.clientX, y: event.clientY, chapterPersons: raw?.persName ?? [],
@@ -947,6 +956,7 @@ const NerChapters = () => {
 
   return (
     <div>
+      {elementMenu.node}
       {debugData && <DebugDataDialog {...debugData} onClose={() => setDebugData(null)} />}
       <h2 style={{ marginBottom: 4 }}>{chaptered ? "NER per rozdział" : "Przegląd NER"}</h2>
       <div style={{ color: "#475569", marginBottom: 8 }}>
@@ -1222,7 +1232,13 @@ const NerChapters = () => {
                             } : datedSentences.has(sentence.index) ? {
                               "data-dated-event": "",
                               title: `Wydarzenie z datą: ${datedSentences.get(sentence.index)}`,
-                              style: { background: "#eff6ff", borderBottom: `2px solid #60a5fa` },
+                              style: { background: "#eff6ff", borderBottom: `2px solid #60a5fa`, cursor: "pointer" },
+                              onClick: (event: React.MouseEvent) => {
+                                if (selectedFragment(window.getSelection())) return;
+                                elementMenu.open(event, { chapter: { position: section.position, title: section.title },
+                                  element: "Wydarzenie z datą (zdanie w tekście)",
+                                  name: datedSentences.get(sentence.index) ?? "", details: [["Zdanie", sentence.text]] });
+                              },
                             } : {})}>
                               {splitByEntities(laidOut, withFocus(focus,
                                 [...officeMarks(section.position, sentence.text, entities), ...highlightEntries(entities),
@@ -1246,9 +1262,9 @@ const NerChapters = () => {
                                   {...(segment.kind === "event"
                                     ? { onClick: openMentionMenu(section, segment),
                                         onContextMenu: describeFromText(entities.eventName?.find((item) => itemName(item) === segment.label)) }
-                                    : segment.kind === "office" || segment.kind === "anonymous" ? {} : { onClick: openMentionMenu(section, segment) })}
+                                    : { onClick: openMentionMenu(section, segment) })}
                                   style={{
-                                    cursor: segment.kind === "glossary" || segment.kind === "office" || segment.kind === "anonymous" ? undefined : "pointer",
+                                    cursor: "pointer",
                                     background: focused ? "#fde047" : KIND_COLORS[segment.kind], padding: "0 2px", borderRadius: 3,
                                     ...(segment.soft && !focused ? SOFT_COUNTRY_STYLE : {}),
                                     ...(swapped && segment.kind !== "glossary" ? { borderBottom: GLOSSARY_UNDERLINE } : {}),
@@ -1301,19 +1317,24 @@ const NerChapters = () => {
                               {countries.map((country) => (
                                 <span key={country} title="Państwo wspomniane w rozdziale"
                                   style={{ fontSize: "0.85em", padding: "0 6px", borderRadius: 3, background: "#fde68a" }}>
-                                  🌍 {country}
+                                  <ElementMenu docId={id} chapter={{ position: section.position, title: section.title }}
+                                    element="Państwa rozdziału" name={country}>🌍 {country}</ElementMenu>
                                 </span>
                               ))}
                               {adjectiveOnly.map((item) => (
                                 <span key={item.name} title={`Tylko przymiotnik: ${item.variants.join(", ")} (×${item.count})`}
                                   style={{ fontSize: "0.85em", padding: "0 6px", borderRadius: 3, ...SOFT_COUNTRY_STYLE }}>
-                                  🌍 {item.name}
+                                  <ElementMenu docId={id} chapter={{ position: section.position, title: section.title }}
+                                    element="Państwa rozdziału (przymiotnik)" name={item.name}>🌍 {item.name}</ElementMenu>
                                 </span>
                               ))}
                               {groups.map((group) => (
                                 <span key={group.name} title={`Grupa państw: ${group.members.join(", ")}`}
                                   style={{ fontSize: "0.85em", padding: "0 6px", borderRadius: 3, background: "#fde68a", border: "1px dashed #d97706" }}>
-                                  🌍 {group.name} ({group.members.join(", ")})
+                                  <ElementMenu docId={id} chapter={{ position: section.position, title: section.title }}
+                                    element="Grupa państw" name={group.name} details={[["Państwa", group.members.join(", ")]]}>
+                                    🌍 {group.name} ({group.members.join(", ")})
+                                  </ElementMenu>
                                 </span>
                               ))}
                             </div>

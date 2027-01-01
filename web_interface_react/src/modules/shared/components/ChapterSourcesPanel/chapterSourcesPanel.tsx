@@ -1,3 +1,4 @@
+import ElementMenu from "../ElementMenu/elementMenu";
 import React from "react";
 import axios from "axios";
 import RequestErrorDetails from "../RequestErrorDetails/requestErrorDetails";
@@ -176,7 +177,9 @@ const ChapterSourcesPanel = ({
             Anonimowe źródła ({anonymous.length}):
           </strong>
           <ul style={{ margin: "4px 0", paddingLeft: 18, color: "#64748b", fontSize: "0.85em" }}>
-            {anonymous.map((sentence) => <li key={sentence}>„{sentence}”</li>)}
+            {anonymous.map((sentence) => <li key={sentence}>„{sentence}”
+              <ElementMenu docId={docId} element="Anonimowe źródło" name={sentence} />
+            </li>)}
           </ul>
         </div>
       )}
@@ -187,7 +190,10 @@ const ChapterSourcesPanel = ({
           </strong>
           <ul style={{ margin: "4px 0", paddingLeft: 18, color: "#64748b", fontSize: "0.85em" }}>
             {unaccountable.map(({ sentence, reasons }) => (
-              <li key={sentence}><strong>{reasons.join(", ")}:</strong> „{sentence}”</li>
+              <li key={sentence}><strong>{reasons.join(", ")}:</strong> „{sentence}”
+                <ElementMenu docId={docId} element="Bez rozliczenia" name={sentence}
+                  details={[["Powody", reasons.join(", ")]]} />
+              </li>
             ))}
           </ul>
         </div>
@@ -221,6 +227,8 @@ const ChapterSourcesPanel = ({
               <small style={{ color: "#64748b" }}>
                 {" "}({sourceTypeLabel(entry.source_type)}, {sourceRoleLabel(entry.role)})
               </small>
+              <ElementMenu docId={docId} element="Źródło informacji" name={entry.canonical_name}
+                details={[["ID wpisu", entry.id], ["ID źródła informacji", entry.source_id], ["ID organizacji", entry.organization_id]]} />
               {(() => {
                 const badge = attributionBadge(
                   entry.attribution, entry.attribution_counts, entry.attribution_method, entry.role,
