@@ -160,3 +160,13 @@ def test_strict_clean_miss(status):
             patch("library.locationiq_client.time.sleep"), \
             patch("library.locationiq_client.requests.get", return_value=_response(status=status, body=[])):
         assert geocode("Kraków", raise_on_failure=True) is None
+
+
+@pytest.mark.parametrize(("query", "display_name", "expected"), [
+    ("Kijów", "Kijow, Ukraina", "Kijów"),  # doc 11443
+    ("Łódź", "Lodz, Polska", "Łódź"),
+    ("Kijow", "Kijów, Ukraina", "Kijów"),
+    ("Kijowa", "Kijow, Ukraina", "Kijow"),
+])
+def test_canonical_name_keeps_polish_letters(query, display_name, expected):
+    assert canonical_place_name(query, display_name) == expected

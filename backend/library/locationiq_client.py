@@ -15,6 +15,8 @@ import time
 import unicodedata
 from difflib import SequenceMatcher
 
+from unidecode import unidecode
+
 import requests
 
 logger = logging.getLogger(__name__)
@@ -82,6 +84,10 @@ def canonical_place_name(query: str, display_name: str) -> str:
         score = SequenceMatcher(None, q, _strip_accents(part.lower())).ratio()
         if score > best_score:
             best_part, best_score = part, score
+    # The geocoder sometimes drops Polish letters ("Kijow, Ukraina"); never trade "Kijów" for that.
+    name = query.strip()
+    if not name.isascii() and best_part.isascii() and unidecode(name).lower() == best_part.lower():
+        return name
     return best_part
 
 
