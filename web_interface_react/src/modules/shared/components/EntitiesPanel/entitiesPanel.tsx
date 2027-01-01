@@ -689,7 +689,7 @@ const EntitiesPanel = ({
   // A click on a highlighted mention in the text (the /ner/:id page): opens the same action menu a
   // chip has, at the click point. The host passes a fresh object per click and clears it on close.
   mentionMenu?: {
-    item: EntityItem; kind: "persName" | "orgName" | "place" | "concept" | "event"; x: number; y: number; chapterPersons?: EntityItem[];
+    item: EntityItem; kind: "persName" | "orgName" | "place" | "concept" | "event" | "product" | "ethnicGroup"; x: number; y: number; chapterPersons?: EntityItem[];
     storedText?: StoredDescriptionText;
   } | null;
   onMentionMenuClose?: () => void;
@@ -2379,11 +2379,13 @@ const EntitiesPanel = ({
       : mentionMenu.kind === "orgName" ? organizationMenuActions(mentionMenu.item, mentionMenu.storedText)
         : mentionMenu.kind === "concept" ? conceptMenuActions(mentionMenu.item)
         : mentionMenu.kind === "event" ? eventMenuActions(mentionMenu.item)
+        : mentionMenu.kind === "product" ? productMenuActions(mentionMenu.item)
+        : mentionMenu.kind === "ethnicGroup" ? ethnicGroupMenuActions(mentionMenu.item)
         : placeMenuActions(mentionMenu.item)),
     ...debugEntries(mentionMenu.item,
       `Wzmianka w tekście (${KIND_LABELS[mentionMenu.item.is_country ? "country" : mentionMenu.kind]})`,
       mentionMenu.kind === "place" ? undefined : mentionMenu.kind === "concept" ? "conceptName"
-        : mentionMenu.kind === "event" ? "eventName" : mentionMenu.kind,
+        : mentionMenu.kind === "event" ? "eventName" : mentionMenu.kind === "product" ? "productName" : mentionMenu.kind,
       mentionMenu.storedText),
   ];
   const mentionItemStyle: React.CSSProperties = { display: "block", width: "100%", textAlign: "left",

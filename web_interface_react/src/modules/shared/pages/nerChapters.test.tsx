@@ -953,6 +953,19 @@ it("opens the event's action menu on a click on its mention in the text", async 
   expect(screen.getByTestId("mention-menu").textContent).toBe("event:Bez nazw:77");
 });
 
+it.each([
+  ["productName", "product"], ["ethnicGroup", "ethnicGroup"],
+])("opens the action menu on a click on a %s mention in the text", async (group, kind) => {
+  const withItem = { ...entities, sections: entities.sections.map((section) => section.position !== 3 ? section : ({
+    ...section, entities: { ...emptyGroups, [group]: [{ id: 77, text: "Bez nazw", count: 1, variants: ["nazw własnych"] }] },
+  })) };
+  mockApi({ "/document/42/chapter_entities": withItem });
+  await open();
+  vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "" } as Selection);
+  fireEvent.click(screen.getByRole("region", { name: "#3 Pusty" }).querySelector("mark") as HTMLElement);
+  expect(screen.getByTestId("mention-menu").textContent).toBe(`${kind}:Bez nazw:77`);
+});
+
 it("keeps the browser menu when nothing is selected", async () => {
   await open();
   vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "" } as Selection);

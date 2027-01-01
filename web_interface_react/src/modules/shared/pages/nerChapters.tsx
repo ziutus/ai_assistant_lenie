@@ -657,7 +657,7 @@ const NerChapters = () => {
     setDescribing(item);
   };
 
-  // A click on a highlighted person / organization / place / country / event / concept in the text opens the chip's action menu
+  // A click on a highlighted person / organization / place / country / event / product / concept / ethnic group in the text opens the chip's action menu
   // (retype, rename, delete, ...) right there, so the reviewer does not have to look for the chip in the side column.
   const [mentionMenu, setMentionMenu] = React.useState<React.ComponentProps<typeof EntitiesPanel>["mentionMenu"]>(null);
   const closeMentionMenu = React.useCallback(() => setMentionMenu(null), []);
@@ -669,10 +669,14 @@ const NerChapters = () => {
       ...(raw?.geogName ?? []).map((item) => ({ ...item, entity_type: "geogName" as const })),
       ...(raw?.placeName ?? []).map((item) => ({ ...item, entity_type: "placeName" as const })),
     ];
-    const candidates: { item: EntityItem; kind: "persName" | "orgName" | "place" | "concept" | "event" }[] = segment.kind === "persName"
+    const candidates: { item: EntityItem; kind: "persName" | "orgName" | "place" | "concept" | "event" | "product" | "ethnicGroup" }[] = segment.kind === "persName"
       ? (raw?.persName ?? []).map((item) => ({ item, kind: "persName" as const }))
       : segment.kind === "event"
         ? (raw?.eventName ?? []).map((item) => ({ item, kind: "event" as const }))
+      : segment.kind === "product"
+        ? (raw?.productName ?? []).map((item) => ({ item, kind: "product" as const }))
+      : segment.kind === "ethnicGroup"
+        ? (raw?.ethnicGroup ?? []).map((item) => ({ item, kind: "ethnicGroup" as const }))
       : segment.kind === "concept"
         ? (raw?.conceptName ?? []).map((item) => ({ item, kind: "concept" as const }))
       : segment.kind === "orgName"
@@ -1244,7 +1248,7 @@ const NerChapters = () => {
                                         onContextMenu: describeFromText(entities.eventName?.find((item) => itemName(item) === segment.label)) }
                                     : segment.kind === "office" || segment.kind === "anonymous" ? {} : { onClick: openMentionMenu(section, segment) })}
                                   style={{
-                                    cursor: segment.kind === "product" || segment.kind === "glossary" || segment.kind === "office" || segment.kind === "anonymous" ? undefined : "pointer",
+                                    cursor: segment.kind === "glossary" || segment.kind === "office" || segment.kind === "anonymous" ? undefined : "pointer",
                                     background: focused ? "#fde047" : KIND_COLORS[segment.kind], padding: "0 2px", borderRadius: 3,
                                     ...(segment.soft && !focused ? SOFT_COUNTRY_STYLE : {}),
                                     ...(swapped && segment.kind !== "glossary" ? { borderBottom: GLOSSARY_UNDERLINE } : {}),
