@@ -836,3 +836,11 @@ Photo descriptions store a prompt label per model. The address, photo and WhatsA
 capture. WhatsApp profiles keep successful merge stages and the separate suggestions version.
 The Bedrock gateway records the Titan wrapper alongside a caller's prompt version and leaves Nova's
 user message untouched. Direct SDK probes emit measurement metadata without payloads.
+
+## Document authors (`author_service.py`)
+
+Bylines such as "Jakub Borowski, Polska Zbrojna" name a newsroom next to the person. `set_document_authors()`
+drops every name found in the organization registry (canonical name or alias), so it is stored neither in
+`byline` nor as a person; `clean_byline()` does the same for the byline of a newly added webpage. An outlet
+missing from the registry is still treated as an author: add the organization to fix it. A YouTube feed's
+configured author is kept (`keep_organizations=True`).

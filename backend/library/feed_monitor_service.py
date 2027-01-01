@@ -332,7 +332,7 @@ def import_feed_item(
             if feed.type == "youtube_channel" and mapped_author:
                 from library.author_service import set_document_authors
 
-                set_document_authors(session, doc, [mapped_author], method="manual")
+                set_document_authors(session, doc, [mapped_author], method="manual", keep_organizations=True)
             promoted = False
         else:
             doc = existing

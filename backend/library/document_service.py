@@ -164,6 +164,10 @@ class DocumentService:
                 doc.text = text or None
             doc.text_raw = text or None
             doc.document_length = len(doc.text) if doc.text else None
+        if url_type == "webpage":
+            from library.author_service import clean_byline
+
+            byline = clean_byline(self.session, byline)
         doc.byline = byline or None
         from library.source_channels import apply_channel_paywall
 

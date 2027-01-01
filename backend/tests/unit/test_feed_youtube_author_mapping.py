@@ -68,7 +68,9 @@ def test_new_youtube_import_creates_structured_author_from_feed_mapping():
 
     assert imported is document
     assert document_service.return_value.import_document.call_args.kwargs["byline"] == "Good Times Bad Times"
-    set_authors.assert_called_once_with(session, document, ["Good Times Bad Times"], method="manual")
+    set_authors.assert_called_once_with(
+        session, document, ["Good Times Bad Times"], method="manual", keep_organizations=True
+    )
 
 
 def test_existing_document_keeps_its_existing_authors():
