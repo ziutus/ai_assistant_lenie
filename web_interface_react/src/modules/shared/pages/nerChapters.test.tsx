@@ -941,6 +941,18 @@ it("drafts an event description with the LLM and stores it only after the review
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
+it("opens the event's action menu on a click on its mention in the text", async () => {
+  const withEvent = { ...entities, sections: entities.sections.map((section) => section.position !== 3 ? section : ({
+    ...section, entities: { ...emptyGroups, eventName: [{ id: 77, text: "Bez nazw", count: 1, variants: ["nazw własnych"] }] },
+  })) };
+  mockApi({ "/document/42/chapter_entities": withEvent });
+  await open();
+  vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "" } as Selection);
+  const chapter = screen.getByRole("region", { name: "#3 Pusty" });
+  fireEvent.click(chapter.querySelector("mark") as HTMLElement);
+  expect(screen.getByTestId("mention-menu").textContent).toBe("event:Bez nazw:77");
+});
+
 it("keeps the browser menu when nothing is selected", async () => {
   await open();
   vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "" } as Selection);

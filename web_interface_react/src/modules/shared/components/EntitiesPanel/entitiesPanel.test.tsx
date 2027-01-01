@@ -1724,3 +1724,14 @@ it("opens the concept menu for a mention clicked in the text", async () => {
     "Popraw nazwę", "× Usuń encję"]) expect(within(menu).getByText(label)).toBeTruthy();
   await act(async () => {});
 });
+
+it("opens the event menu for a mention clicked in the text", async () => {
+  const item = { id: 64124, text: "Impact Leading Minds", count: 2 };
+  vi.mocked(axios.get).mockImplementation(async url => ({ data: url.endsWith("enrichment_job") ? { job: null }
+    : { entities: { persName: [], orgName: [], geogName: [], placeName: [], eventName: [] } } }));
+  render(<MemoryRouter><EntitiesPanel docId={11443} onLinkEvent={() => {}}
+    mentionMenu={{ item, kind: "event", x: 10, y: 10 }} /></MemoryRouter>);
+  const menu = await screen.findByRole("menu", { name: "Działania: Impact Leading Minds" });
+  for (const label of ["Dodaj do rejestru wydarzeń…", "× Usuń encję"]) expect(within(menu).getByText(label)).toBeTruthy();
+  await act(async () => {});
+});
