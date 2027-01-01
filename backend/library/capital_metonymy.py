@@ -213,8 +213,15 @@ def apply_capital_metonymy(session, document_id: int, rows: list, text: str, doc
     get_template = cache(partial(load_active_prompt, TASK, TASK))
     for name, forms in CAPITALS.items():
         folded = {f.casefold() for f in forms}
-        own = [row for row in rows if row.entity_type in (*PLACE_TYPES, "orgName")
-               and row.entity_text.casefold() in folded]
+        # spaCy may name a place group after a broken lemma ("Kijowem" -> "Kijoew"); its surface forms
+        # still say which capital it is. The correctly named row comes first, so it is the one kept.
+        own = sorted(
+            (row for row in rows if row.entity_type in (*PLACE_TYPES, "orgName")
+             and (row.entity_text.casefold() in folded
+                  or (row.entity_type in PLACE_TYPES and row.variants
+                      and all(value.casefold() in folded for value in row.variants)))),
+            key=lambda row: row.entity_text.casefold() not in folded,
+        )
         if not own or _blocked(own, name, decisions, exclusions, author, document_id):
             continue
         own_ids = {row.id for row in own}
@@ -265,6 +272,10 @@ def apply_capital_metonymy(session, document_id: int, rows: list, text: str, doc
                         links.append(link)
                     else:
                         link.document_entity_id = keep.id
+            if keep.entity_text.casefold() not in folded:
+                keep.entity_text = name
+                keep.geocode = None
+                keep.geocode_id = None
             _assign(keep, name, by_sense[sense], mixed)
         session.flush()
     return rows
