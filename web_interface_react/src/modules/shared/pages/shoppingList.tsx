@@ -29,7 +29,7 @@ export interface ShoppingItem {
 interface ShoppingData {
   items: ShoppingItem[];
   own_items: { name: string; checked: boolean }[];
-  dishes: { id: number; title: string; portions: number; servings_known: boolean; wege: boolean }[];
+  dishes: { id: number; title: string; portions: number; servings_known: boolean; wege: boolean; extra_portions?: number }[];
   missing: { id: number; title: string }[];
   aliases: { alias: string; canonical: string }[];
   cloud?: boolean;
@@ -137,7 +137,7 @@ const ShoppingList = () => {
           Brak rozpisanych składników, więc nie ma ich na liście: {data.missing.map((m) => m.title).join(", ")}.
         </p>
       )}
-      {data && !data.items.length && !data.own_items.length && <p>Plan na ten tydzień nie ma jeszcze przepisów.</p>}
+      {data && !data.items.length && !data.own_items.length && <p>Na ten tydzień nie ma jeszcze przepisów ani własnych pozycji.</p>}
 
       {categories.map((category) => (
         <section key={category}>
@@ -189,6 +189,13 @@ const ShoppingList = () => {
               <li key={`${d.id}-${d.wege}`}>
                 {d.title}{d.wege ? " (wege)" : ""}: porcji {number(d.portions)}
                 {!d.servings_known && " (przepis nie podaje liczby porcji, liczę jak 1)"}
+                {!!d.extra_portions && (
+                  <span className="no-print">
+                    {" "}(w tym dodane z przepisu: {number(d.extra_portions)}){" "}
+                    <button type="button" className="button" aria-label={`Zdejmij z listy: ${d.title}`}
+                      onClick={() => put("dish", { week, recipe_id: d.id, remove: true })}>Zdejmij z listy</button>
+                  </span>
+                )}
               </li>
             ))}
           </ul>

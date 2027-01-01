@@ -154,3 +154,17 @@ it("replaces another recipe only after a second click", async () => {
   put({ date: "2027-01-04", meal: "obiad", enabled: true, recipe_id: 11, portions: 1, wege: false });
   vi.useRealTimers();
 });
+
+it("puts the ingredients on the shopping list without choosing a day", async () => {
+  vi.mocked(axios.put).mockResolvedValue({ data: { status: "success" } });
+  render(<MemoryRouter initialEntries={["/recipes/11"]}><Routes><Route path="/recipes/:id" element={<Recipe />} /></Routes></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: /Dodaj do listy zakupów/ }));
+  fireEvent.change(screen.getByLabelText("Porcje"), { target: { value: "3" } });
+  fireEvent.click(screen.getByRole("button", { name: "Dodaj składniki" }));
+  expect(await screen.findByRole("link", { name: "Zobacz listę zakupów" })).toBeTruthy();
+  expect(vi.mocked(axios.put)).toHaveBeenLastCalledWith(
+    "/shopping_list/dish",
+    expect.objectContaining({ recipe_id: 11, portions: 3, wege: false, week: expect.any(String) }),
+    expect.anything(),
+  );
+});

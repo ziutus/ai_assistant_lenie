@@ -3,6 +3,7 @@ import axios from "axios";
 import { NavLink, useParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 import AddToMealPlan from "../components/AddToMealPlan/addToMealPlan";
+import AddToShoppingList from "../components/AddToShoppingList/addToShoppingList";
 import RecipeRating, { type Rating } from "../components/RecipeRating/recipeRating";
 
 // One recipe (GET /recipes/:id): ingredients, method and where the meal plan
@@ -95,7 +96,11 @@ const Recipe = () => {
               .filter(Boolean)
               .join(" · ")}
           </div>
-          <AddToMealPlan key={recipe.id} recipeId={recipe.id} tags={recipe.tags} />
+          <AddToMealPlan key={`plan-${recipe.id}`} recipeId={recipe.id} tags={recipe.tags} />
+          <AddToShoppingList
+            key={`shopping-${recipe.id}`} recipeId={recipe.id} tags={recipe.tags} servings={recipe.servings}
+            hasProducts={Boolean(recipe.products?.length)}
+          />
           {(recipe.photos ?? []).map((photo) => (
             <img
               key={photo.url} src={photo.url} alt={photo.caption ?? recipe.title}
