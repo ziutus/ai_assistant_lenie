@@ -39,10 +39,18 @@ A pull is fast when the layers are already on the NAS, so compare medians of man
 ## Git hooks
 
 `scripts/hook-timing.sh install` (run by `scripts/setup-dev-hooks.ps1`) wraps the installed `pre-commit` and
-`pre-push` hooks and writes one line per run. It measures the whole hook, not the single scanners; to find the
-slow one, time `pre-commit run <hook-id> --all-files`. Manual `pre-commit run` is not logged. `pre-commit install`
+`pre-push` hooks and writes one line per run to `hooks.jsonl`. Manual `pre-commit run` is not logged. `pre-commit install`
 removes the wrapper, so run the setup script (or `bash scripts/hook-timing.sh install`) again after it.
 Test: `bash scripts/tests/test_hook_timing.sh`.
+
+| Field | Meaning |
+|---|---|
+| `ms`, `code` | time and result of the whole hook |
+| `scanners` | seconds of each scanner (`verbose: true` in `.pre-commit-config.yaml`) |
+| `ram_start_mb`, `ram_end_mb` | free physical memory |
+| `items` | staged files (`pre-commit`) or pushed commits (`pre-push`) |
+
+All scanners slow at once points to the machine, TruffleHog alone to the network (it verifies secrets online).
 
 ## Comparing build hosts
 

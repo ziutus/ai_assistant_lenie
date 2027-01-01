@@ -171,6 +171,17 @@ def report_hooks(rows: list[dict], since: float, until: float) -> None:
         errors = f"  nieudane: {failed}" if failed else ""
         print(f"  {hook:12} {duration(statistics.median(values)):>7} / {duration(percentile(values, 0.9)):>7} / "
               f"{len(values)}, razem {duration(sum(values))}{errors}")
+        report_scanners(runs)
+
+
+def report_scanners(runs: list[dict]) -> None:
+    scanners = defaultdict(list)
+    for run in runs:
+        for name, seconds in run.get("scanners", {}).items():
+            scanners[name].append(seconds)
+    if scanners:
+        print("    skanery (mediana / maks): " + ", ".join(
+            f"{name} {statistics.median(v):.1f} / {max(v):.1f} s" for name, v in sorted(scanners.items())))
 
 
 def report_pull_requests(since: float, until: float) -> None:
