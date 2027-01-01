@@ -419,6 +419,7 @@ def resolve_document_persons(
         pseudonyms = {}
 
     with document_usage_context(doc.id):
+        from library import org_nominative
         from library.prompt_templates import load_active_prompt
         from library.wikidata_client import search_persons
         from library.person_life_dates import fill_life_dates
@@ -445,6 +446,7 @@ def resolve_document_persons(
         document_people: list[Person] | None = None  # loaded lazily, extended as links are made
         territory_people: list[dict] | None = None  # people tied to the document's countries, lazily
         template = None
+        nominative_calls = 0
         for index, ent in enumerate(entities, start=1):
             if progress_callback is not None:
                 progress_callback(index, len(entities))
@@ -505,7 +507,26 @@ def resolve_document_persons(
                     continue
 
             # 2. Wikidata humans + LLM context disambiguation
+            lookup_name = name
             candidates = search_persons(adjectival_surname_nominative(name))
+            # 2a. Nothing found for an inflected full name ("Alexandrem Stubbem"): ask for its nominative
+            # and accept it only when the registry or Wikidata knows the person under it.
+            if not candidates and len(name.split()) >= 2 and nominative_calls < org_nominative.MAX_CALLS_PER_DOCUMENT:
+                nominative_calls += 1
+                nominative = org_nominative.propose_nominative(
+                    name, document_id=doc.id, task=org_nominative.PERSON_TASK,
+                )
+                if nominative:
+                    person = find_by_alias(session, nominative)
+                    if person is not None:
+                        if _link(session, doc.id, person, name, CONFIDENCE_ALIAS):
+                            _add_alias(session, person, name)
+                            linked.append((name, person.canonical_name, CONFIDENCE_ALIAS))
+                            if document_people is not None:
+                                document_people.append(person)
+                        continue
+                    lookup_name = nominative
+                    candidates = search_persons(nominative)
             if len(name.split()) < 2:
                 # A lone word is only usable as a surname (see is_surname_mention).
                 candidates = [c for c in candidates if is_surname_mention(name, c["label"])]
@@ -527,7 +548,7 @@ def resolve_document_persons(
                     if template is None:
                         template = load_active_prompt("place_candidate_selection", "place_candidate_selection")
                     qid = confirm_person_with_llm(
-                        text, doc.title or "", name, candidates, reference_date=reference_date,
+                        text, doc.title or "", lookup_name, candidates, reference_date=reference_date,
                         template=template, provenance=provenance,
                     )
                     # The historical periods are a second chance only: given up front they replaced correct
@@ -538,12 +559,12 @@ def resolve_document_persons(
                         periods = historical_periods(session, doc, [name, *(ent.variants or [])])
                         if periods:
                             qid = confirm_person_with_llm(
-                                text, doc.title or "", name, candidates, reference_date=reference_date,
+                                text, doc.title or "", lookup_name, candidates, reference_date=reference_date,
                                 periods=periods, template=template, provenance=provenance,
                             )
                 if qid:
                     chosen = next(c for c in candidates if c["qid"] == qid)
-                    if not label_matches_mention(name, chosen["label"]):
+                    if not label_matches_mention(lookup_name, chosen["label"]):
                         logger.info("rejecting LLM pick %s (%r) for mention %r — name mismatch",
                                     qid, chosen["label"], name)
                         qid = None

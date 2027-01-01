@@ -1,6 +1,5 @@
 """Regressions from document #11365, each with a counterexample that must stay unchanged."""
 
-import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -48,12 +47,12 @@ def test_only_whole_multiword_names_are_asked_about():
 
 
 @pytest.mark.parametrize("answer,expected", [
-    ('{"nominative": "Koronna Służba Prokuratorska"}', "Koronna Służba Prokuratorska"),
-    ('```json\n{"nominative": "Koronna Służba Prokuratorska"}\n```', "Koronna Służba Prokuratorska"),
-    ('{"nominative": "Koronnej Służby Prokuratorskiej"}', None),
-    ('{"nominative": "Crown Prosecution Service"}', None),
+    ("Koronna Służba Prokuratorska", "Koronna Służba Prokuratorska"),
+    (' „Koronna Służba Prokuratorska”.\nDodatkowe zdanie', "Koronna Służba Prokuratorska"),
+    (": Koronnej Służby Prokuratorskiej", None),
+    ("Crown Prosecution Service", None),
     ("nie wiem", None),
-    ('{"other": 1}', None),
+    ("", None),
 ])
 def test_model_answer_is_never_trusted(answer, expected):
     evidence: dict = {}
@@ -62,13 +61,20 @@ def test_model_answer_is_never_trusted(answer, expected):
             patch("library.org_nominative.load_active_prompt",
                   side_effect=lambda task, variant: __import__("library.prompt_templates", fromlist=["x"])
                   .builtin(task, variant)):
-        result = propose_nominative(
-            "Koronnej Służby Prokuratorskiej", "Zwrócono się do Koronnej Służby Prokuratorskiej o poradę.",
-            "Tytuł", document_id=1, evidence=evidence,
-        )
+        result = propose_nominative("Koronnej Służby Prokuratorskiej", document_id=1, evidence=evidence)
     assert result == expected
-    assert json.loads(ask.call_args.args[0].split("\n", 1)[1])["name"] == "Koronnej Służby Prokuratorskiej"
+    assert ask.call_args.args[0] == "Koronnej Służby Prokuratorskiej =>"
+    assert "response_format" not in ask.call_args.kwargs
     assert evidence.get("prompt_version") == ("ner_org_nominative-builtin" if expected else None)
+
+
+@pytest.mark.parametrize("original,answer", [
+    ("Alexandrem Stubbem", "Alexander Stubb"),
+    ("Wołodymyra Zełenskiego", "Wołodymyr Zełenski"),
+    ("Henry’ego Kissingera", "Henry Kissinger"),
+])
+def test_person_nominatives_of_doc_11443_pass_the_check(original, answer):
+    assert stems_match(original, answer)
 
 
 def _empty_session():
