@@ -5,6 +5,8 @@ export interface DebugData {
   element: string;
   name: string;
   entityType?: string;
+  // Extra "label: value" lines of elements that are not entities (an event proposal, a tone passage).
+  details?: [string, string | number | null | undefined][];
   item?: {
     id?: number;
     text: string;
@@ -14,7 +16,7 @@ export interface DebugData {
   };
 }
 
-export function buildDebugData(page: string, docId: string, { chapter, element, name, entityType, item }: DebugData): string {
+export function buildDebugData(page: string, docId: string, { chapter, element, name, entityType, item, details }: DebugData): string {
   const title = chapter?.position === 0 ? "Wstęp" : chapter?.title;
   const fields: [string, string | number | null | undefined][] = [
     ["Strona", page],
@@ -28,6 +30,7 @@ export function buildDebugData(page: string, docId: string, { chapter, element, 
     ["ID źródła informacji", item?.information_source_id],
     ["ID osoby w rejestrze", item?.person_id],
     ["ID organizacji w rejestrze", item?.organization_id],
+    ...(details ?? []),
   ];
   return fields.flatMap(([label, value]) => value == null || value === ""
     ? [] : [`${label}: ${String(value).replace(/[\r\n]+/g, " ")}`]).join("\n");

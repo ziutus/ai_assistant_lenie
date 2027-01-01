@@ -1,3 +1,4 @@
+import ElementMenu from "../ElementMenu/elementMenu";
 import React from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
@@ -781,6 +782,8 @@ const ChapterEventsPanel = ({
           </small>
         )}
         {" — "}{event.description}
+        <ElementMenu docId={docId} chapter={{ position }} element="Wydarzenie z datą" name={event.description}
+          details={[["ID wydarzenia", event.id], ["Data w tekście", event.date_text], ["Cytat", event.anchor_quote]]} />
         {event.anchor_quote && <div style={{ color: "#64748b", fontSize: "0.85em" }}>„{event.anchor_quote}”</div>}
         {registry.map((entry) => (
           <div key={entry.id} style={{ fontSize: "0.85em", color: "#166534" }}>
@@ -855,6 +858,8 @@ const ChapterEventsPanel = ({
         {" — "}
         <span style={{ color: "#166534" }}>✓ </span>
         <Link to={`/world-events?id=${event.id}`} target="_blank" rel="noopener noreferrer">#{event.id} {event.title}</Link>
+        <ElementMenu docId={docId} chapter={{ position }} element="Wydarzenie z rejestru" name={event.title}
+          details={[["ID w rejestrze", event.id], ["Status", event.status]]} />
         {event.status !== "confirmed" && (
           <small style={{ color: "#64748b" }}> ({STATUS_LABEL[event.status] ?? event.status})</small>
         )}
@@ -936,6 +941,8 @@ const ChapterEventsPanel = ({
                 {dismissed.map((event) => (
                   <li key={event.id} style={{ marginBottom: 4, color: "#64748b" }}>
                     <strong>{event.date_text}</strong>{" — "}{event.description}
+                    <ElementMenu docId={docId} chapter={{ position }} element="Zignorowane wydarzenie" name={event.description}
+          details={[["ID wydarzenia", event.id], ["Data w tekście", event.date_text]]} />
                     {" "}
                     <button type="button" onClick={() => void setIgnored(event, false)}
                       title="Pokaż ten wpis z powrotem na liście wydarzeń">

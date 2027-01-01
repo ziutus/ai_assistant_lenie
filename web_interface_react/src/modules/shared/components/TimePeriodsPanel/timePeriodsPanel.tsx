@@ -1,3 +1,4 @@
+import ElementMenu from "../ElementMenu/elementMenu";
 import React from "react";
 import { AuthorizationContext } from "../../context/authorizationContext";
 import ChapterAnalysisRunner from "../ChapterAnalysisRunner/chapterAnalysisRunner";
@@ -193,8 +194,11 @@ const TimePeriodsPanel: React.FC<TimePeriodsPanelProps> = ({ docId, currentChapt
                   border: isMain ? "1px solid #bae6fd" : "1px solid transparent",
                 }}
               >
-                {period.subject_period_label}
-                {years && <span style={{ color: "#64748b", marginLeft: 5 }}>{years}</span>}
+                <ElementMenu docId={docId} chapter={period.chapter_position == null ? undefined : { position: period.chapter_position }} element="Okres czasowy"
+                  name={period.subject_period_label} details={[["Lata", years], ["Uzasadnienie", period.evidence]]}>
+                  {period.subject_period_label}
+                  {years && <span style={{ color: "#64748b", marginLeft: 5 }}>{years}</span>}
+                </ElementMenu>
               </span>
             );
           })}

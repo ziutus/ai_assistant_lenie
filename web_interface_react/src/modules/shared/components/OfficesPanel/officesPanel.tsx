@@ -1,3 +1,4 @@
+import ElementMenu from "../ElementMenu/elementMenu";
 import React from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
@@ -51,8 +52,8 @@ export function OfficeError({ error }: { error: RequestErrorInfo | null }) {
   return error ? <div role="alert">{error.summary}<RequestErrorDetails details={error.details} /></div> : null;
 }
 
-function OfficeRow({ row, busy, action, search }: {
-  row: OfficeMention; busy: boolean;
+function OfficeRow({ docId, row, busy, action, search }: {
+  docId: string | number | undefined; row: OfficeMention; busy: boolean;
   action: (method: "patch" | "delete" | "post", path: string, data?: object) => Promise<void>;
   search: (q: string) => Promise<{ id: number; canonical_name: string }[]>;
 }) {
@@ -65,6 +66,8 @@ function OfficeRow({ row, busy, action, search }: {
   return <li style={{ marginBottom: 12 }}>
     <strong>{row.phrase}</strong>{" — "}
     {row.person_id ? <Link to={`/persons/${row.person_id}`}>{row.person_name}</Link> : row.person_name || "Osoba nierozpoznana"}
+    <ElementMenu docId={docId} chapter={{ position: row.chapter_position }} element="Stanowisko" name={row.phrase}
+      details={[["ID stanowiska", row.id], ["Osoba", row.person_name], ["ID osoby w rejestrze", row.person_id], ["Status", row.status]]} />
     <div>{row.evidence}</div>
     <div>{row.status === "confirmed" && row.evidence.startsWith("nazwisko w tekście i Wikidata") ? "Zatwierdzone automatycznie"
       : ({ proposed: "System zaproponował", confirmed: "Zatwierdziłem", rejected: "Odrzuciłem" })[row.status]}</div>
@@ -146,7 +149,7 @@ export default function OfficesPanel({ docId, currentChapter, items, onChanged, 
   const reviewed = (status: "confirmed" | "rejected", label: string) => {
     const rows = chapterItems.filter(row => row.status === status);
     return rows.length > 0 && <CollapsibleSection title={`${label} (${rows.length})`}>
-      <ul>{rows.map(row => <OfficeRow key={row.id} row={row} busy={busy} action={action} search={search} />)}</ul>
+      <ul>{rows.map(row => <OfficeRow docId={docId} key={row.id} row={row} busy={busy} action={action} search={search} />)}</ul>
     </CollapsibleSection>;
   };
   return <div role="group" aria-label="Stanowiska" style={{ marginTop: 8, fontSize: "0.9em" }}>
@@ -156,15 +159,17 @@ export default function OfficesPanel({ docId, currentChapter, items, onChanged, 
     <OfficeError error={error} />
     {warnings.map((w, i) => <p role="status" key={i}>{w}</p>)}
     {groups.length > 0 && <><div>Do zatwierdzenia</div><ul>{groups.map(group => group.length === 1
-      ? <OfficeRow key={group[0].id} row={group[0]} busy={busy} action={action} search={search} />
+      ? <OfficeRow docId={docId} key={group[0].id} row={group[0]} busy={busy} action={action} search={search} />
       : <li key={group[0].id} style={{ marginBottom: 12 }}>
         <strong>{[...new Set(group.map(r => r.phrase))].join(" / ")}</strong> — {group[0].person_name} ({group.length} wystąpień)
+        <ElementMenu docId={docId} element="Grupa stanowisk" name={group[0].phrase}
+          details={[["ID stanowisk", group.map(r => r.id).join(", ")], ["Osoba", group[0].person_name]]} />
         <div>{group[0].evidence}</div>
         <button disabled={busy} onClick={() => void decideGroup(group, "confirmed")}>Zatwierdź wszystkie</button>{" "}
         <button disabled={busy} onClick={() => void decideGroup(group, "rejected")}>Odrzuć wszystkie</button>
         <CollapsibleSection title="Pokaż wystąpienia i edytuj osobno">
           <ul>{group.map(row => <React.Fragment key={row.id}>
-            <OfficeRow row={row} busy={busy} action={action} search={search} />
+            <OfficeRow docId={docId} row={row} busy={busy} action={action} search={search} />
             <li aria-label={`Cytat: ${row.phrase}`}>{row.anchor_quote}</li>
           </React.Fragment>)}</ul>
         </CollapsibleSection>

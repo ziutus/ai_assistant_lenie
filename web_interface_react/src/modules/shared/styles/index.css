@@ -249,3 +249,27 @@ input[type="file"]:disabled {
   main pre { max-width: 100%; overflow-x: auto; }
   main a:not(.button) { overflow-wrap: anywhere; white-space: normal; }
 }
+
+/* Triggers of the minimal element menu (components/ElementMenu). */
+.element-menu-label,
+.element-menu-more {
+  background: transparent;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.element-menu-more {
+  padding: 0 6px;
+  color: #64748b;
+}
+
+@media (max-width: 768px) {
+  .element-menu-more {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
