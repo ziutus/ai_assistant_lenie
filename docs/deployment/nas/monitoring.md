@@ -37,6 +37,13 @@ It installs the pinned release after a SHA-256 check, opens port 9182 for the NA
 of agents and their tools, **without command lines** (they can hold keys). `-Uninstall` removes it. The machine
 needs the address listed in `infra/docker/monitoring/prometheus/targets/windows.yml`.
 
+## Dashboards
+
+Grafana, folder *Lenie*: **Komputer deweloperski** (RAM, CPU, processes, disks, paging). The files in
+`infra/docker/monitoring/grafana/dashboards/` are the source: edit them in the repository, not in the UI. After
+copying a changed JSON file to the NAS, Grafana reloads it by itself; a change in `compose.yaml` or in the
+providers needs `up -d`.
+
 ## Checks
 
 - `http://192.168.200.7:9090/targets`: `prometheus` and `victorialogs` are up; `windows` is down until

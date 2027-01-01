@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: lenie
+    folder: Lenie
+    type: file
+    # The files in the repository are the source; changes saved in the UI would be overwritten.
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards
