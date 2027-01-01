@@ -63,3 +63,18 @@ def test_hook_report_groups_runs_and_counts_failures(capsys):
     out = capsys.readouterr().out
     assert "pre-commit" in out and "razem 12 s" in out and "nieudane: 1" in out
     assert "pre-push" not in out
+
+
+def test_hook_report_shows_scanners_and_load(capsys):
+    rows = [{"epoch": 10, "run": "a", "hook": "pre-commit", "ms": 4000, "code": 0, "ram_start_mb": 3000,
+             "items": 2, "scanners": {"gitleaks": 1.0}},
+            {"epoch": 20, "run": "b", "hook": "pre-commit", "ms": 90000, "code": 0, "ram_start_mb": 500,
+             "items": 3, "scanners": {"gitleaks": 20.0}}]
+    load = [{"run": "a", "cpu": 20, "claude": 1, "codex": 0}, {"run": "b", "cpu": 95, "claude": 4, "codex": 0}]
+
+    dev_metrics.report_hooks(rows, 0, 100, load)
+
+    out = capsys.readouterr().out
+    assert "gitleaks 10.5 / 20.0 s" in out
+    assert "agenci 3+: 90 s" not in out and "agenci 3+: 2 min (1)" in out
+    assert "wolny RAM 500 MB, CPU 95%" in out

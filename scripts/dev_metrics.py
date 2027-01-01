@@ -5,7 +5,7 @@
     python scripts/dev_metrics.py --split 2026-12-31      # before and after a change, side by side in turn
 
 Sources: <agent-tasks>/logs/waits.jsonl (agent-log.sh), <agent-tasks>/logs/deploy-steps.jsonl (nas-deploy.sh),
-<agent-tasks>/logs/hooks.jsonl (hook-timing.sh)
+<agent-tasks>/logs/hooks.jsonl and hooks-load.jsonl (hook-timing.sh)
 and, unless --no-github, the `gh` CLI. Standard library only. See docs/CICD/deploy-metrics.md.
 """
 
@@ -157,7 +157,7 @@ def report_steps(rows: list[dict], since: float, until: float) -> None:
         print(f"  {key[0]:5} {key[1]:14} {key[2]:28} {timing}{errors}")
 
 
-def report_hooks(rows: list[dict], since: float, until: float) -> None:
+def report_hooks(rows: list[dict], since: float, until: float, load: list[dict] = ()) -> None:
     print("\nHooki git (hook-timing.sh): mediana / p90 / liczba, łącznie")
     groups = defaultdict(list)
     for row in rows:
@@ -171,6 +171,39 @@ def report_hooks(rows: list[dict], since: float, until: float) -> None:
         errors = f"  nieudane: {failed}" if failed else ""
         print(f"  {hook:12} {duration(statistics.median(values)):>7} / {duration(percentile(values, 0.9)):>7} / "
               f"{len(values)}, razem {duration(sum(values))}{errors}")
+        report_hook_load(runs, {r["run"]: r for r in load})
+
+
+def report_hook_load(runs: list[dict], load: dict[str, dict]) -> None:
+    """Medians that tell the causes of slow runs apart; runs logged without these fields are skipped."""
+    scanners = defaultdict(list)
+    for run in runs:
+        for name, seconds in run.get("scanners", {}).items():
+            scanners[name].append(seconds)
+    if scanners:
+        print("    skanery (mediana / maks): " + ", ".join(
+            f"{name} {statistics.median(v):.1f} / {max(v):.1f} s" for name, v in sorted(scanners.items())))
+    slow = percentile([r["ms"] for r in runs], 0.75)
+    groups = {"agenci 0-1": [], "agenci 2": [], "agenci 3+": []}
+    speed = {"wolne (najwolniejsza 1/4)": [], "pozostałe": []}
+    for run in runs:
+        probe = load.get(run.get("run"))
+        if probe:
+            agents = probe["claude"]
+            groups["agenci 0-1" if agents < 2 else "agenci 2" if agents == 2 else "agenci 3+"].append(run["ms"] / 1000)
+        if run.get("ram_start_mb") is not None:
+            speed["wolne (najwolniejsza 1/4)" if run["ms"] > slow else "pozostałe"].append((run, probe))
+    if any(groups.values()):
+        print("    mediana wg liczby sesji Claude: " + ", ".join(
+            f"{name}: {duration(statistics.median(v))} ({len(v)})" for name, v in groups.items() if v))
+    for name, pairs in speed.items():
+        if not pairs:
+            continue
+        cpu = [p["cpu"] for _, p in pairs if p]
+        items = [r["items"] for r, _ in pairs if r.get("items") is not None]
+        print(f"    {name}: {len(pairs)}, wolny RAM {statistics.median(r['ram_start_mb'] for r, _ in pairs):.0f} MB"
+              + (f", CPU {statistics.median(cpu):.0f}%" if cpu else "")
+              + (f", plików/commitów {statistics.median(items):.0f}" if items else ""))
 
 
 def report_pull_requests(since: float, until: float) -> None:
@@ -226,6 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     events = read_jsonl(logs / "waits.jsonl")
     steps = read_jsonl(logs / "deploy-steps.jsonl")
     hooks = read_jsonl(logs / "hooks.jsonl")
+    hook_load = read_jsonl(logs / "hooks-load.jsonl")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
@@ -235,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
         report_waiting(events, start, end)
         report_combined(events + steps, start, end)
         report_steps(steps, start, end)
-        report_hooks(hooks, start, end)
+        report_hooks(hooks, start, end, hook_load)
         if not args.no_github:
             report_pull_requests(start, end)
             report_ci(start, end)
