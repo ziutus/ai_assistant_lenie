@@ -108,6 +108,7 @@ const ConceptRegistryDialog = ({ name, docId, apiUrl, headers, current, onClose,
     <div role="dialog" aria-label={`Rejestr pojęć: ${name}`}
       style={{
         position: "fixed", left: "50%", top: 80, transform: "translateX(-50%)", zIndex: 1000, width: "min(560px, 92vw)",
+        maxHeight: "calc(100vh - 96px)", overflowY: "auto", boxSizing: "border-box",
         padding: 14, background: "#fff", border: "1px solid #94a3b8", borderRadius: 8, boxShadow: "0 6px 24px rgba(0,0,0,0.3)",
       }}>
       <strong>💡 {name}</strong>
