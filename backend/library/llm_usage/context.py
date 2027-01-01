@@ -6,10 +6,20 @@ from contextvars import ContextVar
 _document_id: ContextVar[int | None] = ContextVar("llm_document_id", default=None)
 _analysis_job_id: ContextVar[str | None] = ContextVar("llm_analysis_job_id", default=None)
 _analysis_run_id: ContextVar[int | None] = ContextVar("llm_analysis_run_id", default=None)
+queue_job_id: ContextVar[str | None] = ContextVar("llm_queue_job_id", default=None)
 
 
 def current_usage_context() -> tuple[int | None, str | None, int | None]:
     return _document_id.get(), _analysis_job_id.get(), _analysis_run_id.get()
+
+
+@contextmanager
+def queue_job_usage(job_id: str):
+    token = queue_job_id.set(job_id)
+    try:
+        yield
+    finally:
+        queue_job_id.reset(token)
 
 
 @contextmanager

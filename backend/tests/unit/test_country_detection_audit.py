@@ -105,7 +105,7 @@ def test_apply_tags_audits_empty_results(session, monkeypatch):
     doc = Document(id=42, title="", tags="topic")
     monkeypatch.setattr("sqlalchemy.orm.object_session", lambda d: session)
     monkeypatch.setattr("library.entity_service.apply_channel_glossary_text", lambda s, i, t: t)
-    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda *a: [])
+    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda *a, **kwargs: [])
     monkeypatch.setattr("library.article_tagging._tagging_model", lambda: "model")
     monkeypatch.setattr("library.ai.ai_ask", lambda *a, **kw: SimpleNamespace(response_text=""))
     _apply_tags(doc, "Polska.")

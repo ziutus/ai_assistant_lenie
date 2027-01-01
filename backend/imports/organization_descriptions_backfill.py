@@ -28,6 +28,7 @@ cfg = load_config()  # noqa: F841 — side effect: populates os.environ for libr
 from library.db.engine import get_session  # noqa: E402
 from library.db.models import Organization  # noqa: E402
 from library.default_models import DEFAULT_LLM_MODEL  # noqa: E402
+from library import prompt_templates, review_prompt_provenance  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -40,30 +41,28 @@ def _model() -> str:
     return load_config().get("TAGGING_MODEL") or DEFAULT_MODEL
 
 
-def describe_organization(canonical_name: str, aliases: list[str]) -> str | None:
+def describe_organization(
+    canonical_name: str, aliases: list[str], template: prompt_templates.ResolvedTemplate,
+) -> tuple[str | None, str | None]:
     """One short Polish sentence describing the organization, or None when the
     model isn't confident enough to avoid guessing (ambiguous/unknown name)."""
     from library.ai import ai_ask
 
-    alias_hint = f" (znana też jako: {', '.join(aliases)})" if aliases else ""
-    prompt = (
-        "Podaj JEDNO krótkie, rzeczowe zdanie po polsku wyjaśniające, czym jest poniższa "
-        f"organizacja, instytucja lub marka{alias_hint}. Bez wstępu, bez cudzysłowów.\n"
-        f"Jeśli nie jesteś pewien, co to za organizacja, odpowiedz dokładnie: {NO_ANSWER}\n\n"
-        f"Nazwa: {canonical_name}"
-    )
     try:
+        prompt = prompt_templates.resolve_document_analysis_prompt(
+            "organization_description_backfill", template, canonical_name=canonical_name, aliases=", ".join(aliases),
+        )
         response = ai_ask(
-            prompt, model=_model(), temperature=0.0, max_token_count=120,
-            operation="organization_description_backfill",
+            prompt.user, model=_model(), temperature=0.0, max_token_count=120,
+            operation="organization_description_backfill", prompt_version=prompt.label,
         )
     except Exception as exc:
         logger.warning("LLM call failed for %r: %s", canonical_name, exc)
-        return None
+        return None, None
     text = (response.response_text or "").strip().strip('"')
     if not text or NO_ANSWER in text.upper():
-        return None
-    return text
+        return None, None
+    return text, prompt.label
 
 
 def main():
@@ -87,10 +86,11 @@ def main():
 
         logger.info("%d organization(s) without a description to process", len(organizations))
 
+        template = prompt_templates.load_active_prompt("organization_description_backfill", "organization_description_backfill")
         updated = skipped = 0
         for organization in organizations:
             aliases = [a.alias for a in organization.aliases]
-            description = describe_organization(organization.canonical_name, aliases)
+            description, version = describe_organization(organization.canonical_name, aliases, template)
             if description is None:
                 logger.info("SKIP  #%s %s — model not confident enough", organization.id, organization.canonical_name)
                 skipped += 1
@@ -98,7 +98,13 @@ def main():
             logger.info("  OK  #%s %s -> %s", organization.id, organization.canonical_name, description)
             updated += 1
             if args.apply:
-                organization.description = description
+                current = session.get(Organization, organization.id, populate_existing=True, with_for_update=True)
+                if current is None or current.description is not None:
+                    updated -= 1
+                    skipped += 1
+                    continue
+                current.description = description
+                review_prompt_provenance.remember(current, {"description": version})
 
         if args.apply:
             session.commit()

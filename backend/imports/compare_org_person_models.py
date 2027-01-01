@@ -11,6 +11,7 @@ from threading import Lock
 from time import perf_counter
 from unittest.mock import patch
 
+from imports.evaluate_org_person import evaluation_template
 from imports.relation_extraction_eval import validate_output_path
 from library import org_person_classifier as classifier
 from library.org_ambiguous_words import PUBLIC_DOCUMENT_TYPES
@@ -119,7 +120,7 @@ def decision_results(items, model, choose):
             [error for r in results for error in r[2]])
 
 
-def llm_results(dataset, items, model, ask):
+def llm_results(dataset, items, model, ask, template):
     costs, errors, answers = [], [], {}
     lock = Lock()
 
@@ -138,9 +139,14 @@ def llm_results(dataset, items, model, ask):
     with patch("library.ai.ai_ask", side_effect=tracked):
         for doc in dataset["documents"]:
             try:
-                results = classifier.classify_candidates(doc["candidates"], doc["title"], doc["document_id"], model)
+                results = classifier.classify_candidates(
+                    doc["candidates"], doc["title"], doc["document_id"], model, template=template,
+                )
                 for result in results:
-                    answers[(doc["document_id"], result["entity_text"])] = {"converted": bool(result["dropped"])}
+                    answers[(doc["document_id"], result["entity_text"])] = {
+                        "converted": bool(result["dropped"]), "prompt_version": result.get("prompt_version"),
+                        "confirmation_prompt_version": result.get("confirmation_prompt_version"),
+                    }
             except (Exception, SystemExit) as exc:
                 errors.append(type(exc).__name__)
                 costs.append(None)
@@ -154,7 +160,9 @@ def score(items, answers, labels, threshold=None):
                          answer["selected"] == "person" and
                          (answer["probability"] is None or answer["probability"] >= threshold)))
         detail.append({"document_id": item["document_id"], "name": item["name"],
-                       "label": labels.get(item["name"]), "converted": converted, "answered": answer is not None})
+                       "label": labels.get(item["name"]), "converted": converted, "answered": answer is not None,
+                       "prompt_version": answer.get("prompt_version") if answer else None,
+                       "confirmation_prompt_version": answer.get("confirmation_prompt_version") if answer else None})
     wrong = [r for r in detail if r["converted"] and r["label"] and r["label"] != "person"]
     unlabelled = [r for r in detail if r["converted"] and not r["label"]]
     missed = [r for r in detail if not r["converted"] and r["label"] == "person"]
@@ -175,24 +183,25 @@ def compare(dataset, models, labels, thresholds, *, ask=None, choose=None, promp
 
     items = occurrences(dataset)
     rows = []
-    with patch.object(classifier, "_SYSTEM_PROMPT", prompt if prompt is not None else classifier._SYSTEM_PROMPT):
-        for model in models:
-            start = perf_counter()
-            decision = model.startswith("decision:")
-            try:
-                if decision:
-                    answers, costs, errors = decision_results(items, model.removeprefix("decision:"),
-                                                             choose or choose_openrouter)
-                else:
-                    answers, costs, errors = llm_results(dataset, items, model, ask or ai_ask)
-            except (Exception, SystemExit) as exc:
-                answers, costs, errors = [None] * len(items), [None], [type(exc).__name__]
-            seconds = perf_counter() - start
-            for threshold in thresholds if decision else [None]:
-                row = score(items, answers, labels, threshold)
-                row.update(model=model, threshold=threshold, seconds=seconds, errors=errors,
-                           cost="unknown" if any(c is None for c in costs) else sum(costs))
-                rows.append(row)
+    template = evaluation_template(prompt)
+    for model in models:
+        start = perf_counter()
+        decision = model.startswith("decision:")
+        try:
+            if decision:
+                answers, costs, errors = decision_results(items, model.removeprefix("decision:"),
+                                                         choose or choose_openrouter)
+            else:
+                answers, costs, errors = llm_results(dataset, items, model, ask or ai_ask, template)
+        except (Exception, SystemExit) as exc:
+            answers, costs, errors = [None] * len(items), [None], [type(exc).__name__]
+        seconds = perf_counter() - start
+        for threshold in thresholds if decision else [None]:
+            row = score(items, answers, labels, threshold)
+            row.update(model=model, threshold=threshold, seconds=seconds, errors=errors,
+                       prompt_version=None if decision else template.label,
+                       cost="unknown" if any(c is None for c in costs) else sum(costs))
+            rows.append(row)
     return rows
 
 
@@ -214,6 +223,8 @@ def markdown(rows):
                                 f"{row['answered']}/{row['total']}", row["failed"], row["cost"], round(row["seconds"], 3)]))
     for index, row in enumerate(rows, 1):
         lines.extend(["", f"## Row {index}"])
+        if label := row.get("prompt_version"):
+            lines.append(f"- Prompt version: {label}")
         for kind in ("wrong_names", "unlabelled", "missed_names"):
             lines.append(f"- {kind}: " + "; ".join(f"{r['document_id']}: {cell(r['name'])}" for r in row[kind]))
         if row["errors"] or row["failed"]:

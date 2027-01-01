@@ -298,9 +298,13 @@ class TestMerge:
         target = MagicMock(id=2, canonical_name="Interia")
         session = MagicMock()
         session.scalar.return_value = None  # no global entity relations
-        session.get.side_effect = lambda model, id_: {1: source, 2: target}[id_]
+        entity = SimpleNamespace(
+            prompt_evidence=[{"kind": "organization_alias", "organization_id": 1, "prompt_version": "test-v1"}],
+            scoped_mentions=[{"form": "Interii", "quote": "Interii", "prompt_version": "test-v2"}],
+        )
+        session.get.side_effect = lambda model, id_: {1: source, 2: target, 7: entity}[id_]
 
-        link = MagicMock(document_id=42, organization_id=1)
+        link = MagicMock(document_id=42, organization_id=1, document_entity_id=7)
         # add_alias(): no existing alias conflict
         # merge(): source_links query, then per-link "already on target" check,
         # then remaining-links count for orphan check (0 -> delete)
@@ -318,6 +322,8 @@ class TestMerge:
         assert result["organization_id"] == 2
         assert result["canonical_name"] == "Interia"
         assert link.organization_id == 2  # re-pointed, not dropped as duplicate
+        assert entity.prompt_evidence is None
+        assert entity.scoped_mentions == [{"form": "Interii", "quote": "Interii"}]
         session.delete.assert_called_with(source)
         assert result["source_organization_deleted"] is True
 
@@ -356,7 +362,7 @@ class TestMerge:
         session.scalar.return_value = None  # no global entity relations
         session.get.side_effect = lambda model, id_: {1: source, 2: target}[id_]
 
-        source_link = MagicMock(document_id=42, organization_id=1)
+        source_link = MagicMock(document_id=42, organization_id=1, document_entity_id=None)
         target_link_already_exists = MagicMock(document_id=42, organization_id=2)
         session.execute.side_effect = [
             # make_global_alias=False -> add_alias() is never called, no conflict-check execute

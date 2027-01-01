@@ -12,8 +12,10 @@
 query text:
 
 - **Lexical candidates** — `DocumentRepository.search_text()`
-  (`backend/library/document_repository.py`): a plain SQL `ILIKE` scan over
-  `title`/`tags`/`search_terms`/`note`/`text`.
+  (`backend/library/document_repository.py`): SQL `ILIKE` over the generated column
+  `documents.search_blob` (`title`, `tags`, `search_terms`, `note` and `text_md`, or `text` when
+  there is no Markdown, unaccented on write), served by a `pg_trgm` GIN index
+  (migration `f4c8a1d6b973`). A field added to the lexical search must be added to that column.
 - **Semantic candidates** — `DocumentRepository.get_similar()`: pgvector cosine search over
   `websites_embeddings`.
 
@@ -241,6 +243,45 @@ now the genuinely relevant Wagner-Group-in-Africa article (semantic match, `#3`,
 literally contain the word "narkotykami" — it says "narkotykowe" — so it never becomes a lexical
 candidate at all; this is the inflection limitation below).
 
+## Kiedy pytanie interpretuje model
+
+Model interpretujący (`parse_search_query`, kilka sekund) jest wywoływany dla pytania naturalnego
+tylko wtedy, gdy `library/search/interpretation_need.py` znajdzie w nim coś, co może stać się
+filtrem lub poleceniem: datę albo okres, autora, kanał, portal, typ dokumentu, język, kolekcję,
+tag, sortowanie, słowo typu „znajdź”. W przeciwnym razie pytanie jest szukane wprost, a odpowiedź
+ma `status: "skipped"`, `search_id: null` i brak oceny interpretacji. Lista wskazówek jest hojna:
+zbędne wywołanie kosztuje czas, pominięte gubi filtr. `POST /search/parse` zawsze pyta model.
+
+## Scalanie obu nóg (stan bieżący)
+
+`SearchService._merge_results()` liczy ocenę dokumentu z podobieństwa semantycznego (najlepszy fragment)
+i `text_score`:
+
+| Zapytanie | Ocena |
+|---|---|
+| do 3 słów (co najmniej trzyliterowych) | `max(text_score, semantyka)` — zwykle to nazwa, więc dokładne trafienie może wygrać |
+| dłuższe | `semantyka + 0,1 · text_score` |
+
+Link ma tylko tytuł i opis, przez co dostaje wyższe podobieństwo niż fragment pełnego tekstu, dlatego jego
+ocena semantyczna jest niższa o 0,05. Ocena jest ograniczona do 1.
+
+Pomiar 2026-12-28 na NAS (hit@1 / recall@5 / MRR@10):
+
+| Zestaw | `max(text, semantyka)` dla wszystkich | powyższe reguły |
+|---|---|---|
+| 100 zapytań opisowych | 0,64 / 0,81 / 0,71 | 0,80 / 0,89 / 0,84 |
+| 20 nazw i słów kluczowych | 0,70 / 0,90 / 0,79 | 0,70 / 0,90 / 0,79 |
+| 25 nazw z tytułów linków | 0,76 / 0,84 / 0,78 | 0,76 / 0,92 / 0,83 |
+
+**Odrzucony wariant:** `semantyka + 0,1 · text_score` dla wszystkich zapytań. Poprawiał zapytania opisowe,
+ale po nazwach dawał hit@1 0,45, a linków bez wektora nie znajdował wcale (hit@1 0,00): przy małej wadze
+`text_score` dokładne trafienie słowa nie wygrywa z przypadkowym podobieństwem. Stąd reguła zależna od długości.
+
+Zestawy zapytań są w `backend/tests/fixtures/`: `search_quality_queries.json` (opisowe),
+`search_quality_names.json` (nazwy) i `search_quality_link_names.json` (nazwy z tytułów linków; w chwili strojenia
+te dokumenty nie miały wektorów, teraz mają). Powtórzenie pomiaru:
+`imports/evaluate_search_quality.py --queries <plik> --index-version 2` (płatne są tylko embeddingi zapytań).
+
 ## Known limitations
 
 - **Inflection/stemming is still unsolved.** This fix only folds diacritics, not word endings. A
@@ -296,6 +337,29 @@ gemma2 albo > 1 s → indeks HNSW po rzutowaniu `halfvec(3584)` (pgvector ≥ 0.
 wymiarów dla halfvec; wymaga zmiany wyrażenia w `get_similar()` na identyczne z indeksem —
 `embedding::halfvec(3584) <=> zapytanie::halfvec(3584)` — i akceptacji fp16).
 
+**Aktualizacja 2026-12-27:** kolumna `embedding` ma typ `halfvec`, a nieużywane indeksy `idx_emb_*`
+są usunięte. HNSW nadal brak — pomiary i warunki w [ADR-020](adr/adr-020-search-indexing-deferred.md).
+
+**Aktualizacja 2026-12-28:** korpus ma ok. 11 200 dokumentów i ok. 70 mln znaków, a leg leksykalny
+trwał średnio 8,4 s (ślady wyszukiwań), ponad próg 3 s. Zamiast `unaccent()` i skanu przy każdym
+zapytaniu działa kolumna `search_blob` z indeksem trigramowym. Token krótszy niż 3 znaki (zapytanie
+bez dłuższych słów) nie korzysta z indeksu.
+
+Pomiar po wdrożeniu (2026-12-28, to samo pytanie bez filtrów, te same 5 pierwszych wyników):
+
+| Etap | Przed | Po |
+|---|---:|---:|
+| Interpretacja modelem | 4,8 s | pominięta |
+| Leksykalny | 9,1 s | 0,45 s |
+| Semantyczny | 3,9 s | 1,5 s |
+| Embedding zapytania i scalanie | 0,24 s | 0,32 s |
+| Razem | 18,0 s | 2,3 s |
+
+Czas lega leksykalnego zależy od pytania: przy długim, z częstymi słowami, zmierzono 2,1 s.
+
+`get_similar()` najpierw wybiera identyfikatory najbliższych fragmentów (z filtrami), a dopiero dla nich
+dociąga dokumenty. Przepisy (typ `recipe`) wchodzą do wyników po znaczeniu tylko, gdy pytanie o nie prosi (słowo kulinarne albo filtr typu); dopasowanie słów działa dla nich zawsze. Fragmenty krótsze niż 50 znaków są pomijane, chyba że dokument nie ma dłuższych; sprawdzane są tylko czołowe pozycje rankingu (`limit` + 50), bo sprawdzanie każdego wiersza kosztowało ok. 2 s. Przy scalaniu dokument dostaje ocenę i cytat swojego najlepszego fragmentu.
+
 **Porządki wykonane w Etapie 12:** usunięty `/website_similar` (slack_bot zmigrowany na jawny
 wariant `POST /search` — bez wywołania LLM) wraz z `SearchService.search_similar()`;
 `/ai_parse_intent` ZOSTAJE (slack_bot aktywnie używa go do klasyfikacji komend DM — warunek
@@ -307,3 +371,37 @@ exit code 2 przy alercie — nadaje się na cron).
 **Aktualizacja 2026-07-22:** `slack_bot` usunięty z repo (niepotrzebny do utrzymania,
 zarchiwizowany na tagu `archive/slack-bot`) — `/ai_parse_intent` nie ma już znanych
 konsumentów; do rozważenia usunięcie endpointu w osobnym PR.
+
+## Ślad wyszukiwania
+
+Każde wykonanie `POST /search` (interpretowane i jawne) zapisuje wiersz `search_traces`;
+jego numer (`trace_id`) widać na `/search` obok przycisku „Kopiuj dla agenta”. Moduł:
+`backend/library/search/trace.py`. Śledzenie nie wywołuje żadnego modelu, a nieudany zapis
+nie zmienia wyniku wyszukiwania.
+
+- `GET /search/traces/<id>` zwraca cały ślad.
+- `PUT /search/traces/<id>/comment` (`{"comment": …}`, do 2000 znaków) zapisuje, czego oczekiwał użytkownik.
+
+| Pole | Zawartość |
+|---|---|
+| `user_comment`, `interpretation_feedback` | oczekiwanie użytkownika i ocena interpretacji |
+| `request` | surowe pytanie albo jawne kryteria, `limit`, `offset`, `origin_trace_id` |
+| `interpretation` | model, wersja prompta, surowa odpowiedź, sparsowane zapytanie, fallback, błąd, czas (`null` dla zapytań jawnych i pytań bez filtrów) |
+| `execution` | faktycznie wykonana fraza i filtry, model embeddingów i jego status, `candidate_limit`, `lexical_truncated`, `include_recipes` (czy przepisy brały udział w wyszukiwaniu semantycznym), błąd |
+| `lexical`, `semantic` | kandydaci z fragmentem; semantyczni z `embedding_id` i podobieństwem |
+| `ranking` | wynik scalania: `similarity`, składniki, `reason` (który wzór dał ocenę), `shown_position` (`null` = nie pokazano) |
+| `returned`, `timings_ms` | identyfikatory pokazanych dokumentów i czasy etapów |
+| `answers` | do 3 ostatnich prób `/search/answer`: pytanie, model, wersja prompta, źródła, treść lub błąd |
+| `origin` | dla ponownego wyszukiwania po korekcie: ślad pierwotnego pytania |
+
+Kolejność diagnozy: (1) czy `execution.query` i `filters` odpowiadają pytaniu (model mógł je
+zmienić, patrz `interpretation`); (2) czy oczekiwany dokument jest w `lexical`/`semantic`
+(przy `lexical_truncated` starsze dopasowania leksykalne są odcięte, bo SQL bierze najnowsze);
+(3) w `ranking` porównaj składniki oceny z dokumentami powyżej.
+
+Retencja 30 dni (`retention_sweep`). Listy kandydatów mają po 40 pozycji, fragmenty 200 znaków,
+cały rekord do ok. 120 kB (`truncated: true`, gdy przycięto). Dla dokumentów prywatnych
+i usuniętych odczyt zwraca tylko identyfikatory i oceny (`redacted: true`), a treść odpowiedzi
+opartej na takim źródle jest pomijana, bo ślad czyta zwykle agent na zewnętrznym modelu.
+Sam payload modelu w `/search/answer` nadal nie jest zapisywany (`store_payload=False`):
+zawierałby fragmenty źródeł, także prywatnych przy modelu lokalnym.

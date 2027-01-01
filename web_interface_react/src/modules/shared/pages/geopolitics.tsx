@@ -4,10 +4,12 @@ import L from "leaflet";
 import { GeoJSON, MapContainer, TileLayer } from "react-leaflet";
 import { Link, useSearchParams } from "react-router-dom";
 import "leaflet/dist/leaflet.css";
+import { hostileActionSummary } from "../utils/hostileActions";
 import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
 import { isModelUnavailable, modelOptionText, type ModelOption } from "../utils/modelDetails";
 import { historicalCountryDetails, type CountryRef } from "../utils/countryDisplay";
+import { formatDates } from "../components/WorldEventCard/worldEventCard";
 
 // ADR-033: source-backed world events and directed, versioned relation assessments between countries.
 // The map draws only CONFIRMED assessments; proposals (from the LLM or by hand) wait in the queue.
@@ -16,8 +18,9 @@ interface Country extends CountryRef { map_code: string | null; iso3: string | n
 interface Axis { value: string; label: string; scale: Record<string, string> }
 interface EventSource { id: number; document_id: number; quote: string; stance: string }
 interface GeoEvent {
-  id: number; title: string; description: string | null; event_date: string | null; event_date_end?: string | null;
-  is_ongoing?: boolean; kind?: string; status: string;
+  id: number; title: string; description: string | null; event_date: string | null; event_date_end: string | null;
+  is_ongoing: boolean; kind?: string; status: string;
+  date_precision?: string; end_date_precision?: string | null;
   detection_method: string; model: string | null; prompt_version?: string | null;
   participants: { type?: string; country?: Country; organization?: { id: number; name: string }; person?: { id: number; name: string }; role: string }[];
   sources: EventSource[];
@@ -31,18 +34,23 @@ interface Assessment {
   current?: Assessment | null;
 }
 
-type Tab = "map" | "proposals" | "events";
+interface HostileAction {
+  event_id: number; action: string; title: string; status: string; actors: Country[]; targets: Country[];
+  sources: (EventSource & { document_title: string | null; chapter_position: number | null })[];
+  assessments: Assessment[];
+}
+
+type Tab = "map" | "proposals" | "events" | "hostile";
 const TABS: { value: Tab; label: string }[] = [
   { value: "map", label: "Mapa" },
   { value: "proposals", label: "Propozycje" },
   { value: "events", label: "Wydarzenia" },
+  { value: "hostile", label: "Wrogie działania" },
 ];
 const ROLE_LABEL: Record<string, string> = {
   actor: "sprawca", target: "cel", affected: "dotknięty", location: "miejsce", host: "gospodarz",
   organizer: "organizator", winner: "zwycięzca", subject: "podmiot",
 };
-const eventDates = (e: { event_date: string | null; event_date_end?: string | null; is_ongoing?: boolean }) =>
-  !e.event_date ? "bez daty" : e.event_date_end ? `${e.event_date} – ${e.event_date_end}` : e.is_ongoing ? `${e.event_date} – trwa` : e.event_date;
 const participantLabel = (p: GeoEvent["participants"][number]) => {
   const name = p.country?.name_pl ?? p.organization?.name ?? p.person?.name ?? "?";
   const role = ROLE_LABEL[p.role] ?? p.role;
@@ -84,6 +92,8 @@ const Geopolitics = () => {
   const [proposals, setProposals] = React.useState<Assessment[]>([]);
   const [events, setEvents] = React.useState<GeoEvent[]>([]);
   const [eventsTotal, setEventsTotal] = React.useState(0);
+  const [actions, setActions] = React.useState<HostileAction[]>([]);
+  const [actionsTotal, setActionsTotal] = React.useState(0);
   const [geojson, setGeojson] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -128,6 +138,9 @@ const Geopolitics = () => {
     } else if (tab === "proposals") {
       axios.get(`${apiUrl}/geopolitics/proposals`, { headers })
         .then((r) => { if (!cancelled) setProposals(r.data.proposals ?? []); }).catch(fail).finally(done);
+    } else if (tab === "hostile") {
+      axios.get(`${apiUrl}/geopolitics/hostile_actions`, { headers, params: { country: countrySlug || undefined, limit: pageSize, offset: (page - 1) * pageSize } })
+        .then((r) => { if (!cancelled) { setActions(r.data.actions ?? []); setActionsTotal(r.data.total ?? 0); } }).catch(fail).finally(done);
     } else {
       axios.get(`${apiUrl}/geo_events`, { headers, params: { with_countries: 1, limit: pageSize, offset: (page - 1) * pageSize } })
         .then((r) => { if (!cancelled) { setEvents(r.data.events ?? []); setEventsTotal(r.data.total ?? 0); } }).catch(fail).finally(done);
@@ -188,7 +201,7 @@ const Geopolitics = () => {
         : ` Koszt nieznany (model ${d.model} bez ceny w cenniku).`;
       setNotice(`Dokument ${id}: ${d.events_created} nowych wydarzeń, ${d.events_existing} już znanych, ${d.assessments_proposed} propozycji relacji${d.assessments_merged ? ` (+${d.assessments_merged} dowodów dołączono do istniejących)` : ""}.`
         + (d.dated_from_reference ? ` ${d.dated_from_reference} wydarzeń z datą względną dostało datę artykułu (adnotacja w opisie).` : "")
-        + (rejected ? ` Odrzucone przez walidację — ${rejected}.` : "") + cost);
+        + (rejected ? ` Odrzucone przez walidację — ${rejected}.` : "") + hostileActionSummary(d.hostile_actions) + cost);
       setReload((n) => n + 1);
     } catch (reason: any) {
       setError(`Analiza dokumentu nie powiodła się: ${errorText(reason)}`);
@@ -347,7 +360,7 @@ const Geopolitics = () => {
                 <strong>{p.from_country.name_pl} → {p.to_country.name_pl}</strong>{" "}
                 <span style={{ color: "#64748b", fontSize: "0.85em" }}>
                   {axes.find((a) => a.value === p.axis)?.label ?? p.axis} · od {p.valid_from} · pewność {Math.round(p.confidence * 100)}%
-                  {p.detection_method === "llm" ? ` · zaproponował model${p.model ? ` ${p.model}` : ""}${p.prompt_version ? `, prompt ${p.prompt_version}` : ""}` : " · wpisane ręcznie"}
+                  {p.detection_method === "llm" ? ` · zaproponował model${p.model ? ` ${p.model}` : ""}${p.prompt_version ? `, prompt ${p.prompt_version}` : ""}` : p.detection_method === "rule" ? " · wykryte regułą w tekście" : " · wpisane ręcznie"}
                 </span>
                 <div style={{ margin: "4px 0" }}>
                   Proponowana ocena: <strong>{SCORE_WORD[String(p.score)]} ({p.score > 0 ? "+" : ""}{p.score})</strong>
@@ -374,8 +387,8 @@ const Geopolitics = () => {
           <ul aria-label="Wydarzenia" style={{ listStyle: "none", padding: 0, margin: "6px 0 0" }}>
             {events.map((e) => (
               <li key={e.id} style={{ padding: "8px 10px", marginBottom: 8, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
-                <strong>📅 {eventDates(e)} — {e.title}</strong>{" "}
-                <span style={{ color: "#64748b", fontSize: "0.85em" }}>{STATUS_LABEL[e.status] ?? e.status}{e.detection_method === "llm" ? ` · ${e.model ?? "model"}${e.prompt_version ? `, prompt ${e.prompt_version}` : ""}` : ""}</span>
+                <strong>📅 {formatDates(e)} — {e.title}</strong>{" "}
+                <span style={{ color: "#64748b", fontSize: "0.85em" }}>{STATUS_LABEL[e.status] ?? e.status}{e.detection_method === "llm" ? ` · ${e.model ?? "model"}${e.prompt_version ? `, prompt ${e.prompt_version}` : ""}` : e.detection_method === "rule" ? " · reguła" : ""}</span>
                 {e.description && <div style={{ margin: "4px 0" }}>{e.description}</div>}
                 <div style={{ fontSize: "0.85em", color: "#475569" }}>
                   {e.participants.map(participantLabel).join(", ")}
@@ -391,6 +404,58 @@ const Geopolitics = () => {
             ))}
           </ul>
           <Pagination page={page} pageSize={pageSize} total={eventsTotal} isLoading={loading} label="wydarzeń"
+            onPageChange={(next) => update({ page: next > 1 ? String(next) : null })} />
+        </div>
+      )}
+
+      {tab === "hostile" && (
+        <div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", marginBottom: 8 }}>
+            <label>Kraj (sprawca lub cel):{" "}
+              <select aria-label="Kraj działania" value={countrySlug} onChange={(e) => update({ country: e.target.value || null, page: null })}>
+                <option value="">— wszystkie —</option>
+                {countries.map((c) => <option key={c.id} value={c.slug}>{c.name_pl}</option>)}
+              </select>
+            </label>
+            <span style={{ color: "#64748b" }}>{loading ? "Wczytuję…" : `${actionsTotal} wrogich działań`}</span>
+          </div>
+          <p style={{ color: "#64748b", fontSize: "0.85em", margin: "0 0 8px" }}>
+            Ataki informacyjne, cyberataki, ataki hybrydowe, dezinformacja i operacje wpływu, w których tekst wskazuje sprawcę i cel.
+            Wykrywa je reguła (bez modelu) po kliknięciu „Zaproponuj relacje geopolityczne” dla artykułu.
+          </p>
+          {!loading && actions.length === 0 && <p style={{ color: "#667" }}>Brak wykrytych wrogich działań.</p>}
+          <ul aria-label="Wrogie działania" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {actions.map((a) => (
+              <li key={a.event_id} style={{ padding: "8px 10px", marginBottom: 8, border: "1px solid #e2e8f0", borderRadius: 6, background: "#fff" }}>
+                <strong>{a.actors.map((c) => c.name_pl).join(", ")} → {a.targets.map((c) => c.name_pl).join(", ")}</strong>{" "}
+                <span>{a.action}</span>{" "}
+                <span style={{ color: "#64748b", fontSize: "0.85em" }}>wydarzenie: {STATUS_LABEL[a.status] ?? a.status}</span>
+                {a.assessments.length === 0 && <div style={{ color: "#94a3b8", fontSize: "0.85em" }}>Bez propozycji relacji.</div>}
+                {a.assessments.map((r) => (
+                  <div key={r.id} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", margin: "4px 0" }}>
+                    <span>
+                      Relacja ({axes.find((x) => x.value === r.axis)?.label ?? r.axis}): <strong>{SCORE_WORD[String(r.score)]} ({r.score > 0 ? "+" : ""}{r.score})</strong>
+                      {" "}od {r.valid_from} — {STATUS_LABEL[r.status] ?? r.status}
+                    </span>
+                    {r.status === "proposed" && <>
+                      <button className="button" onClick={() => decide(r, "approve")}>Zatwierdź wydarzenie i zmianę</button>
+                      <button className="button" onClick={() => decide(r, "reject")}>Odrzuć</button>
+                    </>}
+                  </div>
+                ))}
+                <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: "0.85em" }}>
+                  {a.sources.map((s) => (
+                    <li key={s.id}>
+                      <Link to={s.chapter_position == null ? `/ner/${s.document_id}` : `/ner/${s.document_id}/${s.chapter_position}`}>
+                        {s.document_title || `Dokument ${s.document_id}`}
+                      </Link>: „{s.quote}”
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+          <Pagination page={page} pageSize={pageSize} total={actionsTotal} isLoading={loading} label="działań"
             onPageChange={(next) => update({ page: next > 1 ? String(next) : null })} />
         </div>
       )}
@@ -418,7 +483,7 @@ const EvidenceList = ({ evidence }: { evidence?: { event: GeoEvent; stance: stri
     <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: "0.85em" }}>
       {evidence.map(({ event, stance, kind }) => (
         <li key={event.id}>
-          {eventDates(event)}: {event.title}{stance === "contradicts" ? " (przeczy)" : ""}{kind === "context" ? " (tło)" : ""}
+          {formatDates(event)}: {event.title}{stance === "contradicts" ? " (przeczy)" : ""}{kind === "context" ? " (tło)" : ""}
           <SourceList sources={event.sources} />
         </li>
       ))}

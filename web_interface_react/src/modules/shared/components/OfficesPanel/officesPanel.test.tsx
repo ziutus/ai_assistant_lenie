@@ -84,7 +84,7 @@ describe("OfficesPanel", () => {
   it("keeps mentions without a group_key separate and reviewed ones in collapsed sections", () => {
     mount([office, { ...office, id: 8, evidence: "rok 1946 w zdaniu" }, { ...office, id: 9, status: "confirmed" }]);
     expect(screen.queryByText(/wystąpień/)).toBeNull();
-    const summary = screen.getByText("Zatwierdziłem (1)");
+    const summary = screen.getByText("Zatwierdzone (1)");
     expect(summary.parentElement?.hasAttribute("open")).toBe(false);
     expect(screen.getAllByText("Zatwierdź")).toHaveLength(2);
   });

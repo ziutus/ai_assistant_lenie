@@ -43,7 +43,7 @@ def _make_candidate(status="pending"):
     return SimpleNamespace(
         id=1, name="Terraform", status=status, context_snippet="Uzywamy Terraform do IaC",
         detected_by="bielik", created_at=dt.datetime(2026, 8, 10, 12, 0, tzinfo=dt.timezone.utc),
-        reviewed_at=None, source_document_id=9381,
+        reviewed_at=None, source_document_id=9381, prompt_version=None,
     )
 
 

@@ -48,7 +48,10 @@ def test_no_candidate_means_no_llm_call(llm):
 
 def test_confident_country_verdict_is_confirmed(llm):
     confirmed = country_abbreviations.confirmed_country_abbreviations(TEXT, "Kobalt", 7)
-    assert confirmed == {"DRK": {"country": "Demokratyczna Republika Konga", "count": 2}}
+    assert confirmed == {"DRK": {
+        "country": "Demokratyczna Republika Konga", "count": 2,
+        "prompt_version": "ner_country_abbreviation_verification-builtin",
+    }}
     assert llm[0][1]["document_id"] == 7
 
 
@@ -78,7 +81,11 @@ def test_entity_groups_get_the_country_instead_of_the_abbreviation(llm):
     entity_service._apply_country_abbreviations(groups, TEXT, "Kobalt", 7)
     assert ("orgName", "DRK") not in groups and ("persName", "Kowalski") in groups
     assert groups[("placeName", "Demokratyczna Republika Konga")] == {
-        "count": 2, "variants": ["DRK"], "raw_lemmas": ["Demokratyczna Republika Konga"]}
+        "count": 2, "variants": ["DRK"], "raw_lemmas": ["Demokratyczna Republika Konga"],
+        "prompt_evidence": [{
+            "count": 2, "forms": ["DRK"], "prompt_version": "ner_country_abbreviation_verification-builtin",
+        }],
+    }
 
 
 def test_abbreviation_folds_into_an_existing_country_group(llm):

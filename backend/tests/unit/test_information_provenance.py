@@ -371,6 +371,7 @@ def test_llm_sources_are_grounded_and_roles_validated():
     assert len(result) == 1
     assert result[0]["canonical_name"] == "The Wall Street Journal"
     assert result[0]["role"] == "original_reporting"
+    assert result[0]["prompt_version"] == "information_provenance-builtin"
 
 
 def test_refresh_always_adds_publisher_and_llm_sources():
@@ -388,6 +389,7 @@ def test_refresh_always_adds_publisher_and_llm_sources():
         "confidence": 95,
     }
 
+    candidate["prompt_version"] = "information_provenance-v3"
     with patch("library.information_provenance._get_or_create_source", side_effect=[publisher, wsj]), \
             patch("library.information_provenance.extract_information_sources", return_value=[candidate]):
         result = refresh_document_information_sources(session, doc, "WSJ ustalił", "model")
@@ -397,6 +399,7 @@ def test_refresh_always_adds_publisher_and_llm_sources():
     assert [(link.source_id, link.role) for link in links] == [
         (1, "publisher"), (2, "original_reporting"),
     ]
+    assert [link.prompt_version for link in links] == [None, "information_provenance-v3"]
     assert result["sources"] == [
         ("money.pl", "publisher"),
         ("The Wall Street Journal", "original_reporting"),
@@ -522,3 +525,72 @@ def test_own_findings_are_original_reporting(text):
 def test_plain_attribution_stays_cited(text):
     [source] = extract_ner_cited_sources(text, ["NRK"])
     assert source["role"] == "cited"
+
+
+@pytest.mark.parametrize("text", [
+    'Jak ujawnia "The Telegraph", Chiny połączyły siły z rosyjskim szpiegiem.',
+    'Gazeta "The Telegraph" ujawnia wspólną operację Pekinu i Moskwy.',
+    'Z wiadomości tekstowych, ujawnionych przez "The Telegraph", wynika wiele.',
+    'Z informacji zebranych przez "The Telegraph" wynika, że omawiał on plany.',
+    'Dokumenty zebrane przez "The Telegraph" ujawniają również tajne plany.',
+    'Rusew był celem śledztwa przeprowadzonego przez „The Telegraph”.',
+    '"The Telegraph" ujawnił plan.',
+])
+def test_document_11365_media_findings_are_original_reporting(text):
+    found = extract_ner_cited_sources(text, [{"text": "The Telegraph", "organization_id": 842, "is_media": True}])
+
+    assert [(item["role"], item["evidence_excerpt"]) for item in found] == [("original_reporting", text)]
+
+
+@pytest.mark.parametrize("text", [
+    "Policja ustala okoliczności zdarzenia.",
+    "Dokumenty zebrane przez policję trafiły do sądu.",
+    "Śledztwo przeprowadzone przez policję trwało rok.",
+])
+def test_media_patterns_do_not_apply_to_other_organizations(text):
+    assert extract_ner_cited_sources(text, [{"text": "Policja", "variants": ["policję"], "organization_id": 1}]) == []
+
+
+def test_media_noun_marks_an_untyped_outlet():
+    found = extract_ner_cited_sources('Jak ujawnia dziennik "Bild", plan istnieje.', ["Bild"])
+
+    assert [item["role"] for item in found] == ["original_reporting"]
+
+
+def test_bare_media_mention_is_still_not_a_source():
+    organizations = [{"text": "The Telegraph", "organization_id": 842, "is_media": True}]
+
+    assert extract_ner_cited_sources('Gazecie "The Telegraph" nie udało się skontaktować.', organizations) == []
+
+
+@pytest.mark.parametrize("text", [
+    'Śledztwa przeprowadzonego przez "The Telegraph" i Axel Springer Global Reporters Network trwały rok.',
+    'Dokumenty zebrane przez "The Telegraph", "Bild" oraz Axel Springer Global Reporters Network.',
+    '"The Telegraph" i Axel Springer Global Reporters Network ujawniły plan.',
+])
+def test_document_11365_co_outlets_share_the_attribution(text):
+    organizations = [
+        {"text": "The Telegraph", "organization_id": 842, "is_media": True},
+        {"text": "Bild", "organization_id": 1, "is_media": True},
+        {"text": "Axel Springer Global Reporters Network", "organization_id": 3034},
+    ]
+
+    found = {item["canonical_name"]: item["role"] for item in extract_ner_cited_sources(text, organizations)}
+
+    assert found["The Telegraph"] == "original_reporting"
+    assert found["Axel Springer Global Reporters Network"] == "original_reporting"
+
+
+@pytest.mark.parametrize("text", [
+    'Jak ujawnia "The Telegraph", Siemens zaprzecza.',
+    'Policja i Siemens ustalili szczegóły śledztwa przeprowadzonego przez policję.',
+    'Rzecznik "The Telegraph" i Siemens spotkali się w Londynie.',
+])
+def test_a_neighbour_of_an_outlet_is_not_a_source_without_attribution(text):
+    organizations = [
+        {"text": "The Telegraph", "organization_id": 842, "is_media": True},
+        {"text": "Siemens", "organization_id": 2},
+    ]
+
+    assert "Siemens" not in {item["canonical_name"] for item in extract_ner_cited_sources(text, organizations)}
+

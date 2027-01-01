@@ -262,6 +262,25 @@ def test_a_complete_chapter_stage_lists_nothing_missing():
     assert "brak" not in detail
 
 
+def test_missing_and_retry_chapters_are_disjoint_and_include_only_content():
+    extra_sections = "\n\n## Szum\n\nszum\n\n## Źródła\n\nźródła\n\n## Pusty\n"
+    doc = _doc(text=CHAPTERED + extra_sections,
+               chapter_types=["TEMAT", "TEMAT", "REKLAMA", "SZUM", "ZRODLA", "TEMAT"])
+    for position in (1, 3, 4, 5, 6):
+        ap.record_combined_checks(doc, position, {"events": False, "geopolitics": False})
+    ap.record_combined_checks(doc, 2, {"tones": True})
+    ap.record_offices_check(doc, 1)
+
+    stages = {s["key"]: s for s in ap.analysis_progress(_session(positions={"DocumentEvent": [1]}), doc)}
+    assert stages["events"]["retry_chapters"] == [1]
+    assert stages["events"]["missing_chapters"] == [2]
+    assert stages["tones"]["missing_chapters"] == [1]
+    assert stages["time_periods"]["missing_chapters"] == [1, 2]
+    assert stages["offices"]["missing_chapters"] == [2]
+    assert stages["geopolitics"]["retry_chapters"] == [1]
+    assert stages["geopolitics"]["missing_chapters"] == []
+
+
 def test_missing_chapters_are_shortened_on_a_long_text():
     text = "\n\n".join(f"## R{n}\n\ntekst" for n in range(1, 13))
 
@@ -277,3 +296,17 @@ def test_offices_name_the_missing_chapters_too():
     detail = _details(_session(positions={"DocumentOfficeMention": [1]}), doc)["offices"]
 
     assert detail == "sprawdzone rozdziały: 1 z 2, brak: 2 (Drugi)"
+
+
+def test_successful_single_run_settles_the_combined_retry():
+    from types import SimpleNamespace
+
+    from library.analysis_progress import clear_combined_retry
+
+    doc = SimpleNamespace(analysis_progress_marks={"combined_checks": {"events": {"0": False, "1": False}}})
+
+    clear_combined_retry(doc, "events", 0)
+    assert doc.analysis_progress_marks["combined_checks"]["events"] == {"0": True, "1": False}
+
+    clear_combined_retry(doc, "events")
+    assert doc.analysis_progress_marks["combined_checks"]["events"] == {"0": True, "1": True}

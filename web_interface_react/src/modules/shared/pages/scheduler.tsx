@@ -13,7 +13,7 @@ const REFRESH_INTERVAL_MS = 30_000;
 const formatDate = (value?: string | null) => value ? new Date(value).toLocaleString("pl-PL") : "—";
 const statusColor: Record<string, string> = { done: "#15803d", failed: "#b91c1c", running: "#1d4ed8", queued: "#475569", cancelled: "#475569" };
 const canRunNow = (jobType: string, capabilities: Capabilities) =>
-  jobType === "legacy_aws_pull" ? capabilities.run_legacy_aws_pull : capabilities.run_feed_daily;
+  jobType === "legacy_aws_pull" || jobType === "gcp_ingest_pull" ? capabilities.run_legacy_aws_pull : capabilities.run_feed_daily;
 
 function ScheduleCard({ schedule, capabilities, onSave, onRun }: {
   schedule: Schedule; capabilities: Capabilities;

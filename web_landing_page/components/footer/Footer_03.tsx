@@ -139,34 +139,10 @@ const Footer_03 = () => {
                   <ul className='flex flex-col gap-y-[10px] capitalize'>
                     <li>
                       <Link
-                        href='/signup'
-                        className='transition-all duration-300 ease-linear hover:text-colorOrangyRed'
-                      >
-                        Signup
-                      </Link>
-                    </li>
-                    <li>
-                      <Link
-                        href='/login'
-                        className='transition-all duration-300 ease-linear hover:text-colorOrangyRed'
-                      >
-                        Login
-                      </Link>
-                    </li>
-                    <li>
-                      <Link
                         href='/not-found'
                         className='transition-all duration-300 ease-linear hover:text-colorOrangyRed'
                       >
                         404 Not found
-                      </Link>
-                    </li>
-                    <li>
-                      <Link
-                        href='/reset-password'
-                        className='transition-all duration-300 ease-linear hover:text-colorOrangyRed'
-                      >
-                        Password Reset
                       </Link>
                     </li>
                   </ul>

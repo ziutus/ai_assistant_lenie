@@ -68,3 +68,17 @@ it("explains an empty registry", async () => {
   render(<MemoryRouter><Concepts /></MemoryRouter>);
   expect(await screen.findByText("Brak pojęć.")).toBeTruthy();
 });
+
+it("shows the expansions and saves only the changed one", async () => {
+  const fimi = { ...concept, name: "FIMI", expansion_pl: "zagraniczna manipulacja", expansion_en: "foreign manipulation" };
+  vi.mocked(axios.get).mockResolvedValue({ data: { total: 1, concepts: [fimi] } });
+  vi.mocked(axios.patch).mockResolvedValue({ data: { status: "success" } });
+  render(<MemoryRouter><Concepts /></MemoryRouter>);
+  expect(await screen.findByText("zagraniczna manipulacja")).toBeTruthy();
+  expect(screen.getByText("foreign manipulation")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Edytuj" }));
+  fireEvent.change(screen.getByLabelText("Rozwinięcie angielskie"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+  await waitFor(() => expect(axios.patch).toHaveBeenCalledWith("/concepts/5",
+    { name: "FIMI", description: "Nurt myśli politycznej.", expansion_en: null }, { headers: { "x-api-key": "test-key" } }));
+});

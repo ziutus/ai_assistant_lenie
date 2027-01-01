@@ -261,6 +261,7 @@ MAX_PERSON_LINKS = 20
 
 def assign_mention_real_name(
     session, entity: DocumentEntity, name: str, *, require_unique: bool = False,
+    prompt_version: str | None = None,
 ) -> tuple[Person, bool]:
     """Resolve or create a person for a manually identified mention, without committing."""
     person = find_by_alias(session, name, require_unique=require_unique)
@@ -273,12 +274,14 @@ def assign_mention_real_name(
         add_person_alias(session, person, form)
     links = document_links_of_entity(session, entity)
     if not links:
-        _link(session, entity.document_id, person, entity.entity_text, CONFIDENCE_MANUAL_CONFIRMED)
+        _link(session, entity.document_id, person, entity.entity_text, CONFIDENCE_MANUAL_CONFIRMED,
+              prompt_version=prompt_version)
     for link in links:
         if link.person_id != person.id:
-            merge_review_link(session, link, person)
+            merge_review_link(session, link, person, prompt_version=prompt_version)
         else:
             link.confidence = CONFIDENCE_MANUAL_CONFIRMED
+            link.prompt_version = None
     return person, created
 
 
@@ -310,7 +313,8 @@ def normalize_person_links(raw) -> list[dict]:
     return result
 
 
-def _link(session, document_id: int, person: Person, raw_mention: str, confidence: str) -> bool:
+def _link(session, document_id: int, person: Person, raw_mention: str, confidence: str, *,
+          prompt_version: str | None = None) -> bool:
     """Create the document<->person link unless one already exists. True if created."""
     existing = session.execute(
         select(DocumentPerson).where(
@@ -322,7 +326,7 @@ def _link(session, document_id: int, person: Person, raw_mention: str, confidenc
         return False
     session.add(DocumentPerson(
         document_id=document_id, person_id=person.id,
-        raw_mention=raw_mention, confidence=confidence,
+        raw_mention=raw_mention, confidence=confidence, prompt_version=prompt_version,
     ))
     return True
 
@@ -415,6 +419,7 @@ def resolve_document_persons(
         pseudonyms = {}
 
     with document_usage_context(doc.id):
+        from library.prompt_templates import load_active_prompt
         from library.wikidata_client import search_persons
         from library.person_life_dates import fill_life_dates
         from library.wikidata_life_dates import life_dates_for_qid
@@ -439,6 +444,7 @@ def resolve_document_persons(
         skipped: list[str] = []
         document_people: list[Person] | None = None  # loaded lazily, extended as links are made
         territory_people: list[dict] | None = None  # people tied to the document's countries, lazily
+        template = None
         for index, ent in enumerate(entities, start=1):
             if progress_callback is not None:
                 progress_callback(index, len(entities))
@@ -508,6 +514,7 @@ def resolve_document_persons(
 
                 # Namesakes: exactly one candidate is a known person of the document's territory
                 qid = None
+                provenance = {}
                 if territory_people:
                     from library.person_territory_match import pick_wikidata_by_territory
 
@@ -517,8 +524,11 @@ def resolve_document_persons(
                     ingested_at = getattr(doc, "ingested_at", None)
                     if not reference_date and ingested_at:
                         reference_date = ingested_at.date()
+                    if template is None:
+                        template = load_active_prompt("place_candidate_selection", "place_candidate_selection")
                     qid = confirm_person_with_llm(
                         text, doc.title or "", name, candidates, reference_date=reference_date,
+                        template=template, provenance=provenance,
                     )
                     # The historical periods are a second chance only: given up front they replaced correct
                     # people of today with older namesakes (docs 10480, 11321).
@@ -529,7 +539,7 @@ def resolve_document_persons(
                         if periods:
                             qid = confirm_person_with_llm(
                                 text, doc.title or "", name, candidates, reference_date=reference_date,
-                                periods=periods,
+                                periods=periods, template=template, provenance=provenance,
                             )
                 if qid:
                     chosen = next(c for c in candidates if c["qid"] == qid)
@@ -567,7 +577,8 @@ def resolve_document_persons(
                         if not person.description and chosen["description"]:
                             person.description = chosen["description"]
                     _add_alias(session, person, name)
-                    if _link(session, doc.id, person, name, CONFIDENCE_WIKIDATA):
+                    if _link(session, doc.id, person, name, CONFIDENCE_WIKIDATA,
+                             prompt_version=provenance.get("prompt_version")):
                         linked.append((name, person.canonical_name, CONFIDENCE_WIKIDATA))
                         document_people.append(person)
                     continue
@@ -681,6 +692,7 @@ def _delete_person_if_orphaned(session, person_id: int) -> bool:
 def approve_review_link(session, link: DocumentPerson) -> dict:
     """Human confirmed the mention belongs to the linked person."""
     link.confidence = CONFIDENCE_MANUAL_CONFIRMED
+    link.prompt_version = None
     return {"action": "approve", "link_id": link.id, "person_id": link.person_id}
 
 
@@ -726,7 +738,7 @@ def merge_entity_links(session, source: DocumentEntity, target: DocumentEntity) 
             merge_review_link(session, link, session.get(Person, person_id))
 
 
-def merge_review_link(session, link: DocumentPerson, target: Person) -> dict:
+def merge_review_link(session, link: DocumentPerson, target: Person, *, prompt_version: str | None = None) -> dict:
     """Human says the mention is really the target person.
 
     Re-points the link at the target (manual_confirmed), records the raw
@@ -756,6 +768,7 @@ def merge_review_link(session, link: DocumentPerson, target: Person) -> dict:
     else:
         link.person_id = target.id
         link.confidence = CONFIDENCE_MANUAL_CONFIRMED
+        link.prompt_version = prompt_version
     session.flush()
     remaining = session.scalar(select(func.count()).select_from(DocumentPerson).where(
         DocumentPerson.person_id == source_person_id))

@@ -1,0 +1,56 @@
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.chaptered {
+  grid-template-columns: 230px minmax(0, 1fr);
+}
+
+.chapterNav {
+  position: sticky;
+  top: 8px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  font-size: 0.85em;
+}
+
+.chapterGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 14px;
+  margin-top: 8px;
+}
+
+/* Phone-only switches that fold the chapter list and the entity filters. */
+.mobileToggle {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .chaptered,
+  .chapterGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* A sticky list would cover the text it sits above. */
+  .chapterNav {
+    position: static;
+    max-height: none;
+  }
+
+  .mobileToggle {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    margin-bottom: 6px;
+    padding: 8px 12px;
+    text-align: left;
+  }
+
+  .mobileClosed {
+    display: none !important;
+  }
+}

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from sqlalchemy import delete, select
 
 from library.db.models import TranscriptSpellcheckMemory as Memory
+from library.spellcheck_provenance import applied_version
 from library.transcript_corrections import normalize_author
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,7 @@ class Remembered:
     decision: str
     documents: int
     times: int
+    prompt_version: str | None = None
 
     @property
     def trusted(self) -> bool:
@@ -68,7 +70,8 @@ def lookup(session, author, words) -> dict[str, Remembered]:
     best: dict[str, tuple[tuple, Remembered]] = {}
     for row in rows:
         documents = len(row.document_ids or [])
-        found = Remembered(row.id, row.original, row.replacement, row.decision, documents, row.times or 1)
+        found = Remembered(row.id, row.original, row.replacement, row.decision, documents, row.times or 1,
+                           getattr(row, "prompt_version", None))
         rank = (row.author_key == channel and bool(channel), documents, row.times or 1, row.id)
         if row.original_key not in best or rank > best[row.original_key][0]:
             best[row.original_key] = (rank, found)
@@ -117,7 +120,9 @@ def record_decisions(session, *, document_id: int, author, decisions) -> dict[st
         raise MemoryValidationError(problem)
     channel = author_key(author)
     counts = {"accepted": 0, "rejected": 0}
-    for original, kind, replacement in cleaned:
+    for submitted, (original, kind, replacement) in zip(decisions, cleaned):
+        version = applied_version(session, document_id, submitted["original"], submitted["replacement"],
+                                  submitted.get("proposal_token")) if kind == "accepted" else None
         key = word_key(original)
         opposite = "rejected" if kind == "accepted" else "accepted"
         session.execute(delete(Memory).where(
@@ -130,7 +135,8 @@ def record_decisions(session, *, document_id: int, author, decisions) -> dict[st
         )).first()
         if row is None:
             session.add(Memory(author_key=channel, original_key=key, original=original, replacement=replacement,
-                               replacement_key=replacement_key, decision=kind, document_ids=[document_id], times=1))
+                               replacement_key=replacement_key, decision=kind, document_ids=[document_id], times=1,
+                               prompt_version=version))
         else:
             documents = list(row.document_ids or [])
             if document_id not in documents:
@@ -138,6 +144,7 @@ def record_decisions(session, *, document_id: int, author, decisions) -> dict[st
             row.document_ids = documents[-MAX_DOCUMENT_IDS:]
             row.times = (row.times or 0) + 1
             row.replacement = replacement
+            row.prompt_version = version
         counts[kind] += 1
     session.flush()
     return counts

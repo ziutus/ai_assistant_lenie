@@ -13,38 +13,11 @@ import json
 import logging
 import re
 import os
+
+from library import prompt_templates
 from library.default_models import BIELIK_MODEL
 
 logger = logging.getLogger(__name__)
-
-EXTRACTION_SYSTEM_PROMPT = """Jesteś ekspertem od analizy polskich portali informacyjnych. Twoim zadaniem jest zidentyfikowanie DOKŁADNYCH granic artykułu prasowego w tekście markdown.
-
-Odpowiadaj WYŁĄCZNIE poprawnym JSON, bez żadnego dodatkowego tekstu, komentarzy ani formatowania."""
-
-EXTRACTION_USER_PROMPT_TEMPLATE = """Przeanalizuj poniższy tekst markdown ze strony internetowej polskiego portalu informacyjnego. Tekst zawiera artykuł prasowy otoczony elementami portalu (nawigacja, reklamy, linki do innych artykułów, komentarze, emotki, stopka).
-
-Twoim zadaniem jest znalezienie DOKŁADNYCH granic artykułu. Zwróć JSON z polami:
-
-- "title": tytuł artykułu (nagłówek H1)
-- "author": autor artykułu (imię i nazwisko, jeśli dostępne, w przeciwnym razie null)
-- "date": data publikacji (jeśli dostępna, w przeciwnym razie null)
-- "article_first_sentence": DOKŁADNY CYTAT pierwszego zdania treści artykułu. To jest pierwsze zdanie tekstu właściwego — NIE tytuł, NIE imię autora, NIE data. Zazwyczaj zaczyna się od opisu tematu lub osoby.
-- "article_last_sentence": DOKŁADNY CYTAT ostatniego zdania lub akapitu artykułu. Artykuły prasowe często kończą się: notką biograficzną o rozmówcy/autorze, ostatnią wypowiedzią w wywiadzie, lub podsumowaniem. Szukaj OSTATNIEGO zdania PRZED elementami portalu takimi jak: "Dziękujemy, że przeczytałaś/eś", emotki/reakcje, tagi, sekcja "Zobacz również", linki do innych artykułów. Jeśli artykuł kończy się notką biograficzną (np. "jest ekspertem...", "pełnił funkcję...") — to jest część artykułu, uwzględnij ją.
-- "tags": lista tagów/słów kluczowych artykułu (jeśli widoczne na stronie, np. jako linki na dole)
-
-ZASADY:
-1. article_first_sentence i article_last_sentence muszą być DOKŁADNYMI cytatami z tekstu — skopiuj je znak po znaku
-2. Cytaty muszą mieć minimum 40 znaków
-3. Treść artykułu NIE obejmuje: nawigacji portalu, sekcji "Top 5 treści Premium", "Więcej pogłębionych treści", "Więcej treści premium dla Ciebie", "Zobacz także", reklam, komentarzy, emotek/reakcji, "Dalszy ciąg materiału pod wideo"
-4. Treść artykułu OBEJMUJE: tekst właściwy, cytaty (blockquote >), pytania dziennikarza (pogrubione **), odpowiedzi rozmówcy, śródtytuły, notki biograficzne na końcu
-
-Tekst markdown:
----
-{markdown_text}
----
-
-JSON:"""
-
 
 def _trim_markdown_navigation(markdown_text: str) -> str:
     """Przytnij oczywistą nawigację z początku markdown.
@@ -430,7 +403,8 @@ def _parse_llm_json_response(response_text: str) -> dict | None:
 
 def extract_article_markers_with_llm(markdown_text: str, url: str = "",
                                      model: str = f"speakleash/{BIELIK_MODEL}",
-                                     operation: str = "article_extraction") -> dict | None:
+                                     operation: str = "article_extraction", *,
+                                    template: prompt_templates.ResolvedTemplate | None = None) -> dict | None:
     """Wyślij markdown do ARK Labs (Bielik) i pobierz markery granic artykułu.
 
     Tryb stateful/stateless kontrolowany przez zmienną ARK_LABS_STATEFUL (domyślnie 0=stateless).
@@ -455,16 +429,19 @@ def extract_article_markers_with_llm(markdown_text: str, url: str = "",
 
     logger.info(f"LLM input: {len(markdown_text)} -> trimmed {len(trimmed)} -> cleaned {len(cleaned)} chars")
 
-    prompt = EXTRACTION_USER_PROMPT_TEMPLATE.format(markdown_text=cleaned)
+    prompt = prompt_templates.resolve_document_analysis_prompt(
+        "article_extraction", template, markdown_text=cleaned,
+    )
 
     try:
         gateway_model = f"arklabs/{model.removeprefix('speakleash/')}"
         response = ai_ask(
-            query=prompt,
+            query=prompt.user,
             model=gateway_model,
             max_token_count=800,
             temperature=0.1,
-            system_prompt=EXTRACTION_SYSTEM_PROMPT,
+            system_prompt=prompt.system,
+            prompt_version=prompt.label,
             operation=operation,
             arklabs_stateful=use_stateful,
         )
@@ -472,7 +449,8 @@ def extract_article_markers_with_llm(markdown_text: str, url: str = "",
         logger.info(f"LLM extraction tokens: prompt={response.prompt_tokens}, "
                      f"completion={response.completion_tokens}, total={response.total_tokens}")
 
-        return _parse_llm_json_response(response.response_text)
+        markers = _parse_llm_json_response(response.response_text)
+        return {**markers, "prompt_version": prompt.label} if markers is not None else None
 
     except Exception as e:
         logger.error(f"LLM extraction failed: {e}")
@@ -480,7 +458,8 @@ def extract_article_markers_with_llm(markdown_text: str, url: str = "",
 
 
 def _extract_markers_via_cloudferro(markdown_text: str, url: str = "",
-                                    operation: str = "article_extraction") -> dict | None:
+                                    operation: str = "article_extraction", *,
+                                    template: prompt_templates.ResolvedTemplate | None = None) -> dict | None:
     """Wyślij markdown do CloudFerro Sherlock (Bielik) i pobierz markery granic artykułu.
 
     Używane jako fallback gdy ARK Labs jest niedostępny (timeout, 429).
@@ -495,22 +474,26 @@ def _extract_markers_via_cloudferro(markdown_text: str, url: str = "",
 
     logger.info(f"CloudFerro fallback input: {len(markdown_text)} -> cleaned {len(cleaned)} chars")
 
-    prompt = EXTRACTION_USER_PROMPT_TEMPLATE.format(markdown_text=cleaned)
+    prompt = prompt_templates.resolve_document_analysis_prompt(
+        "article_extraction", template, markdown_text=cleaned,
+    )
 
     try:
         response = ai_ask(
-            query=prompt,
+            query=prompt.user,
             model=CLOUDFERRO_FALLBACK_MODEL,
             max_token_count=800,
             temperature=0.1,
-            system_prompt=EXTRACTION_SYSTEM_PROMPT,
+            system_prompt=prompt.system,
+            prompt_version=prompt.label,
             operation=operation,
         )
 
         logger.info(f"CloudFerro extraction tokens: prompt={response.prompt_tokens}, "
                      f"completion={response.completion_tokens}, total={response.total_tokens}")
 
-        return _parse_llm_json_response(response.response_text)
+        markers = _parse_llm_json_response(response.response_text)
+        return {**markers, "prompt_version": prompt.label} if markers is not None else None
 
     except Exception as e:
         logger.error(f"CloudFerro extraction failed: {e}")
@@ -720,7 +703,8 @@ def process_article_with_llm_fallback(markdown_text: str, document_id: int,
                                        cache_dir: str, url: str,
                                        model: str = f"speakleash/{BIELIK_MODEL}",
                                        arklabs_first: bool = False,
-                                       operation: str = "article_extraction") -> str | None:
+                                       operation: str = "article_extraction", *,
+                                       provenance: dict | None = None) -> str | None:
     """Główna funkcja fallback: ekstrakcja artykułu przez LLM + generowanie regex draft.
 
     arklabs_first=True: ARK Labs primary (taniej, stateful $0.01/1M input),
@@ -733,24 +717,26 @@ def process_article_with_llm_fallback(markdown_text: str, document_id: int,
     logger.info(f"document_id: {document_id} Starting LLM fallback extraction "
                 f"(primary: {'ARK Labs' if arklabs_first else 'CloudFerro'})")
 
+    template = prompt_templates.load_active_prompt("article_extraction", "article_extraction")
+
     if arklabs_first:
         primary_name = "ARK Labs"
         fallback_name = "CloudFerro"
 
         def _primary(text, url):
-            return extract_article_markers_with_llm(text, url=url, model=model, operation=operation)
+            return extract_article_markers_with_llm(text, url=url, model=model, operation=operation, template=template)
 
         def _fallback(text, url):
-            return _extract_markers_via_cloudferro(text, url=url, operation=operation)
+            return _extract_markers_via_cloudferro(text, url=url, operation=operation, template=template)
     else:
         primary_name = "CloudFerro"
         fallback_name = "ARK Labs"
 
         def _primary(text, url):
-            return _extract_markers_via_cloudferro(text, url=url, operation=operation)
+            return _extract_markers_via_cloudferro(text, url=url, operation=operation, template=template)
 
         def _fallback(text, url):
-            return extract_article_markers_with_llm(text, url=url, model=model, operation=operation)
+            return extract_article_markers_with_llm(text, url=url, model=model, operation=operation, template=template)
 
     markers = None
     for attempt in range(2):
@@ -800,4 +786,6 @@ def process_article_with_llm_fallback(markdown_text: str, document_id: int,
     draft_path = os.path.join(cache_dir, f"{domain}_{document_id}.regex.draft")
     generate_regex_draft(markdown_text, markers, draft_path)
 
+    if provenance is not None and markers.get("prompt_version"):
+        provenance["article_extraction"] = markers["prompt_version"]
     return article_text

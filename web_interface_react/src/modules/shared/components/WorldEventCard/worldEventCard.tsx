@@ -53,6 +53,19 @@ export const formatPrecise = (date: string, precision?: string | null): string =
   return date;
 };
 
+/** A start–end pair of one dated proposal. A range that is exactly the whole year(s) or month(s) of its precision
+ *  reads as "2026" / "2026-06"; a narrower one (a season stored with "year" precision) keeps both full dates. */
+export const formatPreciseRange = (start: string, end?: string | null, precision?: string | null): string => {
+  if (!end) return formatPrecise(start, precision);
+  const lastDayOfMonth = (date: string) => new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7), 0)).getUTCDate();
+  const wholeYears = precision === "year" && start.endsWith("-01-01") && end.endsWith("-12-31");
+  const wholeMonths = precision === "month" && start.endsWith("-01") && +end.slice(8, 10) === lastDayOfMonth(end);
+  const [from, to] = wholeYears || wholeMonths
+    ? [formatPrecise(start, precision), formatPrecise(end, precision)]
+    : [start, end];
+  return from === to ? from : `${from} – ${to}`;
+};
+
 export const formatDates = (event: Pick<WorldEvent, "event_date" | "event_date_end" | "is_ongoing"> &
   Partial<Pick<WorldEvent, "date_precision" | "end_date_precision">>): string => {
   if (!event.event_date) return "bez daty";
@@ -202,7 +215,20 @@ const WorldEventCard = ({ event, kinds, roles, countries, series = [], apiUrl, h
                 style={{ display: "inline-block", margin: "0 6px 4px 0", padding: "1px 8px", borderRadius: 10, background: "#f1f5f9" }}
                 title={TYPE_LABEL[p.type]}>
                 {p.type === "organization" ? "🏢 " : p.type === "person" ? "👤 " : "🌍 "}
-                {participantName(p)} ({roles.find((r) => r.code === p.role)?.label ?? p.role})
+                {participantName(p)}{" "}
+                {editing
+                  ? (
+                    <select aria-label={`Rola: ${participantName(p)}`} value={p.role} disabled={busy}
+                      onChange={(e) => {
+                        const new_role = e.target.value;
+                        void run(() => axios.patch(`${url}/participants`,
+                          { type: p.type, id: participantId(p), role: p.role, new_role }, { headers }), "Zmieniono rolę.");
+                      }}>
+                      {(p.type === "person" ? roles.filter((r) => r.code !== "location") : roles)
+                        .map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
+                    </select>
+                  )
+                  : <>({roles.find((r) => r.code === p.role)?.label ?? p.role})</>}
                 {historicalDetails && <span style={{ marginLeft: 6, padding: "1px 5px", borderRadius: 4, background: "#ede9fe", color: "#4c1d95" }}>
                   {historicalDetails}
                 </span>}

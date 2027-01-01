@@ -13,7 +13,8 @@ from library import fabryka_client as fabryka
 
 CANDIDATE = {"entity_text": "Salvador", "country": "Salwador"}
 TEXT = "Salvador wysłał do Haiti ponad 2500 żołnierzy. Prezydent Salvadoru Bukele. W Salvadorze trwa stan wyjątkowy."
-RESULT = {"sense": "kraj", "confidence": "high", "provider": "test-model", "rationale": "Prezydent i wojsko"}
+RESULT = {"sense": "kraj", "confidence": "high", "provider": "test-model", "rationale": "Prezydent i wojsko",
+          "prompt_version": "ner_entity_sense-builtin"}
 REAL_DAILY_CALLS = sense._daily_calls
 
 
@@ -130,6 +131,7 @@ def test_basal_confidence(monkeypatch, score, confidence, probabilities):
     result = sense.classify_sense(CANDIDATE, TEXT, "", 1)
     assert result["confidence"] == confidence
     assert result["provider"] == "fabryka:basal-1.5-mini"
+    assert result["prompt_version"] == "ner_entity_sense_decision-builtin"
 
 
 def test_all_failed_keeps_groups(monkeypatch):
@@ -277,6 +279,7 @@ def test_refresh_country_sense_precedes_person_drop_and_audits(monkeypatch):
     assert audit[0].dropped is True
     assert audit[0].entity_type == "persName"
     assert len(audit[0].model) == 100
+    assert audit[0].prompt_version == RESULT["prompt_version"]
 
 
 def test_evaluation_independent_providers_budget_and_no_writes(monkeypatch, offline):
@@ -366,7 +369,8 @@ def test_decisions_rate_limit_is_per_model_until_next_utc_day(monkeypatch, route
     now = [dt.datetime(2026, 11, 6, 23, 59, tzinfo=dt.timezone.utc)]
     monkeypatch.setattr(sense, "_utcnow", lambda: now[0])
 
-    def choose(*args, model):
+    def choose(*args, model, prompt_version):
+        assert prompt_version == "ner_entity_sense_decision-builtin"
         if model == "typesafe/jev-1.13":
             raise fabryka.FabrykaRateLimited("429")
         return "osoba", {"probabilities": {"osoba": 0.9}}

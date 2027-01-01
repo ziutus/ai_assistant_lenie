@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
+# Bash started from PowerShell may resolve System32 first: Windows ssh.exe gets NAS paths
+# rewritten to C:/Program Files/Git/... and timeout.exe is a different program.
+[ -x /usr/bin/ssh ] && PATH="/usr/bin:$PATH"
+
 # ============================================================================
 # NAS Deploy Script - Build, push to registry, and deploy via Docker Compose
 # Usage:
@@ -39,6 +43,12 @@ LOCAL_SITE_RULES_FILE="${PROJECT_ROOT}/backend/data/site_rules.json"
 # Rejestr wdrozen agentow (kto, z jakiego brancha, po co, czy czeka na test).
 # shellcheck source=nas-deploy-agents.sh
 source "${SCRIPT_DIR}/nas-deploy-agents.sh"
+# Czasy krokow wdrozenia (docs/CICD/deploy-metrics.md).
+# shellcheck source=nas-deploy-timing.sh
+source "${SCRIPT_DIR}/nas-deploy-timing.sh"
+# Sloty testowe (--slot): jeden branch obok produkcji.
+# shellcheck source=nas-deploy-slot.sh
+source "${SCRIPT_DIR}/nas-deploy-slot.sh"
 
 # Service definitions: name | local image | registry image | dockerfile
 # worker / cloud-bridge share the backend image (lenie-ai-server:latest) and
@@ -282,6 +292,17 @@ acquire_lock() {
     LOCK_HELD="true"; wait_log acquired; ok "Blokada deployu przejeta"
 }
 
+# Trwa zrzut szablonu slotow (infra/docker/nas/refresh-slot-template.sh)? Blokada starsza niz 60 min jest martwa.
+wait_for_template() {
+    local lock="${NAS_COMPOSE_DIR}/.nas-template.lock" i
+    for i in $(seq 1 90); do
+        nas_ssh "test -d '${lock}' && test -z \"\$(find '${lock}' -maxdepth 0 -mmin +60)\"" || return 0
+        if [ "$i" -eq 1 ]; then log "Czekam na koniec zrzutu szablonu slotow..."; fi
+        sleep "${LENIE_TEMPLATE_WAIT_DELAY:-10}"
+    done
+    error "Zrzut szablonu slotow trwa zbyt dlugo (${lock})"
+}
+
 release_lock() {
     if [ "$LOCK_HELD" = "true" ]; then
         LOCK_HELD="false"
@@ -292,6 +313,182 @@ release_lock() {
         fi
         nas_ssh "rm -rf '${DEPLOY_LOCK_DIR}'" >/dev/null 2>&1 || warn "Nie udalo sie zdjac blokady ${DEPLOY_LOCK_DIR} (usun recznie albo --force-unlock)"
     fi
+}
+
+# --- Powiadomienie push (Google Workflows -> Pushover) ------------------------
+# Wlaczane przez LENIE_NOTIFY_WORKFLOW=notify. Zasoby: infra/gcloud/notify/.
+# Blad wysylki nigdy nie zmienia wyniku wdrozenia.
+json_escape() {
+    local s
+    s=$(printf '%s' "$1" | tr '\n\r\t' '   ')
+    s=${s//\\/\\\\}
+    printf '%s' "${s//\"/\\\"}"
+}
+
+notify_result() {
+    local rc="$1" title message priority=0
+    [ -n "${LENIE_NOTIFY_WORKFLOW:-}" ] || return 0
+    title="Lenie: wdrozenie gotowe"
+    if [ "$rc" -ne 0 ]; then title="Lenie: wdrozenie NIEUDANE"; priority=1; fi
+    message="Serwisy:$(printf ' %s' $SERVICES). Powod: ${AGENT_REASON:-brak}"
+    GC_TIMEOUT=30 gc workflows execute "$LENIE_NOTIFY_WORKFLOW" \
+        --location "${LENIE_GCP_REGION:-europe-west1}" ${LENIE_GCP_PROJECT:+--project "$LENIE_GCP_PROJECT"} \
+        --data "{\"title\":\"$(json_escape "$title")\",\"message\":\"$(json_escape "$message")\",\"priority\":${priority}}" \
+        >/dev/null 2>&1 || warn "Nie udalo sie wyslac powiadomienia (workflow ${LENIE_NOTIFY_WORKFLOW})"
+}
+
+# gcloud nie moze o nic pytac: przy wygaslym logowaniu pytalby o haslo w niewidocznym miejscu
+# (stderr bywa wyciszony) i skrypt wisialby bez komunikatu. Zmienna dziala jak --quiet; brak
+# wejscia i limit czasu to zabezpieczenie na wypadek zawieszenia z innego powodu.
+export CLOUDSDK_CORE_DISABLE_PROMPTS=1
+gc() {
+    local limit="${GC_TIMEOUT:-60}"
+    timeout "$limit" gcloud "$@" </dev/null
+}
+
+require_gcloud_auth() {
+    log "Cloud: sprawdzanie logowania gcloud..."
+    gc auth print-access-token >/dev/null 2>&1 \
+        || error "gcloud nie jest zalogowany (lub nie odpowiada). Uruchom 'gcloud auth login' i ponow wdrozenie, albo uzyj --local-build."
+}
+
+# --- Obrazy z GHCR (--from-ghcr) ----------------------------------------------
+# Obraz buduje workflow images.yml; NAS pobiera go i wypycha do wlasnego rejestru,
+# wiec compose, migracje i rejestr agentow dzialaja jak przy buildzie lokalnym.
+GHCR_OWNER="ziutus"
+# Zrodla kazdego obrazu (jak wzorce w .github/workflows/images.yml); wspolne pliki
+# przebudowuja wszystkie. worker i cloud-bridge korzystaja z obrazu backendu.
+declare -A GHCR_PATHS=(
+    [backend]="backend shared_python"
+    [document-worker]="backend shared_python"
+    [frontend]="web_interface_react shared"
+    [ner-service]="ner_service"
+    [lenie-mcp]="lenie_mcp"
+    [whatsapp-bridge]="whatsapp_bridge"
+)
+declare -A GHCR_TAG=()
+
+has_ghcr_image() { [ -n "${GHCR_PATHS[$1]:-}" ]; }
+
+# Czy ktorakolwiek z wdrazanych uslug wymaga lokalnego Dockera.
+needs_local_build() {
+    local svc
+    for svc in $SERVICES; do
+        [ -n "${SVC_DOCKERFILE[$svc]:-}" ] || continue
+        if [ "$FROM_GHCR" != "true" ] || ! has_ghcr_image "$svc"; then return 0; fi
+    done
+    return 1
+}
+
+ghcr_image_ref() {
+    local name="${SVC_IMAGE[$1]%:*}"
+    echo "ghcr.io/${GHCR_OWNER}/${name}:$2"
+}
+
+ghcr_image_exists() {
+    local repo="${GHCR_OWNER}/${SVC_IMAGE[$1]%:*}" token
+    token=$(curl -s -m 15 "https://ghcr.io/token?scope=repository:${repo}:pull" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+    curl -sf -m 15 -o /dev/null -H "Authorization: Bearer ${token}" \
+        -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+        "https://ghcr.io/v2/${repo}/manifests/$2"
+}
+
+# --- Zapas: Cloud Build + Artifact Registry (--cloud-build) -------------------
+# Uzywany, gdy GHCR nie odpowiada. Zasoby: infra/gcloud/images/.
+GCP_REGION="${LENIE_GCP_REGION:-europe-west1}"
+GCP_PROJECT="${LENIE_GCP_PROJECT:-}"
+AR_HOST="${GCP_REGION}-docker.pkg.dev"
+
+# GHCR zdrowe odpowiada 401 bez tokenu; brak odpowiedzi lub 5xx to awaria.
+ghcr_is_down() {
+    local code
+    code=$(curl -s -m 15 -o /dev/null -w '%{http_code}' https://ghcr.io/v2/) || true
+    [[ "$code" == 000 || "$code" == 5* ]]
+}
+
+cloud_image_ref() {
+    echo "${AR_HOST}/${GCP_PROJECT}/lenie-images/${SVC_IMAGE[$1]%:*}:${GHCR_TAG[$1]}"
+}
+
+# Buduje brakujace obrazy z `git archive HEAD` (tylko zacommitowane pliki).
+cloud_build_images() {
+    local svc paths dirty head tmp ref extra
+    local wanted=""
+    for svc in $SERVICES; do if has_ghcr_image "$svc"; then wanted=1; fi; done
+    [ -n "$wanted" ] || return 0
+    command -v gcloud >/dev/null || error "Brak gcloud. Uzyj --local-build."
+    require_gcloud_auth
+    [ -n "$GCP_PROJECT" ] || GCP_PROJECT=$(gc config get-value project 2>/dev/null | tr -d '\r')
+    [ -n "$GCP_PROJECT" ] || error "Ustaw LENIE_GCP_PROJECT albo 'gcloud config set project'."
+    head=$(git -C "$PROJECT_ROOT" rev-parse HEAD)
+    tmp=$(mktemp -d)
+    git -C "$PROJECT_ROOT" archive --format=tar.gz -o "${tmp}/source.tar.gz" HEAD
+    for svc in $SERVICES; do
+        has_ghcr_image "$svc" || continue
+        read -ra paths <<<"${GHCR_PATHS[$svc]} .dockerignore"
+        dirty=$(git -C "$PROJECT_ROOT" status --porcelain -- "${paths[@]}")
+        [ -z "$dirty" ] || error "Niezacommitowane zmiany w zrodlach ${svc} nie trafilyby na NAS. Zacommituj albo uzyj --local-build."
+        GHCR_TAG[$svc]="$head"
+        ref=$(cloud_image_ref "$svc")
+        log "Cloud: sprawdzanie obrazu ${svc} ${head:0:8} w Artifact Registry..."
+        if gc artifacts docker images describe "$ref" --project "$GCP_PROJECT" >/dev/null 2>&1; then
+            ok "Obraz w Artifact Registry: ${svc} ${head:0:8}"; continue
+        fi
+        extra="--extra docker"
+        [ "$svc" != "document-worker" ] || extra="--extra docker --extra markdown"
+        log "Cloud Build: ${svc} ${head:0:8}..."
+        GC_TIMEOUT=1800 gc builds submit "${tmp}/source.tar.gz" \
+            --project "$GCP_PROJECT" --region "$GCP_REGION" \
+            --config "${PROJECT_ROOT}/infra/docker/cloudbuild.yaml" \
+            --service-account "projects/${GCP_PROJECT}/serviceAccounts/images-build@${GCP_PROJECT}.iam.gserviceaccount.com" \
+            --gcs-source-staging-dir "gs://${GCP_PROJECT}-images-source/source" \
+            --substitutions "_IMAGE=${ref},_DOCKERFILE=${SVC_DOCKERFILE[$svc]},_UV_EXTRA_ARGS=${extra}" \
+            || error "Cloud Build nieudany dla ${svc}. Ostatnia opcja: --local-build."
+    done
+    rm -rf "$tmp"
+}
+
+# NAS loguje sie krotkotrwalym tokenem tego komputera; nic nie zostaje na NAS.
+pull_from_cloud() {
+    local svc="$1" ref target
+    ref=$(cloud_image_ref "$svc")
+    target="${SVC_REGISTRY_IMAGE[$svc]}"
+    log "NAS: pobieranie ${ref} i publikacja jako ${target}..."
+    gc auth print-access-token | tr -d '\r' | nas_ssh "c=\$(mktemp -d) && trap 'rm -rf \$c' EXIT && ${NAS_DOCKER} --config \$c login -u oauth2accesstoken --password-stdin https://${AR_HOST} >/dev/null && ${NAS_DOCKER} --config \$c pull -q ${ref} && ${NAS_DOCKER} tag ${ref} ${target} && ${NAS_DOCKER} push -q ${target} && ${NAS_DOCKER} rmi ${ref} >/dev/null"
+    ok "Obraz ${target} w registry (z Artifact Registry)"
+}
+
+# Ustala GHCR_TAG[usluga] (SHA commita) i sprawdza, ze obrazy istnieja.
+# Wolane przed polaczeniem z NAS, zeby brak obrazu nie zajmowal blokady.
+resolve_ghcr_tag() {
+    local svc sha paths dirty head missing=""
+    head=$(git -C "$PROJECT_ROOT" rev-parse HEAD)
+    for svc in $SERVICES; do
+        has_ghcr_image "$svc" || continue
+        read -ra paths <<<"${GHCR_PATHS[$svc]} .dockerignore"
+        dirty=$(git -C "$PROJECT_ROOT" status --porcelain -- "${paths[@]}")
+        [ -z "$dirty" ] || error "Niezacommitowane zmiany w zrodlach ${svc} nie trafilyby na NAS. Zacommituj i wypchnij albo uzyj --local-build."
+        # HEAD (build PR) albo ostatni commit ruszajacy zrodla tego obrazu.
+        for sha in "$head" $(git -C "$PROJECT_ROOT" log -1 --format=%H -- "${paths[@]}" .github/workflows/images.yml); do
+            if ghcr_image_exists "$svc" "$sha"; then
+                GHCR_TAG[$svc]="$sha"; ok "Obraz w GHCR: ${svc} ${sha:0:8}"; break
+            fi
+        done
+        [ -n "${GHCR_TAG[$svc]:-}" ] || missing="${missing} ${svc}"
+    done
+    [ -z "$missing" ] || error "Brak obrazow w GHCR dla:${missing}. Wypchnij branch z otwartym PR i poczekaj na workflow Images (gh pr checks). Gdy GitHub Actions nie dziala: --cloud-build (ostatnia opcja: --local-build)."
+}
+
+pull_from_ghcr() {
+    local svc="$1" ref target
+    ref=$(ghcr_image_ref "$svc" "${GHCR_TAG[$svc]}")
+    target="${SVC_REGISTRY_IMAGE[$svc]}"
+    log "NAS: pobieranie ${ref} i publikacja jako ${target}..."
+    # Osobno: czas pobrania przez internet i czas zapisu do registry na NAS.
+    step pull_image "$svc" nas_ssh "${NAS_DOCKER} pull -q ${ref}" \
+        && step registry_push "$svc" nas_ssh "${NAS_DOCKER} tag ${ref} ${target} && ${NAS_DOCKER} push -q ${target} && ${NAS_DOCKER} rmi ${ref} >/dev/null" \
+        || return 1
+    ok "Obraz ${target} w registry (z GHCR)"
 }
 
 check_docker_local() {
@@ -434,13 +631,18 @@ deploy_service() {
         return
     fi
 
+    if [ "$FROM_GHCR" = "true" ] && has_ghcr_image "$svc"; then
+        if [ "$CLOUD_BUILD" = "true" ]; then step pull_cloud "$svc" pull_from_cloud "$svc"; else pull_from_ghcr "$svc"; fi
+        return
+    fi
+
     if [ "$skip_build" = "false" ]; then
-        build_image "$svc"
+        step build_local "$svc" build_image "$svc"
     else
         warn "Pomijanie buildu (--skip-build)"
     fi
 
-    push_image "$svc"
+    step push_local "$svc" push_image "$svc"
     ok "Deploy ${svc} — obraz w registry"
 }
 
@@ -460,6 +662,10 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
     echo ""
     echo "Options:"
     echo "  --skip-build      Skip Docker build, push existing local image"
+    echo "  --from-ghcr       Default: backend (worker, cloud-bridge), document-worker, frontend, ner-service,"
+    echo "                    lenie-mcp, whatsapp-bridge use images built by GitHub Actions; db, app2 build locally"
+    echo "  --cloud-build     Fallback: build with Google Cloud Build (automatic when ghcr.io is down)"
+    echo "  --local-build     Last resort: build everything with local Docker"
     echo "  --compose-only    Only run compose up on NAS (no build/push)"
     echo "  --sync-compose    Copy compose.nas.yaml to NAS before deploying"
     echo "  --preflight-only  Only run the NAS health preflight (kernel oops, Docker, RAID, data, Vault), then exit"
@@ -470,6 +676,12 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
     echo "                    (only with the user's consent)"
     echo "  --list-deploys    Print the NAS agent registry (who deployed what, why, awaiting test) and exit"
     echo "  --mark-done[=NAME]  Mark this branch's (or NAME's) registry entry as tested by the user, then exit"
+    echo "  --slot N|auto     Deploy this branch's backend and frontend to a test slot next to production"
+    echo "                    (N 1-4, ports 310N/510N, production database; docs/deployment/nas/test-slots.md)"
+    echo "  --release         With --slot: stop the slot and free it"
+    echo "  --own-db          With --slot: give the slot its own copy of the database (automatic for migrations)"
+    echo "  --refresh-db      With --slot: drop that copy and take it again from the template"
+    echo "  --worker TYPES    With --slot: also run a worker for these job types (own database); none removes it"
     echo "  --no-implied      Deploy exactly the named services. By default 'backend' also recreates"
     echo "                    worker and cloud-bridge, which run the same image (lenie-ai-server)"
     echo "  (a live log is always written to \$TMPDIR/lenie-nas-deploy-<time>.log; only one deploy runs at a time)"
@@ -491,6 +703,8 @@ echo "Services: frontend, app2, backend, worker, cloud-bridge, document-worker, 
 
 # --- Main ---
 SKIP_BUILD="false"
+FROM_GHCR="true"      # domyslnie; --local-build wraca do lokalnego buildu
+CLOUD_BUILD="false"
 COMPOSE_ONLY="false"
 SYNC_COMPOSE="false"
 SKIP_PREFLIGHT="false"
@@ -502,10 +716,18 @@ LIST_DEPLOYS="false"
 MARK_DONE="false"
 MARK_DONE_NAME=""
 SERVICES=""
+SLOT=""
+RELEASE="false"
+OWN_DB="false"
+REFRESH_DB="false"
+WORKER=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --skip-build)    SKIP_BUILD="true"; shift ;;
+        --from-ghcr)     FROM_GHCR="true"; shift ;;
+        --local-build)   FROM_GHCR="false"; shift ;;
+        --cloud-build)   CLOUD_BUILD="true"; shift ;;
         --compose-only)  COMPOSE_ONLY="true"; shift ;;
         --sync-compose)  SYNC_COMPOSE="true"; shift ;;
         --skip-preflight) SKIP_PREFLIGHT="true"; shift ;;
@@ -516,6 +738,13 @@ while [[ $# -gt 0 ]]; do
         --reason=*)      AGENT_REASON="${1#--reason=}"; shift ;;
         --ack-overwrite) ACK_OVERWRITE="true"; shift ;;
         --list-deploys)  LIST_DEPLOYS="true"; shift ;;
+        --slot)          if [ $# -lt 2 ]; then error "--slot wymaga numeru 1-4 albo auto"; fi; SLOT="$2"; shift 2 ;;
+        --slot=*)        SLOT="${1#--slot=}"; shift ;;
+        --release)       RELEASE="true"; shift ;;
+        --own-db)        OWN_DB="true"; shift ;;
+        --refresh-db)    OWN_DB="true"; REFRESH_DB="true"; shift ;;
+        --worker)        if [ $# -lt 2 ]; then error "--worker wymaga typow zadan albo none"; fi; WORKER="$2"; shift 2 ;;
+        --worker=*)      WORKER="${1#--worker=}"; shift ;;
         --mark-done)     MARK_DONE="true"; shift ;;
         --mark-done=*)   MARK_DONE="true"; MARK_DONE_NAME="${1#--mark-done=}"; shift ;;
         --help|-h)       usage ;;
@@ -529,6 +758,7 @@ if [ "$LIST_DEPLOYS" = "true" ]; then
     echo "Rejestr wdrozen agentow (${AGENTS_DIR}):"
     agent_scan list
     if [ "$AGENT_HITS" -eq 0 ]; then echo "  (pusty)"; fi
+    slot_list
     exit 0
 fi
 if [ "$MARK_DONE" = "true" ]; then
@@ -536,6 +766,14 @@ if [ "$MARK_DONE" = "true" ]; then
     agent_mark_done "${MARK_DONE_NAME:-$AGENT_ENTRY_NAME}"
     exit 0
 fi
+
+if [ -n "$SLOT" ]; then
+    slot_main
+    exit 0
+fi
+if [ "$RELEASE" = "true" ]; then error "--release wymaga --slot N|auto"; fi
+if [ "$OWN_DB" = "true" ]; then error "--own-db i --refresh-db wymagaja --slot N|auto"; fi
+if [ -n "$WORKER" ]; then error "--worker wymaga --slot N|auto (worker produkcyjny to usluga 'worker')"; fi
 
 # Default: all services
 if [ -z "$SERVICES" ]; then
@@ -556,6 +794,11 @@ if [ "$NO_IMPLIED" != "true" ] && [[ " $SERVICES " == *" backend "* ]]; then
             IMPLIED_SERVICES="$IMPLIED_SERVICES $implied"
         fi
     done
+fi
+
+# --skip-build i --compose-only dzialaja na lokalnych obrazach, wiec wylaczaja GHCR.
+if [ "$SKIP_BUILD" = "true" ] || [ "$COMPOSE_ONLY" = "true" ]; then
+    FROM_GHCR="false"
 fi
 
 # Log na zywo do pliku (i na ekran) - zawsze, bez potrzeby `| tee` po stronie
@@ -582,18 +825,33 @@ echo -e "${GREEN}  Skip build: ${SKIP_BUILD}${NC}"
 echo -e "${GREEN}  Compose only: ${COMPOSE_ONLY}${NC}"
 echo -e "${GREEN}============================================${NC}"
 
-check_nas_connection
-preflight_nas
+if [ "$FROM_GHCR" = "true" ] && [ "$PREFLIGHT_ONLY" != "true" ]; then
+    if [ "$CLOUD_BUILD" != "true" ] && ghcr_is_down; then
+        warn "GHCR nie odpowiada - obrazy zbuduje Google Cloud Build"
+        CLOUD_BUILD="true"
+    fi
+    [ "$CLOUD_BUILD" = "true" ] || resolve_ghcr_tag
+fi
+
+step connect "" check_nas_connection
+step preflight "" preflight_nas
 if [ "$PREFLIGHT_ONLY" = "true" ]; then
     exit 0
+fi
+
+# Od tego miejsca kazde zakonczenie (takze nieudany Cloud Build) jest zglaszane.
+trap 'rc=$?; timing_finish "$rc"; release_lock; notify_result "$rc"' EXIT
+trap 'exit 130' INT TERM
+
+# Przed blokada, zeby dlugi build nie wstrzymywal innych wdrozen.
+if [ "$FROM_GHCR" = "true" ] && [ "$CLOUD_BUILD" = "true" ]; then
+    step cloud_build "" cloud_build_images
 fi
 
 # Jedna instancja naraz (takze z innej maszyny/agenta). Zdejmowana przy wyjsciu,
 # takze po error()/Ctrl+C; po twardym zabiciu zostaje - patrz --force-unlock.
 agent_init
 AGENT_SERVICES="$SERVICES"
-trap release_lock EXIT
-trap 'exit 130' INT TERM
 acquire_lock
 
 # Rejestr agentow: nie nadpisuj po cichu zmiany innego agenta, ktora wdrozono, a
@@ -611,6 +869,9 @@ fi
 if [ -z "$AGENT_REASON" ]; then
     warn "Brak --reason: inni agenci nie dowiedza sie, po co to wdrozenie (podaj --reason \"...\")"
 fi
+# Nocny szablon slotow (pg_dump) blokuje tabele, wiec migracje czekaja na jego koniec.
+step template_wait "" wait_for_template
+
 agent_write_entry deploying
 wait_log deploy_start --detail="${SERVICES}"
 
@@ -622,11 +883,11 @@ sync_compose
 
 if [ "$COMPOSE_ONLY" = "true" ]; then
     # Only compose up — no build, no push
-    deploy_on_nas "$SERVICES"
+    step compose_up "" deploy_on_nas "$SERVICES"
     show_status
 else
     # Full workflow: build → push → deploy
-    check_docker_local
+    if needs_local_build; then check_docker_local; fi
     check_registry
 
     for svc in $SERVICES; do
@@ -645,9 +906,9 @@ else
     # instead of failing fast, silently eating the rest of the deploy's time
     # budget (later services in a multi-service run then never get pulled/
     # recreated, with no error printed).
-    nas_docker "compose -f ${NAS_COMPOSE_FILE} run --rm -T lenie-migrate"
+    step migrate "" nas_docker "compose -f ${NAS_COMPOSE_FILE} run --rm -T lenie-migrate"
     ok "Migracje zakończone"
-    deploy_on_nas "$SERVICES"
+    step compose_up "" deploy_on_nas "$SERVICES"
     show_status
 fi
 

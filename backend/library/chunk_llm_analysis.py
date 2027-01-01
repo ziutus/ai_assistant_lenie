@@ -61,23 +61,19 @@ _STANDALONE_Y_RE = re.compile(r"(?<!\w)y(?!\w)", re.IGNORECASE)
 _WORD_REPEAT_RE = re.compile(r"\b(\w+)\s+\1\b", re.IGNORECASE)
 
 
-def extract_speaker_info(intro_text: str, model: str) -> list[dict]:
+def extract_speaker_info(intro_text: str, model: str, *, provenance: dict | None = None) -> list[dict]:
     """Ask LLM to identify speakers from the transcript introduction.
 
     Returns list of dicts: [{"name": "...", "role": "...", "description": "..."}]
     Returns [] if extraction fails or no speakers found.
     """
-    prompt = f"""Z poniższego fragmentu transkrypcji podcastu wyekstrahuj informacje o rozmówcach.
-Zwróć TYLKO tablicę JSON bez żadnego dodatkowego tekstu, w formacie:
-[{{"name": "Imię Nazwisko", "role": "prowadzący", "description": "krótki opis stanowiska/roli"}}]
-
-Jeśli nie możesz zidentyfikować rozmówców, zwróć pustą tablicę: []
-
-Fragment transkrypcji:
-{intro_text}"""
+    prompt = prompt_templates.resolve_document_analysis_prompt("speaker_extraction", text=intro_text)
 
     logger.info("extract_speaker_info: len=%d", len(intro_text))
-    response_text, _ = call_model(prompt, model, max_tokens=300, operation="speaker_extraction")
+    response_text, _ = call_model(prompt.user, model, max_tokens=300, operation="speaker_extraction",
+                                  prompt_version=prompt.label)
+    if provenance is not None:
+        provenance["speaker_extraction"] = prompt.label
     try:
         match = re.search(r'\[.*\]', response_text, re.DOTALL)
         if match:
@@ -146,24 +142,19 @@ def head_tail_excerpt(text: str, chars: int = 1500) -> str:
     return text[:chars] + "\n...\n" + text[-chars:]
 
 
-def extract_author_info(text: str, model: str) -> list[str] | None:
+def extract_author_info(text: str, model: str, *, provenance: dict | None = None) -> list[str] | None:
     """Ask LLM to identify the article's author(s) (byline) from a text excerpt.
 
     Returns the list of author names (an article can have co-authors), or
     None if extraction fails or no author found.
     """
-    prompt = f"""Z poniższego fragmentu artykułu spróbuj ustalić imiona i nazwiska autorów (dziennikarzy, publicystów).
-Artykuł może mieć jednego autora lub kilku współautorów — wypisz wszystkich podpisanych pod artykułem.
-Zwróć TYLKO obiekt JSON bez żadnego dodatkowego tekstu, w formacie:
-{{"authors": ["Imię Nazwisko", "Imię Nazwisko"]}}
-
-Jeśli nie możesz jednoznacznie zidentyfikować żadnego autora, zwróć: {{"authors": null}}
-
-Fragment artykułu:
-{text}"""
+    prompt = prompt_templates.resolve_document_analysis_prompt("author_extraction", text=text)
 
     logger.info("extract_author_info: len=%d", len(text))
-    response_text, _ = call_model(prompt, model, max_tokens=200, operation="author_extraction")
+    response_text, _ = call_model(prompt.user, model, max_tokens=200, operation="author_extraction",
+                                  prompt_version=prompt.label)
+    if provenance is not None:
+        provenance["author_extraction"] = prompt.label
     try:
         match = re.search(r'\{.*\}', response_text, re.DOTALL)
         if match:
@@ -183,25 +174,20 @@ Fragment artykułu:
     return None
 
 
-def extract_publication_date_info(text: str, model: str) -> str | None:
+def extract_publication_date_info(text: str, model: str, *, provenance: dict | None = None) -> str | None:
     """Ask LLM to identify the article's publication date from a text excerpt.
 
     Returns an ISO date string (YYYY-MM-DD), or None if extraction fails,
     the date is ambiguous, or no date is found. The caller is responsible
     for validating the returned string is a real calendar date.
     """
-    prompt = f"""Z poniższego fragmentu artykułu spróbuj ustalić datę jego publikacji.
-Zwróć TYLKO obiekt JSON bez żadnego dodatkowego tekstu, w formacie:
-{{"date": "RRRR-MM-DD"}}
-
-Jeśli nie możesz jednoznacznie ustalić daty publikacji (np. widzisz tylko datę wydarzenia
-opisywanego w artykule, a nie datę jego napisania/publikacji), zwróć: {{"date": null}}
-
-Fragment artykułu:
-{text}"""
+    prompt = prompt_templates.resolve_document_analysis_prompt("publication_date_extraction", text=text)
 
     logger.info("extract_publication_date_info: len=%d", len(text))
-    response_text, _ = call_model(prompt, model, max_tokens=100, operation="publication_date_extraction")
+    response_text, _ = call_model(prompt.user, model, max_tokens=100, operation="publication_date_extraction",
+                                  prompt_version=prompt.label)
+    if provenance is not None:
+        provenance["publication_date_extraction"] = prompt.label
     try:
         match = re.search(r'\{.*\}', response_text, re.DOTALL)
         if match:
@@ -393,9 +379,11 @@ def summarize_chunk_text(corrected_text: str, model: str,
     return response_text.strip(), prompt.label
 
 
-def parse_rewritten_chunk(raw: str) -> tuple[str, str, str]:
+def parse_rewritten_chunk(raw: str, *, strict: bool = False) -> tuple[str, str, str]:
     """Extract (section_type, topic, corrected_text) from rewrite LLM output."""
     header_match = SECTION_HEADER_RE.search(raw)
+    if strict and (header_match is None or not 1 <= len(header_match.group(2).strip()) <= 500):
+        raise ValueError("Chunk analysis returned no valid classification")
     section_type = header_match.group(1) if header_match else "TEMAT"
     topic = header_match.group(2).strip() if header_match else ""
     text = raw[header_match.end():].strip() if header_match else raw.strip()
@@ -403,7 +391,7 @@ def parse_rewritten_chunk(raw: str) -> tuple[str, str, str]:
 
 
 def analyze_chunk_semantic(corrected_text: str, model: str,
-                           speakers: list[dict] | None = None) -> dict:
+                           speakers: list[dict] | None = None, *, strict: bool = False) -> dict:
     """Semantic-only re-analysis: classify + summarize already-corrected text.
 
     Skips the verbatim rewrite step. Use when corrected_text is already good
@@ -419,7 +407,9 @@ def analyze_chunk_semantic(corrected_text: str, model: str,
     )
     logger.info("semantic done: %d tokens", tokens)
 
-    section_type, topic, summary_text = parse_rewritten_chunk(raw)
+    section_type, topic, summary_text = parse_rewritten_chunk(raw, strict=strict)
+    if strict and section_type == "TEMAT" and not summary_text.strip():
+        raise ValueError("Chunk analysis returned no summary")
     return {
         "type": section_type,
         "topic": topic,
@@ -432,7 +422,7 @@ def analyze_chunk_semantic(corrected_text: str, model: str,
 
 def analyze_article_chunk(original_text: str, model: str,
                           position: int = 1, total: int = 1, *,
-                          template: prompt_templates.ResolvedTemplate | None = None) -> dict:
+                          template: prompt_templates.ResolvedTemplate | None = None, strict: bool = False) -> dict:
     """Analyze a chunk of a clean article/document — no verbatim rewrite.
 
     Article text is already clean (no STT artifacts), so a single LLM call
@@ -451,10 +441,12 @@ def analyze_article_chunk(original_text: str, model: str,
     raw, tokens = call_model(prompt.user, model, SUMMARY_MAX_TOKENS, operation=task, prompt_version=prompt.label)
     logger.info("article analysis done: %d tokens", tokens)
 
-    section_type, topic, summary_text = parse_rewritten_chunk(raw)
+    section_type, topic, summary_text = parse_rewritten_chunk(raw, strict=strict)
     # Bielik tends to prefix the summary with a literal "Streszczenie:" label
     summary_text = re.sub(r'^\s*Streszczenie:?\s*', '', summary_text, flags=re.IGNORECASE)
     summary = summary_text.strip() if section_type == "TEMAT" else ""
+    if strict and section_type == "TEMAT" and not summary:
+        raise ValueError("Chunk analysis returned no summary")
     versions = {"type": prompt.label}
     if topic:
         versions["topic"] = prompt.label

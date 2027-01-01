@@ -6,6 +6,7 @@ import logging
 from pprint import pprint
 
 from library.api.cloudferro.sherlock.sherlock_embedding import sherlock_create_embeddings
+from library.embedding_chunking import INDEX_VERSION_LEGACY, active_index_version, fragments
 from library.article_pipeline import ensure_raw_markdown
 from library.document_prepare import calculate_reduction
 from library.lenie_markdown import get_images_with_links_md, links_correct, process_markdown_and_extract_links, \
@@ -361,17 +362,20 @@ if __name__ == '__main__':
 
                 if llm_fallback_enabled:
                     from library.article_extractor import process_article_with_llm_fallback
+                    provenance = {}
                     llm_result = process_article_with_llm_fallback(
                         markdown_text=markdown_text,
                         document_id=document_id,
                         cache_dir=cache_dir,
                         url=doc.url,
                         model=llm_fallback_model,
+                        provenance=provenance,
                     )
                     if llm_result:
                         extracted_text = llm_result
                         found_rules = True
                         regexp_rules_file = "LLM_FALLBACK"
+                        metadata["prompt_versions"] = provenance
                         logger.info(f"LLM fallback succeeded for document {document_id}")
                     else:
                         logger.error(f"LLM fallback also failed for document {document_id}")
@@ -512,6 +516,13 @@ if __name__ == '__main__':
                 print(part)
                 parts_embeddings.append(part)
 
+            index_version = active_index_version()
+            stored_texts = parts
+            if index_version != INDEX_VERSION_LEGACY:
+                packed = fragments(markdown, version=index_version, title=doc.title, keep_headings=True)
+                stored_texts = [fragment.text for fragment in packed]
+                parts_embeddings = [fragment.embed_text for fragment in packed]
+
             if interactive:
                 print("Naciśnij Enter, aby zakończyć program...")
                 input()
@@ -528,9 +539,10 @@ if __name__ == '__main__':
                         document_id=doc.id,
                         embedding=embedd["embedding"],
                         language=doc.language,
-                        text=parts[embedd["index"]],
-                        text_original=parts[embedd["index"]],
+                        text=stored_texts[embedd["index"]],
+                        text_original=stored_texts[embedd["index"]],
                         model="BAAI/bge-multilingual-gemma2",
+                        index_version=index_version,
                     )
                 session.commit()
 

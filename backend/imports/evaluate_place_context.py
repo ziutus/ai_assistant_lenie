@@ -15,8 +15,9 @@ FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "place_co
 
 
 def evaluate_model(batches: list[dict], model: str) -> list[dict]:
-    from library import place_context_classifier as classifier
+    from library import place_context_classifier as classifier, prompt_templates
 
+    template = prompt_templates.builtin(classifier.TASK, classifier.TASK)
     evaluations = []
     for batch in batches:
         candidates = [
@@ -24,13 +25,15 @@ def evaluate_model(batches: list[dict], model: str) -> list[dict]:
              "context": item["context"], "following": item["following"]}
             for item in batch["candidates"]
         ]
-        verdicts = classifier._classify_with_split(candidates, batch["title"], None, model)
+        verdicts = classifier._classify_with_split(candidates, batch["title"], None, model, template)
         evaluations.append({
             "model": model,
-            "system_prompt_sha256": hashlib.sha256(classifier._SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
+            "system_prompt_sha256": hashlib.sha256(template.system.encode("utf-8")).hexdigest(),
+            "prompt_version": template.label,
             "results": [
                 {"id": verdict["key"], "class": verdict["predicted_class"],
-                 "confidence": verdict["confidence"], "rationale": verdict["rationale"]}
+                 "confidence": verdict["confidence"], "rationale": verdict["rationale"],
+                 "prompt_version": verdict["prompt_version"]}
                 for verdict in verdicts
             ],
         })
@@ -61,6 +64,7 @@ def score(batches: list[dict], evaluations: list[dict]) -> dict:
                 "predicted": predicted,
                 "confidence": confidence,
                 "rationale": verdict.get("rationale"),
+                "prompt_version": verdict.get("prompt_version"),
                 "correct": expected == predicted,
                 "high_confidence_correct": expected == predicted and confidence == "high",
             })

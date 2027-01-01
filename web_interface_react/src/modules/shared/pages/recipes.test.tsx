@@ -66,3 +66,91 @@ it("shows one recipe split into ingredients, method and meal-plan slots", async 
   expect(screen.getByText("Gotowy w 20 minut.")).toBeTruthy();
   expect((screen.getByAltText("gulasz") as HTMLImageElement).src).toBe("http://minio/11.jpg");
 });
+
+const olek = { user_id: 2, name: "Olek", liked: false, comment: "za ostre", mine: false };
+
+it("rates a recipe and shows what the others think", async () => {
+  vi.mocked(axios.get).mockResolvedValue({ data: { recipe: { ...detail, ratings: [olek], can_rate: true } } });
+  const mine = { user_id: 1, name: "Ala", liked: true, comment: null, mine: true };
+  vi.mocked(axios.put).mockResolvedValueOnce({ data: { ratings: [mine, olek] } })
+    .mockResolvedValueOnce({ data: { ratings: [{ ...mine, comment: "pyszne" }, olek] } });
+  render(<MemoryRouter initialEntries={["/recipes/11"]}><Routes><Route path="/recipes/:id" element={<Recipe />} /></Routes></MemoryRouter>);
+  expect(await screen.findByText("👎 Olek nie lubi: za ostre")).toBeTruthy();
+  // Content first, the opinion last.
+  const rating = screen.getByRole("region", { name: "Oceny przepisu" });
+  expect(screen.getByText("Dodaj soczewicę.").compareDocumentPosition(rating) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "👍 Lubię" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "👍 Lubię" }).getAttribute("aria-pressed")).toBe("true"));
+  expect(vi.mocked(axios.put)).toHaveBeenLastCalledWith("/recipes/11/rating", { liked: true }, expect.anything());
+
+  fireEvent.change(screen.getByLabelText("Moja opinia i wrażenia"), { target: { value: "pyszne" } });
+  fireEvent.click(screen.getByRole("button", { name: "Zapisz opinię" }));
+  expect(await screen.findByText("Zapisano opinię.")).toBeTruthy();
+  expect(vi.mocked(axios.put)).toHaveBeenLastCalledWith("/recipes/11/rating", { comment: "pyszne" }, expect.anything());
+});
+
+it("marks ratings on the list and filters by my own", async () => {
+  const rated = { ...list, can_rate: true, recipes: [{ ...list.recipes[0], ratings: [{ ...olek, liked: true }] }] };
+  vi.mocked(axios.get).mockResolvedValue({ data: rated });
+  render(<MemoryRouter initialEntries={["/recipes?rated=liked"]}><Routes><Route path="/recipes" element={<Recipes />} /></Routes></MemoryRouter>);
+  expect(await screen.findByText("👍 Olek lubi")).toBeTruthy();
+  expect(vi.mocked(axios.get)).toHaveBeenCalledWith("/recipes", expect.objectContaining({
+    params: { limit: "50", offset: "0", rated: "liked" } }));
+  fireEvent.click(screen.getByRole("button", { name: "Bez „nie lubię”" }));
+  await waitFor(() => expect(vi.mocked(axios.get)).toHaveBeenCalledWith("/recipes", expect.objectContaining({
+    params: { limit: "50", offset: "0", rated: "not_disliked" } })));
+});
+
+const meals = [{ tag: "śniadanie", label: "Śniadanie" }, { tag: "obiad", label: "Obiad" }];
+const plan = (slots: unknown[]) => ({ week: "2027-01-04", meals, slots });
+const openPlanForm = async (slots: unknown[]) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2027, 0, 5, 12)); // Tuesday of the week of 2027-01-04
+  vi.mocked(axios.get).mockImplementation(async (url: string) => (
+    url.endsWith("/recipes/11")
+      ? { data: { recipe: { ...detail, tags: ["przepis", "obiad"] } } }
+      : { data: plan(slots) }));
+  render(<MemoryRouter initialEntries={["/recipes/11"]}><Routes><Route path="/recipes/:id" element={<Recipe />} /></Routes></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: /Dodaj do planu posiłków/ }));
+  await screen.findByRole("button", { name: /^pn 04\.01/ });
+};
+const day = (name: RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+const put = (body: object) => expect(vi.mocked(axios.put)).toHaveBeenLastCalledWith("/meal_plan/slot", body, expect.anything());
+
+it("shows on which days the meal is planned or missing and adds the recipe with one click", async () => {
+  const soup = { date: "2027-01-04", meal: "obiad", recipe_id: 99, title: "Zupa dyniowa" };
+  const empty = { date: "2027-01-06", meal: "obiad", recipe_id: null, title: null };
+  const added = { date: "2027-01-05", meal: "obiad", recipe_id: 11, title: detail.title };
+  vi.mocked(axios.put).mockResolvedValue({ data: plan([soup, added, empty]) });
+  await openPlanForm([soup, empty]);
+  expect((screen.getByLabelText("Posiłek") as HTMLSelectElement).value).toBe("obiad");
+  expect(day(/^pn 04\.01: Zupa dyniowa$/)).toBeTruthy();
+  expect(day(/^wt 05\.01 \(dziś\): nie włączone$/)).toBeTruthy();
+  expect(day(/^śr 06\.01: brak przepisu$/)).toBeTruthy();
+
+  fireEvent.click(day(/^wt 05\.01/));
+  await waitFor(() => expect(day(/^wt 05\.01 \(dziś\): ✓ ten przepis$/).disabled).toBe(false));
+  put({ date: "2027-01-05", meal: "obiad", enabled: true, recipe_id: 11, portions: 1, wege: false });
+
+  // A second click takes it off again; the meal was switched off before, so it is switched off.
+  fireEvent.click(day(/^wt 05\.01/));
+  put({ date: "2027-01-05", meal: "obiad", enabled: false });
+  const link = screen.getByRole("link", { name: "Cały plan tygodnia" });
+  expect(link.getAttribute("href")).toBe("/meal-plan?week=2027-01-04");
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.querySelector('[data-new-tab="lenie"]')).toBeTruthy();
+  vi.useRealTimers();
+});
+
+it("replaces another recipe only after a second click", async () => {
+  const soup = { date: "2027-01-04", meal: "obiad", recipe_id: 99, title: "Zupa dyniowa" };
+  vi.mocked(axios.put).mockResolvedValue({ data: plan([soup]) });
+  await openPlanForm([soup]);
+  fireEvent.click(day(/^pn 04\.01/));
+  expect(day(/^pn 04\.01: kliknij jeszcze raz, aby zastąpić „Zupa dyniowa”$/)).toBeTruthy();
+  expect(vi.mocked(axios.put)).not.toHaveBeenCalled();
+  fireEvent.click(day(/^pn 04\.01/));
+  put({ date: "2027-01-04", meal: "obiad", enabled: true, recipe_id: 11, portions: 1, wege: false });
+  vi.useRealTimers();
+});

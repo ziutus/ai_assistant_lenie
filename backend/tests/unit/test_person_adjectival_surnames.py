@@ -34,7 +34,9 @@ def test_document_11321_keeps_surface_for_context_and_storage(mention, query, la
             patch("library.article_tagging.confirm_person_with_llm", return_value=qid) as llm:
         result = resolve_document_persons(session, doc, SENTENCE, only_names=[mention])
     search.assert_called_once_with(query)
-    llm.assert_called_once_with(SENTENCE, doc.title, mention, candidates, reference_date=None)
+    llm.assert_called_once()
+    assert llm.call_args.args == (SENTENCE, doc.title, mention, candidates)
+    assert llm.call_args.kwargs["reference_date"] is None
     assert result["linked"] == [(mention, label, CONFIDENCE_WIKIDATA)]
     added = [call.args[0] for call in session.add.call_args_list]
     assert any(isinstance(row, PersonAlias) and row.alias == mention for row in added)

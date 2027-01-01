@@ -368,7 +368,7 @@ def _embed_document_from_markdown(session, websites, doc, model):
     pieces the same way document_md_decode.py does (md_split_for_emb +
     md_remove_markdown), no chunk_id (not tied to a chunk analysis run).
     """
-    from library.lenie_markdown import md_remove_markdown, md_split_for_emb
+    from library.embedding_chunking import active_index_version, fragments
     import library.embedding as embedding
 
     source = doc.text_md or doc.text
@@ -385,15 +385,14 @@ def _embed_document_from_markdown(session, websites, doc, model):
         doc.language = "pl"
 
     created = 0
-    for part in md_split_for_emb(source):
-        cleaned = md_remove_markdown(part).strip()
-        if not cleaned:
-            continue
-        result = embedding.get_embedding(model=model, text=cleaned)
+    index_version = active_index_version()
+    for fragment in fragments(source, version=index_version, title=doc.title, keep_headings=True):
+        result = embedding.get_embedding(model=model, text=fragment.embed_text)
         if result.status != "success" or not result.embedding:
             print(f"WARNING: embedding failed for document {doc.id}: {result.status}")
             continue
-        websites.embedding_add(doc.id, result.embedding, doc.language, cleaned, cleaned, model)
+        websites.embedding_add(doc.id, result.embedding, doc.language, fragment.text, fragment.text, model,
+                               index_version=index_version)
         created += 1
 
     return created > 0

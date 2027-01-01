@@ -49,6 +49,7 @@ const TYPE_ICON: Record<string, string> = {
   social_media_post: "💬",
   email: "✉️",
   text: "📝",
+  recipe: "🍲",
   text_message: "💌",
   obsidian_note: "🗂️",
 };
@@ -58,6 +59,7 @@ const editorPath = (doc: LinkedDocumentBrief) => {
     link: `/link/${doc.id}`,
     webpage: `/webpage/${doc.id}`,
     text: `/text/${doc.id}`,
+    recipe: `/recipe/${doc.id}`,
     youtube: `/youtube/${doc.id}`,
     movie: `/movie/${doc.id}`,
     email: `/email/${doc.id}`,

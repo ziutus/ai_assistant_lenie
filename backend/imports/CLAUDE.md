@@ -610,7 +610,7 @@ python imports/create_country_organizations.py --apply
 
 ### `evaluate_person_context.py`
 
-Runs the real one-word person classifier (`library/person_context_classifier.py`, Bielik via `NER_CONTEXT_MODEL`) on `tests/fixtures/person_context_cases.json` — real contexts of doc #11274, each case labelled `person` / `not_person` — and prints, per run, the real persons it would wrongly drop (`harmful`) and the non-persons it would keep (`missed`). `--shuffle --repeat N` changes the batch composition every run (a verdict depends on the neighbours), `--single-pass` skips the confirming second pass, `--prompt-file F` swaps the system prompt, `--model M` the model, `--verbose` prints the rationale of every wrong verdict. Makes paid LLM calls (usage rows with no document id); no database writes otherwise.
+Runs the real one-word person classifier (`library/person_context_classifier.py`, Bielik via `NER_CONTEXT_MODEL`) on `tests/fixtures/person_context_cases.json` — real contexts of doc #11274, each case labelled `person` / `not_person` — and prints, per run, the real persons it would wrongly drop (`harmful`) and the non-persons it would keep (`missed`). `--shuffle --repeat N` changes the batch composition every run (a verdict depends on the neighbours), `--single-pass` skips the confirming second pass, `--prompt-file F` swaps the system prompt and identifies it by a content hash, `--model M` the model, `--verbose` prints the rationale of every wrong verdict. Makes paid LLM calls (usage rows with no document id); no database writes otherwise.
 
 ```bash
 cd backend
@@ -619,7 +619,7 @@ PYTHONPATH=. python -X utf8 imports/evaluate_person_context.py --shuffle --repea
 
 ### `evaluate_place_context.py`
 
-Replays the captured candidate batches in `tests/fixtures/place_context_cases.json` through the production place context classifier. Omitting `--model` scores the stored baseline offline. Repeat `--model` to compare models on the same candidate contexts, order and batch composition. The JSON report gives per-case verdicts, confidence and missing responses. The fixture records the original provider, model ID, usage log ID and system prompt hash. Cases without `expected` preserve the original batch composition and are excluded from scoring. Live calls may incur charges and record usage without a document ID.
+Replays the captured candidate batches in `tests/fixtures/place_context_cases.json` through the production place context classifier. Omitting `--model` scores the stored baseline offline. Repeat `--model` to compare models on the same candidate contexts, order and batch composition. Live comparisons use the built-in template snapshot. The JSON report gives per-case verdicts, prompt versions, confidence and missing responses. The fixture records the original provider, model ID, usage log ID and system prompt hash. Cases without `expected` preserve the original batch composition and are excluded from scoring. Live calls may incur charges and record usage without a document ID.
 
 ```bash
 cd backend
@@ -801,6 +801,25 @@ These write to the private contact book (personal CRM), independent of the NER p
   ```
 - **`whatsapp_chat_media_local_backfill.py`** — one-off fix script: re-uploads chat_messages media that landed on the wrong storage backend (e.g. a dev-machine shell run with `SECRETS_BACKEND=env` bypasses Vault, where `STORAGE_BACKEND`/MinIO credentials actually live, so `storage_from_config()` silently falls back to `LocalStorage` — see `feedback_dev_machine_storage_backend_mismatch.md`) back to the real one, under the same already-recorded key (keys are backend-independent, so no DB changes are needed — only the bytes need to move). **Must run where `storage_from_config()` resolves to the real backend** — copy the misplaced local directory plus this script into the `lenie-ai-server` container via `docker cp` and run it there (`SECRETS_BACKEND=vault` by default in the container), not from a bare dev-machine shell. `python imports/whatsapp_chat_media_local_backfill.py --dir /tmp/chat_media_backfill --key-prefix chat_media [--apply]`. Kept for reference/re-use if the same class of mistake happens again.
 
+## Search quality and embedding index (read-only)
+
+- `evaluate_search_quality.py` — hit@1, recall@5/10, MRR@10 and the share of short fragments in the top 20 for
+  `tests/fixtures/search_quality_queries.json`, semantic leg and `SearchService` hybrid separately. `--index-version N`
+  measures the rows of one version; `--sample` compares stored version 1 with version 2 built in memory, ranking the
+  expected documents only; `--cache FILE` avoids paying for the same vectors twice; `--max-tokens` caps the cost.
+  Embeddings are paid and not recorded in `llm_usage_logs`. Stored baseline: `docs/search-quality-baseline.json`.
+- `embedding_index_dry_run.py` — fragments, lengths, tokens and cost of building version 2 for the whole corpus.
+  No model calls.
+
+Both open the database with `default_transaction_read_only=on` and work before and after the `index_version`
+migration.
+
+```bash
+cd backend
+PYTHONPATH=. python -X utf8 imports/evaluate_search_quality.py --cache /tmp/vectors.json
+PYTHONPATH=. python -X utf8 imports/embedding_index_dry_run.py
+```
+
 ## Running scripts against the NAS production DB (from a dev machine)
 
 The NAS PostgreSQL is exposed at **`192.168.200.7:5434`**, database name
@@ -833,17 +852,22 @@ reaching for `--apply`.
 - `control_questions.py` and `freedom_house_import.py` are standalone tools that never touch the database.
 
 - `relation_extraction_eval.py` — compares relation models/runs using GET-only REST inputs or local JSON and optional gold; writes JSON and Markdown only outside Git repositories. Only `ai_ask` usage logging persists to the DB. See `docs/relation-extraction-model-comparison.md`.
+  JSON results and Markdown summaries include the active extraction and verification versions used by each run.
 
 - `evaluate_org_person.py` — real-model, two-pass org-to-person evaluation on `tests/fixtures/org_person_cases.json`; default `NER_ORG_PERSON_MODEL` / `openrouter/google/gemma-4-31b-it`; `--model`, `--repeat`, `--verbose`; any non-person conversion is harmful, unconverted persons are missed. Uses labelled public contexts; production additionally gates document type and OpenRouter availability.
 
 - `compare_org_person_models.py` — from `backend/`: `PYTHONPATH=. .venv/Scripts/python.exe imports/compare_org_person_models.py --export --documents 11316 11299 --out C:/lenie-eval/org-person.json --base-url http://192.168.200.7:5055` (GET only, `LENIE_API_KEY`); compare: `PYTHONPATH=. .venv/Scripts/python.exe imports/compare_org_person_models.py --dataset C:/lenie-eval/org-person.json --models openrouter/google/gemma-4-31b-it decision:typesafe/jev-1.13 --out-dir C:/lenie-eval/org-person-results --labels tests/fixtures/org_person_real_labels.json --thresholds 0 0.6 0.9 0.95` (optional `--prompt-file F`). All output paths must be outside any Git repository; reports omit contexts and count (document, name) occurrences.
 
+Both organization-to-person evaluators use the versioned built-in chat prompt by default. A system prompt
+supplied with `--prompt-file` is used literally and receives a content-derived label. The comparison JSON
+records the chat verdict and confirmation labels per occurrence. Typed comparisons leave those labels unknown.
+
 ## `detect_version_conflicts.py` (prototype)
 
 Read-only: finds two versions of who is responsible for one act, communication techniques (closed list, verbatim
 quotes) and, by code from Wikidata P570, a blamed person who was already dead on the publication date. Sends the
-text of public documents to the chosen model (`--model`, repeatable) using the built-in PR instructions;
-no database writes, no usage records.
+text of public documents to the chosen model (`--model`, repeatable) using the active PR analysis template.
+Each result includes its prompt label. The CLI works with read-only database access.
 Input: document ids (`GET /website_get`, `LENIE_API_KEY`) or `--file` with a saved document JSON.
 Tried on 2026-12-22 on six articles: `openrouter/anthropic/claude-sonnet-5.5` gave usable results;
 `Bielik-11B-v3.2-Instruct` repeated conflicts and tagged explicit denials as `no_denial`. No labelled set yet.
@@ -852,3 +876,11 @@ Tried on 2026-12-22 on six articles: `openrouter/anthropic/claude-sonnet-5.5` ga
 cd backend
 PYTHONPATH=. python -X utf8 imports/detect_version_conflicts.py 11355 --model openrouter/anthropic/claude-sonnet-5.5
 ```
+
+### Import prompt provenance
+
+Organization backfills retain independent provenance for descriptions and types. Recipe photo reports
+sign each model mapping against the selected book and page. Applying a reviewed mapping preserves
+the label only when the mapped values match the proposal. The footnote importer records successfully
+applied marker decisions on the cleaned document. The narrative trial records the seed slug and digest,
+decision template labels and the producing label for each score.

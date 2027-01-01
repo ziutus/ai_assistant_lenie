@@ -25,6 +25,7 @@ from dataclasses import dataclass
 
 from unidecode import unidecode
 
+from library.country_adjectives import country_from_adjective, genitive_country
 from library.country_gazetteer import canonical_country_name, detect_countries
 from library.org_bare_heads import _snippet
 from library.org_descriptors import identity_variants
@@ -65,6 +66,7 @@ class Institution:
     pattern: re.Pattern
     named: bool = True  # a proper name: kept without a country and may take it from the chapter
     organization_type: str = "state_body"
+    parent_key: str | None = None  # the institution of the same country it is a part of
 
 
 def _p(pattern, flags=re.IGNORECASE):
@@ -74,6 +76,7 @@ def _p(pattern, flags=re.IGNORECASE):
 _MINISTRY = r"ministerst(?:wo|wa|wu|wem|wie)"
 _RESORT = r"resort(?:u|owi|em)?"
 _DEPARTMENT = r"departament(?:u|owi|em)?"
+_ANTITERRORIST = r"antyterrorystyczn(?:a|ej|ą)"
 # (key, canonical portfolio, portfolio regex, also "resort …")
 _PORTFOLIOS = (
     ("foreign", "Spraw Zagranicznych", r"spraw\s+zagranicznych", r"dyplomacji|spraw\s+zagranicznych"),
@@ -131,12 +134,17 @@ def _institutions():
                     _p(r"rodzin(?:a|y|ie|ę|ą)\s+królewsk(?:a|iej|ą|ie|ich|im|imi)"
                        r"(?!\s+(?:w|we)\s+(?-i:[A-ZĄĆĘŁŃÓŚŹŻ]))"),
                     named=False, organization_type="other"),
+        Institution("shadow_cabinet", "Gabinet cieni",
+                    _p(r"(?:gabinet(?:u|owi|em)?|gabinecie)\s+cieni"), named=False, organization_type="other"),
         Institution("government", "Rząd", _p(r"rząd(?:u|owi|em|zie)?"), named=False),
         # "senat" is also a university or a Roman body: only with a country ("Senat Filipin", "filipiński senat").
         Institution("senate", "Senat", _p(r"senat(?:u|owi|em)?|senacie"), named=False),
         Institution("parliament", "Parlament", _p(r"parlament(?:u|owi|em)?|parlamencie"), named=False),
         Institution("prosecutor", "Prokuratura", _p(r"prokuratur(?:a|y|ze|ę|ą)(?:\s+generaln(?:a|ej|ą))?"), named=False),
         Institution("police", "Policja", _p(r"policj(?:a|i|ę|ą)"), named=False),
+        Institution("antiterrorist_police", "Policja antyterrorystyczna",
+                    _p(rf"policj(?:a|i|ę|ą)\s+{_ANTITERRORIST}|{_ANTITERRORIST}\s+policj(?:a|i|ę|ą)"),
+                    named=False, parent_key="police"),
         Institution("special_services", "Służby specjalne",
                     _p(r"służb(?:y|om|ami|ach)?\s+(?:specjaln|wywiadowcz)(?:e|ych|ym|ymi)"),
                     named=False, organization_type="intelligence_service"),
@@ -150,62 +158,12 @@ def _institutions():
 
 
 INSTITUTIONS = _institutions()
+_BY_KEY = {institution.key: institution for institution in INSTITUTIONS}
 
-_ADJECTIVE_STEMS = {
-    "Afganistan": "afgansk", "Albania": "albansk", "Algieria": "algiersk", "Arabia Saudyjska": "saudyjsk",
-    "Argentyna": "argentynsk", "Armenia": "ormiansk", "Australia": "australijsk", "Austria": "austriack",
-    "Azerbejdżan": "azerbejdzansk|azersk", "Bahrajn": "bahrajnsk", "Belgia": "belgijsk", "Białoruś": "bialorusk",
-    "Brazylia": "brazylijsk", "Bułgaria": "bulgarsk", "Chile": "chilijsk", "Chiny": "chinsk",
-    "Chorwacja": "chorwack", "Cypr": "cypryjsk", "Czechy": "czesk", "Dania": "dunsk", "Egipt": "egipsk",
-    "Estonia": "estonsk", "Etiopia": "etiopsk", "Filipiny": "filipinsk", "Finlandia": "finsk",
-    "Francja": "francusk", "Grecja": "greck", "Gruzja": "gruzinsk", "Hiszpania": "hiszpansk",
-    "Holandia": "holendersk|niderlandzk", "Indie": "indyjsk", "Irak": "irack", "Iran": "iransk",
-    "Irlandia": "irlandzk", "Islandia": "islandzk", "Izrael": "izraelsk", "Japonia": "japonsk",
-    "Jemen": "jemensk", "Jordania": "jordansk", "Kanada": "kanadyjsk", "Katar": "katarsk",
-    "Kazachstan": "kazachsk", "Kenia": "kenijsk", "Kolumbia": "kolumbijsk",
-    "Korea Południowa": "poludniowokoreansk", "Korea Północna": "polnocnokoreansk", "Kuba": "kubansk",
-    "Kuwejt": "kuwejck", "Liban": "libansk", "Libia": "libijsk", "Litwa": "litewsk", "Łotwa": "lotewsk",
-    "Maroko": "marokansk", "Meksyk": "meksykansk", "Mołdawia": "moldawsk", "Mongolia": "mongolsk",
-    "Niemcy": "niemieck", "Nigeria": "nigeryjsk", "Norwegia": "norwesk", "Oman": "omansk",
-    "Pakistan": "pakistansk", "Peru": "peruwiansk", "Polska": "polsk", "Portugalia": "portugalsk",
-    "Rosja": "rosyjsk", "Rumunia": "rumunsk", "Serbia": "serbsk", "Słowacja": "slowack",
-    "Słowenia": "slowensk", "Somalia": "somalijsk", "Stany Zjednoczone": "amerykansk", "Sudan": "sudansk",
-    "Syria": "syryjsk", "Szwajcaria": "szwajcarsk", "Szwecja": "szwedzk", "Tajwan": "tajwansk",
-    "Turcja": "tureck", "Ukraina": "ukrainsk", "Uzbekistan": "uzbeck", "Wenezuela": "wenezuelsk",
-    "Węgry": "wegiersk", "Wielka Brytania": "brytyjsk", "Wietnam": "wietnamsk", "Włochy": "wlosk",
-    "Zjednoczone Emiraty Arabskie": "emirack",
-}
-_ENDINGS = r"(?:i|ie|a|iego|iej|iemu|im|imi|ich)"
-_ADJECTIVES = [(re.compile(rf"(?:{stems}){_ENDINGS}"), name) for name, stems in _ADJECTIVE_STEMS.items()]
-# Forms the country gazetteer does not resolve.
-_GENITIVES = {
-    "federacji rosyjskiej": "Rosja", "chrl": "Chiny", "chinskiej republiki ludowej": "Chiny",
-    "zea": "Zjednoczone Emiraty Arabskie", "zjednoczonych emiratow": "Zjednoczone Emiraty Arabskie",
-    "wegier": "Węgry", "bahrajnu": "Bahrajn", "bahrainu": "Bahrajn",
-}
-_INDECLINABLE = {"chile", "peru", "kongo", "usa", "rpa", "chrl", "zea", "izrael"}
 # Adjectives that make it another institution than a national one.
 _OTHER_ADJECTIVES = re.compile(r"(?:europejsk|unijn|regionaln|lokaln|sowieck|radzieck|talibsk|palestynsk)\w*")
 _BETWEEN = re.compile(r"(?:federaln|narodow|centraln)\w*")
 _WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")
-
-
-def _from_adjective(word):
-    folded = unidecode(word).casefold()
-    return next((name for pattern, name in _ADJECTIVES if pattern.fullmatch(folded)), None)
-
-
-def _genitive_country(phrase):
-    folded = unidecode(phrase).casefold()
-    if folded in _GENITIVES:
-        return _GENITIVES[folded]
-    if phrase.endswith(("ę", "ą")):  # an object of the sentence, not "ministry of …"
-        return None
-    name = canonical_country_name(phrase)
-    # A nominative ("… rząd Polska …") is the next phrase, not the owner.
-    if name and unidecode(name).casefold() == folded and folded not in _INDECLINABLE:
-        return None
-    return name
 
 
 def _country_after(text, end):
@@ -221,7 +179,7 @@ def _country_after(text, end):
         start, stop = words[0].start(1), words[count - 1].end()
         if not text[start].isupper():
             break
-        name = _genitive_country(" ".join(text[start:stop].split()))
+        name = genitive_country(" ".join(text[start:stop].split()))
         if name:
             return name, stop, False
     if words:
@@ -246,11 +204,11 @@ def _country_before(text, start):
     word = words[index][0]
     if _OTHER_ADJECTIVES.fullmatch(unidecode(word).casefold()):
         return None, start, True
-    country = _from_adjective(word)
+    country = country_from_adjective(word)
     if not country:
         return None, start, False
     # "rosyjskie i chińskie MSZ" names two.
-    if index >= 2 and words[index - 1][0] in ("i", "oraz") and _from_adjective(words[index - 2][0]):
+    if index >= 2 and words[index - 1][0] in ("i", "oraz") and country_from_adjective(words[index - 2][0]):
         return None, start, True
     return country, offset + words[index].start(), False
 
@@ -258,7 +216,7 @@ def _country_before(text, start):
 def _trailing_adjective(text, end):
     """"wywiad brytyjski," — the adjective after the noun, only when nothing follows that it could describe."""
     match = re.match(r"[ \t]+([^\W\d_]+)(?=\s*(?:[,.;:!?)]|$))", text[end:])
-    country = _from_adjective(match[1]) if match else None
+    country = country_from_adjective(match[1]) if match else None
     return (country, end + match.end()) if country else (None, end)
 
 
@@ -285,17 +243,25 @@ def find_mentions(text):
                 continue
             found.append({"institution": institution, "start": begin, "end": stop, "head": (start, end),
                           "country": country, "blocked": blocked})
-    return sorted(found, key=lambda item: item["head"])
+    return sorted(_without_parts(found), key=lambda item: item["head"])
 
 
-def parse_name(name, *, allow_bare_for=None):
+def _without_parts(found):
+    """"policja antyterrorystyczna" is one mention of that unit, not also one of "policja"."""
+    covered = [(item["institution"].parent_key, *item["head"]) for item in found if item["institution"].parent_key]
+    return [item for item in found if not any(
+        item["institution"].key == key and start <= item["head"][0] and item["head"][1] <= end
+        for key, start, end in covered)]
+
+
+def parse_name(name, *, allow_bare_for=()):
     """(Institution, country or None) when the WHOLE string is one institution mention, else None."""
     text = " ".join((name or "").split())
     for mention in find_mentions(text):
         start, end = mention["start"], mention["end"]
         if start == 0 and end == len(text) and not mention["blocked"]:
             institution = mention["institution"]
-            if mention["country"] or institution.named or institution.key == allow_bare_for:
+            if mention["country"] or institution.named or institution.key in allow_bare_for:
                 return institution, mention["country"]
     return None
 
@@ -308,15 +274,34 @@ def country_slug(country):
     return next((entry.slug for entry in detect_countries(country) if entry.name_pl == country), None)
 
 
-def detect_institutions(text, *, resolve_unknown=None):
+def _inside_longer_name(body, mention, longer_names):
+    """A mention lying inside a longer organization name ("MBP w Pekinie") belongs to that name."""
+    start, end = mention["start"], mention["end"]
+    for name in longer_names:
+        if len(name) <= end - start:
+            continue
+        index = body.find(name, max(0, end - len(name)))
+        if 0 <= index <= start:
+            return True
+    return False
+
+
+def detect_institutions(text, *, resolve_unknown=None, organization_names=()):
     """{entity name: {institution, country, mentions: [{form, quote}], explicit_forms}} for the whole text."""
     entities = {}
+    # Only names that are not an institution mention themselves and hold a single one ("MSZ i MON" holds two).
+    longer_names = [
+        name for name in dict.fromkeys(organization_names)
+        if parse_name(name) is None and len(find_mentions(name)) == 1
+    ]
     for section in parse_sections(text):
         body = section.body
         latest = {}
         resolved = []
         common_noun_candidates = 0
         for mention in find_mentions(body):
+            if _inside_longer_name(body, mention, longer_names):
+                continue
             institution, country = mention["institution"], mention["country"]
             position = mention["head"][0]
             if mention["blocked"]:
@@ -350,7 +335,10 @@ def detect_institutions(text, *, resolve_unknown=None):
             entry = entities.setdefault(name, {"institution": institution, "country": country,
                                                "mentions": [], "explicit_forms": []})
             form = " ".join(body[start:end].split())
-            entry["mentions"].append({"form": form, "quote": _snippet(body, start, end, 30)})
+            evidence = {"form": form, "quote": _snippet(body, start, end, 30)}
+            if "prompt_version" in mention:
+                evidence["prompt_version"] = mention["prompt_version"]
+            entry["mentions"].append(evidence)
             if mention["explicit"] and form not in entry["explicit_forms"]:
                 entry["explicit_forms"].append(form)
     return entities
@@ -362,27 +350,40 @@ def extract_institutions(groups, text, *, document_id=None, document_type=None, 
     A group is replaced only when every one of its spellings is such a mention; anything longer or
     differently qualified ("Główny Zarząd Wywiadu Ministerstwa Obrony Ukrainy") stays with NER.
     """
-    from functools import partial
+    from functools import cache, partial
 
-    from library.country_institution_context import classify_institution_countries
+    from library.country_institution_context import TASK, classify_institution_countries
+    from library.prompt_templates import load_active_prompt
     from library.org_ambiguous_words import PUBLIC_DOCUMENT_TYPES
 
     resolve_unknown = None
     if is_private is False and getattr(document_type, "name", document_type) in PUBLIC_DOCUMENT_TYPES:
-        resolve_unknown = partial(classify_institution_countries, document_id=document_id)
-    entities = detect_institutions(text, resolve_unknown=resolve_unknown)
+        resolve_unknown = partial(
+            classify_institution_countries, document_id=document_id, get_template=cache(partial(load_active_prompt, TASK, TASK)),
+        )
+    organization_names = [
+        form for key, group in groups.items() if key[0] == "orgName"
+        for form in (identity_variants(group) or [key[1]])
+    ]
+    entities = detect_institutions(text, resolve_unknown=resolve_unknown, organization_names=organization_names)
     detected = {entry["institution"].key for entry in entities.values()}
     for key, group in list(groups.items()):
         if key[0] != "orgName" or group.get("manual"):
             continue
-        parsed = [parse_name(form, allow_bare_for="royal_family") for form in (identity_variants(group) or [key[1]])]
+        parsed = [parse_name(form, allow_bare_for=("royal_family", "antiterrorist_police"))
+                  for form in (identity_variants(group) or [key[1]])]
         if all(item and item[0].key in detected for item in parsed):
             del groups[key]
     return entities
 
 
 def resolve_institution_organization(session, name, entry):
-    """The registry organization of (institution, country), created with its country tie when missing."""
+    """The registry organization of (institution, country), created with its country tie when missing.
+
+    A newly created part of another institution also gets a confirmed "czesc_organizacji" relation to the
+    parent of the same country. Existing organizations are left as they are, so a removed relation stays removed.
+    """
+    from library.entity_relations_service import manual_create
     from library.db.models import Organization, OrganizationCountry
     from library.organization_registry import resolve_alias
 
@@ -396,4 +397,11 @@ def resolve_institution_organization(session, name, entry):
     if slug:
         session.add(OrganizationCountry(organization_id=organization.id, country_slug=slug, relation="based_in"))
         session.flush()
+    parent = _BY_KEY.get(entry["institution"].parent_key)
+    if parent and entry["country"]:
+        whole = resolve_institution_organization(
+            session, entity_name(parent.canonical, entry["country"]),
+            {"institution": parent, "country": entry["country"]})
+        manual_create(session, {"type": "organization", "id": organization.id}, "czesc_organizacji",
+                      {"type": "organization", "id": whole.id})
     return organization

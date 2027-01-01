@@ -35,7 +35,7 @@ class FakeDoc:
 
 def test_country_tags_are_added_when_thematic_tagging_is_empty(monkeypatch):
     doc = FakeDoc()
-    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda text, title, audit=None: [])
+    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda text, title, *, provenance=None: [])
     monkeypatch.setattr(
         "library.article_tagging.extract_countries_hybrid", lambda text, title, audit=None: ["kraj-sudan", "kraj-katar"],
     )
@@ -93,7 +93,7 @@ def article_env(monkeypatch, session):
         das, "_synthesize", lambda sections, title, model, mode="transcript": ("synteza", None),
     )
 
-    def fake_tag_article(text, title):
+    def fake_tag_article(text, title, *, provenance=None):
         calls["tagging"] += 1
         return []
 
@@ -103,7 +103,7 @@ def article_env(monkeypatch, session):
     # Keep pipeline routing tests independent of local Vault/NER/LLM configuration.
     monkeypatch.setattr("library.entity_service.extract_entities", lambda _text: [])
     monkeypatch.setattr("library.entity_service.is_available", lambda: False)
-    monkeypatch.setattr(llm, "extract_author_info", lambda *_args: [])
+    monkeypatch.setattr(llm, "extract_author_info", lambda *_args, **kwargs: [])
     monkeypatch.setattr("library.article_quality.compute_quality", lambda *_args, **_kwargs: {"score": 100, "penalties": []})
     monkeypatch.setattr("library.place_verification.verify_document_places",
                         lambda *_args: {"resolved": [], "tagged": []})
@@ -293,7 +293,7 @@ class TestArticleMode:
         monkeypatch.setattr(das.Document, "get_by_id", staticmethod(lambda _s, _id: doc))
         captured = {}
 
-        def fake_tag_article(text, title):
+        def fake_tag_article(text, title, *, provenance=None):
             captured["text"] = text
             return ["geopolityka"]
 
@@ -336,7 +336,7 @@ class TestArticleMode:
         doc = FakeDoc()
         doc.tags = "kraj-niemcy"
         monkeypatch.setattr(das.Document, "get_by_id", staticmethod(lambda _s, _id: doc))
-        monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda text, title, audit=None: ["wojsko"])
+        monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda text, title, *, provenance=None: ["wojsko"])
         monkeypatch.setattr(
             "library.article_tagging.extract_countries_hybrid", lambda text, title, audit=None: ["kraj-niemcy", "kraj-polska"],
         )
@@ -371,7 +371,7 @@ class TestArticleMode:
 
         captured = {}
 
-        def fake_tag_article(text, title):
+        def fake_tag_article(text, title, *, provenance=None):
             captured["text"] = text
             return ["geopolityka"]
 
@@ -475,9 +475,9 @@ class TestAuthorBiographyIsolationOnLateDetection:
         doc.byline = None
         doc.text_md = ARTICLE_TEXT.rstrip() + "\n\n" + self.BIO_TEXT
         monkeypatch.setattr(das.Document, "get_by_id", staticmethod(lambda _s, _id: doc))
-        monkeypatch.setattr(llm, "extract_author_info", lambda text, model: ["Jan Kowalski"])
+        monkeypatch.setattr(llm, "extract_author_info", lambda text, model, *, provenance=None: ["Jan Kowalski"])
 
-        def fake_set_authors(_session, doc, names, method):
+        def fake_set_authors(_session, doc, names, method, *, prompt_version=None):
             doc.byline = ", ".join(names)
             return {"linked": [], "skipped": []}
 
@@ -504,11 +504,11 @@ class TestAuthorBiographyIsolationOnLateDetection:
         doc.byline = None
         doc.text_md = ARTICLE_TEXT
         monkeypatch.setattr(das.Document, "get_by_id", staticmethod(lambda _s, _id: doc))
-        monkeypatch.setattr(llm, "extract_author_info", lambda text, model: ["Jan Kowalski"])
+        monkeypatch.setattr(llm, "extract_author_info", lambda text, model, *, provenance=None: ["Jan Kowalski"])
 
         monkeypatch.setattr(
             "library.author_service.set_document_authors",
-            lambda _session, doc, names, method: setattr(doc, "byline", ", ".join(names))
+            lambda _session, doc, names, method, *, prompt_version=None: setattr(doc, "byline", ", ".join(names))
             or {"linked": [], "skipped": []},
         )
         bio_calls = []

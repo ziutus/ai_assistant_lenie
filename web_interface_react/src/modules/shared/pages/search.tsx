@@ -6,6 +6,7 @@ import ListItemSearchSimilar, { searchMatchPercent } from '../../../utils';
 import Input from '../components/Input/input';
 import Select from '../components/Select/select';
 import { SearchInterpretationPanel } from '../components/SearchInterpretationPanel';
+import { SearchTracePanel } from '../components/SearchTracePanel';
 import { SearchCriteriaEditor } from '../components/SearchCriteriaEditor';
 import { SearchAnswerPanel, type GetSearchSourceSelection } from '../components/SearchAnswerPanel';
 import { type SearchInterpretation, useSearch } from '../hooks/useSearch';
@@ -63,6 +64,8 @@ const Search = () => {
       setSubmittedQuery(query);
       const params: Record<string, string> = { q: query };
       if (data.searchLimit !== DEFAULT_LIMIT) params.limit = data.searchLimit;
+      // The new ?q= must not start the "search from the URL" effect: it would call Bielik a second time.
+      initialSearchDone.current = true;
       setSearchParams(params);
       await handleSearch(query, data.searchLimit);
     },
@@ -98,7 +101,8 @@ const Search = () => {
     setPageOffset(0);
     setSubmittedQuery(draftCriteria.query ?? '');
     const context = telemetry.next("correction", "explicit");
-    const searched = await handleExplicitSearch(draftCriteria, formik.values.searchLimit, 0, context);
+    initialSearchDone.current = true;
+    const searched = await handleExplicitSearch(draftCriteria, formik.values.searchLimit, 0, context, true);
     if (searched) {
       setSearchParams(explicitSearchParams(draftCriteria, formik.values.searchLimit));
       if (originSearchId != null) await sendFeedback('partially_correct', draftCriteria, { ...telemetry.next('correction', 'explicit'), changed_fields: context.changed_fields });
@@ -122,6 +126,7 @@ const Search = () => {
   const submitAdvanced = async () => {
     setPageOffset(0);
     setSubmittedQuery(advancedCriteria.query ?? '');
+    initialSearchDone.current = true;
     const searched = await handleExplicitSearch(advancedCriteria, formik.values.searchLimit, 0, advancedTelemetry.next("submit", "explicit"));
     if (searched) setSearchParams(explicitSearchParams(advancedCriteria, formik.values.searchLimit));
   };
@@ -132,7 +137,7 @@ const Search = () => {
       searchMode === 'advanced'
         ? await handleExplicitSearch(advancedCriteria, formik.values.searchLimit, offset, advancedTelemetry.next("page_change", "explicit"))
         : draftCriteria
-          ? await handleExplicitSearch(draftCriteria, formik.values.searchLimit, offset, telemetry.next("page_change", searchMode === "natural" ? "natural" : "explicit"))
+          ? await handleExplicitSearch(draftCriteria, formik.values.searchLimit, offset, telemetry.next("page_change", searchMode === "natural" ? "natural" : "explicit"), true)
           : await handleSearch(submittedQuery, formik.values.searchLimit, offset, telemetry.next("page_change", searchMode === "natural" ? "natural" : "explicit"));
     if (searched !== false) setPageOffset(offset);
   };
@@ -356,6 +361,15 @@ const Search = () => {
 
       {isLoading && <div className="loader" />}
       {isError && <p className="errorText">{message}</p>}
+      {searchResponse?.trace_id != null && !isLoading && (
+        <SearchTracePanel
+          key={searchResponse.trace_id}
+          traceId={searchResponse.trace_id}
+          summary={searchResponse.trace_summary}
+          model={searchResponse.model ?? null}
+          fallbackUsed={searchResponse.fallback_used}
+        />
+      )}
       {searchMode === 'natural' && searchResponse && !isLoading && (
         <SearchInterpretationPanel
           interpretation={searchResponse.interpretation}
@@ -401,7 +415,8 @@ const Search = () => {
         </div>
       )}
       {!isLoading && !isError && answerSources.length > 0
-        ? <SearchAnswerPanel initialQuestion={answerQuestion} sources={answerSources} renderResults={renderResults} />
+        ? <SearchAnswerPanel initialQuestion={answerQuestion} sources={answerSources} renderResults={renderResults}
+            traceId={searchResponse?.trace_id ?? null} />
         : renderResults()}
     </div>
   );

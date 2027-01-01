@@ -7,12 +7,13 @@ Calls record model usage, without a document id.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 from collections import Counter
 from pathlib import Path
 
-from library import org_person_classifier as classifier
+from library import org_person_classifier as classifier, prompt_templates
 
 FIXTURE = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "org_person_cases.json"
 
@@ -22,13 +23,26 @@ def load_cases(path: Path = FIXTURE) -> tuple[str, list[dict]]:
     return data.get("title", ""), data["cases"]
 
 
-def run_once(title: str, cases: list[dict], model: str, single_pass: bool = False) -> list[dict]:
+def evaluation_template(system: str | None = None) -> prompt_templates.ResolvedTemplate:
+    template = prompt_templates.builtin(classifier.TASK, classifier.TASK)
+    if system is None:
+        return template
+    digest = hashlib.sha256(system.encode("utf-8")).hexdigest()[:24]
+    return prompt_templates.ResolvedTemplate(
+        None, f"{classifier.TASK}-file-{digest}", "{{ " + json.dumps(system, ensure_ascii=False) + " }}",
+        template.user,
+    )
+
+
+def run_once(title: str, cases: list[dict], model: str, single_pass: bool = False, *, template=None) -> list[dict]:
     """One pass over every case; returns the cases with `predicted`, `confidence`, `dropped`, `rationale`."""
     candidates = [{"entity_text": case["candidate"], "context": case["context"]} for case in cases]
+    if template is None:
+        template = evaluation_template()
     if single_pass:
-        answers = classifier._classify_all(candidates, title, None, model)
+        answers = classifier._classify_all(candidates, title, None, model, template)
     else:
-        answers = classifier.classify_candidates(candidates, title, None, model)
+        answers = classifier.classify_candidates(candidates, title, None, model, template=template)
     by_text = {answer["entity_text"]: answer for answer in answers}
     results = []
     for case in cases:
@@ -39,6 +53,8 @@ def run_once(title: str, cases: list[dict], model: str, single_pass: bool = Fals
             "confidence": answer["confidence"] if answer else "",
             "dropped": bool(answer and answer["dropped"]),
             "rationale": answer["rationale"] if answer else "",
+            "prompt_version": answer["prompt_version"] if answer else None,
+            "confirmation_prompt_version": answer.get("confirmation_prompt_version") if answer else None,
         })
     return results
 
@@ -69,14 +85,15 @@ def main() -> None:
     parser.add_argument("--verbose", action="store_true", help="print every wrong verdict with its rationale")
     args = parser.parse_args()
 
-    if args.prompt_file:
-        classifier._SYSTEM_PROMPT = Path(args.prompt_file).read_text(encoding="utf-8").strip()
+    system = Path(args.prompt_file).read_text(encoding="utf-8").strip() if args.prompt_file else None
+    template = evaluation_template(system)
     model = args.model or classifier._model()
     title, cases = load_cases()
-    print(f"model={model} cases={len(cases)} batch={classifier.MAX_CANDIDATES_PER_CALL} repeat={args.repeat}")
+    print(f"model={model} prompt={template.label} cases={len(cases)} "
+          f"batch={classifier.MAX_CANDIDATES_PER_CALL} repeat={args.repeat}")
     for run in range(1, args.repeat + 1):
         order = random.Random(run).sample(cases, len(cases)) if args.shuffle else cases
-        results = run_once(title, order, model, single_pass=args.single_pass)
+        results = run_once(title, order, model, single_pass=args.single_pass, template=template)
         summary = score(results)
         print(f"run {run}: harmful_conversions={summary['harmful_conversions']} missed_conversions={summary['missed_conversions']} "
               f"missing={summary['missing']} of {summary['total']}")

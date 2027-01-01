@@ -818,6 +818,24 @@ class TestCountryWaters:
         assert libya.variants == ["Libii", "wodach libijskich"]
 
 
+@pytest.mark.parametrize("existing_mentions", [0, 3])
+def test_refresh_includes_country_state_mentions(existing_mentions):
+    text = (
+        "Zbiór wiadomości wydobytych z urządzeń brytyjskiego biznesmana zamieszanego w spisek "
+        "ujawnia skalę wspieranej przez chińskie państwo operacji wywiadowczej."
+    )
+    raw = [{"text": "Chin", "label": "placeName", "lemma": "Chiny"}] * existing_mentions
+    start = text.index("chińskie")
+    raw.append({"text": "chińskie", "label": "placeName", "lemma": "chiński", "pos": "ADJ",
+                "start": start, "end": start + len("chińskie")})
+    with patch("library.entity_service.extract_entities", return_value=raw):
+        rows = refresh_document_entities(_session_with_exclusions([]), 11365, text)
+    china, = [row for row in rows if row.entity_text == "Chiny"]
+    assert china.entity_type == "placeName"
+    assert china.mention_count == existing_mentions + 1
+    assert china.variants == (["Chin"] if existing_mentions else []) + ["chińskie państwo"]
+
+
 class TestPlaceMentionSupplement:
     """Gazetteer-detected places that spaCy never reports (doc #10872)."""
 
@@ -945,11 +963,20 @@ class TestAmbiguousOrganizationNames:
 
     def _refresh(self, chosen):
         session = _session_with_exclusions([])
+
+        def select_alias(*args, evidence, **kwargs):
+            if chosen is not None:
+                evidence.update(
+                    kind="organization_alias", form=args[2], organization_id=chosen.id,
+                    prompt_version="organization_alias_context_resolution-v3",
+                )
+            return chosen
+
         with patch("library.entity_service.extract_entities", return_value=self.RAW), \
              patch("library.entity_service.ambiguous_alias_candidates_for_forms",
                    return_value=("Kongres", self.CANDIDATES)) as lookup, \
              patch("library.entity_service.select_ambiguous_alias_candidate_with_llm",
-                   return_value=chosen) as select, \
+                   side_effect=select_alias) as select, \
              patch("library.entity_service.resolve_or_create") as resolve:
             rows = refresh_document_entities(session, 11237, "Kongres, Kongresie, Kongresu")
         return session, rows, lookup, select, resolve
@@ -971,12 +998,17 @@ class TestAmbiguousOrganizationNames:
         resolve.assert_not_called()
         links = [c.args[0] for c in session.add.call_args_list if type(c.args[0]).__name__ == "DocumentOrganization"]
         assert [(link.organization_id, link.confidence) for link in links] == [(55, "context_llm_matched")]
+        assert rows[0].prompt_evidence == [{
+            "kind": "organization_alias", "form": "Kongres", "organization_id": links[0].organization_id,
+            "prompt_version": "organization_alias_context_resolution-v3",
+        }]
 
     def test_no_choice_leaves_the_mention_unresolved_without_a_global_alias_or_new_organization(self):
         session, rows, _lookup, _select, resolve = self._refresh(None)
 
         resolve.assert_not_called()
         assert [row.entity_text for row in rows] == ["Kongresie"]
+        assert rows[0].prompt_evidence is None
         assert rows[0].mention_count >= 1
         assert not [c for c in session.add.call_args_list if type(c.args[0]).__name__ == "DocumentOrganization"]
 
@@ -1120,6 +1152,24 @@ class TestGetDocumentEntities:
             expected["organization_id"] = 1239
         assert events[0]["related_organizations"] == [expected]
         assert "related_organizations" not in events[1]
+
+    def test_organization_carries_its_type_and_headquarters_country(self):
+        org = self._event_row("MI5")
+        org.entity_type, org.id = "orgName", 78
+        session = self._event_session([org], [])
+        link = MagicMock(document_entity_id=78, organization_id=1100)
+        link.organization.links = []
+        link.organization.organization_type = "intelligence_service"
+        seat = MagicMock(organization_id=1100, country_slug="wielka-brytania")
+        session.scalars.side_effect = lambda statement: MagicMock(**{
+            "all.return_value": [link] if "document_organizations" in str(statement)
+            else [seat] if "organization_countries" in str(statement) else [],
+        })
+
+        item = get_document_entities(session, 42)["orgName"][0]
+
+        assert item["organization_type"] == "intelligence_service"
+        assert item["organization_countries"] == [{"slug": "wielka-brytania", "name_pl": "Wielka Brytania"}]
 
     def test_needs_review_exposes_proposal_without_accepted_coordinates(self):
         from library.db.models import DocumentEntity, GeocodeCache
@@ -1479,6 +1529,11 @@ def test_org_person_conversion_before_registry(existing_person):
              if isinstance(r, NerContextClassification)]
     assert len(saved) == 1 and saved[0].dropped is True
     assert saved[0].entity_type == "orgName" and saved[0].predicted_class == "person"
+    assert saved[0].prompt_version == saved[0].confirmation_prompt_version == "ner_org_person_verification-builtin"
+    assert rows[0].prompt_evidence == [{
+        "kind": "org_person", "form": name, "prompt_version": saved[0].prompt_version,
+        "confirmation_prompt_version": saved[0].confirmation_prompt_version,
+    }]
 
 
 @pytest.mark.parametrize("protection", ["manual", "correction"])
@@ -1552,3 +1607,74 @@ def test_org_person_conversion_respects_person_exclusions(scope, excluded_name):
     assert len(saved) == 1
     assert saved[0].predicted_class == "person"
     assert saved[0].dropped is False
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_doc_11423_drops_orwell_phrase_without_retyping(approved):
+    from library.db.models import NerContextClassification
+
+    name, other = "Policji Myśli", "Agencja Obrony Psychologicznej"
+    text = 'tworzenie swego rodzaju "Policji Myśli" jak u Orwella?'
+    session = _session_with_exclusions([])
+    approved_entity = DocumentEntity(entity_type="orgName", entity_text=name, variants=[name], source="ner")
+    results = session.scalars.return_value
+
+    def scalars(statement):
+        if "JOIN document_organizations" in str(statement):
+            return MagicMock(all=MagicMock(return_value=[approved_entity] if approved else []))
+        return results
+
+    session.scalars.side_effect = scalars
+    groups = {("orgName", value): {"count": 1, "variants": [value], "raw_lemmas": [value]} for value in (name, other)}
+    verdict = {
+        "key": ("orgName", name), "entity_text": name, "predicted_class": "phrase",
+        "confidence": "high", "rationale": "Odniesienie literackie", "context": text,
+        "model": "test-model", "dropped": True, "prompt_version": "test-v1", "confirmation_prompt_version": "test-v1",
+    }
+
+    def resolve(_session, name, *args, **kwargs):
+        return MagicMock(id=42 if name == other else 43, canonical_name=name), "canonical_matched"
+
+    with patch("library.entity_service.extract_entities", return_value=[{"text": name, "label": "orgName"}]), patch(
+        "library.entity_service.aggregate_entities_detailed", return_value=groups,
+    ), patch("library.org_person_classifier.classify_org_person_candidates", return_value=[verdict]), patch(
+        "library.entity_service.resolve_or_create", side_effect=resolve,
+    ):
+        rows = refresh_document_entities(session, 11423, text)
+
+    assert {(r.entity_type, r.entity_text) for r in rows} == (
+        {("orgName", other), ("orgName", name)} if approved else {("orgName", other)}
+    )
+    audit = [row for call in session.add_all.call_args_list for row in call.args[0]
+             if isinstance(row, NerContextClassification)]
+    assert len(audit) == 1
+    assert audit[0].dropped is not approved
+    assert audit[0].predicted_class == "phrase"
+
+
+@pytest.mark.parametrize(("outer", "inner", "known", "kept"), [
+    ("NASK", "Naukowa i Akademicka Sieć Komputerowa", {"NASK": 2647}, "NASK"),
+    ("Centrum Obrony Informacyjnej", "Center for Information Defense", {}, "Centrum Obrony Informacyjnej"),
+    ("Centrum Obrony Informacyjnej", "Center for Information Defense",
+     {"Centrum Obrony Informacyjnej": 3125, "Center for Information Defense": 3126}, None),
+    ("Centrum Obrony Informacyjnej", "Center for Psychological Defence", {}, None),
+])
+def test_parenthetical_org_names_remain_document_local(outer, inner, known, kept):
+    from library.org_parenthetical_names import merge_parenthetical_names
+    from library.org_descriptors import identity_variants
+
+    groups = {outer: {"count": 2, "variants": []}, inner: {"count": 1, "variants": []}}
+    text = f"wasz {outer} ({inner}). Ponownie {outer}."
+    with patch("library.org_parenthetical_names.ambiguous_alias_candidates_for_forms", return_value=(None, [])), patch(
+        "library.org_parenthetical_names.resolve_alias",
+        side_effect=lambda _session, form: MagicMock(id=known[form]) if form in known else None,
+    ):
+        merge_parenthetical_names(MagicMock(), groups, text)
+
+    if kept is None:
+        assert set(groups) == {outer, inner}
+    else:
+        assert list(groups) == [kept]
+        assert groups[kept]["count"] == 2
+        assert groups[kept]["variants"] == [inner]
+        assert identity_variants(groups[kept]) == []

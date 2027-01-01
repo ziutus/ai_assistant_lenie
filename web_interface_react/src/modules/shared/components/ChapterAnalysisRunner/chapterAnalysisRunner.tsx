@@ -58,7 +58,9 @@ export const describeRun = (result: ChapterRunResponse<unknown>, what: string): 
 function ChapterAnalysisRunner<Item>({
   apiUrl, apiKey, docId, position, numbering, endpoint, resultKey, summary, buttonLabel, title, onResult,
 }: Props<Item>) {
-  const modelState = useChapterModel(apiUrl, apiKey);
+  const modelState = useChapterModel(
+    apiUrl, apiKey, endpoint === "detect_tone" ? "/chapter_analysis/model?stage=tone" : undefined,
+  );
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState("");
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);

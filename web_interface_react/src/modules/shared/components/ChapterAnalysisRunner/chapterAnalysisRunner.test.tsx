@@ -52,7 +52,7 @@ describe("ChapterAnalysisRunner", () => {
     expect(option.textContent).toContain("okno 128 tys.");
     expect(option.textContent).toContain("$0.1 / $0.3 za 1 mln tok.");
     expect(screen.getByRole("option", { name: /Bielik 11B v3/ }).textContent).toContain("— domyślny");
-    expect(mocked.get).toHaveBeenCalledWith("http://api/chapter_analysis/model", expect.anything());
+    expect(mocked.get).toHaveBeenCalledWith("http://api/chapter_analysis/model?stage=tone", expect.anything());
   });
 
   it("warns that an external model receives the chapter text", async () => {
@@ -163,7 +163,7 @@ describe("ChapterAnalysisRunner", () => {
 
     expect(await screen.findByRole("button", { name: "Przywróć domyślny serwera" })).toBeTruthy();
     expect(mocked.put).toHaveBeenCalledWith(
-      "http://api/chapter_analysis/model",
+      "http://api/chapter_analysis/model?stage=tone",
       { model: "openrouter/mistralai/mistral-small-3.2-24b-instruct" },
       expect.anything(),
     );

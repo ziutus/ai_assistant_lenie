@@ -1682,3 +1682,65 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Test regresyjny:** `backend/tests/unit/test_public_broadcasters.py`.
 - **Status:** implemented, not deployed
 
+### E131 — „chińskie państwo” pominięte w liczniku wzmianek o Chinach (dok. #11365, PR #1281, 2026-12-23)
+
+- **Typ encji:** `placeName`.
+- **Kategoria:** T21 — miejsce, którego spaCy nie zgłasza jako encji.
+- **Zdanie źródłowe:** „Zbiór wiadomości wydobytych z urządzeń brytyjskiego biznesmana zamieszanego w spisek ujawnia skalę wspieranej przez chińskie państwo operacji wywiadowczej.”
+- **Objaw:** fraza „chińskie państwo” nie zwiększała licznika wzmianek o Chinach i nie trafiała do wariantów tej encji.
+- **Przyczyna źródłowa:** `aggregate_entities_detailed()` pomija przymiotniki kraju zapisane małą literą, a potok NER nie rozpoznawał frazy z rzeczownikiem „państwo”.
+- **Poprawka:** kod. `country_state_mentions.detect_country_state_mentions()` sprawdza zgodność w liczbie pojedynczej i rodzaju nijakim oraz rozpoznaje kraj przez `country_institutions._from_adjective()`. `entity_service._add_country_state_mentions()` dopisuje wzmiankę i wariant do grupy kraju lub tworzy `placeName`.
+- **Test regresyjny:** `backend/tests/unit/test_country_state_mentions.py::test_document_11365` oraz `backend/tests/unit/test_entity_service.py::test_refresh_includes_country_state_mentions`.
+- **Status:** deployed and verified
+
+### E132 — nazwy organizacji w przypadkach zależnych i pominięte wzmianki (dok. #11365, 2026-12-23)
+
+- **Typ encji:** `orgName`, `placeName`, `eventName`.
+- **Kategoria:** nazwa bez mianownika w tekście; wzmianka niezgłaszana przez spaCy; błędna klasyfikacja miejsce/organizacja.
+- **Zdania źródłowe:** „zwrócono się do Koronnej Służby Prokuratorskiej”, „w sprawy krajów zachodnich”, „przed Biblioteką Ronalda Reagana”, „DBAJCIE NAJPIERW O AMERYKĘ”, „Londyńska policja antyterrorystyczna”, „ds. regionu Indo-Pacyfiku”, „z Ministerstwem Bezpieczeństwa Państwowego w Pekinie”, „na szczycie … (APEC)”, „Gazecie "The Telegraph"”.
+- **Objaw:** organizacje nazwane formą odmienioną, brak wzmianek o Państwach Zachodu, Ukrainie, USA i szczycie, „Biblioteką” i osoba osobno, przymiotnik i region jako organizacje, instytucja liczona podwójnie, słowo „gazeta” poza podświetleniem.
+- **Przyczyna źródłowa:** rejestr nazywał nową organizację powierzchnią z tekstu; spaCy pomija frazy małą literą i hasła wersalikami oraz dzieli nazwę z patronem; prompt klasyfikatora miejsc nie obejmował przymiotnika od miejsca i regionu w nazwie stanowiska.
+- **Poprawka:** kod (mechanizmy opisane w `backend/library/CLAUDE.md`: `org_nominative.py`, dodatki po dok. #11365, `named_event_detector.py`); istniejące wiersze wymagają naprawy danych i odświeżenia NER.
+- **Test regresyjny:** `backend/tests/unit/test_ner_doc11365.py`; ewaluacja miejsc w `tests/fixtures/place_context_cases.json`.
+- **Status:** implemented
+
+### E133 — baza lotnicza Kleine-Brogel jako zwykłe miejsce (dok. #11416, 2026-12-26)
+
+- **Typ encji:** `placeName`, obiekt infrastruktury.
+- **Fragment źródłowy:** „W bazie lotniczej Kleine-Brogel, położonej…”.
+- **Objaw:** jedna wzmianka o miejscu pod nazwą Kleine-Brogel, bez podtypu bazy lotniczej.
+- **Przyczyna źródłowa:** istniejący mechanizm `facility_service` rozpoznawał m.in. elektrownie i lotniska. Zwrot „w bazie lotniczej” nie należał do jego reguł.
+- **Poprawka:** reguły baz oparte na frazie w tekście, z osobną tożsamością obiektu i liczeniem wzmianek w rozdziałach. W spisie miejsc dostępne są filtry typu i regionu.
+- **Test regresyjny:** `test_facility_service.py` i test mieszanego widoku w `entitiesPanel.test.tsx`.
+- **Status:** implemented
+
+### E134 — „Rafale” nie jest produktem ani niczym innym (dok. #11416, 2026-12-26)
+
+- **Typ encji:** productName (spaCy: persName).
+- **Kategoria:** T27 — produkt/usługa/system bez kategorii encji.
+- **Zdanie źródłowe:** „Porozumienie nie zakłada rozmieszczenia francuskich samolotów bojowych Rafale na terytorium Belgii.”
+- **Objaw:** brak encji dla samolotu.
+- **Przyczyna źródłowa:** spaCy oznacza „Rafale” jako osobę, `person_context_classifier` słusznie ją odrzuca (`not_person`), a `product_detection` zna tylko nazwy z rejestru.
+- **Poprawka:** kod (`library/named_weapon_detector.py`, `entity_service._add_named_weapons()`) i dane (jednoznaczne nazwy w rejestrze produktów). Cała fraza jest formą powierzchniową produktu.
+- **Test regresyjny:** `backend/tests/unit/test_named_weapon_detector.py`.
+- **Status:** żywy bug naprawiony w kodzie.
+
+### E135 — odmiany miejsc i składniki nazw organizacji (dok. #11423, 2026-12-30)
+
+- **Typ encji:** `placeName`, `orgName`.
+- **Fragmenty źródłowe:** „we Lwowie”, „w Sztokholmie”, „dla Szwedów”, „Policji Myśli”, „NASK (Naukowa i Akademicka Sieć Komputerowa)”.
+- **Objaw:** miejsca bez punktów, mieszkańcy podpięci do polskiej miejscowości, odniesienie literackie jako organizacja, osobne nazwy tej samej organizacji i brak propozycji kraju z kontekstu.
+- **Przyczyna źródłowa:** brak reakcji na pełną nazwę miejsca i werdykt `phrase`, luka w odmianach etnonimu, niezależne rozwiązywanie nazw organizacji i sugestie oparte na tagach dokumentu.
+- **Poprawka:** ponowne geokodowanie nazwy potwierdzonej kontekstem i formą wzmianki, zamknięta lista odmian etnonimu, podwójne potwierdzenie `phrase`, lokalne łączenie par z nawiasu i propozycje siedziby z cytatem.
+- **Test regresyjny:** `test_place_verification.py`, `test_ner_client.py`, `test_org_person_classifier.py`, `test_entity_service.py`, `test_organization_seat_suggestions.py` i `organizationGroups.test.tsx`. Publiczny przypadek ewaluacji miejsc zachowuje kolejność paczki z audytu 35208 oraz skrócony cytat.
+- **Status:** zaimplementowane.
+
+### E136 — „Ruski mir” rozpoznany jako osoba (dok. #11423, 2026-12-30)
+
+- **Typ encji:** `conceptName` (spaCy: `persName`).
+- **Fragment źródłowy:** „zmierzyć się z ideą Ruskiego Miru”.
+- **Objaw:** „Ruski miru” wśród osób, bez powiązania z pojęciem.
+- **Przyczyna źródłowa:** spaCy rozpoznawało formę zależną jako nazwę osoby. Rejestr nie zawierał pojęcia, a wzorzec mianownika „Ruski mir” nie dopasowuje krótkiej formy „Miru”.
+- **Poprawka:** pojęcie 17 „Ruski mir” z aliasem „Ruskiego Miru”. Globalne reguły 86 i 87 obejmują tylko `persName` dla obu pełnych form. Kolejne dokumenty z aliasem skorzystają z rejestru przy pierwszym NER.
+- **Weryfikacja:** świeży NER dokumentu #11423 zapisał jedną wzmiankę `conceptName` powiązaną z pojęciem 17. Błędnej encji `persName` brak. Wzbogacanie zakończone bez ostrzeżeń.
+- **Status:** naprawione w danych NAS.

@@ -26,6 +26,7 @@ def places_list():
     items, total = registry.list_places(
         get_scoped_session(), query=request.args.get("q", ""),
         only_with_wikipedia=request.args.get("with_wikipedia") in {"1", "true"}, limit=limit, offset=offset,
+        kind=request.args.get("kind", ""), region=request.args.get("region", ""),
     )
     return jsonify(status="success", places=items, total=total)
 
@@ -35,7 +36,7 @@ def places_detail():
     name = (request.args.get("name") or "").strip()
     if not name:
         raise ValueError("name is required")
-    return jsonify(status="success", **registry.place_detail(get_scoped_session(), name))
+    return jsonify(status="success", **registry.place_detail(get_scoped_session(), name, kind=request.args.get("kind", "")))
 
 
 @bp.put("/places/profile")

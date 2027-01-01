@@ -164,7 +164,7 @@ def transcript_env(monkeypatch, session):
     monkeypatch.setattr(das, "_merge_topics", lambda sections, model, mode="transcript": ([], None))
     monkeypatch.setattr(das, "_synthesize", lambda sections, title, model, mode="transcript": ("", None))
     monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title: ([], "search_terms_generation-builtin"))
-    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda text, title: [])
+    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda text, title, *, provenance=None: [])
     monkeypatch.setattr("library.article_tagging.extract_countries_hybrid", lambda text, title, audit=None: [])
     monkeypatch.setattr("library.entity_service.refresh_document_entities", lambda session, doc_id, text: [])
     monkeypatch.setattr("library.place_verification.verify_document_places", lambda session, doc, text: {"resolved": [], "tagged": []})
@@ -332,7 +332,7 @@ def test_run_keeps_versions_on_chunks_sections_synthesis_and_document(transcript
     if grouped:
         monkeypatch.setattr(das, "_merge_topics", lambda *_a, **_kw: ([{"title": "Grupa", "chunks": [1, 2]}], None))
     monkeypatch.setattr(das, "_synthesize", lambda *_a, **_kw: ("Synteza", None))
-    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda *_a: ["ręczny", "nowy"])
+    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda *_a, **kwargs: ["ręczny", "nowy"])
     monkeypatch.setattr("library.search_terms.generate_search_terms", lambda *_a: (["fraza"], "search_terms-v3"))
     run = DocumentAnalysisService(transcript_env).create_run(9216, "test-model")
 

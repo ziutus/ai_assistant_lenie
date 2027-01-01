@@ -9,8 +9,9 @@ from sqlalchemy.exc import IntegrityError
 
 from library.db.engine import get_scoped_session
 from library.db.models import Document, TranscriptCorrection, TranscriptCorrectionApplication
+from library.spellcheck_provenance import applied_version
 from library.transcript_corrections import (
-    TranscriptCorrectionValidationError, _bump_hit_counts, bust_cache, correct_text_detailed,
+    TranscriptCorrectionValidationError, _bump_hit_counts, bust_cache, chapter_position, correct_text_detailed,
     country_slugs_from_tags, load_active_rules, normalize_author, replace_phrase, validate_one_off, validate_rule,
 )
 
@@ -203,12 +204,13 @@ def _group_changes(changes, rules):
     return sorted(result, key=lambda group: (group["chapters"][0], group["rule_id"]))
 
 
-def _record_applications(session, document_id, changes) -> None:
-    """Audit what really changed: one row per (rule, original wording, replacement, chapter)."""
+def _record_applications(session, document_id, changes, *, prompt_version=None) -> None:
+    """Audit changes by rule, wording and chapter, including accepted model proposals."""
     for (rule_id, original, replacement, chapter), count in Counter(changes).items():
         session.add(TranscriptCorrectionApplication(
             document_id=document_id, rule_id=rule_id or None, original_text=original,
             replacement_text=replacement, chapter_position=chapter, occurrences=count,
+            prompt_version=prompt_version,
         ))
 
 
@@ -226,6 +228,7 @@ def document_corrections(document_id):
         select(TranscriptCorrectionApplication, TranscriptCorrection.scope, TranscriptCorrection.country_slug)
         .outerjoin(TranscriptCorrection, TranscriptCorrection.id == TranscriptCorrectionApplication.rule_id)
         .where(TranscriptCorrectionApplication.document_id == document_id)
+        .where(TranscriptCorrectionApplication.prompt_version.is_(None))
         .order_by(TranscriptCorrectionApplication.chapter_position, TranscriptCorrectionApplication.id)
     ).all()
     merged = {}
@@ -276,11 +279,15 @@ def apply_rules():
         abort(404, "Nie znaleziono dokumentu")
     # `pattern` + `replacement` = a one-document replacement: no stored rule, no statistics, one word allowed.
     one_off = "pattern" in data
+    prompt_version = None
     if one_off:
         try:
             validate_one_off(pattern=data.get("pattern"), replacement=data.get("replacement"))
         except TranscriptCorrectionValidationError as exc:
             abort(400, str(exc))
+        if not dry_run:
+            prompt_version = applied_version(session, document_id, data["pattern"], data["replacement"],
+                                             data.get("proposal_token"))
         rules = []
     else:
         rules = load_active_rules(session=session)
@@ -296,7 +303,15 @@ def apply_rules():
         if not before:
             continue
         if one_off:
-            after, count = replace_phrase(before, data["pattern"].strip(), data["replacement"])
+            matches = []
+
+            def record_match(start, original, replacement):
+                if original != replacement:
+                    matches.append((0, original, replacement, chapter_position(before, start)))
+
+            after, count = replace_phrase(before, data["pattern"].strip(), data["replacement"],
+                                          on_match=record_match if prompt_version and not changes else None)
+            changes.extend(matches)
             field_hits = [(0, count)] if count else []
         else:
             after, field_hits, field_changes = correct_text_detailed(before, doc.byline, rules, countries)
@@ -308,12 +323,11 @@ def apply_rules():
         if not dry_run and before != after:
             setattr(doc, field, after)
     if not dry_run:
-        if not one_off:
-            _record_applications(session, document_id, changes)
+        _record_applications(session, document_id, changes, prompt_version=prompt_version)
         _commit(session)
         if not one_off:
             _bump_hit_counts(list(hits.items()))
     return jsonify({"status": "success", "document_id": document_id, "dry_run": dry_run, "fields": fields,
                     "countries": sorted(countries),
                     "hits": [{"rule_id": rule_id, "count": count} for rule_id, count in sorted(hits.items())],
-                    "changes": _group_changes(changes, rules)})
+                    "changes": _group_changes(changes, rules) if not one_off else []})

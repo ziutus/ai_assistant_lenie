@@ -16,7 +16,8 @@ read_only keys there):
   GET  /country_relations?country=&at=&axis=&direction=from|to
   POST /country_relations                      — {from, to, axis, score, valid_from, ...}
   GET  /country_relations/<id>/history
-  GET  /geopolitics/proposals                  — pending assessments with the one they replace
+  GET  /geopolitics/proposals?document_id=     — pending assessments with the one they replace
+  GET  /geopolitics/hostile_actions?country=&limit=&offset= — rule-found hostile actions of states
   POST /geopolitics/proposals/<id>/decision    — {decision: approve|reject, expected_version?}
   POST /document/<id>/geopolitics/detect       — LLM proposes events/relations; stores proposals only
 """
@@ -26,13 +27,15 @@ import logging
 
 from flask import Blueprint, g, jsonify, request
 
+from library.analysis_progress import clear_combined_retry
 from library.db.engine import get_scoped_session
-from library.db.models import GeoEvent
+from library.db.models import Document, GeoEvent
 from library.geopolitics_service import (
     AXES,
     GeopoliticsError,
     add_alias,
     add_participant,
+    change_participant_role,
     add_source,
     assessment_history,
     assessment_to_dict,
@@ -44,6 +47,7 @@ from library.geopolitics_service import (
     event_to_dict,
     list_countries,
     list_events,
+    list_hostile_actions,
     list_proposals,
     relations_at,
     remove_alias,
@@ -223,7 +227,12 @@ def patch_geo_event(event_id: int):
         if "status" in data:
             set_event_status(session, event, data.get("status"), _user_id())
         if changes:
+            from library.review_prompt_provenance import accepted_versions, remember
+
+            old_values = {key: getattr(event, key) for key in changes}
             update_event(session, event, expected_version=data.get("expected_version"), **changes)
+            applied = {key: value for key, value in changes.items() if old_values[key] != getattr(event, key)}
+            remember(event, accepted_versions(session, ["web-event", event_id], applied, data.get("proposal_tokens")))
         elif "status" not in data:
             raise GeopoliticsError("nothing to change")
         session.commit()
@@ -272,7 +281,8 @@ def add_event_participant(event_id: int):
     if event is None:
         return jsonify({"status": "error", "message": "Event not found"}), 404
     try:
-        add_participant(session, event, request.get_json(silent=True) or {})
+        data = request.get_json(silent=True) or {}
+        add_participant(session, event, data)
         session.commit()
     except GeopoliticsError as exc:
         session.rollback()
@@ -309,6 +319,28 @@ def delete_event_participant(event_id: int):
         if not isinstance(participant_id, int) or isinstance(participant_id, bool):
             raise GeopoliticsError("id must be the integer id of the participant")
         remove_participant(session, event, data.get("type") or "country", participant_id, data.get("role"))
+        session.commit()
+    except GeopoliticsError as exc:
+        session.rollback()
+        return _error(exc)
+    return jsonify({"status": "success", "event": event_to_dict(event)})
+
+
+@bp.route("/geo_events/<int:event_id>/participants", methods=["PATCH"])
+def change_event_participant_role(event_id: int):
+    """``{type, id, role, new_role}``: change the role of a participant already in the event."""
+    session = get_scoped_session()
+    event = session.get(GeoEvent, event_id)
+    if event is None:
+        return jsonify({"status": "error", "message": "Event not found"}), 404
+    data = request.get_json(silent=True) or {}
+    try:
+        participant_id = data.get("id")
+        if not isinstance(participant_id, int) or isinstance(participant_id, bool):
+            raise GeopoliticsError("id must be the integer id of the participant")
+        change_participant_role(
+            session, event, data.get("type") or "country", participant_id, data.get("role"), data.get("new_role"),
+        )
         session.commit()
     except GeopoliticsError as exc:
         session.rollback()
@@ -389,7 +421,27 @@ def get_relation_history(assessment_id: int):
 
 @bp.route("/geopolitics/proposals", methods=["GET"])
 def get_proposals():
-    return jsonify({"status": "success", "proposals": list_proposals(get_scoped_session())})
+    document_id = _int_arg("document_id", 0, 2_000_000_000) or None
+    return jsonify({"status": "success", "proposals": list_proposals(get_scoped_session(), document_id=document_id)})
+
+
+@bp.route("/geopolitics/hostile_actions", methods=["GET"])
+def get_hostile_actions():
+    session = get_scoped_session()
+    try:
+        country_id = None
+        if request.args.get("country"):
+            ref = request.args["country"]
+            country_id = resolve_country(session, int(ref) if ref.isdigit() else ref).id
+    except GeopoliticsError as exc:
+        return _error(exc)
+    items, total = list_hostile_actions(
+        session,
+        country_id=country_id,
+        limit=_int_arg("limit", 20, 200) or 20,
+        offset=_int_arg("offset", 0, 1_000_000),
+    )
+    return jsonify({"status": "success", "total": total, "actions": items})
 
 
 @bp.route("/geopolitics/proposals/<int:assessment_id>/decision", methods=["POST"])
@@ -450,7 +502,8 @@ def put_geopolitics_model():
 
 
 @bp.route("/document/<int:doc_id>/geopolitics/detect", methods=["POST"])
-def detect_document_geopolitics(doc_id: int):
+@bp.route("/document/<int:doc_id>/chapter/<int:position>/geopolitics/detect", methods=["POST"])
+def detect_document_geopolitics(doc_id: int, position: int | None = None):
     from library.geopolitics_detect import TASK, detect_for_document
     from library.llm_model_registry import is_selectable
 
@@ -463,7 +516,10 @@ def detect_document_geopolitics(doc_id: int):
 
     try:
         with claim_document(doc_id, "analiza geopolityczna"):
-            summary = detect_for_document(session, doc_id, model=model, user_id=_user_id())
+            summary = detect_for_document(session, doc_id, model=model, user_id=_user_id(), position=position)
+            doc = session.get(Document, doc_id)
+            if doc is not None:
+                clear_combined_retry(doc, "geopolitics", position)
             session.commit()
     except DocumentBusy as busy:
         body, status = busy_response(busy)

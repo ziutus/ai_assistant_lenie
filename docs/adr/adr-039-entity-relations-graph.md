@@ -8,7 +8,7 @@ Store person–person, person–organization, person–country, organization–o
 organization–country relations in PostgreSQL, with a closed vocabulary shared by extraction
 and validation. No graph database is needed: the reader requires only bounded joins.
 
-LLM (`relations-pl-v3`) and Wikidata produce proposals. Each relation keeps idempotent evidence
+Versioned LLM extraction and Wikidata produce proposals. Each relation keeps idempotent evidence
 (passages or source URLs), and a human confirms or rejects it. Proposals never change a human
 decision or overwrite confirmed titles/periods. Symmetric endpoints have a canonical order;
 disjoint dated terms are separate records. Missing period bounds are open.

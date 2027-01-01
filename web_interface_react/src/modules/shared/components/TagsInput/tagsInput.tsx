@@ -1,4 +1,5 @@
 import React from "react";
+import styles from "./tagsInput.module.css";
 
 // Chip editor over a CSV string (web_documents.tags stays a comma-separated
 // column — no DB migration). Enter/comma adds a tag, × removes one;
@@ -26,6 +27,7 @@ interface TagsInputProps {
 
 const TagsInput = ({ value, onChange, suggestions, disabled, label }: TagsInputProps) => {
   const [draft, setDraft] = React.useState("");
+  const [open, setOpen] = React.useState(false);
   const tags = (value || "").split(",").map((t) => t.trim()).filter(Boolean);
 
   const addDraft = () => {
@@ -46,7 +48,10 @@ const TagsInput = ({ value, onChange, suggestions, disabled, label }: TagsInputP
   return (
     <div style={{ margin: "6px 0" }}>
       {label && <label style={{ display: "block" }}>{label}</label>}
-      <div>
+      <button type="button" className={styles.toggle} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        {open ? "▾" : "▸"} Tagi ({tags.length})
+      </button>
+      <div className={open ? undefined : styles.closed}>
         {tags.map((tag) => (
           <span key={tag} style={chipStyle}>
             {tag}

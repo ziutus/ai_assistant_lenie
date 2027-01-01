@@ -20,6 +20,24 @@ Full Lenie stack running on a local QNAP NAS for personal use and testing.
 | OS | QTS (Linux 5.10) |
 | Docker | Container Station (Docker 27.x) |
 
+### RAM upgrade option (thought experiment)
+
+> **This is a thought experiment, not a plan.** Nothing below has been bought or tested, and there is
+> no current need: with 16 GB the NAS showed about 12 GB available and no swap use (measured 2026-12-29,
+> shortly after a boot).
+
+The current 16 GB (2 × 8 GB) is already above QNAP's official maximum of
+[8 GB (2 × 4 GB)](https://www.qnap.com/en/product/ts-453be/specs/hardware/TS-453Be-2G.pdf); the BIOS
+reports 8 GB as well. Going further would need 16 GB DDR3L SO-DIMM modules (two slots, so 32 GB at most).
+
+- Intelligent Memory [states](https://community.intel.com/t/upgrading-apollo-lake-to-16gb-ddr3l-memory-40-to-95-c-with-dram-from-intelligent-memory/6238)
+  that Apollo Lake CPUs (the J3455 is one) accept 16 GB modules. This is a vendor's forum post, and no
+  confirmation was found for 32 GB on the TS-453Be.
+- Candidate module: `Crucial CT204864BF160B` (16 GB DDR3L-1600). Compatibility with this NAS is unverified.
+- Price in Poland on 2026-12-29: about 335-730 PLN per module, so 670-1460 PLN for 32 GB. Only the
+  Amazon.pl price (611 PLN) was read from the product page; the rest came from search result snippets.
+- If ever tried: buy with a right of return and run a memtest before trusting the NAS with data.
+
 ## Stack Overview
 
 ### Lenie application (own code)
@@ -76,6 +94,24 @@ From any device on the local network:
 - **Registry UI:** http://192.168.200.7:8550
 - **Registry catalog:** http://192.168.200.7:5005/v2/_catalog
 - **MCP endpoint:** http://192.168.200.7:8765/mcp (bearer token, for MCP clients — not a web page)
+
+Test slot N (1-4), only while in use: frontend `http://192.168.200.7:310N`, backend `http://192.168.200.7:510N`.
+
+## Test slots and production
+
+A branch is tested in a **test slot** next to production, and production is deployed from `main`:
+
+1. Push the branch, open a pull request and wait for the checks.
+2. `bash ./infra/docker/nas-deploy.sh --slot auto --reason "..."` and test at the address the script prints.
+3. Merge, deploy production from an up-to-date `origin/main`, then `--slot auto --release`.
+
+A slot holds the backend and frontend of one branch (`lenie-slot<N>`, `compose.slot.yaml`). It uses the
+production database unless it has its own copy (`--own-db`, automatic for a new Alembic revision or a changed
+`backend/worker.py`), and can run a worker for selected job types (`--worker`). PostgreSQL, Vault, MinIO
+(read-only) and `ner-service` are shared with production. Changes a slot cannot run (`document-worker`,
+`ner-service`, `whatsapp-bridge`, `lenie-mcp`, `db`, `compose.nas.yaml`, `site_rules.json`, file uploads and
+deletes, the scheduler) are tested through a production deploy. Commands, limits and setup:
+[test-slots.md](../deployment/nas/test-slots.md).
 
 ## Prerequisites
 
@@ -219,6 +255,10 @@ Alembic migration run succeeded. All 12 distinct image copies (including the
 registry/UI bootstrap mirrors) were verified between Docker Desktop and the
 NAS registry and retained in Container Station Images.
 
+For the test slots and the cost report also restore the `lenie-costs` database (dumped by the same backup
+script), recreate `lenie-template` with its crontab line and `slot.env` with `nas-slot-minio-user.sh`
+([test-slots.md](../deployment/nas/test-slots.md), [cost-ledger.md](../deployment/nas/cost-ledger.md)).
+
 The `scheduled_tasks` row `obsidian_reimport` is now **disabled**; its former
 03:30 Europe/Warsaw time is retained. This prevents the restored full-vault
 schedule from becoming an unintended post-migration backfill. The coordinator
@@ -345,6 +385,10 @@ $DOCKER exec lenie-registry du -sh /var/lib/registry
 .\infra\docker\nas-deploy.ps1 -ListDeploys
 .\infra\docker\nas-deploy.ps1 -MarkDone            # or -MarkDone -MarkDoneName NAME
 
+# Test slot: deploy this branch, with its own database or a worker if needed, then free it
+.\infra\docker\nas-deploy.ps1 -Slot auto -Reason "..."          # -OwnDb, -RefreshDb, -Worker TYPES
+.\infra\docker\nas-deploy.ps1 -Slot auto -Release
+
 # Other flags: -PreflightOnly -SkipPreflight -ForceUnlock -AckOverwrite -NoImplied
 # Any other nas-deploy.sh flag is passed through unchanged, e.g. --help
 ```
@@ -360,6 +404,34 @@ The script performs these steps for each service:
 3. Push to registry via `docker push`
 4. On NAS: `docker compose pull` to fetch updated images
 5. On NAS: `docker compose up -d` to recreate changed containers
+
+### Images from GHCR (default)
+
+```bash
+bash ./infra/docker/nas-deploy.sh backend document-worker frontend --reason "..."
+bash ./infra/docker/nas-deploy.sh --cloud-build backend --reason "..."   # fallback
+bash ./infra/docker/nas-deploy.sh --local-build backend --reason "..."   # last resort
+```
+
+The workflow `.github/workflows/images.yml` builds the images for every pull request and push to
+`main` that touches image sources, and publishes them as public GHCR packages tagged with the
+commit SHA. By default the NAS pulls the image, pushes it to its own registry and the rest of the
+deploy is unchanged.
+
+- From GHCR: `backend` (with `worker`, `cloud-bridge`), `document-worker`, `frontend`,
+  `ner-service`, `lenie-mcp`, `whatsapp-bridge`. `db` and `app2` are built with local Docker.
+- The workflow builds only the services whose sources changed, so each service may get the tag
+  of a different commit.
+- The commit must be pushed, its `Images` checks green, and image sources committed.
+- When `ghcr.io` does not answer, the images are built by Google Cloud Build from `git archive HEAD`
+  and pulled from Artifact Registry (setup: `infra/gcloud/images/CLAUDE.md`). `--cloud-build`
+  (`-CloudBuild`) forces this, e.g. when GitHub Actions is down or there is no pull request.
+- `--local-build` (`-LocalBuild`) builds everything locally; the last resort. `--skip-build` and `--compose-only` never use GHCR.
+
+### Push notification
+
+With `LENIE_NOTIFY_WORKFLOW=notify` set, the script reports the result of a deploy through Google
+Workflows and Pushover (setup: `infra/gcloud/notify/CLAUDE.md`).
 
 ### Compose File
 
@@ -463,6 +535,10 @@ $DOCKER compose -f /share/Container/lenie-compose/compose.nas.yaml up -d
 ```
 
 #### Several agents deploying to one NAS
+
+Test slots have their own lock and registry (`lenie-compose/.nas-slots/`), so a slot never blocks a
+production deploy; `--list-deploys` shows both. A slot belongs to its branch until `--release`, and another
+branch needs `--ack-overwrite` (with the user's consent). The rest of this section is about production.
 
 `nas-deploy.sh` takes a lock on the NAS (`lenie-compose/.nas-deploy.lock`, atomic
 `mkdir`) so two deploys never run at once, and keeps an agent registry in

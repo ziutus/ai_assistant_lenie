@@ -111,7 +111,7 @@ def book_env(monkeypatch, session):
     monkeypatch.setattr(
         das, "_synthesize", lambda sections, title, model, mode="transcript": ("", None),
     )
-    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda text, title: [])
+    monkeypatch.setattr("library.article_tagging.tag_article_with_llm", lambda text, title, *, provenance=None: [])
     monkeypatch.setattr("library.article_tagging.extract_countries_hybrid", lambda text, title, audit=None: [])
     monkeypatch.setattr("library.search_terms.generate_search_terms", lambda text, title: ([], "search_terms_generation-builtin"))
     return analyzed
@@ -789,7 +789,7 @@ class TestExtractSpeakers:
             _make_chunk(id=3, position=3, original_text="Zaczynajmy odcinek."),
         ]
         captured = {}
-        monkeypatch.setattr(llm, "extract_speaker_info", lambda text, model: (
+        monkeypatch.setattr(llm, "extract_speaker_info", lambda text, model, *, provenance=None: (
             captured.__setitem__("text", text) or [{"name": "Jan", "role": "prowadzący", "description": ""}]
         ))
         client = self._make_client(monkeypatch, run, chunks)
@@ -808,7 +808,7 @@ class TestExtractSpeakers:
         run.id, run.model, run.speakers = 11, "m", []
         target = _make_chunk(id=42, position=5, original_text="Nazywam się Ola, jestem gościem.")
         captured = {}
-        monkeypatch.setattr(llm, "extract_speaker_info", lambda text, model: (
+        monkeypatch.setattr(llm, "extract_speaker_info", lambda text, model, *, provenance=None: (
             captured.__setitem__("text", text) or [{"name": "Ola", "role": "gość", "description": ""}]
         ))
         client = self._make_client(monkeypatch, run, [target])

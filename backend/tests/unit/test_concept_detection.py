@@ -258,3 +258,12 @@ def test_refresh_detection_failure_rolls_back_savepoint(session, empty_ner, capl
     assert not session.scalars(select(DocumentEntity)).all()
     assert "Concept detection failed" in caplog.text
     assert detection.apply_concept_mentions(session, 1, "koalangu")  # Outer transaction remains usable.
+
+
+@pytest.mark.parametrize("surface", ["interregnum", "Interregna", "interregnów", "interregnami", "interregnach"])
+def test_latin_neuter_plural(surface):
+    assert detection.find_concept_mentions(surface, [concept("Interregnum")])[0].surfaces == [surface]
+
+
+def test_latin_plural_rule_leaves_polish_um_words_alone():
+    assert not detection.find_concept_mentions("roza", [concept("Rozum")])

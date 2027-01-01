@@ -6,7 +6,7 @@ from dataclasses import dataclass
 _HEADING = re.compile(r"^## [^\r\n]*", re.MULTILINE)
 _END = re.compile(r"[.!?…]+(?=\s|$)")
 _ABBREVIATION = re.compile(
-    r"(?:\b(?:np|itp|itd|tj|tzn|dr|prof|mgr|inż|ul|al|nr|pkt|ust|art|godz|ok|r|im)"
+    r"(?:\b(?:np|itp|itd|tj|tzn|dr|prof|mgr|inż|ul|al|nr|pkt|ust|art|godz|ok|r|im|ds)"
     r"|\bm\.in|\btzw)\.$", re.IGNORECASE,
 )
 _ABBREVIATION_WINDOW = 8  # > longest abbreviation + a preceding char so \b sees a real neighbour

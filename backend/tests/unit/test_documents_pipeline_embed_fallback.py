@@ -12,7 +12,7 @@ def test_webpage_embedding_strips_image_markers(monkeypatch, text_field):
     monkeypatch.setattr("library.config_loader.load_config", lambda: {})
     pipeline = importlib.import_module("documents_pipeline")
     original = "# Article\n\nBefore [img0]after.\n\n[img1: some caption]\n\nMore prose."
-    doc = SimpleNamespace(id=77, document_type="webpage", language="en", text_md=None, text=None)
+    doc = SimpleNamespace(id=77, title=None, document_type="webpage", language="en", text_md=None, text=None)
     setattr(doc, text_field, original)
     get_embedding = MagicMock(return_value=SimpleNamespace(status="success", embedding=[0.1]))
     monkeypatch.setattr("library.embedding.get_embedding", get_embedding)

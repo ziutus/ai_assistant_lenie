@@ -13,6 +13,7 @@ from library.country_institutions import (  # noqa: E402
     extract_institutions,
     fold_mivd_mentions,
     parse_name,
+    resolve_institution_organization,
 )
 from library.org_descriptors import identity_variants  # noqa: E402
 
@@ -90,7 +91,10 @@ def test_royal_court_mentions_in_document_11355():
         )) as ask,
     ):
         entities = extract_institutions({}, text, document_id=11355, document_type="webpage", is_private=False)
-    assert entities["Dwór królewski (Norwegia)"] == resolved
+    assert entities["Dwór królewski (Norwegia)"] == {
+        **resolved,
+        "mentions": [{**m, "prompt_version": "ner_institution_country-builtin"} for m in resolved["mentions"]],
+    }
     request = json.loads(ask.call_args.args[0].removeprefix("DANE JSON:\n"))
     assert request["countries"] == ["Norwegia"]
     assert [mention["institution"] for mention in request["mentions"]] == ["Dwór królewski", "Dwór królewski", "Policja"]
@@ -455,3 +459,44 @@ def test_refresh_stores_one_row_per_country_with_quotes_and_no_link_for_unknown(
         "Ministerstwo Spraw Zagranicznych (Rosja)": ["Rosyjskie MSZ"],
         "Ministerstwo Spraw Zagranicznych (Iran)": ["Irańskie MSZ"],
     }
+
+
+@pytest.mark.parametrize("phrase", [
+    "Brytyjska policja antyterrorystyczna", "brytyjską policję antyterrorystyczną",
+    "brytyjskiej antyterrorystycznej policji", "Policja antyterrorystyczna Wielkiej Brytanii",
+])
+def test_antiterrorist_police_is_not_counted_as_police(phrase):
+    entities = detect_institutions(f"Sprawę bada {phrase}.")
+    assert set(entities) == {"Policja antyterrorystyczna (Wielka Brytania)"}
+    assert len(entities["Policja antyterrorystyczna (Wielka Brytania)"]["mentions"]) == 1
+
+
+def test_antiterrorist_police_and_police_are_separate_and_bare_ner_group_is_removed():
+    groups = {("orgName", "policja antyterrorystyczna"): {"count": 1, "variants": ["policja antyterrorystyczna"]}}
+    text = "Brytyjska policja antyterrorystyczna weszła. Policja antyterrorystyczna milczy. Brytyjska policja też."
+    entities = extract_institutions(groups, text)
+    assert set(entities) == {"Policja antyterrorystyczna (Wielka Brytania)", "Policja (Wielka Brytania)"}
+    assert len(entities["Policja (Wielka Brytania)"]["mentions"]) == 1
+    assert groups == {}
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_new_antiterrorist_police_becomes_part_of_the_police(existing):
+    name = "Policja antyterrorystyczna (Wielka Brytania)"
+    entry = detect_institutions("Brytyjska policja antyterrorystyczna.")[name]
+    police = MagicMock(id=2875)
+
+    def alias(_session, requested):
+        return police if requested == "Policja (Wielka Brytania)" else (MagicMock(id=5) if existing else None)
+
+    session = MagicMock()
+    session.add.side_effect = lambda row: setattr(row, "id", 9)
+    with patch("library.organization_registry.resolve_alias", side_effect=alias), \
+         patch("library.entity_relations_service.manual_create") as relate:
+        resolve_institution_organization(session, name, entry)
+
+    if existing:
+        relate.assert_not_called()
+    else:
+        relate.assert_called_once_with(session, {"type": "organization", "id": 9}, "czesc_organizacji",
+                                       {"type": "organization", "id": 2875})

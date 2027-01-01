@@ -11,6 +11,7 @@ import datetime
 import logging
 import re
 from collections import Counter
+from functools import cache, partial
 
 from sqlalchemy import delete, func, select, update
 from unidecode import unidecode
@@ -26,8 +27,11 @@ from library.db.models import (
     NerTemporalCandidate,
 )
 from library.ai_abbreviation_forms import normalize_ai_forms
+from library import org_nominative
+from library.media_heads import add_media_head_variants
 from library.org_descriptors import identity_variants
 from library.content_period import historical_periods
+from library.entity_text import document_ner_text
 from library.ner_channel_glossary import GlossaryEntry, apply_glossary, restore_original_variants
 from library.ner_client import NERServiceUnavailable, aggregate_entities_detailed, extract_entities, is_available
 from library.ner_normalization import normalize_ner_text, strip_content_markers, strip_markdown_emphasis
@@ -36,11 +40,13 @@ from library.org_generic_nouns import is_generic_group
 from library.organization_registry import (
     CONFIDENCE_CANONICAL_MATCHED,
     CONFIDENCE_CONTEXT_LLM_MATCHED,
+    TASK as ORGANIZATION_ALIAS_TASK,
     ambiguous_alias_candidates_for_forms,
     merge_ner_groups,
     resolve_or_create,
     select_ambiguous_alias_candidate_with_llm,
 )
+from library.prompt_templates import load_active_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -241,6 +247,13 @@ def _add_country_waters(groups: dict[tuple[str, str], dict], text: str, raw: lis
     _merge_place_mentions(groups, detect_country_waters(text, raw))
 
 
+def _add_country_state_mentions(groups: dict[tuple[str, str], dict], text: str, raw: list[dict]) -> None:
+    """Fold country adjectives paired with państwo into the document's place groups."""
+    from library.country_state_mentions import detect_country_state_mentions
+
+    _merge_place_mentions(groups, detect_country_state_mentions(text, raw))
+
+
 def _add_person_mentions(groups: dict[tuple[str, str], dict], text: str, raw: list[dict]) -> None:
     """Supplement missing full person names and absorb overlapping NER fragments."""
     from library.person_mention_gazetteer import merge_person_mentions
@@ -264,6 +277,71 @@ def _merge_place_mentions(groups: dict[tuple[str, str], dict], mentions: dict) -
         for surface in surfaces:
             if surface not in group["variants"] and surface.casefold() != existing_key[1].casefold():
                 group["variants"].append(surface)
+
+
+def _add_attributed_media(session, groups: dict[tuple[str, str], dict], text: str) -> None:
+    """Add registry media outlets named after "według" / "jak pisze" that the model missed."""
+    from library.media_attribution import find_attributed_outlets, has_attribution, registry_media_outlets
+
+    plain = strip_content_markers(strip_markdown_emphasis(text))
+    if not has_attribution(plain):
+        return
+    found = find_attributed_outlets(plain, registry_media_outlets(session))
+    if not found:
+        return
+
+    def key_of(value: str) -> str:
+        return value.casefold().removeprefix("the ")
+
+    # Whatever the model already reported under one of these spellings stays as it typed it.
+    reported = {
+        key_of(value) for key, group in groups.items() for value in (key[1], *group.get("variants", []))
+    }
+    for name, surfaces in found.items():
+        if key_of(name) in reported or any(key_of(surface) in reported for surface in surfaces):
+            continue
+        groups[("orgName", name)] = {
+            "count": sum(surfaces.values()), "variants": list(surfaces), "raw_lemmas": [name],
+        }
+
+
+# Organization acronyms the model reads as a place; a global placeName exclusion then dropped the mention.
+_ORGANIZATION_ACRONYMS = ("NATO",)
+
+
+def _retype_organization_acronyms(groups: dict[tuple[str, str], dict]) -> None:
+    """Turn a place group made only of a known organization acronym into that organization."""
+    for acronym in _ORGANIZATION_ACRONYMS:
+        for key in [key for key in groups if key[0] in {"placeName", "geogName"}]:
+            group = groups[key]
+            if key[1].upper() != acronym or any(value != acronym for value in group.get("variants", [])):
+                continue
+            del groups[key]
+            target = groups.setdefault(("orgName", acronym), {"count": 0, "variants": [], "raw_lemmas": [acronym]})
+            target["count"] += group["count"]
+            target["variants"] = list(dict.fromkeys([*target["variants"], *group.get("variants", [])]))
+
+
+def _add_western_states(groups: dict[tuple[str, str], dict], text: str) -> None:
+    """"kraje/państwa zachodnie" mention the bloc "Państwa Zachodu", though spaCy reports no entity."""
+    from library.organization_mention_gazetteer import WESTERN_STATES, detect_western_states
+
+    surfaces = detect_western_states(text)
+    if not surfaces:
+        return
+    key = next(
+        (key for key in groups if key[0] == "orgName" and key[1].casefold() == WESTERN_STATES.casefold()),
+        ("orgName", WESTERN_STATES),
+    )
+    group = groups.setdefault(key, {"count": 0, "variants": [], "raw_lemmas": [WESTERN_STATES]})
+    group["count"] += sum(surfaces.values())
+    group["variants"] = list(dict.fromkeys([*group["variants"], *surfaces]))
+
+
+def _add_slogan_countries(groups: dict[tuple[str, str], dict], text: str, raw: list[dict]) -> None:
+    from library.slogan_countries import detect_slogan_countries
+
+    _merge_place_mentions(groups, detect_slogan_countries(text, raw))
 
 
 def _extend_places_to_registry_names(session, groups, text, raw):
@@ -372,6 +450,48 @@ def _add_named_vessels(groups, text):
         logger.exception("Failed to detect named vessels; retaining groups")
 
 
+def _add_named_weapons(session, groups, text):
+    """Add weapon names found after an indicator noun, keeping the whole phrase as a surface form.
+
+    A matching person, organization or place group is the same mention mistyped by spaCy and is
+    dropped. A name that belongs to a person of this document ("rakiety Muska") or to a typed
+    organization of the registry ("samoloty Boeinga") is not a weapon.
+    """
+    from copy import deepcopy
+
+    from library.named_weapon_detector import detect_named_weapons
+    from library.organization_registry import resolve_alias
+
+    try:
+        updated = deepcopy(groups)
+        persons = [
+            word.casefold() for key, group in groups.items() if key[0] == "persName"
+            for form in [key[1], *group.get("variants", [])] if len(form.split()) > 1
+            for word in form.split()
+        ]
+        for name, weapon in detect_named_weapons(text).items():
+            folded = name.casefold()
+            if any(folded.startswith(word) and len(folded) - len(word) <= 3 for word in persons if len(word) > 2):
+                continue
+            organization = resolve_alias(session, name)
+            if organization is not None and organization.organization_type:
+                continue
+            group = updated.setdefault(("productName", name), {"count": 0, "variants": [], "raw_lemmas": []})
+            group["count"] = max(group["count"], weapon["count"])
+            group["variants"] = list(dict.fromkeys([*group["variants"], *weapon["variants"]]))
+            group["raw_lemmas"] = [name]
+            for key, candidate in list(updated.items()):
+                if key[0] in {"persName", "orgName", "placeName", "geogName"} and any(
+                    " ".join(value.split()).casefold() == folded
+                    for value in [key[1], *candidate.get("variants", [])]
+                ):
+                    del updated[key]
+        groups.clear()
+        groups.update(updated)
+    except Exception:
+        logger.exception("Failed to detect named weapons; retaining groups")
+
+
 def _merge_lemma_split_places(groups: dict[tuple[str, str], dict]) -> list[tuple[str, str]]:
     """Fold a place group into another one that already lists its name as a surface variant.
 
@@ -410,6 +530,8 @@ def _merge_lemma_split_places(groups: dict[tuple[str, str], dict]) -> list[tuple
         if source.get("raw_lemmas"):
             lemmas = target.setdefault("raw_lemmas", [])
             lemmas.extend(value for value in source["raw_lemmas"] if value not in lemmas)
+        if evidence := source.get("prompt_evidence"):
+            target["prompt_evidence"] = [*target.get("prompt_evidence", []), *evidence]
         if source.get("country_mentions"):
             mentions = target.setdefault("country_mentions", Counter())
             mentions.update(source["country_mentions"])
@@ -476,13 +598,16 @@ def _apply_country_abbreviations(
             (key for key in groups if key[0] in {"placeName", "geogName"} and key[1].casefold() == country.casefold()),
             None,
         )
-        if existing_key is None:
-            groups[("placeName", country)] = {"count": info["count"], "variants": [abbreviation], "raw_lemmas": [country]}
-            continue
-        group = groups[existing_key]
+        group = groups.setdefault(existing_key or ("placeName", country), {
+            "count": 0, "variants": [], "raw_lemmas": [country],
+        })
         group["count"] += info["count"]
         if abbreviation not in group["variants"]:
             group["variants"].append(abbreviation)
+        if version := info.get("prompt_version"):
+            group.setdefault("prompt_evidence", []).append({
+                "prompt_version": version, "forms": [abbreviation], "count": info["count"],
+            })
 
 
 def _apply_state_descriptors(
@@ -513,13 +638,12 @@ def _apply_state_descriptors(
             (key for key in groups if key[0] in {"placeName", "geogName"} and key[1].casefold() == country.casefold()),
             None,
         )
-        if existing_key is None:
-            groups[("placeName", country)] = {
-                "count": info["count"], "variants": list(info["variants"]), "raw_lemmas": [country],
-            }
-            continue
-        group = groups[existing_key]
+        group = groups.setdefault(existing_key or ("placeName", country), {
+            "count": 0, "variants": [], "raw_lemmas": [country],
+        })
         group["count"] += info["count"]
+        if evidence := info.get("prompt_evidence"):
+            group.setdefault("prompt_evidence", []).extend(evidence)
         for variant in info["variants"]:
             if variant not in group["variants"]:
                 group["variants"].append(variant)
@@ -562,6 +686,8 @@ def _apply_bare_stany(groups: dict[tuple[str, str], dict], document_id: int) -> 
             continue
         bare = groups.pop(key)
         target["count"] += bare["count"]
+        if evidence := bare.get("prompt_evidence"):
+            target["prompt_evidence"] = [*target.get("prompt_evidence", []), *evidence]
         for form in spellings:
             if form not in target.setdefault("variants", []):
                 target["variants"].append(form)
@@ -737,6 +863,35 @@ def _drop_persons_named_like_places(groups: dict, session=None) -> list[str]:
     return dropped
 
 
+def _fold_registry_places_into_orgs(session, groups: dict) -> None:
+    """A multi-word "place" that the registry knows as an organization of this text belongs to that group."""
+    from library.organization_registry import resolve_alias
+
+    if not any(key[0] == "orgName" for key in groups):
+        return
+    known = []
+    for key in [key for key in groups if key[0] in ("geogName", "placeName") and len(key[1].split()) > 1]:
+        forms = identity_variants(groups[key]) or [key[1]]
+        matches = [resolve_alias(session, form) for form in dict.fromkeys([key[1], *forms])]
+        ids = {match.id for match in matches if match is not None}
+        if ids:
+            known.append((key, forms, ids))
+    if not known:
+        return
+    organizations: dict[int, tuple] = {}
+    for key in [key for key in groups if key[0] == "orgName"]:
+        organization = resolve_alias(session, key[1])
+        if organization is not None:
+            organizations.setdefault(organization.id, key)
+    for key, forms, ids in known:
+        target_key = next((organizations[i] for i in ids if i in organizations), None)
+        if target_key is None:
+            continue
+        place, target = groups.pop(key), groups[target_key]
+        target["count"] += place["count"]
+        target["variants"] = list(dict.fromkeys([*target.get("variants", []), *forms]))
+
+
 def _institution_rows(
     session, document_id: int, institutions: dict, rows: list, manual_names: set[str], exclusions: list,
     author: str | None, organization_confidence: dict,
@@ -877,10 +1032,16 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         # "obwód kaliningradzki", "przesmyk suwalski"): a closed, text-grounded list.
         _add_place_mentions(groups, text, raw)
         _add_country_waters(groups, text, raw)
+        _add_country_state_mentions(groups, text, raw)
+        _add_slogan_countries(groups, text, raw)
+        _add_western_states(groups, text)
         _add_person_mentions(groups, text, raw)
         _extend_places_to_registry_names(session, groups, text, raw)
+        _retype_organization_acronyms(groups)
+        _add_attributed_media(session, groups, text)
         _add_named_events(session, groups, text)
         _add_named_vessels(groups, text)
+        _add_named_weapons(session, groups, text)
         _add_pseudonyms(groups, text)
 
         # "Stanów Zjednoczonych Rosji" (a missing comma) is two countries, not one organization.
@@ -902,6 +1063,8 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         merged_orgs = merge_compound_org_names(
             strip_content_markers(strip_markdown_emphasis(text)), groups,
         )
+        # "Azjatyckiego Forum Współpracy Gospodarczej (APEC)": the model reads the full name as a place.
+        _fold_registry_places_into_orgs(session, groups)
         _apply_org_short_names(groups, text, getattr(doc, "title", None) or "", document_id)
         _apply_org_descriptors(groups, text, getattr(doc, "title", None) or "", document_id)
         _apply_common_word_media(groups, text, getattr(doc, "title", None) or "", document_id)
@@ -1034,7 +1197,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     predicted_class="country" if result["sense"] == "kraj" else result["sense"],
                     confidence=result["confidence"], rationale=result["rationale"],
                     context_excerpt=result["context"][:2000], model=result["provider"][:100],
-                    dropped=result["dropped"],
+                    dropped=result["dropped"], prompt_version=result.get("prompt_version"),
                 )
                 for result in sense_results
             ])
@@ -1050,6 +1213,8 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     context_excerpt=result["context"][:2000],
                     model=result["model"],
                     dropped=result["dropped"],
+                    prompt_version=result.get("prompt_version"),
+                    confirmation_prompt_version=result.get("confirmation_prompt_version"),
                 )
                 for result in classifications
             ])
@@ -1081,6 +1246,8 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     context_excerpt=result["context"][:2000],
                     model=result["model"],
                     dropped=result["dropped"],
+                    prompt_version=result.get("prompt_version"),
+                    confirmation_prompt_version=result.get("confirmation_prompt_version"),
                 )
                 for result in org_classifications
             ])
@@ -1095,7 +1262,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     [key[1] for key in dropped_by_context],
                 )
 
-        from library.org_person_classifier import classify_org_person_candidates
+        from library.org_person_classifier import PHRASE, classify_org_person_candidates
 
         # Protect surviving manual organizations before an automatic retype can
         # create a person with the same identity. Review decisions replay below.
@@ -1118,8 +1285,26 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             session, text, getattr(doc, "title", None) or "", person_candidates, document_id,
             document_type=getattr(doc, "document_type", None),
         )
+        approved_org_names = set()
+        if any(result["dropped"] and result["predicted_class"] == PHRASE for result in org_person_results):
+            approved_entities = session.scalars(
+                select(DocumentEntity)
+                .join(DocumentOrganization, DocumentOrganization.document_entity_id == DocumentEntity.id)
+                .where(DocumentOrganization.document_id == document_id, DocumentOrganization.review_status == "approved")
+            ).all()
+            approved_org_names = {
+                name.casefold() for row in approved_entities for name in [row.entity_text, *(row.variants or [])]
+            }
         for result in org_person_results:
-            converted = result["dropped"] and result["key"] in groups
+            key = result["key"]
+            if result["dropped"] and result["predicted_class"] == PHRASE:
+                group = person_candidates.get(key)
+                protected = group is not None and approved_org_names.intersection(
+                    name.casefold() for name in [key[1], *identity_variants(group)]
+                )
+                result["dropped"] = group is not None and not protected and groups.pop(key, None) is not None
+                continue
+            converted = result["dropped"] and key in groups
             if converted and exclusions:
                 group = groups[result["key"]]
                 converted = not is_excluded(
@@ -1130,6 +1315,11 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
             if converted:
                 group = groups.pop(result["key"])
                 target_key = ("persName", result["entity_text"])
+                if version := result.get("prompt_version"):
+                    group["prompt_evidence"] = [*group.get("prompt_evidence", []), {
+                        "kind": "org_person", "form": result["entity_text"], "prompt_version": version,
+                        "confirmation_prompt_version": result.get("confirmation_prompt_version"),
+                    }]
                 if target_key in groups:
                     target = groups[target_key]
                     target["count"] += group["count"]
@@ -1137,14 +1327,20 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     for field in ("variants", "raw_lemmas", "descriptor_variants"):
                         if field in group:
                             target[field] = list(dict.fromkeys([*target.get(field, []), *group[field]]))
+                    if evidence := group.get("prompt_evidence"):
+                        target.setdefault("prompt_evidence", []).extend(evidence)
                 else:
                     groups[target_key] = group
+            result["dropped"] = converted
+        if org_person_results:
             session.add_all([NerContextClassification(
                 document_id=document_id, entity_type="orgName", entity_text=result["entity_text"],
                 predicted_class=result["predicted_class"][:20], confidence=result["confidence"],
                 rationale=result["rationale"], context_excerpt=result["context"][:2000],
-                model=result["model"], dropped=converted,
-            )])
+                model=result["model"], dropped=result["dropped"],
+                prompt_version=result.get("prompt_version"),
+                confirmation_prompt_version=result.get("confirmation_prompt_version"),
+            ) for result in org_person_results])
 
         # orgName groups: merge same-organization spelling splits within this one
         # NER result (e.g. "Interia"/"Interii" both present as separate lemma
@@ -1156,8 +1352,30 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         org_keys = [key for key in groups if key[0] == "orgName"]
         organization_confidence: dict[str, tuple[int, str]] = {}
         if org_keys:
+            @cache
+            def alias_template():
+                return load_active_prompt(ORGANIZATION_ALIAS_TASK, ORGANIZATION_ALIAS_TASK)
+
+            @cache
+            def nominative_template():
+                return load_active_prompt(org_nominative.TASK, org_nominative.TASK)
+
+            nominative_calls = []
+
+            def nominative_of(name, evidence):
+                if len(nominative_calls) >= org_nominative.MAX_CALLS_PER_DOCUMENT:
+                    return None
+                nominative_calls.append(name)
+                return org_nominative.propose_nominative(
+                    name, text, getattr(doc, "title", None) or "", document_id=document_id,
+                    get_template=nominative_template, evidence=evidence,
+                )
+
             org_groups_by_name = {key[1]: groups[key] for key in org_keys}
             merged_org_groups = merge_ner_groups(org_groups_by_name)
+            from library.org_parenthetical_names import merge_parenthetical_names
+
+            merge_parenthetical_names(session, merged_org_groups, text)
             for key in org_keys:
                 del groups[key]
             for name, group in merged_org_groups.items():
@@ -1179,11 +1397,14 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                 ambiguous_form, candidates = ambiguous_alias_candidates_for_forms(
                     session, [name, *identity_variants(group)],
                 )
+                alias_evidence = {}
+                nominative_evidence = {}
                 organization = select_ambiguous_alias_candidate_with_llm(
                     text, getattr(doc, "title", "") or "", ambiguous_form or name, candidates,
                     extra_context=_organization_document_context(
                         doc, historical_periods(session, doc, [name, *identity_variants(group)]),
                     ),
+                    get_template=alias_template, evidence=alias_evidence,
                 )
                 confidence = CONFIDENCE_CONTEXT_LLM_MATCHED
                 if organization is None and len(candidates) >= 2:
@@ -1196,7 +1417,10 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     # A bare common noun ("trybunał") names no one organization: never a registry row or alias.
                     logger.info("Organization %r left unresolved in doc %s: generic noun", name, document_id)
                 elif organization is None:
-                    organization, confidence = resolve_or_create(session, name, identity_variants(group))
+                    options = {}
+                    if group.get("inflected_only"):
+                        options["nominative"] = partial(nominative_of, evidence=nominative_evidence)
+                    organization, confidence = resolve_or_create(session, name, identity_variants(group), **options)
                 canonical_name = organization.canonical_name if organization is not None else name
                 merged_key = ("orgName", canonical_name)
                 existing = groups.get(merged_key)
@@ -1218,8 +1442,19 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     result["descriptor_variants"] = list(dict.fromkeys([
                         *result.get("descriptor_variants", []), *group["descriptor_variants"],
                     ]))
+                evidence = list(group.get("prompt_evidence", []))
+                if alias_evidence:
+                    evidence.append(alias_evidence)
+                if nominative_evidence:
+                    evidence.append({**nominative_evidence, "organization_id": organization.id})
+                if evidence:
+                    groups[merged_key].setdefault("prompt_evidence", []).extend(evidence)
                 if organization is not None:
                     organization_confidence.setdefault(canonical_name, (organization.id, confidence))
+
+        # Highlight 'Gazecie "The Telegraph"' as one mention. After registry resolution, so
+        # that the generic word never becomes an organization alias.
+        add_media_head_variants(groups, scoped_text)
 
         # Manually merged rows (source='manual', set by merge_document_entities())
         # survive the refresh. A fresh NER group colliding with one on
@@ -1301,6 +1536,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                 entity_text=entity_text,
                 mention_count=group["count"],
                 scoped_mentions=previous_scoped.get((entity_type, entity_text)),
+                prompt_evidence=group.get("prompt_evidence") or None,
                 variants=group["variants"],
             )
             for (entity_type, entity_text), group in sorted(
@@ -1384,7 +1620,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
         session.flush()
         from library.facility_service import refresh_document_facilities
 
-        refresh_document_facilities(session, document_id, text)
+        refresh_document_facilities(session, document_id, scoped_text)
         try:
             from library.org_bare_heads import refresh_scoped_mentions
 
@@ -1509,8 +1745,14 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
     separate, LLM-vetted kraj-* tag pipeline (article_tagging.extract_countries_hybrid),
     not this NER-derived list.
     """
-    from library.country_gazetteer import canonical_country_name
-    from library.db.models import DocumentFacility, DocumentInformationSource, DocumentOrganization, InfraGeometry
+    from library.country_gazetteer import canonical_country_name, slug_to_name
+    from library.db.models import (
+        DocumentFacility,
+        DocumentInformationSource,
+        DocumentOrganization,
+        InfraGeometry,
+        OrganizationCountry,
+    )
     from library.person_registry import get_document_persons, person_link_for_mention
 
     rows = (
@@ -1540,6 +1782,16 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
     facilities = session.scalars(select(DocumentFacility).where(
         DocumentFacility.document_id == document_id,
     )).all()
+    # Countries the linked organizations are based in (the "grupuj po kraju" view of the organization chips).
+    seats_by_organization: dict[int, list[dict]] = {}
+    organization_ids = {link.organization_id for link in organization_links_by_entity.values()}
+    if organization_ids:
+        for seat in session.scalars(select(OrganizationCountry).where(
+            OrganizationCountry.organization_id.in_(organization_ids),
+            OrganizationCountry.relation == "based_in",
+        ).order_by(OrganizationCountry.id)).all():
+            seats_by_organization.setdefault(seat.organization_id, []).append(
+                {"slug": seat.country_slug, "name_pl": slug_to_name(seat.country_slug) or seat.country_slug})
 
     from library.place_registry import name_key, profile_index
 
@@ -1559,7 +1811,9 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
                 "id": event.id, "title": event.title, "status": event.status, "surface": link.surface,
             }
     registry_concepts_by_key: dict[str, dict] = {}
+    linked_concepts: dict = {}
     if any(r.entity_type == "conceptName" for r in rows):
+        from library.concept_service import expansions_of
         from library.db.models import Concept, ConceptMentionLink
 
         for link, concept in session.execute(
@@ -1567,9 +1821,19 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
             .join(Concept, Concept.id == ConceptMentionLink.concept_id)
             .where(ConceptMentionLink.document_id == document_id, ConceptMentionLink.status == "confirmed")
         ).all():
+            linked_concepts[concept.id] = concept
             registry_concepts_by_key[link.name_key] = {
-                "id": concept.id, "name": concept.name, "surface": link.surface,
+                "id": concept.id, "name": concept.name, "surface": link.surface, **expansions_of(concept),
             }
+    from library.facility_service import BASE_TYPES
+
+    bases_by_place = {}
+    for link in facilities:
+        if link.facility.facility_type in BASE_TYPES and link.place_entity_id is not None:
+            bases_by_place.setdefault(link.place_entity_id, []).append({
+                "kind": link.facility.facility_type, "count": link.mention_count,
+            })
+
     place_types = {"geogName", "placeName"}
     place_names = [r.entity_text for r in rows if r.entity_type in place_types]
     pipelines_by_query: dict[str, InfraGeometry] = {}
@@ -1596,6 +1860,8 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
         status = row.place_verification_status
         if row.entity_type in place_types:
             item["place_verification_status"] = status
+            if row.id in bases_by_place:
+                item["base_mentions"] = bases_by_place[row.id]
             place_profile = next((place_profiles[k] for k in (name_key(row.entity_text),
                                                               *(name_key(v) for v in (row.variants or [])))
                                   if k in place_profiles), None)
@@ -1622,6 +1888,7 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
                     item["historical"] = historical
         if row.entity_type in place_types and row.entity_text in pipelines_by_query:
             infra = pipelines_by_query[row.entity_text]
+            item["place_kind"] = "pipeline"
             item["pipeline"] = {
                 "kind": infra.kind,
                 "substance": infra.substance,
@@ -1644,6 +1911,9 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
                 for key in (event_name_key(row.entity_text), *(event_name_key(v) for v in (row.variants or [])))
                 if key in registry_concepts_by_key
             ), None)
+            if item["registry_concept"] is not None:
+                _add_concept_spellings(session, document_id, item, linked_concepts[item["registry_concept"]["id"]])
+            _add_hostile_actions(session, document_id, item)
         link = None
         if row.entity_type == "persName":
             # Exact mention first; otherwise another form of a person already linked to this document.
@@ -1683,6 +1953,8 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
                 item["organization_link_id"] = organization_link.id
                 item["organization_review_status"] = organization_link.review_status
                 item["organization_description"] = organization_link.organization.description
+                item["organization_type"] = organization_link.organization.organization_type
+                item["organization_countries"] = seats_by_organization.get(organization_link.organization_id, [])
                 links = organization_link.organization.links or []
                 item["organization_links"] = links
                 wikipedia = organization_link.organization.wikipedia_url or _wikipedia_url_from_links(links)
@@ -1699,9 +1971,20 @@ def get_document_entities(session, document_id: int) -> dict[str, list[dict]]:
         ]
         if related:
             event["related_organizations"] = related
+    places_by_id = {item["id"]: item for kind in place_types for item in grouped[kind]}
     for link in facilities:
         facility = link.facility
+        place = places_by_id.get(link.place_entity_id)
+        base_fields = {}
+        if facility.facility_type in BASE_TYPES:
+            if place is None or place.get("place_verification_status") == "rejected":
+                continue
+            base_fields = {
+                "place_kind": facility.facility_type,
+                "place_names": [place["text"], *place["variants"]],
+            }
         grouped["facility"].append({
+            **base_fields,
             "id": link.id,
             "relevance": "central",
             "text": facility.canonical_name,
@@ -1754,6 +2037,46 @@ def _is_acronym(needle: str) -> bool:
     return len(letters) >= 2 and all(char.isupper() for char in letters) and " " not in needle
 
 
+def _add_concept_spellings(session, document_id: int, item: dict, concept) -> None:
+    """Let a linked concept mark every name it has in the text, including the inflected expansions.
+
+    Read-time only: a manual row keeps what the reader marked, and a concept registered (or given an expansion)
+    after the mention was marked is still highlighted without re-running NER.
+    """
+    from library.concept_detection import concept_surfaces
+
+    doc = session.get(Document, document_id)
+    if doc is None:
+        return
+    surfaces, count = concept_surfaces(concept, document_ner_text(doc))
+    known = {value.casefold() for value in (item["text"], *item["variants"])}
+    for surface in surfaces:
+        if surface.casefold() not in known:
+            known.add(surface.casefold())
+            item["variants"] = [*item["variants"], surface]
+    item["count"] = max(item["count"], count)
+
+
+def _add_hostile_actions(session, document_id: int, item: dict) -> None:
+    """Who does it to whom, for a concept that is a hostile action ("rosyjskich ataków informacyjnych").
+
+    Derived from the text on every read and never stored; a country is shown only when the sentence names it.
+    """
+    from library.hostile_action_mentions import detect_hostile_actions
+
+    doc = session.get(Document, document_id)
+    if doc is None:
+        return
+    spellings = {value.casefold() for value in (item["text"], *item["variants"])}
+    found = [
+        {"actors": action.actors, "targets": action.targets, "status": action.status, "quote": action.sentence}
+        for action in detect_hostile_actions(document_ner_text(doc))
+        if action.phrase.casefold() in spellings
+    ]
+    if found:
+        item["hostile_actions"] = found
+
+
 def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[str, list[dict]]:
     """Subset of get_document_entities() output actually mentioned in text.
 
@@ -1772,10 +2095,17 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
     sorted so the reader sidebar is easy to verify against an expected list.
     Original dicts are not mutated (document-level callers keep global counts).
     """
+    from library.facility_service import BASE_TYPES, base_mentions
+
     filtered: dict[str, list[dict]] = {}
     for entity_type, items in grouped.items():
         kept = []
         for item in items:
+            if item.get("place_kind") in BASE_TYPES and entity_type == "facility":
+                forms = base_mentions(text, item["place_kind"], item["place_names"])
+                if forms:
+                    kept.append({**item, "count": len(forms), "chapter_variants": list(dict.fromkeys(forms))})
+                continue
             variants = item.get("variants") or []
             # The canonical name is a needle too: a manual row can list only some forms ("Stany") and
             # would otherwise never match the full name; inflected multi-word forms are found by stem.
@@ -1828,7 +2158,16 @@ def filter_entities_to_text(grouped: dict[str, list[dict]], text: str) -> dict[s
                     needle for i, needle in enumerate(needles) if i in matched_variant_indexes
                 ]
                 chapter_variants = list(dict.fromkeys([*chapter_variants, *scoped_forms]))
-                kept.append({**item, "count": local_count, "chapter_variants": chapter_variants})
+                local_bases = [
+                    {**base, "count": len(base_mentions(text, base["kind"], [item["text"], *variants]))}
+                    for base in item.get("base_mentions", [])
+                ]
+                local_item = {**item, "count": local_count, "chapter_variants": chapter_variants}
+                if local_bases:
+                    local_item["base_mentions"] = local_bases
+                if "hostile_actions" in local_item:  # only the sentences of this fragment
+                    local_item["hostile_actions"] = [a for a in local_item["hostile_actions"] if a["quote"] in text]
+                kept.append(local_item)
         kept.sort(key=lambda i: i["text"])
         filtered[entity_type] = kept
     return filtered
@@ -1934,6 +2273,15 @@ def suggest_place_split(text: str, variants: list[str] | None = None) -> list[st
 MERGEABLE_PLACE_SOURCE_TYPES = (*PLACE_TYPES, "orgName")
 
 
+def clear_entity_prompt_provenance(row) -> None:
+    """Keep the displayed mention evidence when a human takes over its attribution."""
+    if getattr(row, "prompt_evidence", None):
+        row.prompt_evidence = None
+    if any("prompt_version" in mention for mention in (getattr(row, "scoped_mentions", None) or [])):
+        row.scoped_mentions = [{key: value for key, value in mention.items() if key != "prompt_version"}
+                               for mention in row.scoped_mentions]
+
+
 def merge_document_entities(
     source: DocumentEntity, target: DocumentEntity, *, target_source: str = "manual", add_count: bool = True,
 ) -> None:
@@ -1977,3 +2325,9 @@ def merge_document_entities(
     if target.geocode_id is None and source.geocode_id is not None:
         target.geocode_id = source.geocode_id
     target.source = target_source
+    if target_source == "manual":
+        clear_entity_prompt_provenance(target)
+    else:
+        target.prompt_evidence = [
+            *(getattr(target, "prompt_evidence", None) or []), *(getattr(source, "prompt_evidence", None) or []),
+        ] or None

@@ -1,4 +1,5 @@
 import React from "react";
+import styles from "./sharedInputs.module.css";
 import axios from "axios";
 import Input from "../Input/input";
 import Select from "../Select/select";
@@ -210,7 +211,7 @@ const SharedInputs = ({
         </div>
         <AuthorExtractButton formik={formik} isLoading={isLoading} apiUrl={apiUrl} apiKey={apiKey} />
       </div>
-      <div className="flexBox">
+      <div className={`flexBox ${styles.idRow}`}>
         <div className="flex-grow">
           <Input
             disabled={isLoading}

@@ -569,6 +569,7 @@ const Contact = () => {
   const [organizations, setOrganizations] = React.useState<ContactOrganization[]>([]);
   const [addresses, setAddresses] = React.useState<ContactAddress[]>([]);
   const [addressForm, setAddressForm] = React.useState(emptyAddressForm);
+  const [addressProposalTokens, setAddressProposalTokens] = React.useState<Record<string, string>>();
   const [addressText, setAddressText] = React.useState("");
   const [addressParseBusy, setAddressParseBusy] = React.useState(false);
   const [showAddressForm, setShowAddressForm] = React.useState(false);
@@ -672,6 +673,7 @@ const Contact = () => {
     setOrganizations([]);
     setAddresses([]);
     setAddressForm(emptyAddressForm);
+    setAddressProposalTokens(undefined);
     setShowAddressForm(false);
     setAddressMode("new");
     setAddressQuery("");
@@ -1056,7 +1058,8 @@ const Contact = () => {
     setAddressParseBusy(true);
     setIsError(false); setMessage("");
     try {
-      const response = await axios.post<ParsedAddress>(`${apiUrl}/addresses/parse`, { text }, { headers });
+      const response = await axios.post<ParsedAddress & { proposal_tokens?: Record<string, string> }>(`${apiUrl}/addresses/parse`, { text }, { headers });
+      setAddressProposalTokens(response.data.proposal_tokens);
       setAddressForm(current => {
         const next = { ...current };
         for (const { key } of addressFields) {
@@ -1085,9 +1088,11 @@ const Contact = () => {
         ? { ...values, address_id: addressId }
         : { ...values, label: addressForm.label.trim() || null,
           notes: addressForm.notes.trim() || null,
+          ...(addressProposalTokens ? { proposal_tokens: addressProposalTokens } : {}),
           ...(sharingChoice ? { sharing_choice: sharingChoice } : {}),
           ...Object.fromEntries(addressFields.map(({ key }) => [key, addressForm[key].trim() || null])) }, { headers });
       setAddressForm(emptyAddressForm);
+      setAddressProposalTokens(undefined);
       setAddressText("");
       setShowAddressForm(false);
       setAddressQuery("");

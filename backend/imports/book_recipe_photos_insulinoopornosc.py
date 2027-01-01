@@ -23,12 +23,15 @@ mapping left empty because of a failed model answer (confidence 0) are asked onc
 
 import argparse
 import base64
+import hashlib
 import html
 import json
+import logging
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from imports.book_import_recipes_insulinoopornosc import BOOK_SLUG, parse_book, recipe_url
+from library import prompt_templates, review_prompt_provenance
 from library.book_pdf_import import extract_pages
 from library.recipe_book_parser import merge_duplicates, normalize_title
 from library.recipe_book_photos import (
@@ -42,6 +45,8 @@ from library.recipe_book_photos import (
 
 # Human corrections for photos the model could not place, checked by eye against the page (page -> title).
 PHOTO_OVERRIDES = {70: "Hummus oliwkowy"}
+
+logger = logging.getLogger(__name__)
 
 MAIN_DPI, MAIN_QUALITY = 150, 85
 THUMB_DPI, THUMB_QUALITY = 45, 75
@@ -74,6 +79,42 @@ def write_sheet(path: str, rows: list[dict]) -> None:
     )
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(document)
+
+
+def _proposal_value(row):
+    return [row.get(k) for k in ("recipe_key", "method", "confidence", "dish")]
+
+
+def _verify_saved_matches(saved, book_digest):
+    from library.db.engine import get_session
+
+    tokens = {str(page): row["proposal_token"] for page, row in saved.items() if row.get("proposal_token")}
+    if not tokens:
+        return {}
+    proposals = {str(page): _proposal_value(row) for page, row in saved.items() if str(page) in tokens}
+    try:
+        with get_session() as session:
+            versions = review_prompt_provenance.accepted_versions(session, ["recipe_photo", book_digest], proposals, tokens)
+    except (Exception, SystemExit) as exc:
+        logger.warning("Could not verify recipe photo matches (%s)", type(exc).__name__)
+        return {}
+    return {int(page): version for page, version in versions.items()}
+
+
+def _sign_matches(rows, book_digest):
+    from library.db.engine import get_session
+
+    proposals = {str(row["page"]): _proposal_value(row) for row in rows if row["prompt_version"]}
+    versions = {str(row["page"]): row["prompt_version"] for row in rows if row["prompt_version"]}
+    try:
+        with get_session() as session:
+            tokens = review_prompt_provenance.sign_fields(session, ["recipe_photo", book_digest], proposals, versions)
+    except (Exception, SystemExit) as exc:
+        logger.warning("Could not sign recipe photo matches (%s)", type(exc).__name__)
+        return
+    for row in rows:
+        if token := tokens.get(str(row["page"])):
+            row["proposal_token"] = token
 
 
 def apply_photos(doc, rows: list[dict], recipes_by_key: dict) -> None:
@@ -118,6 +159,7 @@ def apply_photos(doc, rows: list[dict], recipes_by_key: dict) -> None:
                         "page_number": photo.page,
                         "alt_text": recipe.title,
                         "caption_text": row.get("dish") or None,
+                        "recipe_match_prompt_version": row.get("prompt_version"),
                     }
                 )
             replace_storage_images(session, document.id, images)
@@ -147,6 +189,7 @@ def main() -> None:
 
     with open(args.file, "rb") as fh:
         data = fh.read()
+    book_digest = hashlib.sha256(data).hexdigest()
     pages = extract_pages(data)
     occurrences = parse_book(pages)
     recipes_by_key = {r.key: r for r in merge_duplicates(list(occurrences))}
@@ -160,11 +203,14 @@ def main() -> None:
     kwargs = {"min_confidence": args.min_confidence}
     if args.no_vision:
         kwargs["vision"] = _no_vision
+    else:
+        kwargs["template"] = prompt_templates.load_active_prompt("recipe_photo_match", "recipe_photo_match")
 
     saved = {}
     if args.from_json:
         with open(args.from_json, encoding="utf-8") as fh:
             saved = {row["page"]: row for row in json.load(fh)}
+    saved_versions = _verify_saved_matches(saved, book_digest)
 
     # fitz is not thread-safe: render first, then ask the model concurrently.
     def needs_model(photo) -> bool:
@@ -181,7 +227,8 @@ def main() -> None:
         if needs_model(photo):
             return match_photo(photo, smalls[photo.page], index, **kwargs)
         row = saved[photo.page]
-        return PhotoMatch(photo, row["recipe_key"], row["method"], row["confidence"], [], row.get("dish"))
+        return PhotoMatch(photo, row["recipe_key"], row["method"], row["confidence"], [], row.get("dish"),
+                          saved_versions.get(photo.page))
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         matches = list(pool.map(decide, photos))
@@ -204,6 +251,7 @@ def main() -> None:
                 "method": match.method,
                 "confidence": match.confidence,
                 "dish": match.dish,
+                "prompt_version": match.prompt_version,
                 "candidates": candidates,
                 "thumb": base64.b64encode(thumbs[photo.page]).decode("ascii") if thumbs else "",
             }
@@ -220,6 +268,8 @@ def main() -> None:
         write_sheet(args.sheet, rows)
         print(f"Arkusz: {args.sheet}")
     if args.json:
+        if any(row["prompt_version"] for row in rows):
+            _sign_matches(rows, book_digest)
         with open(args.json, "w", encoding="utf-8") as fh:
             json.dump([{k: v for k, v in r.items() if k != "thumb"} for r in rows], fh, ensure_ascii=False, indent=1)
         print(f"JSON: {args.json}")

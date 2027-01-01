@@ -63,7 +63,7 @@ def test_real_chapters_and_no_identity_writes(model, source):
     assert kwargs["temperature"] == 0
     assert kwargs["response_format"]["json_schema"]["strict"] is True
     assert "Hiszpania" not in model.call_args.args[0]
-    assert all(set(m) == {"form", "quote"} and m["quote"] in YEMEN for m in target.scoped_mentions)
+    assert all(m["quote"] in YEMEN and m["prompt_version"] == kwargs["prompt_version"] for m in target.scoped_mentions)
 
 
 def test_two_eligible_coalitions_skip_chapter_without_call(model):

@@ -86,12 +86,17 @@ def _signals(session, doc_id: int):
 @bp.get("/document/<int:doc_id>/pr_analysis")
 def get_analysis(doc_id: int):
     session = get_scoped_session()
-    if session.get(Document, doc_id) is None:
+    doc = session.get(Document, doc_id)
+    if doc is None:
         return _error("Nie znaleziono dokumentu.", 404)
+    size = None
+    if pr_analysis.is_public(doc.document_type, doc.is_private):
+        template = prompt_templates.get_active(session, TASK, prompt_templates.PR_VARIANT)
+        size = pr_analysis.input_size(template.user, title=doc.title or "", text=document_ner_text(doc))
     latest = session.scalar(select(DocumentPrAnalysis).where(
         DocumentPrAnalysis.document_id == doc_id,
     ).order_by(DocumentPrAnalysis.id.desc()).limit(1))
-    return jsonify(latest_analysis=_serialize_analysis(session, latest) if latest is not None else None,
+    return jsonify(input=size, latest_analysis=_serialize_analysis(session, latest) if latest is not None else None,
                    signals=[_serialize(row) for row in _signals(session, doc_id)])
 
 
@@ -225,7 +230,7 @@ def run_analysis(doc_id: int):
     def ask(prompt, selected_model):
         nonlocal usage_log_id
         with document_usage_context(doc_id):
-            response = ai.ai_ask(prompt, selected_model, temperature=0.1, max_token_count=4000,
+            response = ai.ai_ask(prompt, selected_model, temperature=0.1, max_token_count=pr_analysis.MAX_OUTPUT_TOKENS,
                                  operation=TASK, response_format=pr_analysis.RESPONSE_FORMAT,
                                  prompt_version=template.label)
         usage_log_id = getattr(response.usage, "usage_log_id", None)

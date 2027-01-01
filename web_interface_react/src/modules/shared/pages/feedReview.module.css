@@ -1,0 +1,157 @@
+/* Desktop keeps the inline buttons: the groups are transparent and the phone-only parts are hidden. */
+.actions,
+.group {
+  display: contents;
+}
+.groupLabel,
+.help {
+  display: none;
+}
+
+/* Phones: large touch targets, one action per line, rejecting actions set apart. */
+@media (max-width: 768px) {
+  .page button,
+  .page select,
+  .page input:not([type="checkbox"]) {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .page .row,
+  .page [data-feed-comment] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .page .row {
+    margin-bottom: 12px;
+  }
+
+  /* Previous / counter / next stay on one line. */
+  .page nav[aria-label="Nawigacja wpisów"] {
+    justify-content: space-between;
+    gap: 8px !important;
+  }
+
+  .page nav[aria-label="Nawigacja wpisów"] button {
+    padding: 8px 6px;
+    white-space: nowrap;
+  }
+
+  /* Leaves room for the fixed menu button after scrolling to the item. */
+  .itemTop {
+    scroll-margin-top: 56px;
+  }
+
+  /* The LLM comment is rarely written on a phone, so it follows the decision buttons. */
+  .card {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .card > a {
+    overflow-wrap: anywhere;
+  }
+
+  .card > [data-feed-comment],
+  .card > .later {
+    order: 1;
+  }
+
+  .card > .later {
+    margin-top: 16px;
+  }
+
+  .page [data-feed-comment] > label,
+  .page [data-feed-comment] > textarea,
+  .page [data-feed-comment] > div,
+  .page [data-feed-comment] > p,
+  .page [data-feed-comment] > button {
+    width: 100%;
+  }
+
+  .actions,
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .actions {
+    margin-top: 16px;
+    gap: 20px;
+  }
+
+  .groupLabel {
+    display: block;
+    color: #64748b;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+
+  .helpBadge {
+    display: none;
+  }
+
+  .restore {
+    order: 1;
+  }
+
+  .reject {
+    order: 2;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    margin-top: 8px;
+    padding-top: 16px;
+    border-top: 1px solid #cbd5e1;
+  }
+
+  .reject .groupLabel {
+    width: 100%;
+  }
+
+  .page .reject button {
+    flex: 0 1 calc(50% - 12px);
+    color: #b91c1c;
+    background: #fff;
+    border: 1px solid #dc2626;
+    border-radius: 4px;
+  }
+
+  .help {
+    display: block;
+    order: 3;
+    color: #475569;
+  }
+
+  .help summary {
+    min-height: 44px;
+    line-height: 44px;
+  }
+
+  .help p {
+    margin-bottom: 8px;
+  }
+
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  .form label,
+  .form input,
+  .form select {
+    display: block;
+    width: 100%;
+  }
+
+  .page .cancel {
+    margin-top: 12px;
+  }
+}

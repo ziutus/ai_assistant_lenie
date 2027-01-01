@@ -94,9 +94,30 @@ def preview_prompt_template():
         rendered = prompt_templates.render_search_prompt(task, draft, **prompt_templates._samples(task)[0])
         return jsonify(system=rendered.system, user=rendered.user)
     if task in prompt_templates.DOCUMENT_ANALYSIS_TASKS:
+        # Entity context prompts use synthetic candidates instead of document or registry data.
         draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),
                                                   system_template, user_template)
-        rendered = prompt_templates.render_document_analysis_prompt(task, draft, **prompt_templates._samples(task)[0])
+        samples = prompt_templates._samples(task)
+        sample_index = body.get("sample_index", 0)
+        if type(sample_index) is not int or not 0 <= sample_index < len(samples):
+            abort(400, "Nieznana próbka podglądu.")
+        if task in prompt_templates.DECISION_KEYS:
+            from library.fabryka_client import _choice_question
+
+            state = prompt_templates.decision_sample_state(task)
+            rendered, criteria = prompt_templates.render_decision_prompt(task, draft, state, **samples[sample_index])
+            return jsonify(system=rendered.system, user=rendered.user, state=state,
+                           questions=_choice_question(rendered.system, criteria))
+        if task == prompt_templates.NARRATIVE_TRIAL:
+            from library.narrative_service import preview_question
+
+            state, questions = preview_question(draft, **samples[sample_index])
+            return jsonify(system=None, user=questions["example"]["instructions"], state=state, questions=questions)
+        rendered = prompt_templates.render_document_analysis_prompt(task, draft, **samples[sample_index])
+        attachment_types = prompt_templates.VISION_ATTACHMENTS.get(task)
+        if attachment_types:
+            return jsonify(system=rendered.system, user=rendered.user,
+                           attachment={"role": "user", "media_types": attachment_types})
         return jsonify(system=rendered.system, user=rendered.user)
     if task in prompt_templates.TRANSCRIPT_TASKS:
         draft = prompt_templates.ResolvedTemplate(None, prompt_templates.label_for(variant, None),

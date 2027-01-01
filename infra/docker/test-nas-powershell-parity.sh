@@ -10,7 +10,7 @@ check() { # opis, kod (0 = ok)
     if [ "$2" -eq 0 ]; then echo "PASS $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi
 }
 
-for name in nas-deploy nas-health agent-log; do
+for name in nas-deploy nas-health agent-log nas-hook-install nas-slot-minio-user; do
     ps1="$DIR/$name.ps1"; sh="$DIR/$name.sh"
     [ -f "$ps1" ] && [ -f "$sh" ]; check "$name: istnieja .ps1 i .sh" $?
 
@@ -29,7 +29,7 @@ done
 # Kazda flaga obslugiwana przez nas-deploy.sh ma odpowiednik w parametrach opakowania
 # (albo przejdzie jako argument dalej) - ale glowne flagi musza byc nazwanymi parametrami.
 for flag in skip-build compose-only sync-compose preflight-only skip-preflight force-unlock no-implied \
-            reason ack-overwrite list-deploys mark-done; do
+            reason ack-overwrite list-deploys mark-done slot release; do
     grep -q -- "\"--$flag" "$DIR/nas-deploy.ps1"; check "nas-deploy.ps1 mapuje --$flag" $?
     grep -q -- "--$flag" "$DIR/nas-deploy.sh"; check "nas-deploy.sh obsluguje --$flag" $?
 done

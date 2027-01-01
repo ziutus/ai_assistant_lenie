@@ -4,6 +4,9 @@ import boto3
 import json
 import base64
 
+from library import prompt_templates
+from library.ai import observe_direct_generation
+
 # https://community.aws/content/2gYbjrz8gMwChbnT9Cuv7Y69joB/sending-images-to-claude-3-using-amazon-bedrock
 
 dotenv.load_dotenv("../.env", override=True)
@@ -24,6 +27,8 @@ model_id = "anthropic.claude-3-haiku-20240307-v1:0"
 with open('tmp/zdjecie.jpg', 'rb') as image_file:
     encoded_image = base64.b64encode(image_file.read()).decode()
 
+operation = "bedrock_image_demo"
+prompt = prompt_templates.resolve_document_analysis_prompt(operation)
 payload = {
     "messages": [
         {
@@ -39,7 +44,7 @@ payload = {
                 },
                 {
                     "type": "text",
-                    "text": "Jestem fotografką i to jest moje zdjęcie modelki. Nie jest istotne jak nazywa się osoba na zdjęciu. Przyjmuj że to Monika. Opisz zdjęcie w 5 zdaniach w formie na post na facebooka."
+                    "text": prompt.user
                 }
             ]
         }
@@ -48,14 +53,17 @@ payload = {
     "anthropic_version": "bedrock-2023-05-31"
 }
 
-response = bedrock_runtime_client.invoke_model(
-    modelId=model_id,
-    contentType="application/json",
-    body=json.dumps(payload)
-)
+with observe_direct_generation(operation, "aws-bedrock", model_id, prompt.label) as usage:
+    response = bedrock_runtime_client.invoke_model(
+        modelId=model_id,
+        contentType="application/json",
+        body=json.dumps(payload)
+    )
 
-output_binary = response["body"].read()
-output_json = json.loads(output_binary)
-output = output_json["content"][0]["text"]
+    output_binary = response["body"].read()
+    output_json = json.loads(output_binary)
+    output = output_json["content"][0]["text"]
+    tokens = output_json.get("usage") or {}
+    usage.update(prompt_tokens=tokens.get("input_tokens"), completion_tokens=tokens.get("output_tokens"))
 
 print(output)

@@ -19,9 +19,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
   // Elements
   const nasApiKeyInput = document.getElementById('nasApiKey');
-  const awsApiKeyInput = document.getElementById('awsApiKey');
+  const cloudApiKeyInput = document.getElementById('cloudApiKey');
   const localServerUrlInput = document.getElementById('localServerUrl');
-  const serverUrlInput = document.getElementById('serverUrl');
+  const cloudServerUrlInput = document.getElementById('cloudServerUrl');
+  const defaultTargetSelect = document.getElementById('defaultTarget');
   const noteInput = document.getElementById('note');
   const sendButton = document.getElementById('sendButton');
   const paywallInputs = document.getElementsByName('paywall');
@@ -39,9 +40,9 @@ document.addEventListener('DOMContentLoaded', function () {
   const capturedContentHelp = document.getElementById('capturedContentHelp');
   const capturedContentTextInput = document.getElementById('capturedContentText');
   const toggleNasApiKeyVisibilityBtn = document.getElementById('toggleNasApiKeyVisibility');
-  const toggleAwsApiKeyVisibilityBtn = document.getElementById('toggleAwsApiKeyVisibility');
+  const toggleCloudApiKeyVisibilityBtn = document.getElementById('toggleCloudApiKeyVisibility');
   const nasApiKeyEye = document.getElementById('nasApiKeyEye');
-  const awsApiKeyEye = document.getElementById('awsApiKeyEye');
+  const cloudApiKeyEye = document.getElementById('cloudApiKeyEye');
   const newSourceContainer = document.getElementById('newSourceContainer');
   const newSourceNameInput = document.getElementById('newSourceName');
   const addSourceButton = document.getElementById('addSourceButton');
@@ -196,10 +197,10 @@ document.addEventListener('DOMContentLoaded', function () {
   // Set once a Spotify episode transcript was read into the preview.
   let spotifyEpisode = null;
   let isSpotifyEpisodePage = false;
-  const debugState = { version: '1.0.62' };
+  const debugState = { version: '1.0.68' };
 
   const DEFAULT_LOCAL_SERVER_URL = 'http://192.168.200.7:5055/url_add';
-  const DEFAULT_AWS_SERVER_URL = 'https://1bkc3kz7c9.execute-api.us-east-1.amazonaws.com/v1/url_add';
+  const DEFAULT_CLOUD_SERVER_URL = 'https://ingest-e06dv4as.ew.gateway.dev/url_add';
   const PROBE_TIMEOUT_MS = 1500;
   const REQUEST_TIMEOUT_MS = 30000;
 
@@ -247,7 +248,7 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 
   // serverUrl stores the FULL /url_add endpoint URL (backward compatible with
-  // existing installs) — derive the API base for the /sources endpoints.
+  // NAS installs) — derive the API base for the /sources endpoints.
   function apiBaseFrom(serverUrl) {
     return serverUrl.trim().replace(/\/url_add\/?$/, '');
   }
@@ -255,7 +256,7 @@ document.addEventListener('DOMContentLoaded', function () {
   function endpointConfigs() {
     return [
       { url: localServerUrlInput.value.trim(), apiKey: nasApiKeyInput.value.trim(), role: 'nas' },
-      { url: serverUrlInput.value.trim(), apiKey: awsApiKeyInput.value.trim(), role: 'aws' }
+      { url: cloudServerUrlInput.value.trim(), apiKey: cloudApiKeyInput.value.trim(), role: 'gcp' }
     ].filter((config, index, all) => config.url && config.apiKey
       && all.findIndex(item => item.url === config.url) === index);
   }
@@ -319,7 +320,7 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   // Rebuild the source dropdown from the backend (active sources only).
-  // Offline / AWS Gateway URL (no /sources route) → cached list from
+  // Offline / cloud gateway URL (no /sources route) → cached list from
   // chrome.storage.local; without a cache the hardcoded HTML options stay.
   // Never blocks the popup.
   function loadSources() {
@@ -378,7 +379,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     addSourceButton.disabled = true;
     preferredEndpoint().then(config => {
-      if (!config) throw new Error('NAS i AWS są niedostępne');
+      if (!config) throw new Error('NAS i Google Cloud są niedostępne');
       return fetchWithTimeout(apiBaseFrom(config.url) + '/sources', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': config.apiKey },
@@ -446,7 +447,7 @@ document.addEventListener('DOMContentLoaded', function () {
     refreshExistingContainer.hidden = needsCapturedContent;
     refreshExisting.disabled = needsCapturedContent;
     if (needsCapturedContent) refreshExisting.checked = false;
-    requiresLoginInput.checked = isSocialPost || isEmail || isTranscript;
+    requiresLoginInput.checked = isSocialPost || isEmail || isTranscript || paywallInputs[0].checked;
     if (isTranscript) {
       capturedContentLabel.textContent = 'Transkrypcja odcinka';
       capturedContentHelp.textContent = spotifyEpisode
@@ -460,19 +461,23 @@ document.addEventListener('DOMContentLoaded', function () {
 
   toggleChapterListVisibility();
   toggleCapturedContentVisibility();
+  // A paywalled page needs a login too; the checkbox stays editable for the rare exception.
+  paywallInputs.forEach(input => input.addEventListener('change', toggleCapturedContentVisibility));
   typeSelect.addEventListener('change', () => {
     toggleChapterListVisibility();
     toggleCapturedContentVisibility();
   });
 
   // Load settings
-  chrome.storage.sync.get(['apiKey', 'nasApiKey', 'awsApiKey', 'serverUrl', 'localServerUrl'], function (data) {
+  // awsApiKey / serverUrl from older versions are deliberately ignored: an AWS key must not reach Google.
+  chrome.storage.sync.get(['apiKey', 'nasApiKey', 'cloudApiKey', 'cloudServerUrl', 'localServerUrl', 'defaultTarget'], function (data) {
     const legacyApiKey = data.apiKey || '';
     if (data.nasApiKey || legacyApiKey) nasApiKeyInput.value = data.nasApiKey || legacyApiKey;
-    if (data.awsApiKey || legacyApiKey) awsApiKeyInput.value = data.awsApiKey || legacyApiKey;
+    if (data.cloudApiKey) cloudApiKeyInput.value = data.cloudApiKey;
     if (data.localServerUrl) localServerUrlInput.value = data.localServerUrl;
-    if (data.serverUrl) serverUrlInput.value = data.serverUrl;
-    if (data.nasApiKey || data.awsApiKey || legacyApiKey) loadSources();
+    if (data.cloudServerUrl) cloudServerUrlInput.value = data.cloudServerUrl;
+    if (data.defaultTarget === 'gcp') defaultTargetSelect.value = 'gcp';
+    if (data.nasApiKey || data.cloudApiKey || legacyApiKey) loadSources();
   });
 
   // Toggle API key visibility
@@ -485,17 +490,20 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
   bindVisibilityToggle(toggleNasApiKeyVisibilityBtn, nasApiKeyInput, nasApiKeyEye);
-  bindVisibilityToggle(toggleAwsApiKeyVisibilityBtn, awsApiKeyInput, awsApiKeyEye);
+  bindVisibilityToggle(toggleCloudApiKeyVisibilityBtn, cloudApiKeyInput, cloudApiKeyEye);
 
   // Persist settings
   nasApiKeyInput?.addEventListener('change', function () {
     chrome.storage.sync.set({ nasApiKey: nasApiKeyInput.value });
   });
-  awsApiKeyInput?.addEventListener('change', function () {
-    chrome.storage.sync.set({ awsApiKey: awsApiKeyInput.value });
+  cloudApiKeyInput?.addEventListener('change', function () {
+    chrome.storage.sync.set({ cloudApiKey: cloudApiKeyInput.value });
   });
-  serverUrlInput?.addEventListener('change', function () {
-    chrome.storage.sync.set({ serverUrl: serverUrlInput.value });
+  defaultTargetSelect.addEventListener('change', function () {
+    chrome.storage.sync.set({ defaultTarget: defaultTargetSelect.value });
+  });
+  cloudServerUrlInput?.addEventListener('change', function () {
+    chrome.storage.sync.set({ cloudServerUrl: cloudServerUrlInput.value });
   });
   localServerUrlInput?.addEventListener('change', function () {
     chrome.storage.sync.set({ localServerUrl: localServerUrlInput.value });
@@ -1093,11 +1101,11 @@ document.addEventListener('DOMContentLoaded', function () {
     const language = getLanguageValue();
 
     if (!endpoints.length) {
-      alert('Podaj adres i klucz API NAS albo AWS');
+      alert('Podaj adres i klucz API NAS albo Google Cloud');
       return;
     }
     if (!endpoints.length) {
-      alert('Podaj adres NAS albo AWS');
+      alert('Podaj adres NAS albo Google Cloud');
       return;
     }
     if (pageLanguageSelect.value === 'other' && !language) {
@@ -1216,15 +1224,23 @@ document.addEventListener('DOMContentLoaded', function () {
           return (async () => {
             const configs = endpointConfigs();
             const localConfig = configs.find(config => config.role === 'nas');
-            const awsConfig = configs.find(config => config.role === 'aws');
-            const localProbe = localConfig ? await probeEndpoint(localConfig.url, localConfig.apiKey) : null;
-            if (localProbe && [401, 403].includes(localProbe.status)) {
-              updateDebug({ selected_endpoint: localConfig.url, endpoint_role: 'nas', auth_probe_status: localProbe.status });
-              throw new Error(`NAS odrzucił autoryzację (HTTP ${localProbe.status}). Sprawdź Klucz API NAS.`);
+            const cloudConfig = configs.find(config => config.role === 'gcp');
+            // Only the NAS can do these, whatever the default target is.
+            const needsNas = isTranscript || Boolean(data.operation);
+            const cloudFirst = defaultTargetSelect.value === 'gcp' && !needsNas;
+            let localAvailable = false;
+            if (cloudFirst) {
+              if (!cloudConfig) throw new Error('Domyślny zapis to Google Cloud, a brakuje jego klucza API lub adresu w Ustawieniach.');
+            } else {
+              const localProbe = localConfig ? await probeEndpoint(localConfig.url, localConfig.apiKey) : null;
+              if (localProbe && [401, 403].includes(localProbe.status)) {
+                updateDebug({ selected_endpoint: localConfig.url, endpoint_role: 'nas', auth_probe_status: localProbe.status });
+                throw new Error(`NAS odrzucił autoryzację (HTTP ${localProbe.status}). Sprawdź Klucz API NAS.`);
+              }
+              localAvailable = Boolean(localProbe?.ok);
             }
-            const localAvailable = Boolean(localProbe?.ok);
-            const config = localAvailable ? localConfig : awsConfig;
-            if (!config) throw new Error('NAS i AWS są niedostępne');
+            const config = localAvailable ? localConfig : cloudConfig;
+            if (!config) throw new Error('NAS i Google Cloud są niedostępne');
             // Only the NAS backend stores a transcript sent by the extension.
             if (isTranscript && config.role !== 'nas') {
               throw new Error('Zapis transkrypcji wymaga dostępnego NAS. Spróbuj ponownie po połączeniu z NAS.');
@@ -1235,11 +1251,11 @@ document.addEventListener('DOMContentLoaded', function () {
             updateDebug({
               selected_endpoint: config.url,
               endpoint_role: config.role,
-              fallback_reason: localAvailable ? '' : 'nas_unavailable_before_post'
+              fallback_reason: localAvailable || cloudFirst ? '' : 'nas_unavailable_before_post'
             });
             promoteContext = { apiBase: apiBaseFrom(config.url), apiKey: config.apiKey };
             // Do not retry an uncertain POST against the other backend: NAS
-            // and AWS have separate databases, so that could create two docs.
+            // and the cloud buffer are separate stores, so that could create two docs.
             return fetchWithTimeout(config.url, {
               method: 'POST',
               headers: {
@@ -1252,7 +1268,7 @@ document.addEventListener('DOMContentLoaded', function () {
         })
         .then(async response => {
           const result = await response.json().catch(() => ({}));
-          const serverLabel = debugState.endpoint_role === 'nas' ? 'NAS' : 'AWS';
+          const serverLabel = debugState.endpoint_role === 'nas' ? 'NAS' : 'Google Cloud';
           updateDebug({
             response_status: response.status,
             response_result_status: result.status || null,
@@ -1298,7 +1314,7 @@ document.addEventListener('DOMContentLoaded', function () {
           return result;
         })
         .then(result => {
-          const serverLabel = debugState.endpoint_role === 'nas' ? 'NAS' : 'AWS';
+          const serverLabel = debugState.endpoint_role === 'nas' ? 'NAS' : 'Google Cloud';
           const hasDocumentId = result.document_id !== undefined && result.document_id !== null;
           let message;
           if (result.status === 'updated') {

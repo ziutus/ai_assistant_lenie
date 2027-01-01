@@ -17,7 +17,7 @@ import requests
 from unidecode import unidecode
 
 from library.city_gazetteer import canonical_city_name
-from library.country_gazetteer import strip_leading_oblique_country
+from library.country_gazetteer import canonical_country_name, strip_leading_oblique_country
 from library.ethnic_groups import ETHNIC_GROUP_TYPE, annotate_ethnic_groups, is_collective_subject
 from library.geo_feature_gazetteer import canonical_geo_feature_name
 from library.geopolitical_region_gazetteer import canonical_geopolitical_region_name
@@ -169,6 +169,115 @@ def _extend_multiword_city_spans(entities: list[dict], window: str) -> list[dict
     return [replacements.get(index, entity) for index, entity in enumerate(entities) if index not in dropped]
 
 
+# A transcript writes "białego Domu" and spaCy keeps only "Domu", which became an organization "dom".
+_HOUSE_FORMS = frozenset({"dom", "domu", "domowi", "domem", "domy", "domów"})
+_WHITE_BEFORE = re.compile(r"(?<![\w-])[Bb]ia(?:ły|łego|łemu|łym)[ \u00a0]+$")
+
+
+def _resolve_bare_house(entities: list[dict], window: str) -> list[dict]:
+    """"biały/białego ... Domu" -> one orgName "Biały Dom"; a "dom" without the adjective is no entity."""
+    result = []
+    for entity in entities:
+        start, end = entity.get("start"), entity.get("end")
+        if entity.get("label") == "persName" or (entity.get("text") or "").casefold() not in _HOUSE_FORMS:
+            result.append(entity)
+            continue
+        if not isinstance(start, int) or not isinstance(end, int) or not 0 <= start < end <= len(window):
+            continue
+        adjective = _WHITE_BEFORE.search(window, max(0, start - 12), start)
+        # A capital "D" marks the name; "biały dom" is just a white house.
+        if adjective is None or not window[start].isupper():
+            continue
+        result.append({
+            **entity, "text": window[adjective.start():end], "label": "orgName", "lemma": "Biały Dom",
+            "start": adjective.start(), "pos": "PROPN",
+        })
+    return result
+
+
+# A named facility followed by its patron in the genitive is one organization (doc #11365,
+# "Biblioteką Ronalda Reagana"): a closed list of capitalized head forms -> nominative.
+_PATRON_HEADS = {
+    form: forms.split()[0]
+    for forms in (
+        "Biblioteka Biblioteki Bibliotece Bibliotekę Biblioteką",
+        "Uniwersytet Uniwersytetu Uniwersytetowi Uniwersytetem Uniwersytecie",
+        "Lotnisko Lotniska Lotnisku Lotniskiem",
+        "Muzeum",
+        "Instytut Instytutu Instytutowi Instytutem Instytucie",
+        "Fundacja Fundacji Fundację Fundacją",
+    )
+    for form in forms.split()
+}
+_PATRON_HEAD = re.compile(
+    rf"(?<![\w-])({'|'.join(_PATRON_HEADS)})[ \u00a0]+(?:(?:im\.|imienia)[ \u00a0]+)?$"
+)
+
+
+def _join_patron_names(entities: list[dict], window: str) -> list[dict]:
+    """Head word + adjacent genitive person -> one orgName; "w bibliotece Ronald Reagan" stays apart."""
+    for person in list(entities):
+        start, end = person.get("start"), person.get("end")
+        if (
+            person.get("label") != "persName" or "Case=Gen" not in (person.get("morph") or "")
+            or not isinstance(start, int) or not isinstance(end, int) or not 0 < start < end <= len(window)
+        ):
+            continue
+        head = _PATRON_HEAD.search(window, max(0, start - 40), start)
+        if head is None:
+            continue
+        begin = head.start()
+        inside = [
+            other for other in entities
+            if isinstance(other.get("start"), int) and isinstance(other.get("end"), int)
+            and other["start"] < end and begin < other["end"]
+        ]
+        # A longer organization around the whole phrase already is the name.
+        if any(other.get("label") != "persName" and (other["start"] < begin or other["end"] > end) for other in inside):
+            continue
+        entities = [other for other in entities if not any(other is item for item in inside)]
+        entities.append({
+            "text": window[begin:end], "label": "orgName",
+            "lemma": _PATRON_HEADS[head[1]] + window[head.end(1):end],
+            "start": begin, "end": end, "pos": "PROPN",
+        })
+    return entities
+
+
+# The model often ends an organization at the abbreviation ("Sojuszu ds. Chin" -> "Sojuszu ds.", doc #11365).
+_DS_END = re.compile(r"(?<![\w-])(?:ds\.|do[ \u00a0]+spraw)$")
+# The object of "ds.": capitalized words ("Chin", "Praw Człowieka") or a genitive noun with its adjectives.
+# Single separators only: repeated quantifiers over spaces would backtrack on a hostile text.
+_DS_TAIL = re.compile(
+    r"[ \u00a0](?:[A-ZĄĆĘŁŃÓŚŹŻ][\w-]*(?:[ \u00a0](?:i[ \u00a0])?[A-ZĄĆĘŁŃÓŚŹŻ][\w-]*)*"
+    r"|[a-ząćęłńóśźż][\w-]*(?:[ \u00a0][a-ząćęłńóśźż]+(?:ego|ej|ych))*)"
+)
+
+
+def _complete_ds_names(entities: list[dict], window: str) -> list[dict]:
+    """An orgName cut at "ds." takes the object that follows; entities inside that object are part of the name."""
+    for entity in list(entities):
+        start, end = entity.get("start"), entity.get("end")
+        if (
+            entity.get("label") != "orgName" or not isinstance(start, int) or not isinstance(end, int)
+            or not 0 <= start < end <= len(window) or not _DS_END.search(window[start:end])
+        ):
+            continue
+        tail = _DS_TAIL.match(window, end)
+        if tail is None or not any(item is entity for item in entities):
+            continue
+        stop = tail.end()
+        entities = [
+            other for other in entities
+            if other is not entity and not (
+                isinstance(other.get("start"), int) and isinstance(other.get("end"), int)
+                and start <= other["start"] and other["end"] <= stop
+            )
+        ]
+        entities.append({**entity, "text": window[start:stop], "lemma": window[start:stop], "end": stop})
+    return entities
+
+
 def _hyphenated_person_parts(surface: str) -> tuple[str, ...]:
     parts = tuple(unidecode(surface).casefold().split("-"))
     return parts if len(parts) == 2 and all(part.isalpha() for part in parts) else ()
@@ -214,6 +323,24 @@ def _join_hyphenated_person_spans(
     return joined
 
 
+# spaCy glues the name of a parliament chamber to the person who follows it ("Izby Gmin Nusrat Ghani").
+# The list is closed, so the split needs no second mention of the surname.
+_PARLIAMENT_CHAMBER_RE = re.compile(r"Izb(?:a|y|ie|ę|ą|o) (?:Gmin|Lordów|Reprezentantów) ")
+
+
+def _followed_by_a_person(surface: str) -> bool:
+    """A parliament chamber followed by exactly a first name and a surname."""
+    chamber = _PARLIAMENT_CHAMBER_RE.match(surface)
+    if chamber is None:
+        return False
+    tail = surface[chamber.end():]
+    name = tail.split()
+    return (
+        len(name) == 2 and all(word[0].isupper() and not word.isupper() for word in name)
+        and not canonical_country_name(tail)  # "Izby Reprezentantów Stanów Zjednoczonych"
+    )
+
+
 def _split_org_person_tail(entities: list[dict], window: str, standalone: list[dict]) -> list[dict]:
     """Split an organization followed by a person whose surname occurs on its own."""
     surnames = {
@@ -223,8 +350,6 @@ def _split_org_person_tail(entities: list[dict], window: str, standalone: list[d
         if value
     }
     surnames.discard("")
-    if not surnames:
-        return entities
 
     def matches_surname(form: str, surname: str) -> bool:
         shorter, longer = sorted((form, surname), key=len)
@@ -255,7 +380,9 @@ def _split_org_person_tail(entities: list[dict], window: str, standalone: list[d
         last_forms = {unidecode(words[-1].group()).casefold()}
         if aligned_lemmas:
             last_forms.add(unidecode(lemmas[-1]).casefold())
-        if not any(matches_surname(form, surname) for form in last_forms for surname in surnames):
+        if not _followed_by_a_person(surface) and not any(
+            matches_surname(form, surname) for form in last_forms for surname in surnames
+        ):
             result.append(entity)
             continue
 
@@ -488,6 +615,21 @@ def is_available() -> bool:
         return False
 
 
+# spaCy splits "O’Brien" on a typographic apostrophe into "O", "’" and "Brien", so the surname is lost;
+# with a straight one it stays a single token. Only an apostrophe between letters is replaced.
+_INNER_APOSTROPHE_RE = re.compile(r"(?<=[^\W\d_])[\u2019\u02bc](?=[^\W\d_])")
+
+
+def _restore_apostrophes(entity: dict, sent: str, original: str) -> dict:
+    """Give the surface form back as the document writes it (the lemma keeps the straight apostrophe).
+
+    ``sent`` is ``original`` with single characters swapped, so positions match in both.
+    """
+    surface = entity.get("text") or ""
+    at = sent.find(surface) if "'" in surface else -1
+    return entity if at < 0 else {**entity, "text": original[at:at + len(surface)]}
+
+
 def _extract_entities(text: str, *, strict: bool) -> list[dict]:
     """Return raw entities from the NER service: [{text, label, lemma, start, end}, ...].
 
@@ -503,8 +645,10 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
         return []
     text = strip_markdown_emphasis(text)
     text = strip_content_markers(text)
+    original_windows: list[str] = []
     raw_windows: list[tuple[str, list[dict]]] = []
-    for window_index, window in enumerate(_iter_windows(text), start=1):
+    for window_index, original in enumerate(_iter_windows(text), start=1):
+        window = _INNER_APOSTROPHE_RE.sub("'", original)
         try:
             resp = requests.post(
                 f"{_service_url()}/ner",
@@ -516,6 +660,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
             if not isinstance(entities, list):
                 raise ValueError("NER service returned unexpected payload shape")
             raw_windows.append((window, entities))
+            original_windows.append(original)
         except (requests.RequestException, ValueError) as exc:
             message = f"NER extraction failed in window {window_index}: {exc}"
             if strict:
@@ -547,7 +692,7 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
         for gender in morph if gender.startswith("Gender=")
     }
     result = []
-    for window, entities in raw_windows:
+    for (window, entities), original in zip(raw_windows, original_windows):
         entities = _split_org_person_tail(entities, window, standalone)
         spans = _extend_multiword_city_spans(
             _split_glued_person_spans(
@@ -555,10 +700,13 @@ def _extract_entities(text: str, *, strict: bool) -> list[dict]:
                 surnames, nominative_mentions,
             ), window,
         )
-        result.extend(_apply_historical_states(annotate_ethnic_groups([
+        spans = _join_patron_names(_resolve_bare_house(spans, window), window)
+        spans = _complete_ds_names(spans, window)
+        window_entities = _apply_historical_states(annotate_ethnic_groups([
             _extend_country_span(_extend_hyphenated_span(entity, window), window)
             for entity in restore_ice_mentions(restore_sisi_mentions(spans, window), window)
-        ], window), window))
+        ], window), window)
+        result.extend(_restore_apostrophes(entity, window, original) for entity in window_entities)
     return result
 
 
@@ -673,6 +821,17 @@ def _deduplicated_spellings(spellings: Counter[str], order: list[str]) -> list[s
             spelling_order[key].append(value)
         buckets[key][value] += spellings[value]
     return [_preferred_spelling(buckets[key], spelling_order[key]) for key in bucket_order]
+
+
+def _is_masculine_locative(surface: str, lemma: str, morph: str) -> bool:
+    """"Londynie" -> "Londyn" is a whole lemma, not a cut one (doc #11365).
+
+    A vowel before the final consonant keeps the neuter cuts out ("Wilnie" -> "Wiln", "Brnie" -> "Brn").
+    """
+    return (
+        "Case=Loc" in morph and "Gender=Masc" in morph and len(lemma) >= 5
+        and surface.casefold() == lemma.casefold() + "ie" and lemma[-2].casefold() in "aeiouyóąę"
+    )
 
 
 def _is_truncated_lemma(base: str, variants: list[str]) -> bool:
@@ -923,6 +1082,8 @@ def aggregate_entities_detailed(
             },
         )
         group["count"] += 1
+        if label in PLACE_TYPES and _is_masculine_locative(surface, lemma, ent.get("morph") or ""):
+            group.setdefault("whole_lemma_surfaces", set()).add(surface.casefold())
         if label == "persName" and "Gender=Fem" in (ent.get("morph") or ""):
             group["has_feminine_mention"] = True
         is_demonym = False
@@ -1023,7 +1184,8 @@ def aggregate_entities_detailed(
             # 3. Legacy path: lemma-derived base, with the truncated-lemma
             #    fallback (single-word cut-off lemmas like "Brn" -> "Brnem").
             base = _preferred_spelling(group["base_spellings"], group["base_order"])
-            if _is_truncated_lemma(base, variants):
+            whole = group.get("whole_lemma_surfaces", set())
+            if _is_truncated_lemma(base, variants) and not all(value.casefold() in whole for value in variants):
                 base = _preferred_spelling(group["surface_spellings"], group["surface_order"])
         normalized_groups.append({
             "label": label, "base": base, "identity_key": _base_key, "variants": variants, **group,
@@ -1127,6 +1289,12 @@ def aggregate_entities_detailed(
                 group["raw_lemma_spellings"], group["raw_lemma_order"],
             ),
         }
+        if (
+            label == "orgName" and group["is_nominative_candidate"] and group["has_case_evidence"]
+            and not group["nominative_surface_spellings"]
+        ):
+            # Internal hint: a new registry row asks for the nominative (org_nominative.py).
+            result[(label, base)]["inflected_only"] = True
         if any(is_demonym for _, _, is_demonym in group["country_mentions"]):
             # Internal provenance only; refresh can remove individual demonym mentions.
             result[(label, base)]["country_mentions"] = group["country_mentions"]

@@ -54,7 +54,7 @@ from library.db.models import (  # noqa: E402
     Organization,
     OrganizationAlias,
 )
-from library.entity_service import merge_document_entities  # noqa: E402
+from library.entity_service import clear_entity_prompt_provenance, merge_document_entities  # noqa: E402
 from library.ner_normalization import normalize_ner_text, strip_wrapping_quotes  # noqa: E402
 from library.organization_registry import merge as merge_organizations  # noqa: E402
 from library.organization_registry import normalize_alias  # noqa: E402
@@ -229,6 +229,7 @@ def fix_document_entities(session, apply: bool) -> int:
                     link.document_entity_id = target.id
                 merge_document_entities(row, target, target_source="ner")
                 target.variants = list(final_variants.values())
+                clear_entity_prompt_provenance(target)
                 session.delete(row)
             changed += 1
             continue
@@ -240,6 +241,7 @@ def fix_document_entities(session, apply: bool) -> int:
         if apply:
             row.entity_text = cleaned_text
             row.variants = cleaned_variants
+            clear_entity_prompt_provenance(row)
         changed += 1
     return changed
 

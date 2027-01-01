@@ -7,7 +7,8 @@ import pytest
 pytest.importorskip("sqlalchemy")
 
 from library import office_holders as wd  # noqa: E402
-from library.office_vocabulary import detect_mentions  # noqa: E402
+from library import office_mentions_service as service  # noqa: E402
+from library.office_vocabulary import detect_mentions, sentence_at  # noqa: E402
 
 
 @pytest.mark.parametrize("phrase,country", [
@@ -71,3 +72,26 @@ def test_history_retries_once_after_too_many_requests(monkeypatch):
 
     assert wd.position_holders("Q11696", date(1945, 1, 1), date(1945, 12, 31)) == [("Q2", "1933-03-04", None)]
     assert waits == [wd.SPARQL_MAX_RETRY_WAIT_S]
+
+
+@pytest.mark.parametrize("quote,named", [
+    ("**Porozumienie podpisali premier Belgii Bart De Wever i prezydent Francji.**", True),
+    ("Spotkali premier Belgii Barta De Wevera.", True),
+    ("Spotkali premier Belgii, Bart De Wever, oraz inni.", True),
+    ("Premier Belgii wydał oświadczenie.", False),
+    ("Premier Belgii Emmanuel Macron to błąd.", False),
+])
+def test_name_next_to_office_confirms(quote, named):
+    row = SimpleNamespace(anchor_quote=quote, phrase="premier Belgii" if "premier" in quote else "Premier Belgii")
+    session = SimpleNamespace(get=lambda *a: None, scalars=lambda q: SimpleNamespace(all=lambda: []))
+
+    result = service.compare_with_text(session, SimpleNamespace(id=1), row, {"name": "Bart De Wever"})
+
+    assert result == (named, None)
+
+
+def test_sentence_stops_at_bold_end_and_list_items():
+    text = "Fakty:\n\n* **Pierwszy punkt.**\n* **Drugi punkt o premier Belgii.**\n* Trzeci"
+    start = text.index("premier")
+
+    assert sentence_at(text, start, start + 7) == "* **Drugi punkt o premier Belgii.**"

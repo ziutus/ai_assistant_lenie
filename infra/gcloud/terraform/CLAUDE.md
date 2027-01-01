@@ -1,6 +1,6 @@
 # GCloud Terraform — VPN relay
 
-Terraform configuration provisioning the OpenVPN relay VM from [ADR-023](../../../docs/adr/adr-023-gcloud-vpn-relay-nas-access.md). **Phase 1 + partial Phase 2, deployed and verified end-to-end 2026-08-26** (PR #584): the VPN server + firewall rule, a delegated Cloud DNS zone that keeps the relay's hostname current across restarts, and a start/stop/status Cloud Function. Still not implemented: a public HTTP endpoint for that function (API Gateway equivalent) and the Firebase Hosting frontend from the ADR — deliberately deferred, see "DNS + start/stop" below. The planned replacement for that frontend (API Gateway + an Android control app) is in [`docs/deployment/nas/vpn-relay-mobile-control-plan.md`](../../../docs/deployment/nas/vpn-relay-mobile-control-plan.md).
+Terraform configuration provisioning the OpenVPN relay VM from [ADR-023](../../../docs/adr/adr-023-gcloud-vpn-relay-nas-access.md). **Phase 1 + partial Phase 2, deployed and verified end-to-end 2026-08-26** (PR #584): the VPN server + firewall rule, a delegated Cloud DNS zone that keeps the relay's hostname current across restarts, and a start/stop/status Cloud Function. The public endpoint for that function is a separate Infrastructure Manager deployment, [`../vpn-api/`](../vpn-api/CLAUDE.md). The Firebase Hosting frontend from the ADR is not implemented; a dedicated Android control app is only planned, in [`docs/deployment/nas/vpn-relay-mobile-control-plan.md`](../../../docs/deployment/nas/vpn-relay-mobile-control-plan.md).
 
 ## Directory Structure
 
@@ -31,7 +31,7 @@ terraform/
 
 **Any `service_account` block change forces a full instance replace** (new boot disk, new OpenVPN CA/certs, every existing `.ovpn` profile invalidated) — GCE doesn't allow swapping a running instance's service account via update, only via recreate. Confirmed live 2026-08-26 when `vpn_relay_vm`'s service account was first attached. Apparently **any** `metadata_startup_script` change forces the same replace in this provider version too (not just service_account changes) — plan before assuming a script edit is a safe in-place update.
 
-**Cloud Function (`function.tf`):** `vpn-relay-control`, Python 3.12, 2nd gen, mirrors the deleted AWS `ec2-manager` Lambda (`infra/aws/serverless/lambdas/ec2-manager/lambda_function.py`) — same three actions (start/stop/status) via `google-cloud-compute` instead of `boto3`. Its own service account (`vpn-relay-control`) is scoped to start/stop/get on the `lenie-vpn-relay` instance only (IAM Condition on the resource name), not project-wide compute admin. Deployed `--no-allow-unauthenticated` equivalent (no public invoker binding) — invoke via `make gcloud-vpn-start|stop|status` (wraps `gcloud functions call`), not a public URL. API Gateway + Firebase Hosting frontend from the ADR remain future work if ever needed.
+**Cloud Function (`function.tf`):** `vpn-relay-control`, Python 3.12, 2nd gen, mirrors the deleted AWS `ec2-manager` Lambda (`infra/aws/serverless/lambdas/ec2-manager/lambda_function.py`) — same three actions (start/stop/status) via `google-cloud-compute` instead of `boto3`. Its own service account (`vpn-relay-control`) is scoped to start/stop/get on the `lenie-vpn-relay` instance only (IAM Condition on the resource name), not project-wide compute admin. Deployed `--no-allow-unauthenticated` equivalent (no public invoker binding): call it with `make gcloud-vpn-start|stop|status` (wraps `gcloud functions call`) or through API Gateway `vpn-relay` ([`../vpn-api/`](../vpn-api/CLAUDE.md)).
 
 **IAM pitfalls hit deploying the Cloud Function for the first time in this project** — this project's default Compute Engine service account (`<project-number>-compute@developer.gserviceaccount.com`, used as the Cloud Build worker identity for 2nd-gen function builds) has **zero project-level IAM roles**: Google stopped auto-granting it `roles/editor` for projects created after mid-2024, so every permission the build pipeline implicitly assumed had to be granted explicitly. All four are in `function.tf`, applied in the order the build actually needs them (each surfaced only after fixing the previous one):
 
@@ -69,7 +69,8 @@ One client profile per device. Never share one `.ovpn` between two devices: `dup
 |---|---|---|
 | `nas` | startup-script | `ccd/nas`: `iroute 192.168.200.0/24` + `push-reset` (NAS keeps its own default gateway) |
 | `demo-laptop` | startup-script | full tunnel (server's default `redirect-gateway` + Cloudflare DNS push) |
-| additional devices (e.g. `android-phone`) | by hand, see below | full tunnel by default; split tunnel via a ccd file, see below |
+| `android-phone` | by hand, 2026-12-31 | split tunnel, `ccd/android-phone` as below |
+| further devices | by hand, see below | full tunnel by default; split tunnel via a ccd file, see below |
 
 **Adding a client** (VM must be running). Don't add clients to the startup-script: any `metadata_startup_script` change forces a VM replace, which invalidates every profile, see above. New clients pick up the hostname endpoint and `tls-crypt` mode from the server's `client-template.txt` automatically.
 
@@ -82,11 +83,13 @@ exit
 gcloud compute scp lenie-vpn-relay:/root/android-phone.ovpn . --zone=europe-central2-a
 ```
 
-**Split tunnel (recommended for phones).** Without it, all of the phone's traffic goes through GCP: billable egress and extra latency, for no benefit when only the NAS is the target. A per-client ccd file replaces the server's default push with just the NAS route. It's read on every connect, so no server restart is needed:
+**Split tunnel (recommended for phones).** Without it, all of the phone's traffic goes through GCP: billable egress and extra latency, for no benefit when only the NAS is the target. A per-client ccd file removes the pushed default route and adds just the NAS route. Don't use `push-reset` for this: it also drops `topology subnet`, the gateway and the keepalive (the NAS shows `peer 255.255.255.0` because of it). The file is read on every connect, so no server restart is needed:
 
 ```bash
 sudo tee /etc/openvpn/server/ccd/android-phone <<'EOF'
-push-reset
+push-remove redirect-gateway
+push-remove dhcp-option
+push-remove block-ipv6
 push "route 192.168.200.0 255.255.255.0"
 EOF
 ```
@@ -95,7 +98,7 @@ Like the hand-patched `client-template.txt`, hand-made clients and ccd files liv
 
 **Android:** import the profile into **OpenVPN for Android** (`de.blinkt.openvpn`, recommended: it has an API that the planned control app can use to connect a profile) or **OpenVPN Connect**. Test with `http://192.168.200.7:5055/` in the phone's browser over mobile data (Wi-Fi off), not with ping (ICMP is unreliable through the tunnel, see above). The server listens on `udp/1194` only. If a mobile carrier or public Wi-Fi blocks UDP, there is no TCP/443 fallback yet.
 
-**Starting the relay from a phone:** today only via Google Cloud Console (Compute Engine → `lenie-vpn-relay` → Start/Stop), because the control function has no public endpoint. A public API Gateway endpoint plus an Android control app is planned in [`docs/deployment/nas/vpn-relay-mobile-control-plan.md`](../../../docs/deployment/nas/vpn-relay-mobile-control-plan.md).
+**Starting the relay from a phone:** HTTP Shortcuts buttons (start, stop, status) calling API Gateway, see [`../vpn-api/`](../vpn-api/CLAUDE.md) (Google Cloud Console works too). A dedicated Android control app is only planned, in [`docs/deployment/nas/vpn-relay-mobile-control-plan.md`](../../../docs/deployment/nas/vpn-relay-mobile-control-plan.md).
 
 ## Usage
 
@@ -126,4 +129,4 @@ make gcloud-vpn-status
 
 ## Cost note
 
-The VM still runs until stopped (no scheduled auto-stop) — `make gcloud-vpn-stop` after each demo/session to avoid unnecessary compute charges. See the cost table in the ADR for the on-demand target (~5-11 zł/month at 20-30h use); Cloud DNS adds ~$0.20-0.25/month (managed zone) on top.
+The VM stops by itself 6 h after every start (`max_run_duration` in `vpn-relay.tf`, set on the running instance with `gcloud compute instances set-scheduling`, not by `terraform apply`); to get more time, stop and start it again. `make gcloud-vpn-stop` after a shorter session still saves compute charges. See the cost table in the ADR for the on-demand target (~5-11 zł/month at 20-30h use); Cloud DNS adds ~$0.20-0.25/month (managed zone) on top.

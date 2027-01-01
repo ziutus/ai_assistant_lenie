@@ -10,6 +10,23 @@ import re
 from library.transcript_chapter_boundaries import _HEADING
 
 
+# A shorter fragment (a word, a year) inside a sentence says too little to call it the same passage.
+MIN_CONTAINED_QUOTE = 20
+
+
+def same_passage(first: str | None, second: str | None) -> bool:
+    """True when two quotes are one passage: equal, or one is a substantial part of the other.
+
+    Whitespace, case and the surrounding quotation marks and end punctuation are ignored.
+    """
+    shorter, longer = sorted(
+        (re.sub(r"\s+", " ", value or "").strip(' „”"\'.!?…').casefold() for value in (first, second)), key=len,
+    )
+    if not shorter:
+        return False
+    return shorter == longer or (len(shorter) >= MIN_CONTAINED_QUOTE and shorter in longer)
+
+
 def locate_quote(text: str | None, quote: str | None) -> tuple[int | None, int | None]:
     """``(chapter_position, char_offset)`` of ``quote`` in ``text``, or ``(None, None)`` when it is not there.
 

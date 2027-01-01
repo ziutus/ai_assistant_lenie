@@ -9,12 +9,16 @@ about the "Wisła-Narew-Pilica" air-defense system, not the town/river.
 import json
 from unittest.mock import MagicMock, patch
 
+from library import prompt_templates
 from library.place_context_classifier import (
-    _SYSTEM_PROMPT,
+    TASK,
     MAX_CANDIDATES_PER_CALL,
     _candidate_payloads,
     classify_place_context_candidates,
 )
+
+
+_SYSTEM_PROMPT = prompt_templates.builtin(TASK, TASK).system
 
 
 def test_prompt_distinguishes_western_bloc_from_direction_and_formation_name():

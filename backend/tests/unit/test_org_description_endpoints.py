@@ -72,6 +72,9 @@ def test_describe_sends_the_custom_prompt_and_model_verbatim(client):
     data = response.get_json()
     assert response.status_code == 200 and data["result_status"] == "ok" and data["model"] == "openrouter/openai/gpt-4o-mini"
     assert ask.call_args.args[0] == "Mój prompt" and ask.call_args.kwargs["model"] == "openrouter/openai/gpt-4o-mini"
+    assert data["prompt_version"].startswith("organization_description-custom-")
+    assert data["prompt_version"] == ask.call_args.kwargs["prompt_version"]
+    assert "store_payload" not in ask.call_args.kwargs
 
 
 def test_describe_reports_a_model_failure_apart_from_brak(client):

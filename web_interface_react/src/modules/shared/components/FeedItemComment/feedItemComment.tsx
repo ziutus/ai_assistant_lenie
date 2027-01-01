@@ -92,7 +92,7 @@ export default function FeedItemComment({ itemId, initialNote, onSaved, buildBri
     } catch { setError("Nie udało się skopiować briefu - spróbuj ponownie."); }
   };
 
-  return <div style={{ margin: "12px 0" }}>
+  return <div style={{ margin: "12px 0" }} data-feed-comment>
     <label htmlFor={inputId}>Komentarz dla LLM: co mnie zainteresowało i co z tym zrobić</label>
     <textarea id={inputId} rows={3} maxLength={4000} value={note} disabled={saving}
       aria-describedby={`${inputId}-count`} style={{ display: "block", width: "100%", boxSizing: "border-box" }}

@@ -167,6 +167,13 @@ groups:
         required: true
         example: "BAAI/bge-multilingual-gemma2"
         used_by: [docker, lambda, local]
+      EMBEDDING_INDEX_VERSION:
+        description: "Embedding index version written and searched (library/embedding_chunking.py): 1 = md_split_for_emb, 2 = packed sentences with title context. Switch only after the version 2 backfill; restart backend and workers"
+        type: config
+        required: false
+        default: "1"
+        example: "1"
+        used_by: [docker, local]
       AI_MODEL_SUMMARY:
         description: "LLM model for generating summaries"
         type: config
@@ -407,6 +414,22 @@ groups:
   integrations:
     description: "Third-party service API keys and endpoints"
     variables:
+      GCP_INGEST_PULL_SERVICE_ACCOUNT_KEY:
+        description: "Base64 of the read-only service account key for the GCP ingest buffer; unset disables gcp_ingest_pull"
+        type: secret
+        required: false
+        used_by: [docker]
+      SHOPPING_CLOUD_SERVICE_ACCOUNT_KEY:
+        description: "Base64 of the ingest-nas service account key, same value as GCP_INGEST_PULL_SERVICE_ACCOUNT_KEY (shopping list on the phone); unset hides the sync button"
+        type: secret
+        required: false
+        used_by: [docker]
+      GCP_INGEST_PULL_OVERLAP_SECONDS:
+        description: "Overlap applied before the gcp_ingest_pull watermark"
+        type: config
+        required: false
+        default: "300"
+        used_by: [docker]
       AWS_LEGACY_PULL_DYNAMODB_TABLE:
         description: "Legacy AWS DynamoDB table consumed by the temporary NAS bridge"
         type: config
@@ -512,6 +535,21 @@ groups:
         type: secret
         required: false
         used_by: [local]
+      LLM_LEDGER_DATABASE:
+        description: "Shared LLM cost ledger database (lenie-costs); empty = ledger off (ADR-043)"
+        type: config
+        required: false
+        used_by: [docker, local]
+      LLM_LEDGER_ENVIRONMENT:
+        description: "Label of this instance in the cost ledger (prod on the NAS, default dev); set in compose, not in Vault"
+        type: config
+        required: false
+        used_by: [docker]
+      OPENROUTER_SLOT_API_KEY:
+        description: "OpenRouter API key with a spending limit, used only by NAS test slots (ADR-043)"
+        type: secret
+        required: false
+        used_by: [docker]
       MISTRAL_API_KEY:
         description: "Mistral API key (direct mistral/<model> calls, OCR experiments)"
         type: secret

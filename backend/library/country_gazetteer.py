@@ -51,7 +51,8 @@ _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     ),
     ("Francja", ("franc*",)),
     ("Wielka Brytania", ("wielk* brytani*", "brytyj*", "zjednoczon* krolestw*")),
-    ("Włochy", ("wloch*", "wlos*")),
+    # Not wlos*: it matched "włosy" (hair).
+    ("Włochy", ("wloch*", "wlosk*", "wloscy", "wlosi", "wloszech", "wloszk*")),
     ("Hiszpania", ("hiszpan*",)),
     ("Portugalia", ("portugal*",)),
     ("Holandia", ("holand*", "niderland*")),
@@ -60,7 +61,8 @@ _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     ("Austria", ("austri*",)),
     ("Szwecja", ("szwecj*", "szwedz*")),
     ("Norwegia", ("norweg*", "norwesk*")),
-    ("Dania", ("dani*", "dunsk*", "dunczy*")),
+    # Not dani*: it matched "Daniel" and "danie".
+    ("Dania", ("dania", "danii", "dunsk*", "dunczy*")),
     ("Finlandia", ("finland*", "fins*")),
     ("Islandia", ("island*",)),
     ("Irlandia", ("irland*",)),
@@ -94,7 +96,9 @@ _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     ("Watykan", ("watykan*",)),
     ("Luksemburg", ("luksembur*",)),
     # --- Azja ---
-    ("Chiny", ("chin*",)),
+    # The full state name (doc #11365); "Republika Chińska" is Taiwan and does not match it.
+    ("Chiny", ("chin*", "chinsk* republik* ludow*", "chinsk* republice ludow*", "republik* ludow* chin*",
+               "republice ludow* chin*", "chrl")),
     ("Japonia", ("japon*",)),
     ("Korea Południowa", ("kore* poludniow*",)),
     ("Korea Północna", ("kore* polnocn*",)),
@@ -191,7 +195,8 @@ _COUNTRY_DATA: list[tuple[str, tuple[str, ...]]] = [
     ("Madagaskar", ("madagaskar*",)),
     ("Mauritius", ("mauritius*",)),
     ("Seszele", ("seszel*",)),
-    ("Komory", ("komor*",)),
+    # Not komor*: it matched "komórka" and "komornik".
+    ("Komory", ("komory", "komorow", "komoryj*")),
     ("Botswana", ("botswan*",)),
     ("Namibia", ("namibi*",)),
     ("Eswatini", ("eswatini", "suazi*")),

@@ -104,7 +104,7 @@ it("handles null usage and an absent server default", async () => {
 
 it("edits and applies only two selected rows sequentially and notifies once", async () => {
   const onApplied = await open();
-  await propose();
+  await propose({ ...result, proposals: result.proposals.map(row => ({ ...row, proposal_token: `token-${row.original}` })) });
   fireEvent.change(screen.getByLabelText("Poprawka dla spóromyśliwiec"), { target: { value: "spór o samolot" } });
   fireEvent.click(screen.getByLabelText("Zastosuj poprawkę dla spóromyśliwiec"));
   fireEvent.click(screen.getByLabelText("Zastosuj poprawkę dla słofko"));
@@ -119,10 +119,11 @@ it("edits and applies only two selected rows sequentially and notifies once", as
   await screen.findByText(/Zastosowano 2 poprawek w tekście/);
   expect(vi.mocked(axios.post).mock.calls.slice(1)).toEqual([
     ["/transcript_corrections/apply", { document_id: 42, dry_run: false, pattern: "spóromyśliwiec", replacement: "spór o samolot" }, config],
-    ["/transcript_corrections/apply", { document_id: 42, dry_run: false, pattern: "słofko", replacement: "słówko" }, config],
+    ["/transcript_corrections/apply", { document_id: 42, dry_run: false, pattern: "słofko", replacement: "słówko",
+      proposal_token: "token-słofko" }, config],
     ["/document/42/transcript_spellcheck/decisions", { decisions: [
       { original: "spóromyśliwiec", decision: "accepted", replacement: "spór o samolot" },
-      { original: "słofko", decision: "accepted", replacement: "słówko" },
+      { original: "słofko", decision: "accepted", replacement: "słówko", proposal_token: "token-słofko" },
     ] }, config],
   ]);
   expect(onApplied).toHaveBeenCalledOnce();

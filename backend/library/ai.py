@@ -14,6 +14,7 @@ with the user text; for other providers passing one raises ValueError.
 
 import logging
 import time
+from contextlib import contextmanager
 
 from library.default_models import BIELIK_MODEL, BIELIK_PREVIOUS_MODEL
 from library.models.ai_response import AiResponse
@@ -77,19 +78,40 @@ def _record_usage(**kwargs):
         return None
 
 
+@contextmanager
+def observe_direct_generation(operation: str, provider: str, model: str, prompt_version: str):
+    """Measure an SDK call while leaving its transport intact and omitting request/response payloads."""
+    start = time.monotonic()
+    metadata = {}
+    error_code = None
+    try:
+        yield metadata
+    except BaseException as exc:
+        error_code = type(exc).__name__
+        raise
+    finally:
+        _record_usage(
+            operation=operation, provider=provider, model=model, prompt_version=prompt_version,
+            success=error_code is None, error_code=error_code, latency_ms=int((time.monotonic() - start) * 1000),
+            **metadata,
+        )
+
+
 def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: int = 4096, top_p: float = 0.9,
            *, system_prompt: str | None = None, response_format: dict | None = None,
            operation: str = "ai_ask", search_interpretation_log_id: int | None = None,
            arklabs_stateful: bool = False, document_id: int | None = None,
            analysis_job_id: str | None = None, analysis_run_id: int | None = None,
            image_base64: str | None = None, image_media_type: str = "image/jpeg",
-           store_payload: bool = True, prompt_version: str | None = None) -> AiResponse:
+           store_payload: bool = True, prompt_version: str | None = None,
+           prompt_dependencies: dict[str, str] | None = None, bedrock_titan_prompt=None) -> AiResponse:
 
     # Stored analysis runs and old saved choices still name v3.0, which is retired: they continue on its successor.
     if model == BIELIK_PREVIOUS_MODEL:
         model = BIELIK_MODEL
 
     registry_provider = _registry_provider(model)
+    dependencies = dict(prompt_dependencies or {})
 
     if image_base64 is not None:
         if model not in SHERLOCK_VISION_MODELS:
@@ -136,8 +158,18 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
         def call():
             import library.api.aws.bedrock_ask
 
-            return library.api.aws.bedrock_ask.query_aws_bedrock(query, model, temperature=temperature,
-                                                                 max_token_count=max_token_count, top_p=top_p)
+            kwargs = {}
+            if model in ("amazon.titan-tg1-large", "aws"):
+                from library import prompt_templates
+
+                titan_prompt = bedrock_titan_prompt
+                if titan_prompt is None:
+                    titan_prompt = prompt_templates.resolve_document_analysis_prompt("bedrock_titan_wrapper", query=query)
+                dependencies["bedrock_titan_wrapper"] = titan_prompt.label
+                kwargs["titan_prompt"] = titan_prompt
+            return library.api.aws.bedrock_ask.query_aws_bedrock(
+                query, model, temperature=temperature, max_token_count=max_token_count, top_p=top_p, **kwargs,
+            )
 
     elif model in SHERLOCK_MODELS or registry_provider == "cloudferro":
         provider = "cloudferro"
@@ -227,7 +259,8 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
     except Exception as exc:
         _record_usage(
             operation=operation,
-            prompt_version=prompt_version,
+            prompt_version=prompt_version or dependencies.get("bedrock_titan_wrapper"),
+            **({"prompt_dependencies": dependencies} if dependencies else {}),
             provider=provider,
             model=model,
             payload=audit_payload(error=str(exc)),
@@ -250,7 +283,8 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
         **reported,
         payload=audit_payload(response_text=ai_response.response_text),
         operation=operation,
-        prompt_version=prompt_version,
+        prompt_version=prompt_version or dependencies.get("bedrock_titan_wrapper"),
+        **({"prompt_dependencies": dependencies} if dependencies else {}),
         provider=provider,
         model=model,
         prompt_tokens=prompt_tokens,
@@ -261,4 +295,6 @@ def ai_ask(query: str, model: str, temperature: float = 0.7, max_token_count: in
         search_interpretation_log_id=search_interpretation_log_id,
         document_id=document_id, analysis_job_id=analysis_job_id, analysis_run_id=analysis_run_id,
     )
+    ai_response.prompt_version = prompt_version or dependencies.get("bedrock_titan_wrapper")
+    ai_response.prompt_dependencies = dependencies or None
     return ai_response

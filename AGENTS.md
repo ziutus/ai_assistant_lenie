@@ -12,6 +12,12 @@
   (klucz użytkownika) i `LENIE_OBSIDIAN_VAULT` (katalog vaulta). Nie wypisuj ich wartości
   i nie zapisuj w repozytorium.
 
+## „Przeanalizuj wyszukiwanie #123”
+
+Numer to identyfikator śladu wyszukiwania. Odczytaj go przez `GET /search/traces/123`
+(API NAS, nagłówek `x-api-key`; sam odczyt, zgoda niepotrzebna) i nie zgaduj, co system
+zrobił. Opis pól i kolejność diagnozy: [docs/search-hybrid.md](docs/search-hybrid.md#ślad-wyszukiwania).
+
 ## Konwencje
 
 - **Każdy prompt do LLM, bez wyjątku, trafia do wersjonowanych `prompt_templates`** (edycja na `/prompt-templates`), a każdy zapisany wynik przechowuje wersję prompta, żeby dało się porównywać skuteczność wersji. Nowego prompta nie zapisuj na sztywno w kodzie; zmieniając istniejący zaszyty prompt, przenieś go do tabeli. Przed pracą z LLM przeczytaj [docs/llm-features-howto.md](docs/llm-features-howto.md) (§3).
@@ -19,8 +25,9 @@
 
 - Komunikacja z użytkownikiem po polsku; pliki `CLAUDE.md` po angielsku.
 - Użytkownik testuje każdą ukończoną zmianę produktową na NAS. Po implementacji i weryfikacji
-  wdróż ją na NAS i podaj adres testowy (zasady wdrożeń niżej). Nie uznawaj zmiany za oddaną
-  przed wdrożeniem, chyba że użytkownik chce pracy tylko lokalnej albo bez wdrożenia.
+  wdróż ją na NAS do slotu testowego (albo, w wyjątkach, na produkcję) i podaj adres testowy,
+  patrz „Test w slocie, produkcja tylko z `main`”. Nie uznawaj zmiany za oddaną przed
+  wdrożeniem, chyba że użytkownik chce pracy tylko lokalnej albo bez wdrożenia.
 - Zawsze feature branch i PR do `main`, nigdy commit prosto na `main`.
 - `.gitattributes` wymusza LF w całym repo; nie walcz z tym na Windows.
 - Hooki pre-commit skanują sekrety (gitleaks, TruffleHog). Nie omijaj ich `--no-verify`.
@@ -30,10 +37,29 @@
 - Dokumentacja opisuje stan bieżący, nie jest dziennikiem prac.
 - W PR i issues nie podawaj numerów kont AWS (pisz "personal AWS account").
 
+## Widok na telefonie
+
+Każda nowa lub zmieniana strona frontendu ma działać także na telefonie (szerokość ok. 412 px), nie tylko na komputerze.
+
+- Strona nie przewija się w bok: `document.documentElement.scrollWidth` równa się szerokości ekranu.
+  Szeroka tabela lub kod przewija się wewnątrz siebie.
+- Układ wielokolumnowy przechodzi w jedną kolumnę do 768 px; przyklejone panele przestają być przyklejone,
+  a długie spisy, filtry i rzędy rzadziej używanych przycisków są domyślnie zwinięte.
+- Przyciski mają ok. 44 px wysokości, a akcja usuwająca nie stoi tuż obok zwykłej.
+- Element `sticky` używa `top: var(--top-bar-height, 0px)`, bo na telefonie jest stały pasek u góry.
+- Zwijanie i układ rób w CSS (`@media (max-width: 768px)`), nie przez `matchMedia` (`jsdom` go nie ma);
+  wspólne reguły są w `src/modules/shared/styles/index.css`. Widok komputerowy ma zostać bez zmian.
+- Przy zmianie widoku sprawdź render w obu szerokościach (emulacja telefonu, tylko odczyt) i napisz
+  w raporcie, co sprawdziłeś.
+
 ## Ostrożność przy danych i środowisku
 
 - Przed zmianą danych produkcyjnych (PATCH/POST/SQL na NAS, SSM) wyjaśnij, co i dlaczego
   zmienisz, i poczekaj na zgodę. Odczyty nie wymagają zgody.
+- Wyjątek: po wdrożeniu agent może sam ponowić automatyczną analizę na dokumencie, którego
+  dotyczy zadanie. Obejmuje to tylko wyniki, które analiza i tak zastępuje; ręcznie
+  zatwierdzone i zignorowane pozycje zostają. Koszt modeli do 0,05 USD na zadanie, a w
+  raporcie agent podaje, co uruchomił i ile to kosztowało (kwota i waluta z `llm_usage_logs`).
 - Błędy NER/encji: najpierw przyczyna i proponowana poprawka, kod dopiero po zgodzie.
 - Nie sprawdzaj endpointów zapisu "oczekiwanym błędem" na prawdziwym ID.
 - Nie scalaj kontaktów ani osób, których tożsamości nie da się zweryfikować.
@@ -48,6 +74,18 @@
   potwierdza dane, a zgodność interfejsu potwierdza render widoku.
 - Notatki Obsidian: bez cyrylicy, ze źródłem (UUID Lenie), z wątkiem finansowym,
   pokazane do akceptacji przed zapisem.
+
+## Pamięć komputera deweloperskiego i serwery MCP
+
+Komputer deweloperski ma mało pamięci, a każda sesja agenta uruchamia własne kopie
+lokalnych serwerów MCP (`stdio`).
+
+- Serwer MCP dodawaj jako zdalny (HTTP), jeśli dostawca go udostępnia. Lokalnego
+  `npx`/`stdio` używaj tylko wtedy, gdy nie ma wersji zdalnej.
+- Firecrawl działa przez hostowany serwer `https://mcp.firecrawl.dev/v2/mcp`
+  (zakres `user`, klucz w nagłówku `Authorization`). Nie przywracaj
+  `npx -y firecrawl-mcp`.
+- Nie wypisuj konfiguracji MCP z kluczami (`claude mcp get`, `~/.claude.json`).
 
 ## Zadania między agentami
 
@@ -67,13 +105,17 @@ Gdy musisz na coś czekać, zapisz to, żeby dało się ocenić, co w procesie u
 `bash ./infra/docker/agent-log.sh blocked --reason=<przyczyna> --detail="..."`, a po
 odblokowaniu `... resumed --reason=<ta sama przyczyna>` (PowerShell: `agent-log.ps1`).
 
-- Ręcznie zapisuj: `ci` (sprawdzenia PR), `user_approval` (zgoda lub odpowiedź
+- Ręcznie zapisuj: `queue` (celowo czekasz na swoją kolej, bo na NAS jest cudza,
+  nieprzetestowana zmiana albo użytkownik każe nie mieszać prac agentów), `tests` (czekasz na lokalny
+  przebieg testów; każde kolejne uruchomienie to osobna para wpisów, w `--detail` co
+  testujesz), `ci` (sprawdzenia PR, także ponowne po scaleniu `main`), `user_approval` (zgoda lub odpowiedź
   użytkownika), `not_home` (wdrożenie czeka na powrót do domu), `other`.
 - `deploy_lock`, `overwrite_conflict`, `preflight` i `user_test` zapisuje `nas-deploy.sh`;
   nie dubluj ich.
 - Czekając na użytkownika, zapisz `blocked` przed oddaniem tury; `resumed` po odpowiedzi.
 - Bez sekretów i danych osobowych w `--detail`.
-- Raport: `bash ./infra/docker/agent-log.sh --report [--days=7]`.
+- Raport: `bash ./infra/docker/agent-log.sh --report [--days=7]`. Zamyka przy tym
+  czekania, których PR został scalony; wiszące ponad 48 h pokazuje osobno.
   Dziennik leży w `agent-tasks\logs\waits.jsonl`.
 
 ## Początek pracy: najnowszy remote
@@ -171,6 +213,56 @@ poprawkę kodu i drugie wdrożenie; wcześniejszy PR oszczędza ten drugi obieg.
   Gdy użytkownik napisze, że jest w domu, a sprawdzenie temu przeczy, zapytaj,
   zamiast wdrażać. Wynik sprawdzenia zapisz w raporcie jednym zdaniem.
 
+## Test w slocie, produkcja tylko z `main`
+
+Zmianę backendu lub frontendu użytkownik testuje w slocie obok produkcji
+(porty `310N`/`510N`), nie na produkcji:
+
+1. Wypchnij branch z PR, poczekaj na sprawdzenia i wdróż:
+   `bash ./infra/docker/nas-deploy.sh --slot auto --reason "..."`
+   (PowerShell: `-Slot auto`). Podaj użytkownikowi adres frontendu i backendu ze skryptu.
+2. Po akceptacji użytkownika zmerguj PR, wdróż na produkcję z aktualnego `origin/main`
+   i zwolnij slot (`--slot auto --release`).
+
+Slot domyślnie działa na **produkcyjnej bazie**: zmiany danych są prawdziwe i obowiązują
+zasady z sekcji „Ostrożność przy danych i środowisku”. Sloty 1 i 2 są standardowe, 3 i 4
+powstają w razie potrzeby, jeśli NAS ma zapas. Cudzego slotu nie przejmuj ani nie
+zwalniaj bez zgody użytkownika (`--list-deploys` pokazuje zajęte).
+
+**Własna baza slotu.** Gałąź z nową migracją Alembica dostaje ją automatycznie, więc migrację
+też testuje się w slocie, nie na produkcji. `--own-db` (PowerShell `-OwnDb`) wymusza kopię,
+gdy test ma zapisywać dane bez dotykania produkcji; `--refresh-db` bierze świeżą. To kopia
+z nocnego szablonu (`lenie-template`, do doby opóźnienia), usuwana przy `--release`. Pliki
+zostają tylko do odczytu. Migracja trafia na produkcję dopiero po merge'u, z `origin/main`;
+podaj użytkownikowi, że slot testował ją na kopii.
+
+**Worker w slocie.** Zmianę zadania z kolejki testuj z `--worker typ1,typ2` (PowerShell
+`-Worker`): podaj tylko typy, które branch zmienia; baza jest wtedy własna. Worker slotu nie ma
+schedulera, więc zadanie trzeba zakolejkować w slocie. Feedów, Obsidiana, WhatsAppa, kolejek
+chmurowych i `document_prepare` slot nie uruchamia.
+
+**Wyjątki** (slot ich nie obejmuje, więc test idzie z brancha na produkcji, zasadami
+poniżej): zmiany `backend/imports` i zadań, których worker slotu nie uruchamia, harmonogram
+(scheduler), wgrywanie i usuwanie plików, `document-worker`, `ner-service`, `whatsapp-bridge`, `lenie-mcp`, `db`, `compose.nas.yaml`
+i `site_rules.json`. W raporcie napisz, który wyjątek zaszedł.
+Szczegóły: [test-slots.md](docs/deployment/nas/test-slots.md).
+
+## Obrazy: z GHCR, zapasowo Cloud Build, na końcu lokalny Docker
+
+`nas-deploy.sh` domyślnie bierze obrazy backendu (także `worker` i `cloud-bridge`),
+`document-worker`, frontendu, `ner-service`, `lenie-mcp` i `whatsapp-bridge` z GHCR,
+gdzie buduje je workflow `Images`. Nie buduj ich lokalnie.
+
+- Przed wdrożeniem wypchnij commit, miej otwarty PR (draft wystarczy) i poczekaj,
+  aż przejdą sprawdzenia `Image (...)` (`gh pr checks <nr> --watch`).
+- Gdy `ghcr.io` nie odpowiada, skrypt sam buduje obrazy w Google Cloud Build
+  (zasoby: `infra/gcloud/images/`). Gdy nie działa GitHub Actions, build w CI pada z przyczyn
+  niezależnych od kodu, poprawka jest pilna albo branch nie ma PR, użyj `--cloud-build`
+  (PowerShell `-CloudBuild`). Lokalny Docker (`--local-build`) dopiero gdy Cloud Build też
+  zawodzi. Napisz w raporcie, której drogi użyłeś i dlaczego. Błąd w kodzie napraw, zamiast
+  go tak obchodzić.
+- `db` i `app2` skrypt nadal buduje lokalnie.
+
 ## Skrypty bash i PowerShell mają te same funkcje
 
 Każdy skrypt operacyjny w `infra/docker/` (`nas-deploy`, `nas-health`) ma wersję
@@ -192,6 +284,10 @@ wdrożenia (`docker`, `ssh`, `scp`, `curl`, blokada, preflight, rejestr).
   do `.sh`, nie ma własnej logiki i wysyła tylko istniejące flagi).
 
 ## Kilku agentów wdraża na jeden NAS
+
+Domyślnie testuje się w slocie („Test w slocie, produkcja tylko z `main`”); sloty mają
+własne blokady i rejestr i nie blokują produkcji. Poniższe zasady dotyczą wdrożeń na
+produkcję: z `main` po merge'u oraz z brancha w wyjątkach.
 
 `nas-deploy.sh` prowadzi na NAS rejestr wdrożeń (`lenie-compose/.nas-agents/`,
 jeden wpis na branch) obok blokady `.nas-deploy.lock`. Blokada mówi tylko, że ktoś

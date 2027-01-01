@@ -11,6 +11,7 @@ from library import organization_source_sync as sync  # noqa: E402
 from library.db.models import (  # noqa: E402
     DocumentEntity,
     DocumentInformationSource,
+    DocumentOrganization,
     InformationSource,
     InformationSourceAlias,
     Organization,
@@ -112,12 +113,15 @@ def test_update_source_details_clears_fields_and_validates_length():
 def test_rename_with_unique_name_renames_entity_and_source_and_keeps_old_names(fake_rename):
     organization, row = org(), entity()
     source = InformationSource(id=200, canonical_name="telegrapha", organization_id=842)
-    session = FakeSession(scalar=[None, source, None], scalars=[[row]])
+    link = DocumentInformationSource(source_id=source.id, prompt_version="information_provenance-v2",
+                                     attribution_prompt_version="source_attribution-v1")
+    session = FakeSession(scalar=[None, source, None], scalars=[[row], [link]])
 
     result = sync.rename_organization(session, organization, "The Telegraph")
 
     assert (row.entity_text, row.variants) == ("The Telegraph", ["telegrapha"])
     assert source.canonical_name == "The Telegraph"
+    assert link.prompt_version is None and link.attribution_prompt_version is None
     assert [alias.alias for alias in source.aliases] == ["telegrapha"]
     assert result["entities_renamed"] == 1 and result["source"]["action"] == "renamed"
 
@@ -238,7 +242,7 @@ def test_merging_organizations_with_two_sources_folds_the_lemma_source_into_the_
     lemma = InformationSource(id=200, canonical_name="Emiraty", organization_id=842)
     proper = InformationSource(id=75, canonical_name="Zjednoczone Emiraty Arabskie", organization_id=281)
     link = DocumentInformationSource(id=448, document_id=10753, source_id=200, role="cited", raw_mention="Emiraty")
-    session = FakeSession(scalar=[lemma, proper, None], scalars=[[link], []], objects=objects)
+    session = FakeSession(scalar=[lemma, proper, None], scalars=[[link], [], []], objects=objects)
 
     result = sync.merge_organizations(session, 842, 281)
 
@@ -252,7 +256,7 @@ def test_merging_hands_the_only_source_to_the_target_under_the_targets_name(fake
     source_org, target_org, objects = two_orgs()
     lemma = InformationSource(id=200, canonical_name="Emiraty", organization_id=842)
     # bound source of merged, bound source of target (none), then _sync_source_name: bound, duplicate
-    session = FakeSession(scalar=[lemma, None, lemma, None], scalars=[[]], objects=objects)
+    session = FakeSession(scalar=[lemma, None, lemma, None], scalars=[[], [], []], objects=objects)
 
     result = sync.merge_organizations(session, 842, 281, make_global_alias=False)
 
@@ -265,12 +269,65 @@ def test_merging_hands_the_only_source_to_the_target_under_the_targets_name(fake
 def test_merging_organizations_without_sources_only_renames_entities(fake_registry_merge):
     _, _, objects = two_orgs()
     row = entity("Emiraty")
-    session = FakeSession(scalar=[None, None, None], scalars=[[row]], objects=objects)
+    session = FakeSession(scalar=[None, None, None], scalars=[[], [row]], objects=objects)
 
     result = sync.merge_organizations(session, 842, 281)
 
     assert result["source"] == {"action": "none"} and result["entities_renamed"] == 1
     assert row.entity_text == "Zjednoczone Emiraty Arabskie" and row.variants == ["Emiraty"]
+
+
+def test_merging_organizations_folds_the_two_rows_of_a_shared_document(fake_registry_merge):
+    _, _, objects = two_orgs()
+    source_row = DocumentEntity(id=1, document_id=10738, entity_type="orgName", entity_text="Emiraty",
+                                variants=["Emiratów"], mention_count=8)
+    target_row = DocumentEntity(id=2, document_id=10738, entity_type="orgName",
+                                entity_text="Zjednoczone Emiraty Arabskie", variants=[], mention_count=3)
+    link = DocumentOrganization(document_id=10738, organization_id=281, document_entity_id=2)
+    objects[(DocumentEntity, 2)] = target_row
+    # no sources; the shared row, the target's link, then the rows to rename
+    session = FakeSession(scalar=[None, None, link], scalars=[[source_row], [target_row]], objects=objects)
+
+    result = sync.merge_organizations(session, 842, 281, make_global_alias=False)
+
+    assert session.deleted == [source_row]
+    assert (target_row.mention_count, target_row.variants) == (11, ["Emiraty", "Emiratów"])
+    assert result["entities_folded"] == 1
+    [decision] = session.added
+    assert (decision.decision, decision.document_id, decision.details["source_entity_text"]) == (
+        "organization_merged", 10738, "Emiraty")
+
+
+def test_merging_organizations_hands_the_source_row_to_a_target_link_without_one(fake_registry_merge):
+    _, _, objects = two_orgs()
+    row = entity("Emiraty")
+    link = DocumentOrganization(document_id=10753, organization_id=281, document_entity_id=None)
+    session = FakeSession(scalar=[None, None, link, None], scalars=[[row], [row]], objects=objects)
+
+    result = sync.merge_organizations(session, 842, 281)
+
+    assert link.document_entity_id == row.id and session.deleted == []
+    assert row.entity_text == "Zjednoczone Emiraty Arabskie" and result["entities_folded"] == 0
+
+
+@pytest.mark.parametrize("target_source, expected_count", [("ner", 11), ("manual", 3)])
+def test_replay_folds_a_recreated_row_back_into_the_merge_target(monkeypatch, target_source, expected_count):
+    from library import entity_overrides
+
+    monkeypatch.setattr(entity_overrides, "_drop_organization_links", lambda *args, **kwargs: None)
+    _, target_org, objects = two_orgs()
+    recreated = DocumentEntity(id=1, document_id=10738, entity_type="orgName", entity_text="Emiraty",
+                               variants=[], mention_count=8)
+    target_row = DocumentEntity(id=2, document_id=10738, entity_type="orgName", source=target_source,
+                                entity_text=target_org.canonical_name, variants=[], mention_count=3)
+    link = DocumentOrganization(document_id=10738, organization_id=281, document_entity_id=2)
+    session, entities = FakeSession(scalar=[link], objects=objects), [recreated, target_row]
+
+    replayed = entity_overrides._replay_organization_merge(
+        session, 10738, {"organization_id": 281, "source_entity_text": "Emiraty"}, entities)
+
+    assert replayed == 1 and entities == [target_row] and session.deleted == [recreated]
+    assert (target_row.mention_count, target_row.variants) == (expected_count, ["Emiraty"])
 
 
 class RecordingSession(FakeSession):

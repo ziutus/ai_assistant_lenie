@@ -1,0 +1,34 @@
+# API Gateway accepts OpenAPI 2.0. Rendered by gateway.tf.
+swagger: "2.0"
+info:
+  title: Lenie ingest
+  version: "1.0.0"
+schemes:
+  - https
+securityDefinitions:
+  api_key:
+    type: apiKey
+    name: x-api-key
+    in: header
+paths:
+  /url_add:
+    post:
+      summary: Store a captured page
+      operationId: urlAdd
+      security:
+        - api_key: []
+      x-google-backend:
+        address: ${function_uri}
+        deadline: 30.0
+      responses:
+        "200":
+          description: Stored
+    # No key here: the extension probes the address and browsers preflight with OPTIONS.
+    options:
+      summary: CORS preflight
+      operationId: urlAddOptions
+      x-google-backend:
+        address: ${function_uri}
+      responses:
+        "200":
+          description: Headers only

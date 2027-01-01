@@ -50,6 +50,7 @@ import logging
 import re
 import time
 
+from library import prompt_templates
 from library.ai import ai_ask
 from library.book_pdf_import import fetch_chapter_footnotes
 from library.config_loader import load_config
@@ -88,7 +89,9 @@ def _parse_json_object(raw_response: str) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
-def _llm_locate_marker(window_text: str, marker: int, ref_text: str, model: str) -> dict | None:
+def _llm_locate_marker(
+    window_text: str, marker: int, ref_text: str, model: str, template: prompt_templates.ResolvedTemplate,
+) -> tuple[dict | None, str]:
     """Ask the LLM to find where footnote `marker`'s digit is hidden in
     window_text (a small span, NOT the whole chapter — see
     strip_inline_footnote_markers()) — used only when the plain regex/suffix
@@ -103,38 +106,18 @@ def _llm_locate_marker(window_text: str, marker: int, ref_text: str, model: str)
     exactly once in window_text before trusting it — this function applies
     nothing and does no verification of its own.
     """
-    prompt = f"""Poniższy fragment książki technicznej pochodzi z tekstu wyodrębnionego z PDF-a. \
-W oryginalnym PDF-ie w tym fragmencie występował numer przypisu {marker}, ale ekstrakcja tekstu \
-zgubiła jego oddzielenie od reszty — przypis renderuje się jako zwykła cyfra doklejona BEZ SPACJI \
-do końca poprzedzającego go słowa lub liczby (np. jakieś słowo zakończone od razu cyfrą numeru \
-przypisu, albo liczba, po której bez spacji następuje numer przypisu).
-
-WAŻNE: poniższy fragment może pochodzić z zupełnie innej części książki niż podany niżej przykład \
-wzorca — nie zakładaj z góry, jakie słowo/liczba poprzedza numer przypisu, tylko przeszukaj \
-DOSŁOWNIE podany fragment.
-
-Treść przypisu {marker} (dla kontekstu, NIE wklejaj jej do odpowiedzi):
-{ref_text[:300]}
-
-Fragment tekstu:
-{window_text}
-
-Znajdź w powyższym fragmencie DOKŁADNE, dosłowne miejsce, gdzie cyfry "{marker}" oznaczają numer \
-tego przypisu, doklejone bez spacji do poprzedzającego słowa lub liczby. Zwróć WYŁĄCZNIE JSON:
-{{"found": true/false, "original": "dokładny fragment tekstu POWYŻEJ zawierający tę cyfrę \
-(skopiowany 1:1 z fragmentu tekstu, tak krótki jak to możliwe, ale jednoznaczny)", "cleaned": "ten \
-sam fragment, ale bez cyfr numeru przypisu {marker} (reszta identyczna co do znaku)"}}
-Jeśli fragment tekstu NIE zawiera dosłownie cyfr "{marker}" doklejonych do żadnego słowa/liczby, \
-zwróć dokładnie {{"found": false}} — nie zgaduj i nie kopiuj przykładów z tej instrukcji.
-"""
-    response = ai_ask(prompt, model=model, temperature=0.0, max_token_count=300, operation="footnote_marker_locate")
+    prompt = prompt_templates.resolve_document_analysis_prompt(
+        "footnote_marker_locate", template, marker=marker, ref_text=ref_text[:300], window_text=window_text,
+    )
+    response = ai_ask(prompt.user, model=model, temperature=0.0, max_token_count=300,
+                      operation="footnote_marker_locate", prompt_version=prompt.label)
     payload = _parse_json_object(response.response_text)
     if not payload or not payload.get("found"):
-        return None
+        return None, prompt.label
     original, cleaned = payload.get("original"), payload.get("cleaned")
     if not isinstance(original, str) or not original or not isinstance(cleaned, str):
-        return None
-    return {"original": original, "cleaned": cleaned}
+        return None, prompt.label
+    return {"original": original, "cleaned": cleaned}, prompt.label
 
 # Mirrors book_import_pdf_twierdza_linux.py's EXTRA_SECTION_EYEBROWS value for
 # "WSTĘP" — the intro chapter is r0, not part of the r1.. numbered sequence.
@@ -178,7 +161,8 @@ def map_chapters_to_source_urls(text: str) -> dict[int, tuple[str, str]]:
 
 def _clean_chapter_markers(
     chapter_text: str, footnotes: list[dict], model: str, max_llm_calls: int,
-) -> tuple[str, int, int]:
+    template: prompt_templates.ResolvedTemplate,
+) -> tuple[str, int, list[dict]]:
     """Strip one chapter's inline footnote markers 1..N (N = len(footnotes)),
     scanned strictly in reading order. Two tiers, cheapest first:
 
@@ -200,7 +184,7 @@ def _clean_chapter_markers(
        occurs in that window exactly once — otherwise this marker is left
        unresolved.
 
-    Returns (new_text, stripped_count, llm_calls_used). stripped_count is
+    Returns (new_text, stripped_count, marker_decisions). stripped_count is
     compared against len(footnotes) by the caller — this function never
     decides on its own whether the result is "good enough" to keep.
     """
@@ -212,7 +196,7 @@ def _clean_chapter_markers(
     expected = 1
     match_idx = 0
     last_end = 0
-    llm_calls = 0
+    decisions = []
 
     while expected <= total:
         found_idx = next(
@@ -227,14 +211,15 @@ def _clean_chapter_markers(
             expected += 1
             continue
 
-        if llm_calls >= max_llm_calls:
+        if len(decisions) >= max_llm_calls:
             break
         window_end = matches[match_idx].start(1) if match_idx < len(matches) else len(chapter_text)
         window_text = chapter_text[last_end:window_end]
-        llm_calls += 1
-        result = _llm_locate_marker(window_text, expected, footnote_text.get(expected, ""), model)
+        result, version = _llm_locate_marker(window_text, expected, footnote_text.get(expected, ""), model, template)
         original = result["original"] if result else None
-        if not original or window_text.count(original) != 1:
+        accepted = bool(original and window_text.count(original) == 1)
+        decisions.append({"marker": expected, "prompt_version": version, "accepted": accepted})
+        if not accepted:
             break  # unresolved (not found, or ambiguous) — stop, caller sees a count mismatch
         rel_start = window_text.index(original)
         abs_start, abs_end = last_end + rel_start, last_end + rel_start + len(original)
@@ -249,7 +234,7 @@ def _clean_chapter_markers(
         pieces.append(replacement)
         cursor = end
     pieces.append(chapter_text[cursor:])
-    return "".join(pieces), expected - 1, llm_calls
+    return "".join(pieces), expected - 1, decisions
 
 
 def strip_inline_footnote_markers(
@@ -283,6 +268,7 @@ def strip_inline_footnote_markers(
     {"position", "expected", "stripped", "ok", "llm_calls"}.
     """
     chapters = {ch["position"]: ch for ch in detect_chapters(text)}
+    template = prompt_templates.load_active_prompt("footnote_marker_locate", "footnote_marker_locate")
 
     report: list[dict] = []
     pieces: list[str] = []
@@ -296,13 +282,13 @@ def strip_inline_footnote_markers(
         pieces.append(text[cursor:ch["char_start"]])
         chapter_text = text[ch["char_start"]:ch["char_end"]]
 
-        new_chapter_text, stripped, llm_calls = _clean_chapter_markers(
-            chapter_text, footnotes, model, MAX_LLM_CALLS_PER_CHAPTER,
+        new_chapter_text, stripped, decisions = _clean_chapter_markers(
+            chapter_text, footnotes, model, MAX_LLM_CALLS_PER_CHAPTER, template,
         )
         ok = stripped == expected_total
         report.append({
             "position": position, "expected": expected_total, "stripped": stripped,
-            "ok": ok, "llm_calls": llm_calls,
+            "ok": ok, "llm_calls": len(decisions), "marker_decisions": decisions,
         })
         pieces.append(new_chapter_text if ok else chapter_text)
         cursor = ch["char_end"]
@@ -374,6 +360,8 @@ def main() -> None:
             status = "OK" if row["ok"] else "POMINIETO (niezgodna liczba)"
             print(f"  pozycja {row['position']:>3}: oczekiwano {row['expected']:>3}, "
                   f"usunieto {row['stripped']:>3}, wywolan LLM {row['llm_calls']:>2}  [{status}]")
+            for decision in row["marker_decisions"]:
+                print(f"    przypis {decision['marker']}: {decision['prompt_version']}")
         mismatches = [row for row in marker_report if not row["ok"]]
         total_llm_calls = sum(row["llm_calls"] for row in marker_report)
         print(f"Laczna liczba wywolan LLM: {total_llm_calls}")
@@ -383,7 +371,13 @@ def main() -> None:
             return
 
         save_chapter_references(session, doc, footnotes_by_chapter)
+        previous = dict(doc.footnote_marker_decisions or {})
         doc.text_md = new_text
+        for row in marker_report:
+            if row["ok"] and row["marker_decisions"]:
+                chapter = str(row["position"])
+                previous[chapter] = [*previous.get(chapter, []), *row["marker_decisions"]]
+        doc.footnote_marker_decisions = previous or None
         session.commit()
         print(f"Zapisano document_references i wyczyszczony text_md dla document id={doc.id}.")
         if mismatches:

@@ -156,6 +156,7 @@ def record_llm_usage(
     provider: str,
     model: str,
     prompt_version: str | None = None,
+    prompt_dependencies: dict[str, str] | None = None,
     prompt_tokens: int | None = None,
     completion_tokens: int | None = None,
     total_tokens: int | None = None,
@@ -200,7 +201,7 @@ def record_llm_usage(
         pricing = _active_pricing(session, provider, model)
         cost = _resolve_cost(pricing, reported, reported_cost_currency, prompt, completion)
 
-        from library.llm_usage.context import current_usage_context
+        from library.llm_usage.context import current_usage_context, queue_job_id
         context_document_id, context_job_id, context_run_id = current_usage_context()
         document_id = document_id if document_id is not None else context_document_id
         analysis_job_id = analysis_job_id if analysis_job_id is not None else context_job_id
@@ -211,9 +212,11 @@ def record_llm_usage(
             search_interpretation_log_id=search_interpretation_log_id,
             document_id=document_id,
             analysis_job_id=analysis_job_id,
+            queue_job_id=queue_job_id.get(),
             analysis_run_id=analysis_run_id,
             operation=operation,
             prompt_version=prompt_version,
+            prompt_dependencies=prompt_dependencies,
             provider=provider,
             model=model,
             endpoint=endpoint,
@@ -240,6 +243,11 @@ def record_llm_usage(
             store_payload(session, usage_log_id=log.id, document_id=document_id,
                           operation=operation, provider=provider, model=model, payload=payload)
         session.commit()
+        if session_factory is get_session:
+            # Only the real application database feeds the shared ledger; an injected session never does.
+            from library.llm_usage import ledger
+
+            ledger.record(log)
         return UsageRecord(
             usage_log_id=log.id,
             cost=cost,

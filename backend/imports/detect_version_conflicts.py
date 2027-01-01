@@ -30,14 +30,18 @@ def main() -> None:
     parser.add_argument("--base-url", default="http://192.168.200.7:5055")
     args = parser.parse_args()
 
+    from library import prompt_templates
     from library.ai import ai_ask
     from library.default_models import BIELIK_MODEL
 
+    task = prompt_templates.TASK_PR_ANALYSIS
+    template = prompt_templates.load_active_prompt(task, prompt_templates.PR_VARIANT)
     usage = []
 
     def ask(prompt: str, model: str) -> str:
         response = ai_ask(prompt, model, temperature=0.1, max_token_count=4000, store_payload=False,
-                          operation="version_conflict_prototype", response_format=RESPONSE_FORMAT)
+                          operation="version_conflict_prototype", response_format=RESPONSE_FORMAT,
+                          prompt_version=template.label)
         usage.append((response.prompt_tokens, response.completion_tokens))
         return response.response_text
 
@@ -49,10 +53,11 @@ def main() -> None:
         for document in documents:
             for model in args.model or [BIELIK_MODEL]:
                 try:
-                    result = analyze(document, model, ask)
+                    usage.clear()
+                    result = analyze(document, model, ask, template=template)
                     result["reference_date"] = result["reference_date"].isoformat()
                 except Exception as error:  # one bad model answer must not stop the comparison
-                    result = {"error": f"{type(error).__name__}: {error}"}
+                    result = {"prompt_version": template.label, "error": f"{type(error).__name__}: {error}"}
                 print(json.dumps({"doc_id": document.get("id"), "title": document.get("title"), "model": model,
                                   "tokens": usage[-1] if usage else None, **result}, ensure_ascii=False, indent=1))
 

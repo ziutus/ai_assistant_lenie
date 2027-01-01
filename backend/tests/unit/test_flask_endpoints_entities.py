@@ -1,6 +1,6 @@
 """Unit tests for the /website_entities endpoints (GET read, POST refresh)."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
@@ -363,9 +363,10 @@ def test_research_draft_proposes_missing_name(client, provided_name, proposal):
         response = client.post("/website_entities/1/research_description", headers=API_HEADERS, json=body)
     accepted = proposal if isinstance(proposal, str) else None
     assert response.status_code == 200
-    assert response.get_json() == {"status": "success", "description": "Opis.", "name": accepted}
-    propose.assert_called_once_with("Czajkowskiego", "Materiał.", model="research-model")
-    draft.assert_called_once_with("persName", accepted or "Czajkowskiego", "Materiał.", model="research-model")
+    assert response.get_json() == {"status": "success", "description": "Opis.", "name": accepted,
+                                   "prompt_versions": {}, "proposal_tokens": {}}
+    propose.assert_called_once_with("Czajkowskiego", "Materiał.", model="research-model", provenance=ANY)
+    draft.assert_called_once_with("persName", accepted or "Czajkowskiego", "Materiał.", model="research-model", provenance=ANY)
     session.add.assert_not_called()
     session.commit.assert_not_called()
 
@@ -396,7 +397,7 @@ def test_research_drafts_one_entity_from_stored_text(client, position, kind, sta
         response = client.post("/website_entities/1/research_description", headers=API_HEADERS, json=body)
     assert response.status_code == status
     if status == 200:
-        draft.assert_called_once_with(entity_type, name, material, model="research-model")
+        draft.assert_called_once_with(entity_type, name, material, model="research-model", provenance=ANY)
         assert response.get_json()["description"] == "Opis."
     else:
         draft.assert_not_called()
@@ -447,7 +448,7 @@ def test_research_skips_name_lookup(client, kind):
     else:
         assert response.get_json()["name"] is None
         expected = "Jan Czajkowski" if kind == "typed" else person.canonical_name if kind == "linked" else entity.entity_text
-        draft.assert_called_once_with(entity.entity_type, expected, "Materiał.", model="research-model")
+        draft.assert_called_once_with(entity.entity_type, expected, "Materiał.", model="research-model", provenance=ANY)
 
 
 @pytest.mark.parametrize("answer,expected", [
@@ -464,7 +465,8 @@ def test_research_name_validation(answer, expected):
     ):
         assert draft_person_name("Czajkowskiego", "Piotr Czajkowski był kompozytorem.") == expected
     assert ask.call_args.kwargs == {"model": "test-model", "temperature": 0.0,
-                                    "max_token_count": 100, "operation": "entity_research_name"}
+                                    "max_token_count": 100, "operation": "entity_research_name",
+                                    "prompt_version": "entity_research_name-builtin"}
     assert '"wzmianka": "Czajkowskiego"' in ask.call_args.args[0]
     assert '"materiał": "Piotr Czajkowski był kompozytorem."' in ask.call_args.args[0]
 
@@ -484,7 +486,7 @@ def test_research_draft_uses_pasted_text_without_writing(client):
         })
     assert response.status_code == 200
     assert response.get_json()["description"] == "Rzeczniczka gubernatora."
-    draft.assert_called_once_with("persName", "Mariam Baszkirowa", "Materiał znaleziony w Google.", model="research-model")
+    draft.assert_called_once_with("persName", "Mariam Baszkirowa", "Materiał znaleziony w Google.", model="research-model", provenance=ANY)
     session.add.assert_not_called()
     session.commit.assert_not_called()
 
@@ -528,7 +530,7 @@ def test_research_save_links_unresolved_person_in_the_same_transaction(client):
             "name": "Mariam Baszkirowa", "description": "Rzeczniczka gubernatora.",
         })
     assert response.status_code == 200 and response.get_json()["person_id"] == 9
-    assign.assert_called_once_with(session, entity, "Mariam Baszkirowa", require_unique=True)
+    assign.assert_called_once_with(session, entity, "Mariam Baszkirowa", require_unique=True, prompt_version=None)
     assert person.long_description == "Rzeczniczka gubernatora."
     session.commit.assert_called_once()
 
@@ -670,6 +672,24 @@ def test_split_organization(client, case, expected):
         session.commit.assert_not_called()
 
 
+@pytest.mark.parametrize("query,offset,limit", [("", 0, 25), ("?offset=-5&limit=1000", 0, 100),
+                                                ("?offset=2&limit=0", 2, 1)])
+def test_organization_cleanup_preview_route(client, query, offset, limit):
+    session = MagicMock()
+    result = {"items": [{"id": 1243, "decision": "recommended"}], "offset": offset, "limit": limit, "total": 3}
+    with patch("server.get_scoped_session", return_value=session), patch(
+        "library.organization_cleanup.cleanup_preview", return_value=result,
+    ) as preview:
+        response = client.get("/organizations/cleanup_preview" + query, headers=API_HEADERS)
+
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "success", **result}
+    preview.assert_called_once_with(session, offset=offset, limit=limit)
+    session.commit.assert_not_called()
+    session.flush.assert_not_called()
+    session.delete.assert_not_called()
+
+
 @pytest.mark.parametrize("case,expected", [("success", 200), ("missing", 404), ("in_use", 409),
                                            ("rollback", 500)])
 def test_delete_organization(client, case, expected):
@@ -767,6 +787,95 @@ def test_organization_to_place(client):
     session.delete.assert_any_call(entity)
     reject.assert_not_called()
     session.commit.assert_called_once()
+
+
+@pytest.mark.parametrize("route,body", [
+    ("to_product", {}),
+    ("to_product", {"entity_type": "conceptName"}),
+    ("to_person", {}),
+    ("to_place", {"text": "Tel Awiw"}),
+    ("transcription_error", {"correct_name": "Correct"}),
+    ("delete", {}),
+])
+def test_org_entity_correction_removes_only_its_unreviewed_ner_sources(client, route, body):
+    from sqlalchemy import and_
+    from sqlalchemy.orm.evaluator import _EvaluatorCompiler
+
+    from library.db.models import (
+        Document, DocumentEntity, DocumentInformationSource, DocumentOrganization, DocumentRelationshipRemoval,
+    )
+
+    doc = Document(id=11274, tags="")
+    org = DocumentEntity(id=1, document_id=doc.id, entity_type="orgName", entity_text="Vans", mention_count=1)
+    target = DocumentEntity(id=2, document_id=doc.id, entity_type="persName", entity_text="Correct", mention_count=1)
+    org_link = DocumentOrganization(id=10, document_id=doc.id, organization_id=403, document_entity_id=org.id)
+    sources = [
+        DocumentInformationSource(id=i, document_id=document_id, source_id=source_id,
+                                  extraction_method=method, review_status=status, role="cited", raw_mention="Vans")
+        for i, (document_id, source_id, method, status) in enumerate([
+            (doc.id, 311, "ner_context_rule", "auto_accepted"),
+            (doc.id, 311, "ner_context_rule", "approved"),
+            (doc.id, 311, "ner_context_rule", "rejected"),
+            (doc.id, 311, "llm", "auto_accepted"),
+            (doc.id + 1, 311, "ner_context_rule", "auto_accepted"),
+            (doc.id, 436, "ner_context_rule", "auto_accepted"),
+        ], start=1)
+    ]
+    session = MagicMock()
+    session.get.side_effect = lambda model, key: org if model is DocumentEntity else doc
+    session.scalar.return_value = org_link
+    session.scalars.return_value.all.side_effect = [[org_link], []]
+
+    def execute(statement):
+        result = MagicMock()
+        if statement.column_descriptions[0]["entity"] is DocumentInformationSource:
+            query = statement.compile()
+            assert "JOIN information_sources ON information_sources.id = document_information_sources.source_id" in str(query)
+            assert "information_sources.organization_id =" in str(query)
+            assert query.params["organization_id_1"] == 403
+            # Evaluate the document and review filters on rows belonging to the joined organization.
+            document_filter, _, *review_filters = statement.whereclause.clauses
+            predicate = _EvaluatorCompiler().process(and_(document_filter, *review_filters))
+            result.scalars.return_value.all.return_value = [
+                row for row in sources if row.source_id == 311 and predicate(row)
+            ]
+        else:
+            result.scalars.return_value.first.return_value = target if route == "transcription_error" else None
+        return result
+
+    session.execute.side_effect = execute
+    with patch("server.get_scoped_session", return_value=session), patch(
+        "library.place_verification.geocode_single_place",
+    ), patch("library.person_registry.resolve_document_persons", return_value={"linked": []}):
+        response = (client.delete("/website_entities/1", headers=API_HEADERS, json=body) if route == "delete"
+                    else client.post(f"/website_entities/1/{route}", headers=API_HEADERS, json=body))
+
+    assert response.status_code == 200
+    removed = [call.args[0] for call in session.delete.call_args_list
+               if isinstance(call.args[0], DocumentInformationSource)]
+    assert removed == sources[:1]
+    audit = [call.args[0] for call in session.add.call_args_list
+             if isinstance(call.args[0], DocumentRelationshipRemoval) and call.args[0].relation_type == "information_source"]
+    assert len(audit) == 1
+    assert (audit[0].document_id, audit[0].original_row_id, audit[0].removal_reason) == (
+        doc.id, sources[0].id, "organization_entity_correction")
+    assert audit[0].snapshot == {
+        "source_id": 311, "role": "cited", "raw_mention": "Vans", "review_status": "auto_accepted",
+        "extraction_method": "ner_context_rule",
+    }
+    registry_audit, = [call.args[0] for call in session.add.call_args_list
+                       if isinstance(call.args[0], DocumentRelationshipRemoval)
+                       and call.args[0].relation_type == "organization"]
+    assert registry_audit.snapshot["organization_id"] == 403
+    assert registry_audit.snapshot["document_entity_id"] == 1
+    if route == "delete":
+        assert registry_audit.removal_reason == "entity_editor_delete"
+    else:
+        decisions = {"to_product": "entity_to_product", "to_place": "organization_to_place",
+                     "to_person": "organization_to_person", "transcription_error": "transcription_error"}
+        assert registry_audit.removal_reason == "organization_entity_correction"
+        assert registry_audit.snapshot["decision"] == decisions[route]
+    session.commit.assert_called()
 
 
 @pytest.mark.parametrize("case,expected", [("success", 200), ("missing", 404), ("not_org", 400),

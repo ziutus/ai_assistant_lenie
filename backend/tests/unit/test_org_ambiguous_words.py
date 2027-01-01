@@ -10,6 +10,7 @@ from library import org_ambiguous_words as words
 from library.db.models import DocumentEntity, NerExclusion
 from library.entity_service import filter_entities_to_text, get_document_entities
 from library.models.stalker_document_type import StalkerDocumentType
+from library.prompt_templates import builtin
 
 PARTY = "Rząd PiSu dużo mówił, a niewiele zrobił i rząd Platformy kontynuuje tego rodzaju linie."
 SUPPORT = "To jest główna narracja użytkowników wspierających Platformę."
@@ -68,6 +69,9 @@ def test_threshold(providers, answer, raw, accepted):
     target = row()
     refresh(session(), [target])
     assert bool(target.scoped_mentions) == accepted
+    label = decision.call_args.kwargs["prompt_version"]
+    assert label == "ner_org_ambiguous_word_decision-builtin"
+    assert all(mention["prompt_version"] == label for mention in target.scoped_mentions or [])
     assert decision.call_args.kwargs["model"] == "typesafe/jev-1.13"
     ask.assert_not_called()
 
@@ -99,7 +103,8 @@ def test_fallback(providers, disabled, kind):
     ask.assert_called_once()
     assert decision.call_count == (0 if disabled else 1)
     assert ask.call_args.kwargs["operation"] == "ner_org_ambiguous_word_verification"
-    assert ask.call_args.kwargs["system_prompt"] == words._SYSTEM
+    assert ask.call_args.kwargs["system_prompt"] == builtin(words.TASK, words.TASK).system
+    assert target.scoped_mentions[0]["prompt_version"] == ask.call_args.kwargs["prompt_version"]
     assert ask.call_args.kwargs["response_format"]["json_schema"]["strict"] is True
 
 
@@ -252,6 +257,7 @@ def test_refresh_cleans_empty_retained_target_with_audit(providers, outcome, pro
     exclusion = NerExclusion(entity_type="orgName", entity_text="platforma", scope="document", document_id=7774)
     db = _session_with_exclusions([exclusion] if outcome == "excluded" else [])
     db.get.return_value.document_type = "email" if outcome == "private" else "youtube"
+    db.get.return_value.title = "Tytuł"
     target = row()
     if protection == "manual":
         target.source = "manual"

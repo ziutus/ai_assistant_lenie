@@ -1,0 +1,85 @@
+/* Desktop: the wrappers do not exist for layout, their children stay where they were. */
+.moreFilters,
+.actions {
+  display: contents;
+}
+
+.filtersToggle {
+  display: none;
+}
+
+.confirm {
+  display: inline-flex;
+  gap: 16px;
+}
+
+@media (max-width: 768px) {
+  .search {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 40px;
+  }
+
+  .filtersToggle {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    margin-top: 8px;
+    padding: 8px 12px;
+    text-align: left;
+  }
+
+  /* Open: one filter per line. */
+  .moreFilters {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .moreFilters > * {
+    margin-left: 0 !important;
+  }
+
+  .moreFilters > br {
+    display: none;
+  }
+
+  .closed {
+    display: none;
+  }
+
+  /* A row reads as text: title, address, status, then the buttons. */
+  .row {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .link {
+    display: block;
+    margin: 4px 0;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .actions > * {
+    margin: 0 !important;
+  }
+
+  .type {
+    margin-left: 8px !important;
+  }
+
+  /* Delete goes to the far edge, away from an accidental tap. */
+  .actions > :last-child {
+    margin-left: auto !important;
+  }
+}
+
+.confirm > button { white-space: nowrap; }

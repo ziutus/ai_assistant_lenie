@@ -150,13 +150,17 @@ def test_retention_and_job():
         delete_expired_browse_events(session_factory=lambda: session)
     import worker
 
-    with patch("library.browse_events.delete_expired_browse_events", return_value=2) as browse, \
-            patch("library.llm_usage.payloads.delete_expired_llm_payloads", return_value=4):
+    with patch("library.operational_retention.delete_expired_operational_rows", return_value={"jobs": 5}), \
+            patch("library.browse_events.delete_expired_browse_events", return_value=2) as browse, \
+            patch("library.llm_usage.payloads.delete_expired_llm_payloads", return_value=4), \
+            patch("library.search.trace.delete_expired_traces", return_value=6):
         with patch("library.search.audit_repository.delete_expired_interpretations", return_value=3) as interpretations:
             assert worker.execute(session, SimpleNamespace(type="retention_sweep")) == {
+                "jobs": 5,
                 "browse_events": 2,
                 "interpretations": 3,
                 "llm_payloads": 4,
+                "search_traces": 6,
             }
     browse.assert_called_once()
     interpretations.assert_called_once()
@@ -218,7 +222,7 @@ def client():
 
 @pytest.mark.parametrize("natural", [False, True])
 def test_search_paths_linkage_and_provenance(client, natural):
-    payload = {"natural_query": "wojna"} if natural else {"query": "wojna", "filters": {"languages": ["pl"]}}
+    payload = {"natural_query": "wojna w 2022"} if natural else {"query": "wojna", "filters": {"languages": ["pl"]}}
     payload.update(telemetry=context(), limit=5, offset=10)
     with (
         patch.object(routes, "get_scoped_session", return_value=MagicMock()),
@@ -249,7 +253,7 @@ def test_search_clarification_error_feedback_and_no_context(client):
         assert client.post("/search", json={"query": "x", "telemetry": context()}).status_code == 503
         assert record.call_args.kwargs["outcome"] == "error"
         with patch.object(routes, "parse_search_query", return_value=_parse_result(clarification_required=True)):
-            client.post("/search", json={"natural_query": "x", "telemetry": context()})
+            client.post("/search", json={"natural_query": "x z 2022", "telemetry": context()})
             assert record.call_args.kwargs["outcome"] == "clarification_required"
             assert record.call_args.kwargs["execution_mode"] == "clarification"
             before = record.call_count
@@ -259,6 +263,21 @@ def test_search_clarification_error_feedback_and_no_context(client):
             client.post("/search/123/feedback", json={"verdict": "incorrect", "telemetry": context()})
             assert record.call_args.kwargs["action"] == "correction"
             assert record.call_args.kwargs["interpretation_log_id"] == 123
+
+
+def test_natural_question_without_filter_skips_the_model(client):
+    with (
+        patch.object(routes, "get_scoped_session", return_value=MagicMock()),
+        patch.object(routes, "parse_search_query") as parser,
+        patch.object(routes, "SearchService") as service,
+    ):
+        service.return_value.search.return_value = []
+        response = client.post("/search", json={"natural_query": "dlaczego gaz drożeje"})
+
+    assert response.status_code == 200
+    parser.assert_not_called()
+    assert service.return_value.search.call_args.args[0] == "dlaczego gaz drożeje"
+    assert response.get_json()["status"] == "skipped"
 
 
 @pytest.mark.parametrize("types,states", [

@@ -15,6 +15,7 @@ nas_ssh() { bash -c "$1"; }
 log() { :; }
 ok() { echo "ok: $*"; }
 warn() { echo "warn: $*"; }
+wait_log() { :; }
 error() { echo "error: $*"; exit 1; }
 
 # shellcheck source=nas-deploy-agents.sh

@@ -18,15 +18,16 @@ Embeddings are stored in the `public.document_embeddings` table:
 | `language` | `varchar(10)` | Language of the embedded text. (Column was originally created with the typo `langauge`; renamed to `language` by `init/08-fix-language-typo.sql`) |
 | `text` | `text` | Source-language text that was embedded |
 | `text_original` | `text` | Source text retained for compatibility and display |
-| `embedding` | `vector` | The vector embedding — dimensionless, supports any model |
+| `embedding` | `halfvec` | The vector embedding (16-bit floats) — dimensionless, supports any model |
 | `model` | `varchar(100) NOT NULL` | Name of the embedding model used |
+| `index_version` | `smallint NOT NULL DEFAULT 1` | Splitter that produced the row; see "Index versions" below |
 | `created_at` | `timestamp DEFAULT CURRENT_TIMESTAMP` | When the embedding row was created. (The 11g rename `created_at → ingested_at` was applied only to the `documents` table — other tables keep their own `created_at`) |
 
 Schema file: [`backend/database/init/04-create-table.sql`](../backend/database/init/04-create-table.sql)
 
 ## Multi-Model Support
 
-The `embedding` column uses pgvector's dimensionless `vector` type (no fixed dimension). This allows storing embeddings from different models with different vector sizes in the same table.
+The `embedding` column uses pgvector's dimensionless `halfvec` type (16-bit floats, no fixed dimension). This allows storing embeddings from different models with different vector sizes in the same table.
 
 ### Supported Models
 
@@ -50,40 +51,13 @@ słowniku DB, aby istniejące wektory można było odczytać, ale anglojęzyczny
 
 ## Indexing Strategy
 
-Each embedding model produces vectors of a different dimension. pgvector indexes require a fixed dimension, so the database uses **HNSW partial indexes** — one per model:
+There is no vector index: a similarity query is an exact sequential scan over the rows of one model, which takes about half a second for ~11.7k vectors of 3584 dimensions on the NAS. `halfvec` halves the storage compared with `vector` and returned the same top 20 results for 200 test queries.
 
-```sql
-CREATE INDEX idx_emb_ada002
-  ON public.document_embeddings USING hnsw ((embedding::vector(1536)) vector_cosine_ops)
-  WHERE model = 'text-embedding-ada-002';
-
-CREATE INDEX idx_emb_bge_m3
-  ON public.document_embeddings USING hnsw ((embedding::vector(1024)) vector_cosine_ops)
-  WHERE model = 'BAAI/bge-m3';
-```
-
-**Why HNSW partial indexes?**
-
-- **HNSW** (Hierarchical Navigable Small World) — faster than IVFFlat, works well with any dataset size, no need to pre-populate data before creating the index.
-- **Partial indexes** (`WHERE model = '...'`) — each index covers only rows for one model. This is required because pgvector cannot build a single index over vectors of different dimensions.
-- Similarity queries already filter by `model`, so PostgreSQL automatically uses the correct partial index.
-- The dimensionless `vector` column requires an explicit cast (`embedding::vector(N)`) in the index definition.
-
-**Limitation:** pgvector 0.8.1 HNSW supports max **2000 dimensions** for `vector_cosine_ops`. Models with larger vectors (`BAAI/bge-multilingual-gemma2`: 3584, `intfloat/e5-mistral-7b-instruct`: 4096) use sequential scan instead. This is acceptable for small-to-medium datasets.
+An HNSW index was measured and not added: it answers in 50-100 ms but misses about 2% of the top 20 (up to 70% for single queries), and with filters it needs `hnsw.iterative_scan = relaxed_order` or it returns only a few rows. The thresholds for revisiting this are in [ADR-020](adr/adr-020-search-indexing-deferred.md). An index must be built over `embedding::halfvec(N)` (up to 4000 dimensions) and `get_similar()` must use the same expression.
 
 ### Adding a New Model
 
-When adding support for a new embedding model:
-
-1. Add the model to `embedding_models` set in [`backend/library/embedding.py`](../backend/library/embedding.py)
-2. Add a new HNSW partial index in [`backend/database/init/04-create-table.sql`](../backend/database/init/04-create-table.sql) — remember the explicit cast for models with ≤2000 dimensions:
-   ```sql
-   CREATE INDEX IF NOT EXISTS idx_emb_<short_name>
-     ON public.document_embeddings USING hnsw ((embedding::vector(N)) vector_cosine_ops)
-     WHERE model = '<model-name>';
-   ```
-   Models with more than 2000 dimensions cannot get an HNSW index (see Limitation below) — note that in the comment at the end of the CREATE INDEX block instead.
-3. For existing databases, run the `CREATE INDEX` statement manually.
+Add the model to the `embedding_models` set in [`backend/library/embedding.py`](../backend/library/embedding.py). The column accepts any dimension, so no schema change is needed.
 
 ## Similarity Search
 
@@ -117,8 +91,49 @@ Since the project primarily collects Polish-language content, choosing the right
 
 For more details on Polish embedding benchmarks, see [PL-MTEB: Polish Massive Text Embedding Benchmark](https://arxiv.org/abs/2405.10138) and [MMTEB: Massive Multilingual Text Embedding Benchmark](https://arxiv.org/abs/2502.13595).
 
+## Index versions
+
+`EMBEDDING_INDEX_VERSION` (default 1) selects which rows search reads and which splitter writers use
+(`backend/library/embedding_chunking.py`): 1 splits Markdown without merging short pieces; 2 packs sentences
+to about 1200 characters, removes noise and embeds the title and section with the text (stored text stays
+without them). Version 2 must not be switched on before every document has version 2 rows.
+
+Version 2 rows are built by `python -m library.embedding_index_backfill` (in the backend container): dry run
+by default, `--apply` builds, a repeated run resumes and rebuilds documents edited meanwhile. Version 1 rows
+stay. Switch only after it reports nothing pending, then restart the backend and workers.
+
+Retrieval quality is measured with `backend/imports/evaluate_search_quality.py` on
+`backend/tests/fixtures/search_quality_queries.json`; the current result is
+[search-quality-baseline.json](search-quality-baseline.json) (stored vectors) and
+[search-quality-sample-v2.json](search-quality-sample-v2.json) (version 1 against version 2 on a sample).
+
+### Links
+
+A link's vector is built from its title and summary. Until 2026-12-28 no step of the normal import created
+it: only the manually run `documents_pipeline.py` did, and it does not run on the NAS, so most links could be
+found by words only. The worker job `link_embedding` (every 15 minutes,
+`backend/library/link_embeddings.py`) embeds links that have no vector of the active version or whose title or
+summary changed, up to 500 per run. `python -m library.link_embeddings [--apply]` does the same without a limit.
+
+### Findings behind version 2 and open points
+
+Measured on the NAS corpus before version 2 (`BAAI/bge-multilingual-gemma2`):
+
+- Similarity depends strongly on fragment length: fragments under 50 characters were 9% of rows and 67% of the
+  top 20 results. A partial index migration therefore ranks migrated documents worse than the rest.
+- Short fragments came mostly (82%) from splitting that never merged pieces, not from the analysis chunks.
+- On the sampled documents, packed sentences with the title and section beat the old split (hit@1 0.95 vs 0.54).
+
+Open:
+
+- Short texts (links: title and summary) score higher than fragments of full texts; search compensates with a
+  fixed penalty ([search-hybrid.md](search-hybrid.md#scalanie-obu-nóg-stan-bieżący)).
+- Version 1 rows are still stored; removing them is a data change and ends the possibility to switch back.
+- Webpages and videos without chunk review are embedded only by the manually run `documents_pipeline.py`.
+- `nas-health` does not warn about new fragments under 50 characters.
+
 ## Relationship to Documents
 
 - Each document (`documents`) can have **multiple embedding rows** — one per text chunk (for long documents split into parts) or one per model.
 - Deleting a document (`documents`) automatically deletes all its embeddings via `ON DELETE CASCADE`.
-- The `embedding_delete(model)` method removes all embeddings for a specific document and model before re-generating them (idempotent update).
+- The `embedding_delete(document_id, model)` method removes all embeddings of a document and model, in every index version, before re-generating them (idempotent update).

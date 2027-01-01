@@ -59,6 +59,8 @@ def extract_article(
     arklabs_first: bool = False,
     operation: str = "article_extraction",
     storage: ObjectStorage | None = None,
+    *,
+    provenance: dict | None = None,
 ) -> tuple[str | None, str | None]:
     """Surowy markdown + ekstrakcja artykułu przez LLM (CloudFerro/ARK Labs fallback).
 
@@ -84,5 +86,6 @@ def extract_article(
             url=doc.url,
             arklabs_first=arklabs_first,
             operation=operation,
+            provenance=provenance,
         )
     return markdown_text, article

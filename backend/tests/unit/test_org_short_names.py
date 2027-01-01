@@ -44,6 +44,10 @@ def test_confirmed_merge_preserves_counts_variants_lemmas_and_other_organization
     assert ("orgName", SHORT) not in groups
     assert groups[("orgName", ICC)] == {
         "count": 4, "variants": [ICC, SHORT], "raw_lemmas": [ICC, "wspólny", SHORT],
+        "prompt_evidence": [{
+            "kind": "org_short_name", "forms": [SHORT, SHORT.lower()],
+            "prompt_version": ask.call_args.kwargs["prompt_version"],
+        }],
     }
     if two:
         assert groups[("orgName", ICJ)] == before[("orgName", ICJ)]
