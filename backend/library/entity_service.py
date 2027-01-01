@@ -1367,8 +1367,7 @@ def refresh_document_entities(session, document_id: int, text: str) -> list[Docu
                     return None
                 nominative_calls.append(name)
                 return org_nominative.propose_nominative(
-                    name, text, getattr(doc, "title", None) or "", document_id=document_id,
-                    get_template=nominative_template, evidence=evidence,
+                    name, document_id=document_id, get_template=nominative_template, evidence=evidence,
                 )
 
             org_groups_by_name = {key[1]: groups[key] for key in org_keys}

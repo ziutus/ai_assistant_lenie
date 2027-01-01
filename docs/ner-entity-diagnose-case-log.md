@@ -1764,3 +1764,24 @@ Numeruj kolejno (`E015`, `E016`, ...).
 - **Poprawka:** kod (`library/locationiq_client.py`, `library/place_verification.py`): pisownia z polskimi znakami wygrywa z tą samą nazwą bez nich.
 - **Test regresyjny:** `test_locationiq_client.py`, `test_place_verification.py`.
 - **Status:** naprawione w kodzie.
+
+### E139 — mianownik nazwy organizacji nie działał (dok. #11443, 2027-01-01)
+
+- **Typ encji:** `orgName`.
+- **Fragmenty źródłowe:** „w Instytucie Stosunków Międzynarodowych…”, „Uniwersytetu Wileńskiego”.
+- **Objaw:** nowe organizacje zapisane w formie odmienionej.
+- **Przyczyna źródłowa:** Bielik v3.2 z wymuszonym schematem JSON powtarzał odmienioną nazwę (zwykle z „: ” na początku); w 81 zapisanych wywołaniach nie było użytecznej odpowiedzi.
+- **Poprawka:** kod (`library/org_nominative.py`, `prompt_templates.py`): prompt z przykładami i odpowiedź zwykłym tekstem. W próbie 12 na 12 nazw poprawnych.
+- **Test regresyjny:** `test_ner_doc11365.py`.
+- **Status:** naprawione w kodzie.
+
+### E140 — odmienione imię i nazwisko bez mianownika (dok. #11443, 2027-01-01)
+
+- **Typ encji:** `persName`.
+- **Fragmenty źródłowe:** „z prezydentem Finlandii Alexandrem Stubbem”, „prezydenta Ukrainy Wołodymyra Zełenskiego”.
+- **Objaw:** nowe osoby „Alexandr Stubbem” i „Wołodymira Zełenskiego” obok właściwych.
+- **Przyczyna źródłowa:** błędny lemat spaCy i brak kroku do mianownika dla nazw wieloczłonowych.
+- **Poprawka:** kod (`library/person_registry.py`, prompt `ner_person_nominative`): gdy Wikidata nic nie znajduje, mianownik jest sprawdzany w rejestrze i Wikidata.
+- **Test regresyjny:** `test_person_registry.py`.
+- **Status:** naprawione w kodzie.
+

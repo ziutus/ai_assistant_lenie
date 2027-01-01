@@ -1,12 +1,12 @@
-"""Nominative form of a new multiword organization mentioned only in an oblique case.
+"""Nominative form of a multiword name mentioned only in an oblique case.
 
-The text may never use the nominative ("Koronnej Służby Prokuratorskiej", "Białym Domu"), and
-spaCy's per-token lemma breaks adjective agreement ("Koronny służba prokuratorski"), so a new
-registry row would be named after the inflected surface (doc #11365). The model only proposes;
-``stems_match()`` rejects anything that is not the same words in another inflection.
+The text may never use the nominative ("Koronnej Służby Prokuratorskiej", "Alexandrem Stubbem"), and
+spaCy's lemma is then wrong, so a new registry row would be named after the inflected surface
+(docs #11365, #11443). The model only proposes; ``stems_match()`` rejects anything that is not the
+same words in another inflection. The prompt is few-shot and answers in plain text: asked for JSON,
+Bielik v3.2 echoed the inflected name (no usable answer in 81 stored calls).
 """
 
-import json
 import logging
 
 from unidecode import unidecode
@@ -21,19 +21,7 @@ TASK = "ner_org_nominative"
 MAX_CALLS_PER_DOCUMENT = 20
 _CONTEXT_WIDTH = 200
 
-_RESPONSE_SCHEMA = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": TASK,
-        "strict": True,
-        "schema": {
-            "type": "object",
-            "properties": {"nominative": {"type": "string"}},
-            "required": ["nominative"],
-            "additionalProperties": False,
-        },
-    },
-}
+PERSON_TASK = "ner_person_nominative"
 
 
 def is_candidate(name: str) -> bool:
@@ -63,23 +51,16 @@ def stems_match(original: str, proposed: str) -> bool:
     return True
 
 
-def propose_nominative(name: str, text: str, title: str, *, document_id: int | None = None,
-                       get_template=None, evidence: dict | None = None) -> str | None:
+def propose_nominative(name: str, *, document_id: int | None = None, get_template=None,
+                       evidence: dict | None = None, task: str = TASK) -> str | None:
     """The nominative of ``name``, or None (already nominative, unusable answer, model failure)."""
     if not is_candidate(name):
         return None
-    index = text.find(name)
-    if index < 0:
-        return None
-    context = " ".join(text[max(0, index - _CONTEXT_WIDTH):index + len(name) + _CONTEXT_WIDTH].split())
     try:
         from library.ai import ai_ask
 
-        template = get_template() if get_template else load_active_prompt(TASK, TASK)
-        prompt = resolve_document_analysis_prompt(
-            TASK, template,
-            payload=json.dumps({"title": title, "name": name, "context": context}, ensure_ascii=False),
-        )
+        template = get_template() if get_template else load_active_prompt(task, task)
+        prompt = resolve_document_analysis_prompt(task, template, payload=name)
         response = ai_ask(
             prompt.user,
             model=load_config().get("NER_CONTEXT_MODEL") or DEFAULT_TAGGING_MODEL,
@@ -87,19 +68,16 @@ def propose_nominative(name: str, text: str, title: str, *, document_id: int | N
             max_token_count=100,
             system_prompt=prompt.system,
             prompt_version=prompt.label,
-            response_format=_RESPONSE_SCHEMA,
-            operation=TASK,
+            operation=task,
             document_id=document_id,
         )
-        answer = response.response_text
-        proposed = json.loads(answer[answer.index("{"):answer.rindex("}") + 1])["nominative"]
-        proposed = " ".join(str(proposed).split())
-    except Exception:
-        logger.warning("Organization nominative failed for %r (document %s)", name, document_id, exc_info=True)
+        proposed = " ".join(response.response_text.strip().partition("\n")[0].strip(' "„”.:').split())
+    except (Exception, SystemExit):  # config loading can exit
+        logger.warning("Nominative failed for %r (document %s)", name, document_id, exc_info=True)
         return None
     if proposed == name or not stems_match(name, proposed):
         if proposed != name:
-            logger.info("Organization nominative %r rejected for %r: stems differ", proposed, name)
+            logger.info("Nominative %r rejected for %r: stems differ", proposed, name)
         return None
     if evidence is not None:
         evidence.update(kind="org_nominative", form=name, prompt_version=prompt.label)
