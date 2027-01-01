@@ -1726,6 +1726,29 @@ it("opens the concept menu for a mention clicked in the text", async () => {
   await act(async () => {});
 });
 
+it("opens the event menu for a mention clicked in the text", async () => {
+  const item = { id: 64124, text: "Impact Leading Minds", count: 2 };
+  vi.mocked(axios.get).mockImplementation(async url => ({ data: url.endsWith("enrichment_job") ? { job: null }
+    : { entities: { persName: [], orgName: [], geogName: [], placeName: [], eventName: [] } } }));
+  render(<MemoryRouter><EntitiesPanel docId={11443} onLinkEvent={() => {}}
+    mentionMenu={{ item, kind: "event", x: 10, y: 10 }} /></MemoryRouter>);
+  const menu = await screen.findByRole("menu", { name: "Działania: Impact Leading Minds" });
+  for (const label of ["Dodaj do rejestru wydarzeń…", "× Usuń encję"]) expect(within(menu).getByText(label)).toBeTruthy();
+  await act(async () => {});
+});
+
+it.each([
+  ["product", "Starlink", "Otwórz stronę produktu"], ["ethnicGroup", "Kurdowie", "Szukaj dokumentów o tej grupie"],
+] as const)("opens the %s menu for a mention clicked in the text", async (kind, text, label) => {
+  vi.mocked(axios.get).mockImplementation(async url => ({ data: url.endsWith("enrichment_job") ? { job: null }
+    : { entities: { persName: [], orgName: [], geogName: [], placeName: [] } } }));
+  render(<MemoryRouter><EntitiesPanel docId={11443} onDebugData={() => {}}
+    mentionMenu={{ item: { id: 5, text, count: 1 }, kind, x: 10, y: 10 }} /></MemoryRouter>);
+  const menu = await screen.findByRole("menu", { name: `Działania: ${text}` });
+  for (const entry of [label, "Dane do debug"]) expect(within(menu).getByText(entry)).toBeTruthy();
+  await act(async () => {});
+});
+
 it("the registry dialog stores further forms of a new concept", async () => {
   vi.mocked(axios.get).mockImplementation((url: string) => Promise.resolve({ data: url.endsWith("/concepts/candidates")
     ? { candidates: [] } : {} }));

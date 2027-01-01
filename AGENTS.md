@@ -52,6 +52,18 @@ Każda nowa lub zmieniana strona frontendu ma działać także na telefonie (sze
 - Przy zmianie widoku sprawdź render w obu szerokościach (emulacja telefonu, tylko odczyt) i napisz
   w raporcie, co sprawdziłeś.
 
+## Menu rozwijane elementów
+
+Każdy element pokazywany w interfejsie jako osobny byt (chip, podświetlona wzmianka w tekście,
+pozycja listy z wykrytym lub dodanym wynikiem) ma własne menu rozwijane.
+
+- Minimum to pozycja „Dane do debug” (`DEBUG_DATA_LABEL`, `src/modules/shared/utils/debugData.ts`).
+- Element widoczny w kilku miejscach (chip i wzmianka w tekście) otwiera w nich to samo menu,
+  lewym przyciskiem.
+- Dodając nowy typ elementu, zapytaj użytkownika, jakie akcje ma mieć jego menu. Brak odpowiedzi
+  nie zwalnia z minimum.
+- Test regresyjny sprawdza, że kliknięcie otwiera menu.
+
 ## Ostrożność przy danych i środowisku
 
 - Przed zmianą danych produkcyjnych (PATCH/POST/SQL na NAS, SSM) wyjaśnij, co i dlaczego
