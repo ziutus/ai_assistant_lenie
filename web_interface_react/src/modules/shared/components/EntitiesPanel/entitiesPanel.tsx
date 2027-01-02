@@ -1,4 +1,5 @@
 import ElementMenu from "../ElementMenu/elementMenu";
+import { countrySearchActions } from "../../utils/countryActions";
 import { useElementMenu } from "../ElementMenu/elementMenu";
 import { ordinaryPlaceCount, PLACE_KIND_LABELS } from "../../utils/placeKinds";
 import React from "react";
@@ -2563,7 +2564,8 @@ const EntitiesPanel = ({
           <strong>Państwa:</strong>{" "}
           {[...countries].sort((a, b) => a.name_pl.localeCompare(b.name_pl, "pl")).map((country) => (
             <span key={country.slug} style={chipStyle}>
-              <ElementMenu docId={docId} element="Państwa dokumentu" name={country.name_pl} details={[["Tag", country.slug]]}>
+              <ElementMenu docId={docId} element="Państwa dokumentu" name={country.name_pl} details={[["Tag", country.slug]]}
+                actions={countrySearchActions(country.name_pl)}>
                 {country.name_pl}
               </ElementMenu>
             </span>

@@ -45,7 +45,12 @@ export function useElementMenu(docId: string | number | undefined) {
             border: "1px solid #b9c8de", borderRadius: 6, boxShadow: "0 2px 8px #0002", fontSize: 14,
             fontWeight: 400, textDecoration: "none", whiteSpace: "normal",
             left: Math.max(8, Math.min(menu.x, window.innerWidth - 248)),
-            top: Math.max(8, Math.min(menu.y, window.innerHeight - 140)) }}>
+            top: Math.max(8, Math.min(menu.y, window.innerHeight - 140 - (menu.data.actions?.length ?? 0) * 36)) }}>
+          {menu.data.actions?.map((action) => action.href
+            ? <a key={action.label} role="menuitem" style={itemStyle} target="_blank" rel="noopener noreferrer"
+              href={action.href} onClick={() => setMenu(null)}>{action.label}</a>
+            : <button key={action.label} type="button" role="menuitem" style={itemStyle}
+              onClick={() => { setMenu(null); action.onSelect?.(); }}>{action.label}</button>)}
           <button type="button" role="menuitem" style={itemStyle}
             onClick={() => { void copyText(menu.data.name); setMenu(null); }}>Kopiuj nazwę</button>
           <a role="menuitem" style={itemStyle} target="_blank" rel="noopener noreferrer"

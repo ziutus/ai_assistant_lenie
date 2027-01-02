@@ -1,6 +1,10 @@
 export const DEBUG_DATA_LABEL = "Dane do debug";
 
+// An entry of an element's menu above the minimum: either does something or leads somewhere (new tab).
+export type ElementAction = { label: string; onSelect?: () => void; href?: string };
+
 export interface DebugData {
+  actions?: ElementAction[];
   chapter?: { position: number; title?: string };
   element: string;
   name: string;

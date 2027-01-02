@@ -555,3 +555,14 @@ it("lists timeline and registry entries in one chronological list and can narrow
   fireEvent.click(screen.getByLabelText(/Tylko do decyzji \(1\)/));
   expect(order()).toEqual(["Wpis z 2015"]);
 });
+
+it("ignores a dated event from its dropdown menu", async () => {
+  mocked.get.mockResolvedValue({ data: { events: [withId] } });
+  mocked.post.mockResolvedValue({ data: {} });
+  render(<MemoryRouter><ChapterEventsPanel apiUrl="http://api" apiKey="k" docId={5} position={2} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Menu: Atak na Polskę" }));
+  expect(screen.getByRole("menuitem", { name: "Do rejestru wydarzeń" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Ignoruj" }));
+  await waitFor(() => expect(mocked.post).toHaveBeenCalledWith(
+    "http://api/document_events/77/ignore", { ignored: true }, expect.anything()));
+});

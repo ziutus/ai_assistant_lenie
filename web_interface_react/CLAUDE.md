@@ -481,7 +481,8 @@ Anything shown as a thing of its own has a menu (rule: root [AGENTS.md](../AGENT
 Entities use the chip menus above. Everything else (dated events, sources, tone, periods, offices, countries,
 text marks with no entity behind them) uses `components/ElementMenu`: `<ElementMenu>` for a chip label or a "⋮"
 on a list row, `useElementMenu` for text marks. `/read/:id` opens it by delegation from any `data-element` node.
-Extra debug lines go in `DebugData.details`.
+Extra debug lines go in `DebugData.details`, the element's own entries (above the minimum) in `DebugData.actions`:
+dated events ("Do rejestru wydarzeń", "Ignoruj"), offices ("Zatwierdź", "Odrzuć"), countries (document search).
 
 ## Architecture
 
