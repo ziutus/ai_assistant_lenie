@@ -100,30 +100,43 @@ Sprawdź odbiorców powiadomień. Przekroczenie progu w zwykłym budżecie
 wysyła alert, a usługi nadal działają.
 [Budżety i alerty Cloud Billing](https://docs.cloud.google.com/billing/docs/how-to/budgets)
 
-## Podstawa przyszłej sekcji w Settings
+## Strony kosztów w Lenie
 
-Sekcja **Koszty Google Cloud** ma znaleźć się obok **Koszty LLM**
-(`/llm-costs`) w ustawieniach Lenie. Sekcja ma pokazywać poprzedni
-miesiąc rozliczeniowy domyślnie, z wyborem starszego miesiąca, sumą po
-ulgach w walucie rozliczenia oraz rozbiciem projekt → usługa → SKU.
-Pozycje na poziomie konta powinny wchodzić do sumy. Warto pokazać datę
-ostatniego eksportu i rozróżnić brak danych, błąd pobrania i koszt 0.
+W menu **System** są trzy pozycje:
 
-- **Źródło danych.** Backend Lenie pobiera zagregowane dane z BigQuery.
-  Zachowaj zasady obliczeń z widoku raportowego, a wybrany miesiąc przekazuj
-  do zapytania jako parametr. Pole `export_time` w tabeli pozwala pokazać
-  ostatni odczytany eksport. Najnowsza data eksportu sama nie potwierdza
-  kompletności rozliczenia.
-- **Dostęp.** Użyj dedykowanej tożsamości backendu. Jeśli ma widzieć tylko
-  agregaty, udostępnij je przez [autoryzowany widok BigQuery](https://docs.cloud.google.com/bigquery/docs/authorized-views)
-  w osobnym zbiorze danych. Tożsamość potrzebuje `roles/bigquery.dataViewer`
-  na zbiorze z widokiem oraz `roles/bigquery.jobUser` na projekcie wykonującym
-  zapytania. Poświadczenia i wybór konta pozostają po stronie backendu.
-  Dostęp do sekcji przyznaj wyłącznie osobom uprawnionym do danych rozliczeniowych.
-- **Koszt odczytu.** Ustaw limit bajtów przetwarzanych przez zapytanie
-  (`maximum_bytes_billed`) i współdziel wynik dla tego samego miesiąca przez
-  krótki czas, żeby odświeżanie strony nie uruchamiało serii zapytań.
-- **Koszty LLM.** [Rejestr wywołań modeli Lenie](nas/cost-ledger.md)
-  mierzy koszty na podstawie wywołań aplikacji, a Cloud Billing rozlicza
-  usługi całego konta. Ten sam koszt modelu może znaleźć się w obu źródłach,
-  więc wspólny widok powinien pokazywać obie sumy bez ich dodawania.
+- **Wydatki łącznie** (`/costs`): koszty wybranego miesiąca z obu źródeł,
+  z osobną sumą dla każdej waluty, bez przeliczania kursów.
+- **Koszty LLM** (`/llm-costs`): wywołania modeli zarejestrowane przez Lenie.
+- **Koszty Google Cloud** (`/cloud-costs/gcp`): rachunek całego konta za
+  miesiąc faktury (domyślnie poprzedni), projekt → usługa → SKU, ulgi, data
+  ostatniego eksportu i kolejne miesiące.
+
+Każda następna chmura (np. AWS) dostaje własną stronę `/cloud-costs/<chmura>`
+i własny endpoint.
+
+[Rejestr wywołań modeli](nas/cost-ledger.md) i Cloud Billing mogą zawierać ten
+sam koszt: modele wywoływane przez Vertex AI płaci się w rachunku Google Cloud.
+Strona „Wydatki łącznie” pokazuje je wtedy, ale ich nie dolicza. Nie obejmuje
+AWS, abonamentów ani prądu NAS.
+
+### Dostęp backendu
+
+1. Nadaj istniejącemu kontu `ingest-nas` odczyt zbioru `cloud_billing`
+   i uruchamianie zapytań: `bash infra/gcloud/bootstrap/billing.sh PROJECT_ID`.
+   Organizacja blokuje tworzenie nowych kluczy kont serwisowych, dlatego NAS
+   używa klucza, który już ma.
+2. W konfiguracji backendu (Vault) ustaw:
+   - `GCP_BILLING_TABLE` = `PROJECT_ID.cloud_billing.gcp_billing_export_v1_…`,
+   - `GCP_BILLING_SERVICE_ACCOUNT_KEY` = ta sama wartość co
+     `GCP_INGEST_PULL_SERVICE_ACCOUNT_KEY`.
+3. Zrestartuj backend.
+
+Bez tych zmiennych strona pokazuje brak konfiguracji. Błąd odczytu i miesiąc
+bez danych są pokazywane osobno i nigdy jako koszt 0.
+
+### Jak działa odczyt
+
+`backend/library/gcp_billing.py` (`GET /cloud_costs/gcp?month=YYYY-MM`, tylko
+klucz `user` lub `service`) jednym zapytaniem agreguje 13 ostatnich miesięcy
+według zasad z widoku raportowego powyżej. Wynik jest przechowywany 10 minut,
+a zapytanie ma limit `maximumBytesBilled` 1 GB.

@@ -59,6 +59,8 @@ import ContactBirthdays from "./modules/shared/pages/contactBirthdays";
 import InformationSources from "./modules/shared/pages/informationSources";
 import LlmModels from "./modules/shared/pages/llmModels";
 import LlmCosts from "./modules/shared/pages/llmCosts";
+import GcpCosts from "./modules/shared/pages/gcpCosts";
+import Costs from "./modules/shared/pages/costs";
 import PrAnalyses from "./modules/shared/pages/prAnalyses";
 import ServiceStatus from "./modules/shared/pages/serviceStatus";
 import Stats from "./modules/shared/pages/stats";
@@ -170,6 +172,8 @@ function App() {
                   <Route path="/information-sources" element={<InformationSources />} />
                   <Route path="/llm-models" element={<LlmModels />} />
                   <Route path="/llm-costs" element={<LlmCosts />} />
+                  <Route path="/costs" element={<Costs />} />
+                  <Route path="/cloud-costs/gcp" element={<GcpCosts />} />
                   <Route path="/pr-analyses" element={<PrAnalyses />} />
                   <Route path="/service-status" element={<ServiceStatus />} />
                   <Route path="/stats" element={<Stats />} />

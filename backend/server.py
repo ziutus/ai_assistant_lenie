@@ -32,6 +32,7 @@ from library.auth import is_read_only_request_allowed, resolve_api_key
 from library.chunk_review_routes import bp as chunk_review_bp, start_analysis_worker
 from library.control_question_routes import bp as control_question_bp
 from library.llm_cost_routes import bp as llm_cost_bp
+from library.cloud_cost_routes import bp as cloud_cost_bp
 from library.provider_balance_routes import bp as provider_balance_bp
 from library.service_status_routes import bp as service_status_bp
 from library.reader_routes import bp as reader_bp
@@ -154,6 +155,7 @@ app.register_blueprint(office_mentions_bp)
 app.register_blueprint(chunk_review_bp)
 app.register_blueprint(control_question_bp)
 app.register_blueprint(llm_cost_bp)
+app.register_blueprint(cloud_cost_bp)
 app.register_blueprint(provider_balance_bp)
 app.register_blueprint(service_status_bp)
 app.register_blueprint(reader_bp)
