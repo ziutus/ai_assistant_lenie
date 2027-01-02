@@ -7,6 +7,9 @@ to one Person row across documents. Portal journalists usually have no
 Wikidata entry — they become local Person rows (wikidata_qid NULL), exactly
 like person_registry's cascade step 5.
 
+Publisher / newsroom names ("Jakub Borowski, Polska Zbrojna") are not authors:
+a byline part that matches the organization registry is dropped.
+
 Confidence semantics on the author links:
 - manual entry (reviewer typed the byline)  -> manual_confirmed
 - LLM extraction, name already in registry  -> alias_matched
@@ -27,6 +30,7 @@ from library.person_registry import (
     _delete_person_if_orphaned,
     find_by_alias,
 )
+from library.organization_registry import resolve_alias
 
 logger = logging.getLogger(__name__)
 
@@ -71,11 +75,33 @@ def split_author_names(raw: str) -> list[str]:
     return names
 
 
-def set_document_authors(session, doc, names: list[str], method: str, *, prompt_version: str | None = None) -> list[dict]:
+def drop_organization_names(session, names: list[str]) -> list[str]:
+    """Names without those that are a known organization (canonical name or alias)."""
+    kept = [name for name in names if resolve_alias(session, name) is None]
+    if len(kept) != len(names):
+        logger.info("Organization names dropped from authors: %s", [n for n in names if n not in kept])
+    return kept
+
+
+def clean_byline(session, byline: str | None) -> str | None:
+    """A raw byline without organization names; unchanged when it names none."""
+    if not byline or not byline.strip():
+        return byline
+    names = split_author_names(byline)
+    kept = drop_organization_names(session, names)
+    if len(kept) == len(names):
+        return byline
+    return ", ".join(kept) or None
+
+
+def set_document_authors(session, doc, names: list[str], method: str, *, prompt_version: str | None = None,
+                         keep_organizations: bool = False) -> list[dict]:
     """Set the document's authors: display cache (byline) + document_persons links.
 
     method: "manual" (reviewer typed the byline), "llm" (byline extraction)
     or "html" (deterministic metadata extraction).
+    Organization names are dropped unless keep_organizations is set (a
+    publisher deliberately configured as the author, e.g. a YouTube feed).
     Queues changes on the session without committing (caller owns the
     transaction). Returns the author list in get_document_authors() shape.
 
@@ -85,6 +111,8 @@ def set_document_authors(session, doc, names: list[str], method: str, *, prompt_
     by the deletion are removed from the registry.
     """
     names = [n.strip() for n in names if n and n.strip()]
+    if not keep_organizations:
+        names = drop_organization_names(session, names)
     doc.byline = ", ".join(names) or None
     doc.byline_method = method if names else None
     from library.document_prompt_provenance import set_output_version

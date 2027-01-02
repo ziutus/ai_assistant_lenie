@@ -52,6 +52,58 @@ class TestSplitAuthorNames:
         assert split_author_names("Iga Nowak") == ["Iga Nowak"]
 
 
+@pytest.fixture(autouse=True)
+def organizations():
+    """Organization registry stub: only the names in this set are organizations."""
+    known = {"polska zbrojna"}
+    with patch.object(auth_svc, "resolve_alias",
+                      side_effect=lambda _session, name: object() if name.casefold() in known else None):
+        yield known
+
+
+class TestOrganizationNames:
+    def test_outlet_is_neither_byline_nor_person(self):
+        doc = _doc()
+        session = _session()
+
+        with patch.object(auth_svc, "find_by_alias", return_value=None), \
+                patch.object(auth_svc, "get_document_authors", return_value=[]):
+            set_document_authors(session, doc, ["Jakub Borowski", "Polska Zbrojna"], method="llm")
+
+        assert doc.byline == "Jakub Borowski"
+        added = [c.args[0] for c in session.add.call_args_list]
+        assert [a.canonical_name for a in added if isinstance(a, Person)] == ["Jakub Borowski"]
+
+    def test_outlet_only_leaves_author_empty(self):
+        doc = _doc()
+
+        with patch.object(auth_svc, "get_document_authors", return_value=[]):
+            set_document_authors(_session(), doc, ["Polska Zbrojna"], method="manual")
+
+        assert doc.byline is None
+        assert doc.byline_method is None
+
+    def test_configured_publisher_is_kept(self):
+        doc = _doc()
+
+        with patch.object(auth_svc, "find_by_alias", return_value=None), \
+                patch.object(auth_svc, "get_document_authors", return_value=[]):
+            set_document_authors(_session(), doc, ["Polska Zbrojna"], method="manual",
+                                 keep_organizations=True)
+
+        assert doc.byline == "Polska Zbrojna"
+
+    @pytest.mark.parametrize("raw,expected", [
+        ("Jakub Borowski, Polska Zbrojna", "Jakub Borowski"),
+        ("Polska Zbrojna", None),
+        ("Jan Kowalski i Anna Nowak", "Jan Kowalski i Anna Nowak"),
+        ("", ""),
+        (None, None),
+    ])
+    def test_clean_byline(self, raw, expected):
+        assert auth_svc.clean_byline(MagicMock(), raw) == expected
+
+
 def _doc(doc_id=421):
     doc = MagicMock()
     doc.id = doc_id
