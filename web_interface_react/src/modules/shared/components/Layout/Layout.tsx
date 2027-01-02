@@ -15,6 +15,20 @@ const MOBILE_BREAKPOINT = 768;
 const OPEN_GROUPS_KEY = "lenie_menuOpenGroups";
 
 type MenuItem = { to: string; label: string; end?: boolean };
+type ExternalItem = { href: string; label: string };
+
+// The monitoring stack runs next to the backend (ADR-044), so it shares the host of the API address.
+const monitoringLinks = (apiUrl: string): ExternalItem[] => {
+  try {
+    const { hostname } = new URL(apiUrl);
+    return [
+      { href: `http://${hostname}:3030`, label: "Grafana" },
+      { href: `http://${hostname}:9090`, label: "Prometheus" },
+    ];
+  } catch {
+    return [];
+  }
+};
 
 const NEW_DOCUMENT_ITEMS: MenuItem[] = [
   { to: "/link", label: "Link" },
@@ -124,11 +138,12 @@ const subLinkClass = ({ isActive }: { isActive: boolean }) =>
 interface MenuGroupProps {
   name: string;
   items: MenuItem[];
+  externalItems?: ExternalItem[];
   isOpen: boolean;
   onToggle: () => void;
 }
 
-const MenuGroup = ({ name, items, isOpen, onToggle }: MenuGroupProps) => (
+const MenuGroup = ({ name, items, externalItems = [], isOpen, onToggle }: MenuGroupProps) => (
   <details open={isOpen}>
     <summary
       className={classes.groupSummary}
@@ -147,12 +162,18 @@ const MenuGroup = ({ name, items, isOpen, onToggle }: MenuGroupProps) => (
           {label}
         </NavLink>
       ))}
+      {externalItems.map(({ href, label }) => (
+        <a key={href} href={href} className={`${classes.subLink} ${classes.link}`} target="_blank" rel="noopener noreferrer">
+          {label} ↗
+        </a>
+      ))}
     </div>
   </details>
 );
 
 const SideNavigation = ({ isMenuOpen, closeMenuOnMobile }: SideNavigationProps) => {
   const { pathname } = useLocation();
+  const { apiUrl } = React.useContext(AuthorizationContext);
   const activeGroup = [{ name: "Nowy dokument", items: NEW_DOCUMENT_ITEMS }, ...MENU_GROUPS]
     .find((group) => group.items.some((item) => matches(pathname, item)))?.name;
   const [openGroups, setOpenGroups] = React.useState<string[]>(readOpenGroups);
@@ -169,7 +190,14 @@ const SideNavigation = ({ isMenuOpen, closeMenuOnMobile }: SideNavigationProps) 
   };
 
   const group = (name: string, items: MenuItem[]) => (
-    <MenuGroup key={name} name={name} items={items} isOpen={openGroups.includes(name)} onToggle={() => toggle(name)} />
+    <MenuGroup
+      key={name}
+      name={name}
+      items={items}
+      externalItems={name === "System" ? monitoringLinks(apiUrl) : undefined}
+      isOpen={openGroups.includes(name)}
+      onToggle={() => toggle(name)}
+    />
   );
 
   return (

@@ -46,3 +46,10 @@ it("remembers which menu groups the reader unfolded", () => {
   renderAt("/list");
   expect(groupOf(/Kontakty/).open).toBe(true);
 });
+
+it("links the monitoring tools of the API host in the System group", () => {
+  localStorage.clear();
+  renderAt("/jobs");
+  expect(screen.getByRole("link", { name: /Grafana/ }).getAttribute("href")).toBe("http://api.test:3030");
+  expect(screen.getByRole("link", { name: /Prometheus/ }).getAttribute("href")).toBe("http://api.test:9090");
+});
