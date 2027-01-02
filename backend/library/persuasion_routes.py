@@ -140,17 +140,21 @@ def _store(session, doc_id, model, findings, rejected, *, text, fragments, promp
     )
     session.add(analysis)
     session.flush()
-    # Reviewer decisions survive a new run; only open proposals are replaced.
+    # Reviewer decisions survive a new run; only open proposals and borderline cases are replaced.
     session.execute(delete(DocumentPersuasionSignal).where(
-        DocumentPersuasionSignal.document_id == doc_id, DocumentPersuasionSignal.status == "proposed"))
+        DocumentPersuasionSignal.document_id == doc_id, DocumentPersuasionSignal.status.in_(persuasion_analysis.OPEN_STATUSES)))
     settled = {(row.code, row.quote) for row in _signals(session, doc_id)}
     for finding in findings:
         if (finding["code"], finding["quote"]) in settled:
             continue
+        details = {key: finding[key] for key in ("who", "thesis", "explanation", "support", "support_quote")}
+        if finding["borderline"]:
+            details["doubt"] = finding["doubt"]  # stays after the reviewer's decision
         session.add(DocumentPersuasionSignal(
+            status="borderline" if finding["borderline"] else "proposed",
             analysis_id=analysis.id, document_id=doc_id, code=finding["code"], quote=finding["quote"],
             signal_phrase=finding["signal_phrase"],
-            details={key: finding[key] for key in ("who", "thesis", "explanation", "support", "support_quote")},
+            details=details,
         ))
     session.flush()
     response = _result(session, doc_id, analysis)
@@ -205,7 +209,7 @@ def run_analysis(doc_id: int):
                              max_token_count=persuasion_analysis.MAX_OUTPUT_TOKENS, operation=TASK,
                              response_format=persuasion_analysis.RESPONSE_FORMAT, prompt_version=template.label)
         findings = persuasion_analysis.parse_answer(response.response_text)
-        return findings[:persuasion_analysis.MAX_FINDINGS_PER_FRAGMENT], getattr(response.usage, "usage_log_id", None)
+        return persuasion_analysis.limit_fragment(findings), getattr(response.usage, "usage_log_id", None)
 
     try:
         with document_usage_context(doc_id):

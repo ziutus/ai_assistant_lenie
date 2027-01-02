@@ -11,6 +11,7 @@ from library.db.models import (
     DocumentPrAnalysis,
     DocumentPrSignal,
 )
+from library.persuasion_analysis import STORED_STATUSES as PERSUASION_STATUSES
 from library.persuasion_routes import _cost, _error
 from library.pr_analysis import PUBLIC_TYPES, STATUSES
 
@@ -120,6 +121,6 @@ def _details(session, name: str, ids: list[int]) -> dict:
         result[row.document_id] = {
             "created_at": row.created_at.isoformat(), "model": row.model, "prompt_version": row.prompt_version,
             "cost": _cost(session, usage_log_ids),
-            "signals_by_status": {status: counts.get((row.document_id, status), 0) for status in STATUSES},
+            "signals_by_status": {status: counts.get((row.document_id, status), 0) for status in (PERSUASION_STATUSES if name == "persuasion" else STATUSES)},
         }
     return result

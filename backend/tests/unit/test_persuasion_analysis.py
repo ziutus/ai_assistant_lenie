@@ -89,7 +89,7 @@ def setup(monkeypatch):
     def add(row):
         row.id = 100 + len(written)
         if isinstance(row, DocumentPersuasionSignal):
-            row.status = "proposed"
+            row.status = row.status or "proposed"
         written.append(row)
 
     session.add.side_effect = add
@@ -151,3 +151,32 @@ def test_import_checks_its_input(client, setup, changes, status):
     assert client.post(URL + "/import", json=body).status_code == status
     assert setup[3] == []
 
+
+
+def test_borderline_findings_are_kept_apart_and_a_sure_twin_wins():
+    unsure = finding(borderline=True, doubt=" Nie wiadomo, jaką tezę podważa. ")
+    other = finding(code="fear", borderline=True, doubt="Groźba ma też uzasadnienie.")
+
+    kept, rejected = pa.ground([unsure, other, finding()], TEXT)
+
+    assert rejected == 0
+    assert [(item["code"], item["borderline"], item["doubt"]) for item in kept] == [
+        ("bandwagon", False, None), ("fear", True, "Groźba ma też uzasadnienie.")]
+
+
+def test_borderline_findings_have_their_own_answer_limit():
+    sure, unsure = [finding()] * 12, [finding(borderline=True)] * 7
+
+    limited = pa.limit_fragment(unsure + sure)
+
+    assert (len(limited), sum(item.get("borderline", False) for item in limited)) == (15, 5)
+
+
+def test_import_stores_a_borderline_finding_with_its_doubt(client, setup):
+    _, _, _, written = setup
+    prompt = client.get(URL + "/prompt").get_json()
+    body = {"model": "claude-code/test", "prompt_version": prompt["prompt_version"],
+            "text_sha256": prompt["text_sha256"], "findings": [finding(borderline=True, doubt="Za i przeciw.")]}
+
+    assert client.post(URL + "/import", json=body).status_code == 200
+    assert (written[1].status, written[1].details["doubt"]) == ("borderline", "Za i przeciw.")

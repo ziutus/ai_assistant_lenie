@@ -17,10 +17,14 @@ from library.timeline_events import split_timeline_fragments
 
 TECHNIQUES = prompt_templates.PERSUASION_TECHNIQUES
 SUPPORT = ("argument_in_text", "no_argument")
-STATUSES = ("proposed", "confirmed", "rejected")
+STATUSES = ("proposed", "confirmed", "rejected")  # what a reviewer may set
+# "borderline": the model could not tell whether the passage is a technique; kept apart until a reviewer decides.
+OPEN_STATUSES = ("proposed", "borderline")
+STORED_STATUSES = (*STATUSES, "borderline")
 FRAGMENT_CHARS = 30_000
 MAX_OUTPUT_TOKENS = 4000
 MAX_FINDINGS_PER_FRAGMENT = 10
+MAX_BORDERLINE_PER_FRAGMENT = 5
 MIN_QUOTE_CHARS = 12  # of letters and digits
 
 
@@ -32,7 +36,7 @@ _TEXT, _OPTIONAL = {"type": "string"}, {"type": ["string", "null"]}
 SCHEMA = _object({"findings": {"type": "array", "items": _object({
     "code": {"type": "string", "enum": list(TECHNIQUES)}, "who": _TEXT, "thesis": _TEXT, "quote": _TEXT,
     "signal_phrase": _OPTIONAL, "support": {"type": "string", "enum": list(SUPPORT)},
-    "support_quote": _OPTIONAL, "explanation": _TEXT,
+    "support_quote": _OPTIONAL, "explanation": _TEXT, "borderline": {"type": "boolean"}, "doubt": _OPTIONAL,
 })}})
 RESPONSE_FORMAT = {"type": "json_schema",
                    "json_schema": {"name": "persuasion_techniques", "strict": True, "schema": SCHEMA}}
@@ -73,6 +77,16 @@ def parse_answer(raw: str) -> list:
     return data["findings"]
 
 
+def _is_borderline(item) -> bool:
+    return isinstance(item, dict) and item.get("borderline") is True
+
+
+def limit_fragment(findings: list) -> list:
+    """The answer limits of one fragment, counted separately for sure and borderline findings."""
+    return ([item for item in findings if not _is_borderline(item)][:MAX_FINDINGS_PER_FRAGMENT]
+            + [item for item in findings if _is_borderline(item)][:MAX_BORDERLINE_PER_FRAGMENT])
+
+
 def ground(findings: list, text: str) -> tuple[list[dict], int]:
     """Keep findings whose quote stands in ``text``; unverifiable support and signal phrases are cleared.
 
@@ -85,7 +99,7 @@ def ground(findings: list, text: str) -> tuple[list[dict], int]:
         return len(needle) >= MIN_QUOTE_CHARS and needle in haystack
 
     kept, rejected, seen = [], 0, set()
-    for item in findings:
+    for item in sorted(findings, key=_is_borderline):  # a sure finding wins over a borderline twin
         if not (isinstance(item, dict) and item.get("code") in TECHNIQUES and item.get("support") in SUPPORT
                 and grounded(item.get("quote"))
                 and all(isinstance(item.get(key), str) for key in ("who", "thesis", "explanation"))):
@@ -106,7 +120,10 @@ def ground(findings: list, text: str) -> tuple[list[dict], int]:
                 support_quote = candidate
             else:
                 support = "unverified"
-        kept.append({"code": item["code"], "quote": item["quote"], "signal_phrase": phrase,
+        borderline, doubt = _is_borderline(item), item.get("doubt")
+        doubt = doubt.strip() if borderline and isinstance(doubt, str) else ""
+        kept.append({"borderline": borderline, "doubt": doubt or None,
+                     "code": item["code"], "quote": item["quote"], "signal_phrase": phrase,
                      "who": item["who"], "thesis": item["thesis"], "explanation": item["explanation"],
                      "support": support, "support_quote": support_quote})
     return kept, rejected

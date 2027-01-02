@@ -27,7 +27,7 @@ const supportLabels: Record<string, string> = {
   unverified: "Nie udało się potwierdzić argumentu w tekście",
 };
 
-type SignalStatus = "proposed" | "confirmed" | "rejected";
+type SignalStatus = "proposed" | "confirmed" | "rejected" | "borderline";
 interface Signal {
   id: number;
   analysis_id: number;
@@ -35,7 +35,7 @@ interface Signal {
   quote: string;
   signal_phrase: string | null;
   status: SignalStatus;
-  details: { who: string; thesis: string; explanation: string; support: string; support_quote: string | null };
+  details: { who: string; thesis: string; explanation: string; support: string; support_quote: string | null; doubt?: string | null };
 }
 
 interface InputSize {
@@ -158,6 +158,7 @@ export default function PersuasionPanel({ apiUrl, apiKey, docId, enabled, disabl
       ["ID sygnału", signal.id], ["ID analizy", signal.analysis_id], ["Status", signal.status],
       ["Cytat", signal.quote], ["Zwrot sygnałowy", signal.signal_phrase], ["Kto", signal.details.who],
       ["Teza", signal.details.thesis], ["Argument", supportLabels[signal.details.support]],
+      ["Wątpliwość", signal.details.doubt ?? null],
     ] as [string, string | number | null][] };
     elementMenu.open(event, data, event.currentTarget, [
       { label: "Pokaż w tekście", onSelect: () => onShowQuote(signal.quote, (click) => openMenu(click, id)) },
@@ -170,6 +171,26 @@ export default function PersuasionPanel({ apiUrl, apiKey, docId, enabled, disabl
   const latest = result?.latest_analysis;
   const signals = result?.signals ?? [];
   const rejectedCount = signals.filter(({ status }) => status === "rejected").length;
+  const borderline = signals.filter(({ status }) => status === "borderline");
+  const counted = signals.length - rejectedCount - borderline.length;
+  const renderSignal = (signal: Signal) => (
+    <li key={signal.id} style={{ marginBottom: 10 }}>
+      <button type="button" aria-haspopup="menu" className="element-menu-label" style={{ minHeight: 44 }}
+        onClick={(event) => openMenu(event, signal.id)}>
+        <strong>{techniqueLabels[signal.code] ?? signal.code}</strong> ⋮
+      </button>
+      {signal.status === "confirmed" && <span> · Potwierdzony</span>}
+      {signal.status === "rejected" && <span> · Odrzucony</span>}
+      <blockquote style={{ margin: "4px 0" }}>{signal.quote}</blockquote>
+      {signal.signal_phrase && <div>Zwrot sygnałowy: <mark>{signal.signal_phrase}</mark></div>}
+      <div>Kto: {signal.details.who}</div>
+      <div>Teza: {signal.details.thesis}</div>
+      <div>{supportLabels[signal.details.support] ?? signal.details.support}
+        {signal.details.support_quote && <>: <q>{signal.details.support_quote}</q></>}</div>
+      <p style={{ margin: "4px 0" }}>{signal.details.explanation}</p>
+      {signal.details.doubt && <p style={{ margin: "4px 0" }}>Wątpliwość: {signal.details.doubt}</p>}
+    </li>
+  );
   const promptPath = (version?: string) => `/prompt-templates?variant=persuasion_analysis&document=${docId}`
     + (version ? `&version=${encodeURIComponent(version)}` : "");
   const results = (latest || error || busy) && (
@@ -177,7 +198,7 @@ export default function PersuasionPanel({ apiUrl, apiKey, docId, enabled, disabl
       {busy && <p role="status">Trwa analiza technik perswazji…</p>}
       {error && <div role="alert">{error.summary}<RequestErrorDetails details={error.details} /></div>}
       {latest && <CollapsibleSection open={open} onToggle={(event) => setOpen(event.currentTarget.open)}
-        title={`Techniki perswazji (${signals.length - rejectedCount})`} style={{ marginTop: 12, marginBottom: 0 }}>
+        title={`Techniki perswazji (${counted})`} style={{ marginTop: 12, marginBottom: 0 }}>
         <p>
           {new Date(latest.created_at).toLocaleString("pl-PL")} · {latest.model}
           {latest.prompt_version && <> · <Link to={promptPath(latest.prompt_version)} target="_blank" rel="noreferrer">
@@ -190,31 +211,21 @@ export default function PersuasionPanel({ apiUrl, apiKey, docId, enabled, disabl
           {latest.rejected_count > 0 && ` · pominięte bez pokrycia w tekście: ${latest.rejected_count}`}
         </p>
         <p>To sygnały do sprawdzenia, a nie werdykt. Samo użycie techniki nie oznacza, że teza jest fałszywa.</p>
-        {!signals.some((signal) => signal.analysis_id === latest.id) &&
+        {!signals.some((signal) => signal.analysis_id === latest.id && signal.status !== "borderline") &&
           <p>W najnowszej analizie nic nie znaleziono do ponownej oceny.</p>}
         {rejectedCount > 0 && <label>
           <input type="checkbox" checked={showRejected} onChange={(event) => setShowRejected(event.target.checked)} />
           Pokaż odrzucone ({rejectedCount})
         </label>}
         <ul style={{ paddingLeft: 18, overflowWrap: "anywhere" }}>
-          {signals.filter(({ status }) => showRejected || status !== "rejected").map((signal) => (
-            <li key={signal.id} style={{ marginBottom: 10 }}>
-              <button type="button" aria-haspopup="menu" className="element-menu-label" style={{ minHeight: 44 }}
-                onClick={(event) => openMenu(event, signal.id)}>
-                <strong>{techniqueLabels[signal.code] ?? signal.code}</strong> ⋮
-              </button>
-              {signal.status === "confirmed" && <span> · Potwierdzony</span>}
-              {signal.status === "rejected" && <span> · Odrzucony</span>}
-              <blockquote style={{ margin: "4px 0" }}>{signal.quote}</blockquote>
-              {signal.signal_phrase && <div>Zwrot sygnałowy: <mark>{signal.signal_phrase}</mark></div>}
-              <div>Kto: {signal.details.who}</div>
-              <div>Teza: {signal.details.thesis}</div>
-              <div>{supportLabels[signal.details.support] ?? signal.details.support}
-                {signal.details.support_quote && <>: <q>{signal.details.support_quote}</q></>}</div>
-              <p style={{ margin: "4px 0" }}>{signal.details.explanation}</p>
-            </li>
-          ))}
+          {signals.filter(({ status }) => status !== "borderline" && (showRejected || status !== "rejected"))
+            .map(renderSignal)}
         </ul>
+        {borderline.length > 0 && <details>
+          <summary style={{ minHeight: 44, cursor: "pointer" }}>Przypadki graniczne ({borderline.length})</summary>
+          <p>Model nie był pewien, czy to chwyt. Nie liczą się do wyniku.</p>
+          <ul style={{ paddingLeft: 18, overflowWrap: "anywhere" }}>{borderline.map(renderSignal)}</ul>
+        </details>}
       </CollapsibleSection>}
       {elementMenu.node}
     </section>

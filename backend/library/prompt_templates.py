@@ -47,7 +47,7 @@ PERSUASION_TECHNIQUES = {
 _PERSUASION_CONTRACT_MARKER = "{# persuasion-analysis-contract #}"
 _PERSUASION_JSON_EXAMPLE = '''{"findings": [{"code": "authority", "who": "kto używa chwytu", "thesis": "do czego przekonuje",
   "quote": "...", "signal_phrase": "...", "support": "argument_in_text", "support_quote": "...",
-  "explanation": "jedno zdanie"}]}'''
+  "explanation": "jedno zdanie", "borderline": false, "doubt": null}]}'''
 PERSUASION_CONTRACT = _PERSUASION_CONTRACT_MARKER + '''
 
 Pola znaleziska:
@@ -59,6 +59,12 @@ Pola znaleziska:
 - support: "argument_in_text", gdy tekst podaje także merytoryczny powód dla tej tezy (support_quote to dosłowny
   fragment z tym powodem, inny niż quote); "no_argument", gdy takiego powodu nie ma (support_quote = null).
 - explanation: jedno zdanie, dlaczego to ten chwyt.
+- borderline i doubt: pewne znalezisko ma "borderline": false i "doubt": null.
+
+Przypadki graniczne: gdy po zastosowaniu zasad naprawdę nie da się rozstrzygnąć, czy to chwyt (np. epitet lub kpina,
+przy których nie wiadomo, jaką tezę mają podważyć), dodaj znalezisko z "borderline": true i w "doubt" napisz jednym
+zdaniem, co przemawia za i co przeciw. Nie więcej niż 5 takich na fragment, poza limitem pewnych znalezisk. Czysta
+informacja, relacja o czyimś poglądzie i sama prognoza nie są przypadkami granicznymi.
 
 Kody technik:
 ''' + "\n".join(f"- {code}: {label}" for code, label in PERSUASION_TECHNIQUES.items()) + '''

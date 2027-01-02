@@ -31,8 +31,11 @@ odrzucane i tylko liczone (`rejected_count`).
 - Tekst jest wysyłany w całości, we fragmentach do 30 000 znaków; z jednego fragmentu najwyżej 10 znalezisk.
 - W `/ner/:id` przycisk „💰 Techniki perswazji” pokazuje model i szacowany koszt. „Uruchom wszystkie analizy”
   go nie uruchamia.
+- Przypadki graniczne: gdy model nie potrafi rozstrzygnąć, zapisuje znalezisko ze statusem `borderline`
+  i jednym zdaniem wątpliwości (najwyżej 5 z fragmentu, poza limitem pewnych). Są zwinięte, nie liczą się do
+  wyniku, można je potwierdzić albo odrzucić; wątpliwość zostaje po decyzji.
 - Menu znaleziska: Pokaż w tekście, Potwierdź, Odrzuć, Dane do debug. To samo menu otwiera podświetlone zdanie.
-- Ponowna analiza zastępuje znaleziska ze statusem „proposed”; potwierdzone i odrzucone zostają.
+- Ponowna analiza zastępuje znaleziska ze statusem „proposed” i „borderline”; potwierdzone i odrzucone zostają.
 
 ## Prompt
 
