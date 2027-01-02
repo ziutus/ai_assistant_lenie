@@ -28,14 +28,17 @@ _TASKS = {
     "transcript_spellcheck",  # speech-to-text slips found by the dictionary (library/transcript_spellcheck.py)
     "entity_research",  # person name and description from pasted source material
     "chapter_analysis",  # tone, historical period and dated events of one chapter (library/chapter_analysis_model.py)
-    "search_answer", "pr_analysis",
+    "search_answer", "pr_analysis", "persuasion_analysis",
     "world_event_participants",  # kind, title and countries with roles for the registry form (library/event_participants_suggest.py)
 }
 
 # Tasks whose answer must be structured JSON: models that cannot honour a JSON-schema ``response_format`` are not
 # offered (and, where it is known without a network call, not accepted) for them.
 _STRUCTURED_OUTPUT_TASKS = {"content_group_suggestion", "world_event_web_enrich", "world_event_participants",
-                            "pr_analysis"}
+                            "pr_analysis", "persuasion_analysis"}
+
+# Whole-document analyses on strong paid models: only models marked for special tasks.
+_SPECIAL_TASKS = {"pr_analysis", "persuasion_analysis"}
 
 _OPENROUTER_PREFIX = "openrouter/"
 PRICE_SOURCE_OPENROUTER = "openrouter_api"
@@ -95,7 +98,7 @@ def _base_models(task: str) -> list[dict]:
             continue
         if needs_json and m.provider not in _RESPONSE_FORMAT_PROVIDERS:
             continue
-        if task == "pr_analysis" and not m.special_tasks:
+        if task in _SPECIAL_TASKS and not m.special_tasks:
             continue
         if m.provider not in problems:
             problems[m.provider] = _provider_problem(m.provider)
@@ -208,7 +211,7 @@ def is_selectable(model: str, task: str = "organization_description") -> bool:
     candidates = _base_models(task)
     for item in candidates:
         if item["id"] == model and item["available"]:
-            if task == "pr_analysis" and item["provider"] == "openrouter":
+            if task in _SPECIAL_TASKS and item["provider"] == "openrouter":
                 return _openrouter_details(model)["supports_structured_outputs"] is not False
             return True
     return False

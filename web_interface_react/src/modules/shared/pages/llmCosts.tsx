@@ -41,6 +41,7 @@ const OPERATION_LABELS: Record<string, string> = {
   whatsapp_neighbor_profile: "Analiza profilu WhatsApp",
   combined_chapter_analysis: "Łączna analiza rozdziału",
   pr_analysis: "Analiza działań PR",
+  persuasion_analysis: "Analiza technik perswazji",
   version_conflict_prototype: "Analiza działań PR (CLI)",
   document_quality: "Ocena jakości artykułu",
   author_biography_extract: "Biogram autora",

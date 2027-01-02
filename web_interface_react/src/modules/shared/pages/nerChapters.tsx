@@ -22,6 +22,7 @@ import OfficesPanel, { useOffices, officeTitle, OfficeError } from "../component
 import TonePanel from "../components/TonePanel/tonePanel";
 import ToneSpansPanel, { useToneSpans } from "../components/ToneSpansPanel/toneSpansPanel";
 import PrAnalysisPanel from "../components/PrAnalysisPanel/prAnalysisPanel";
+import PersuasionPanel from "../components/PersuasionPanel/persuasionPanel";
 import { type GlossaryInfo, glossaryHint, glossarySwaps, GLOSSARY_UNDERLINE } from "../utils/channelGlossary";
 import type { RegionDictionaryInfo } from "../utils/regionDictionary";
 import SelectionEntityMenu, { selectedFragment } from "../components/SelectionEntityMenu/selectionEntityMenu";
@@ -581,6 +582,17 @@ const NerChapters = () => {
     () => entityFocus ?? (glossaryPhrase ? { kind: "glossary", label: glossaryPhrase, variants: [glossaryPhrase] } : null),
     [entityFocus, glossaryPhrase]);
   const sourceQuote = searchParams.get("quote");
+  // A passage pointed at by a finding (persuasion analysis): same highlight as `?quote=`, plus the finding's menu.
+  const [shownFinding, setShownFinding] = React.useState<
+    { quote: string; request: number; openMenu: (event: React.MouseEvent) => void } | null>(null);
+  const showFinding = (quote: string, openMenu: (event: React.MouseEvent) => void) => {
+    setShownFinding((current) => ({ quote, openMenu, request: (current?.request ?? 0) + 1 }));
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set("quote", quote);
+      return next;
+    }, { replace: true });
+  };
   const setGlossaryPhrase = (phrase: string | null) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
@@ -849,7 +861,7 @@ const NerChapters = () => {
     const timer = window.setTimeout(
       () => document.querySelector("[data-source-quote]")?.scrollIntoView?.({ behavior: "smooth", block: "center" }), 300);
     return () => window.clearTimeout(timer);
-  }, [quoteFound, sourceQuote]);
+  }, [quoteFound, sourceQuote, shownFinding?.request]);
   const lastPosition = Math.max(0, ...sections.map((section) => section.position));
   const analysablePositions = chapters.filter((item) => item.type === "TEMAT" && item.section.sentence_count > 0)
     .map((item) => item.section.position);
@@ -1113,7 +1125,9 @@ const NerChapters = () => {
               onAdded={(message) => { setSelectionMenu(null); setAddedMessage(message); setPanelKey((current) => current + 1); setVersion((current) => current + 1); }} />
           )}
           <PrAnalysisPanel key={id} apiUrl={apiUrl} apiKey={apiKey} docId={id} enabled={prEnabled} disabled={analysing}>
-          {(prAction, prPicker, prResults) => <EntitiesPanel
+          {(prAction, prPicker, prResults) => <PersuasionPanel apiUrl={apiUrl} apiKey={apiKey} docId={id}
+            enabled={prEnabled} disabled={analysing} onShowQuote={showFinding}>
+          {(persuasionAction, persuasionPicker, persuasionResults) => <EntitiesPanel
             docId={id}
             hideCountriesRow={chapterMode}
             headerExtra={chaptered ? scopeSwitch : null}
@@ -1135,8 +1149,8 @@ const NerChapters = () => {
                 {paragraphizing === "all" ? "⏳ Dzielę cały tekst na akapity…" : "¶ Podziel cały tekst na akapity"}
               </button>
               ),
-              last: prAction,
-              status: <><DocumentAnalysisStatus analyses={analyses} />{prPicker}</>,
+              last: <>{prAction}{persuasionAction}</>,
+              status: <><DocumentAnalysisStatus analyses={analyses} />{prPicker}{persuasionPicker}</>,
             }}
             refreshKey={panelKey}
             onShowInText={showInText}
@@ -1227,8 +1241,12 @@ const NerChapters = () => {
                             {!sentence.paragraph_start && sentence.index > 1 && startsWithBullet(laidOut) && <br />}
                             <span {...(quoteSentences.has(sentence.index) ? {
                               "data-source-quote": "",
-                              title: "Cytat z rejestru wydarzeń",
+                              title: shownFinding?.quote === sourceQuote ? "Fragment wskazany przez analizę"
+                                : "Cytat z rejestru wydarzeń",
                               style: { background: "#fef08a", borderBottom: "2px solid #eab308" },
+                              ...(shownFinding?.quote === sourceQuote ? { onClick: (event: React.MouseEvent) => {
+                                if (!selectedFragment(window.getSelection())) shownFinding?.openMenu(event);
+                              } } : {}),
                             } : datedSentences.has(sentence.index) ? {
                               "data-dated-event": "",
                               title: `Wydarzenie z datą: ${datedSentences.get(sentence.index)}`,
@@ -1308,7 +1326,7 @@ const NerChapters = () => {
                                 spans={toneSpans} onSpansChange={setToneSpans}
                                 onToneChanged={() => setToneVersion((current) => current + 1)} />
                               {/* Results of a whole-document analysis, shown once: in the first content chapter's column. */}
-                              {section.position === visible.find((item) => item.type === "TEMAT")?.section.position && prResults}
+                              {section.position === visible.find((item) => item.type === "TEMAT")?.section.position && <>{prResults}{persuasionResults}</>}
                             </div>
                           )}
                           {(countries.length > 0 || groups.length > 0 || adjectiveOnly.length > 0) && (
@@ -1360,6 +1378,7 @@ const NerChapters = () => {
               </div>
             )}
           />}
+          </PersuasionPanel>}
           </PrAnalysisPanel>
         </main>
       </div>

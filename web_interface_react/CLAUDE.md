@@ -622,3 +622,8 @@ No i18n library is installed; UI strings are hardcoded in Polish.
 The prompt editor groups contact/WhatsApp templates, import and decision templates, and provider/CLI
 templates. Contact previews use synthetic samples with attachment metadata where applicable. The address
 and photo forms forward signed proposals so unchanged values can keep their generating version.
+
+## Persuasion analysis on `/ner/:id`
+
+`components/PersuasionPanel` runs the paid analysis on request (not part of "Uruchom wszystkie analizy"). Each finding
+has an element menu (show in text, confirm, reject, debug data); the highlighted passage opens the same menu.

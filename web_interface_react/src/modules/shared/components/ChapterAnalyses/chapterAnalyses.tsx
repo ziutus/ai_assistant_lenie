@@ -23,7 +23,7 @@ export const ANALYSES: Record<AnalysisKind, AnalysisDefinition> = {
   combined: {
     label: "Uruchom wszystkie analizy", operation: "Wspólna analiza", path: "analyse_all", body: {}, timeout: 600000,
     title: "Po kolei: okresy historyczne, państwa, NER (osoby, miejsca, organizacje), potem wydarzenia, ton, "
-      + "stanowiska i relacje geopolityczne. Pomija analizę działań PR.",
+      + "stanowiska i relacje geopolityczne. Pomija analizę działań PR i technik perswazji.",
     usesModel: true,
   },
   events: {
