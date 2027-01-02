@@ -37,10 +37,13 @@ For each prompt produce findings that match `schema`, following the prompt liter
 `signal_phrase` and `support_quote` must be copied character for character. Join the findings of all
 fragments into one list.
 
+A case you cannot decide goes into the same list with `"borderline": true` and `doubt` (one Polish sentence), as the
+prompt describes; never leave it only in the chat. The app keeps such findings apart, outside the counts.
+
 ## 3. Show and ask
 
 Show the prompt version and every finding (technique, quote, signal phrase, who, thesis, support,
-explanation), or say that nothing was found. Wait for approval before saving. The user may drop
+explanation; borderline ones separately, with the doubt), or say that nothing was found. Wait for approval before saving. The user may drop
 findings; save only the accepted ones.
 
 ## 4. Save
@@ -72,5 +75,5 @@ Analyse public documents that have no persuasion analysis yet. N defaults to 10 
 5. If the session is running out of room to read the next document in full, stop before it instead of
    shortening it.
 
-Finish with a table: document (`/ner/<id>` link), title, number of stored findings, skipped ones with the
+Finish with a table: document (`/ner/<id>` link), title, number of stored findings and borderline cases, skipped ones with the
 reason, and how many documents are still missing.

@@ -2234,7 +2234,7 @@ class DocumentPersuasionSignal(Base):
 
     __tablename__ = "document_persuasion_signals"
     __table_args__ = (
-        CheckConstraint("status IN ('proposed', 'confirmed', 'rejected')",
+        CheckConstraint("status IN ('proposed', 'confirmed', 'rejected', 'borderline')",
                         name="ck_document_persuasion_signals_status"),
     )
 

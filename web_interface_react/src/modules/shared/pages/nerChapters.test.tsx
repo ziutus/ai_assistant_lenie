@@ -1530,7 +1530,8 @@ it("runs the persuasion analysis on request and offers a menu for each finding",
   vi.mocked(axios.post).mockResolvedValue({ data: {
     latest_analysis: { id: 2, model, prompt_version: "persuasion_analysis-v1", created_at: "2027-01-02T11:00:00Z",
       fragments: 2, rejected_count: 0, cost: { amount: "0.02", currency: "USD", status: "known" } },
-    signals: [signal],
+    signals: [signal, { ...signal, id: 8, code: "ad_hominem", status: "borderline",
+      details: { ...signal.details, doubt: "Nie wiadomo, jaką tezę podważa." } }],
   } });
   vi.mocked(axios.patch).mockResolvedValue({ data: { signal: { ...signal, status: "confirmed" } } });
   await open();
@@ -1546,7 +1547,10 @@ it("runs the persuasion analysis on request and offers a menu for each finding",
   expect(axios.post).not.toHaveBeenCalled();
   fireEvent.click(run);
   const result = within(await screen.findByRole("region", { name: "Wyniki analizy technik perswazji" }));
-  expect(result.getByText("zmieniając swoje stanowisko")).toBeTruthy();
+  expect(result.getByText(/Techniki perswazji \(1\)/)).toBeTruthy();
+  expect(result.getByText("Przypadki graniczne (1)").closest("details")?.open).toBe(false);
+  expect(result.getByText("Wątpliwość: Nie wiadomo, jaką tezę podważa.")).toBeTruthy();
+  expect(result.getAllByText("zmieniając swoje stanowisko")).toHaveLength(2);
   fireEvent.click(result.getByRole("button", { name: /Nawrócony sceptyk/ }));
   const menu = within(screen.getByRole("menu"));
   expect(menu.getAllByRole("menuitem").map((item) => item.textContent))

@@ -14,7 +14,7 @@ type View = keyof typeof VIEWS;
 type Done = {
   created_at: string; model: string; prompt_version: string;
   cost: { amount: string | null; currency: string | null } | null;
-  signals_by_status: { proposed: number; confirmed: number; rejected: number };
+  signals_by_status: { proposed: number; confirmed: number; rejected: number; borderline?: number };
 };
 type Row = {
   document_id: number; title: string | null; url: string; document_type: string;
@@ -34,9 +34,10 @@ const costText = ({ cost, model }: Done) => {
 
 function AnalysisCell({ done }: { done: Done | null | undefined }) {
   if (!done) return <span style={{ color: "#64748b" }}>brak</span>;
-  const { proposed, confirmed, rejected } = done.signals_by_status;
+  const { proposed, confirmed, rejected, borderline } = done.signals_by_status;
   return <>
-    <div>Do oceny: {proposed} · potwierdzone: {confirmed} · odrzucone: {rejected}</div>
+    <div>Do oceny: {proposed} · potwierdzone: {confirmed} · odrzucone: {rejected}
+      {!!borderline && <> · graniczne: {borderline}</>}</div>
     <small style={{ color: "#64748b" }}>
       {day(done.created_at)} · {done.model} · prompt {done.prompt_version} · koszt: {costText(done)}
     </small>
