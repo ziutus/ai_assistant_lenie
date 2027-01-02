@@ -17,13 +17,17 @@ const OPEN_GROUPS_KEY = "lenie_menuOpenGroups";
 type MenuItem = { to: string; label: string; end?: boolean };
 type ExternalItem = { href: string; label: string };
 
-// The monitoring stack runs next to the backend (ADR-044), so it shares the host of the API address.
-const monitoringLinks = (apiUrl: string): ExternalItem[] => {
+// The web interfaces of the other NAS services share the host of the API address.
+const serviceLinks = (apiUrl: string): ExternalItem[] => {
   try {
     const { hostname } = new URL(apiUrl);
     return [
       { href: `http://${hostname}:3030`, label: "Grafana" },
       { href: `http://${hostname}:9090`, label: "Prometheus" },
+      { href: `http://${hostname}:9428/select/vmui/`, label: "VictoriaLogs" },
+      { href: `http://${hostname}:9001`, label: "MinIO" },
+      { href: `http://${hostname}:8210/ui/`, label: "Vault" },
+      { href: `http://${hostname}:8550`, label: "Registry UI" },
     ];
   } catch {
     return [];
@@ -194,7 +198,7 @@ const SideNavigation = ({ isMenuOpen, closeMenuOnMobile }: SideNavigationProps) 
       key={name}
       name={name}
       items={items}
-      externalItems={name === "System" ? monitoringLinks(apiUrl) : undefined}
+      externalItems={name === "System" ? serviceLinks(apiUrl) : undefined}
       isOpen={openGroups.includes(name)}
       onToggle={() => toggle(name)}
     />

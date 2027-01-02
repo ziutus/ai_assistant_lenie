@@ -47,9 +47,18 @@ it("remembers which menu groups the reader unfolded", () => {
   expect(groupOf(/Kontakty/).open).toBe(true);
 });
 
-it("links the monitoring tools of the API host in the System group", () => {
+it("links the services of the API host in the System group", () => {
   localStorage.clear();
   renderAt("/jobs");
-  expect(screen.getByRole("link", { name: /Grafana/ }).getAttribute("href")).toBe("http://api.test:3030");
-  expect(screen.getByRole("link", { name: /Prometheus/ }).getAttribute("href")).toBe("http://api.test:9090");
+  const links = {
+    Grafana: ":3030",
+    Prometheus: ":9090",
+    VictoriaLogs: ":9428/select/vmui/",
+    MinIO: ":9001",
+    Vault: ":8210/ui/",
+    "Registry UI": ":8550",
+  };
+  for (const [name, address] of Object.entries(links)) {
+    expect(screen.getByRole("link", { name: new RegExp(name) }).getAttribute("href")).toBe(`http://api.test${address}`);
+  }
 });
