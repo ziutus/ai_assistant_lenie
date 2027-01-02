@@ -664,7 +664,7 @@ export default function PromptTemplates() {
 
     {isGeopolitics && <p style={{ color: "#475569", marginTop: 24 }}>Porównania modeli i wersji dla tego promptu jeszcze nie ma. Zobacz, co dała dana wersja, na liście wydarzeń i propozycji (pole „prompt”), a koszt w <Link to="/llm-costs">kosztach LLM</Link> (operacja <code>geopolitics_event_extraction</code>).</p>}
     {isPrAnalysis && <p><Link to="/pr-analyses">Wyniki analiz działań PR</Link> · <Link to="/llm-costs">Koszty według wersji promptu</Link></p>}
-    {isPersuasion && <p><Link to="/llm-costs">Koszty według wersji promptu</Link></p>}
+    {isPersuasion && <p><Link to="/text-analyses">Wyniki i brakujące analizy</Link> · <Link to="/llm-costs">Koszty według wersji promptu</Link></p>}
     {showComparison && <section aria-label="Porównanie" style={{ marginTop: 32 }}>
       <h2>Porównanie modeli i wersji promptu</h2>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>

@@ -264,3 +264,4 @@ def review_signal(signal_id: int):
         session.rollback()
         logger.exception("Saving persuasion signal decision failed for signal %s", signal_id)
         return _error("Nie udało się zapisać decyzji.", 500)
+

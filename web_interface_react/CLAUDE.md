@@ -628,3 +628,4 @@ and photo forms forward signed proposals so unchanged values can keep their gene
 
 `components/PersuasionPanel` runs the paid analysis on request (not part of "Uruchom wszystkie analizy"). Each finding
 has an element menu (show in text, confirm, reject, debug data); the highlighted passage opens the same menu.
+`/text-analyses` (`textAnalyses.tsx`) lists documents with or without the PR and persuasion analyses.

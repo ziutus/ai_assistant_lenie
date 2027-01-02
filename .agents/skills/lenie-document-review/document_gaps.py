@@ -12,6 +12,9 @@ from urllib.request import Request, urlopen
 PLACE_TYPES = ("placeName", "geogName")
 # A bloc ("Zachód", "Europa") has no country of its own.
 TYPES_WITHOUT_COUNTRY = {"country", "state_bloc"}
+PUBLIC_TYPES = {"webpage", "link", "youtube", "movie"}
+MIN_ANALYSED_CHARS = 500
+TEXT_ANALYSES = (("persuasion_analysis", "technik perswazji"), ("pr_analysis", "działań PR"))
 
 
 def parse_target(arg):
@@ -151,6 +154,23 @@ def registry_gaps(rows, key, label):
     return [_row(row, [label]) for row in rows if not row.get(key)]
 
 
+def analysis_gaps(doc_id, document, get, errors):
+    """Whole-document text analyses never run; they exist for public documents only."""
+    if document.get("document_type") not in PUBLIC_TYPES or document.get("is_private") is not False:
+        return []
+    rows = []
+    for name, label in TEXT_ANALYSES:
+        try:
+            record = get(f"/document/{doc_id}/{name}")
+        except RuntimeError as exc:
+            errors.append(str(exc))
+            continue
+        size = record.get("input") or {}
+        if not record.get("latest_analysis") and size.get("characters", 0) >= MIN_ANALYSED_CHARS:
+            rows.append(f"brak analizy {label} (/lenie-{name.replace('_', '-')} {doc_id})")
+    return rows
+
+
 def collect(doc_id, chapter, get):
     errors = []
     document = get(f"/website_get?id={doc_id}")
@@ -202,6 +222,7 @@ def collect(doc_id, chapter, get):
             if not row.get("ignored") and not row.get("world_events")
         ],
         "concepts": registry_gaps(entities.get("conceptName", []), "registry_concept", "brak w rejestrze pojęć"),
+        "analyses": analysis_gaps(doc_id, document, get, errors),
         "errors": errors,
     }
 
@@ -216,6 +237,7 @@ SECTIONS = (
     ("events", "Nazwane wydarzenia"),
     ("timeline", "Wpisy osi czasu bez wydarzenia z rejestru"),
     ("concepts", "Pojęcia"),
+    ("analyses", "Analizy tekstu"),
     ("errors", "Błędy odczytu (lista braków jest niepełna)"),
 )
 

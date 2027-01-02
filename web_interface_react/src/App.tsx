@@ -62,6 +62,7 @@ import LlmCosts from "./modules/shared/pages/llmCosts";
 import GcpCosts from "./modules/shared/pages/gcpCosts";
 import Costs from "./modules/shared/pages/costs";
 import PrAnalyses from "./modules/shared/pages/prAnalyses";
+import TextAnalyses from "./modules/shared/pages/textAnalyses";
 import ServiceStatus from "./modules/shared/pages/serviceStatus";
 import Stats from "./modules/shared/pages/stats";
 import Feeds from "./modules/shared/pages/feeds";
@@ -175,6 +176,7 @@ function App() {
                   <Route path="/costs" element={<Costs />} />
                   <Route path="/cloud-costs/gcp" element={<GcpCosts />} />
                   <Route path="/pr-analyses" element={<PrAnalyses />} />
+                  <Route path="/text-analyses" element={<TextAnalyses />} />
                   <Route path="/service-status" element={<ServiceStatus />} />
                   <Route path="/stats" element={<Stats />} />
                   <Route path="/feeds" element={<Feeds />} />

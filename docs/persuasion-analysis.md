@@ -49,6 +49,20 @@ odpowiedzi dołącza aplikacja. Każda analiza przechowuje etykietę wersji prom
 Endpointy opisuje [backend/CLAUDE.md](../backend/CLAUDE.md); kod: `backend/library/persuasion_analysis.py`,
 `persuasion_routes.py`, tabele `document_persuasion_analyses` i `document_persuasion_signals`.
 
+## Przegląd i zaległości
+
+Strona `/text-analyses` pokazuje razem analizę działań PR i technik perswazji, z filtrem „obie / PR / perswazja”:
+
+- „Zrobione”: dokumenty z analizą, od najnowszej; przy każdej analizie liczba znalezisk i ich statusy, model,
+  wersja prompta i koszt.
+- „Brakuje”: publiczne dokumenty z co najmniej 500 znakami tekstu, którym brakuje wybranej analizy, od najnowszych.
+
+Filtry sygnałów PR i łączny koszt są na `/pr-analyses` (link ze strony). Analizę PR na abonamencie robi
+`/lenie-pr-analysis <id>` albo `--missing [N]`; czyta cały tekst we fragmentach, podczas gdy płatna analiza PR
+w interfejsie czyta pierwsze 30 000 znaków. `/lenie-persuasion-analysis --missing [N]`
+analizuje kolejne dokumenty bez analizy perswazji (domyślnie 10, najwyżej 50) i zapisuje wyniki bez pytania;
+znaleziska czekają na potwierdzenie w `/ner/:id`.
+
 ## Poza zakresem
 
 Tabela zwrotów sygnałowych w bazie i wyszukiwanie ich bez modelu (frazy proponowałby LLM, dodawał je

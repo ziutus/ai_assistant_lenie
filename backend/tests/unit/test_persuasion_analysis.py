@@ -150,3 +150,4 @@ def test_import_checks_its_input(client, setup, changes, status):
 
     assert client.post(URL + "/import", json=body).status_code == status
     assert setup[3] == []
+

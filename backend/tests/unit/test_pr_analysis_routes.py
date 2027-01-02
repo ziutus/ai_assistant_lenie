@@ -299,3 +299,36 @@ def test_overview_requires_both_filters_on_the_same_signal(client, overview_db):
 @pytest.mark.parametrize("query", ["kind=bad", "status=bad", "limit=101", "offset=-1", "offset=bad"])
 def test_overview_rejects_invalid_filters_and_pagination(client, query):
     assert client.get(f"/pr_analyses?{query}").status_code == 400
+
+
+def test_agent_reads_the_whole_text_and_imports_without_a_paid_call(monkeypatch):
+    text = "Akapit pierwszy o zarzutach.\n\n" + "słowo " * 6000 + "\n\nRzecznik stanowczo zaprzeczył tym doniesieniom."
+    doc = Document(id=5, document_type="webpage", is_private=False, text_md=text, title="Tytuł")
+    session = Mock()
+    session.get.side_effect = lambda cls, key, **kw: doc if cls is Document else None
+    monkeypatch.setattr(routes, "get_scoped_session", lambda: session)
+    saved = Mock(return_value=("ok", 200))
+    monkeypatch.setattr(routes, "_store_result", saved)
+    model = Mock()
+    monkeypatch.setattr(routes.ai, "ai_ask", model)
+    monkeypatch.setattr(routes.prompt_templates, "get_active",
+                        lambda *_: routes.prompt_templates.builtin("pr_analysis", "pr_analysis"))
+    app = Flask(__name__)
+    app.register_blueprint(routes.bp)
+    client = app.test_client()
+
+    prompt = client.get("/document/5/pr_analysis/prompt").get_json()
+    assert len(prompt["prompts"]) > 1
+    assert "stanowczo zaprzeczył" in prompt["prompts"][-1]
+    technique = {"code": "no_denial", "who": "rzecznik", "quote": "Rzecznik stanowczo zaprzeczył tym doniesieniom.",
+                 "explanation": "x"}
+    body = {"model": "claude-code/test", "prompt_version": prompt["prompt_version"],
+            "text_sha256": prompt["text_sha256"], "conflicts": [], "techniques": [technique]}
+
+    assert client.post("/document/5/pr_analysis/import", json={**body, "model": "openrouter/x"}).status_code == 400
+    assert client.post("/document/5/pr_analysis/import", json={**body, "text_sha256": "0"}).status_code == 409
+    saved.assert_not_called()
+    assert client.post("/document/5/pr_analysis/import", json=body).status_code == 200
+    result, usage_log_id = saved.call_args.args[3:5]
+    assert (result["truncated"], len(result["techniques"]), usage_log_id) == (False, 1, None)
+    model.assert_not_called()

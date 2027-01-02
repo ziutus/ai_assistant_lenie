@@ -101,3 +101,17 @@ def test_similar_organizations():
         {"text": "Uniwersytetu Wileńskiego"},
     ]
     assert document_gaps.similar_organizations(rows) == [[rows[0]["text"], rows[1]["text"]]]
+
+
+@pytest.mark.parametrize(("document", "expected"), [
+    ({"document_type": "webpage", "is_private": False}, ["brak analizy działań PR (/lenie-pr-analysis 5)"]),
+    ({"document_type": "webpage", "is_private": True}, []),
+    ({"document_type": "email", "is_private": False}, []),
+])
+def test_missing_text_analyses_are_listed_for_public_documents(document, expected):
+    responses = {
+        "/document/5/persuasion_analysis": {"input": {"characters": 900}, "latest_analysis": {"id": 1}},
+        "/document/5/pr_analysis": {"input": {"characters": 900}, "latest_analysis": None},
+    }
+
+    assert document_gaps.analysis_gaps(5, document, responses.__getitem__, []) == expected
