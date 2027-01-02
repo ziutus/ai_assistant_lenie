@@ -379,9 +379,11 @@ def summarize_chunk_text(corrected_text: str, model: str,
     return response_text.strip(), prompt.label
 
 
-def parse_rewritten_chunk(raw: str) -> tuple[str, str, str]:
+def parse_rewritten_chunk(raw: str, *, strict: bool = False) -> tuple[str, str, str]:
     """Extract (section_type, topic, corrected_text) from rewrite LLM output."""
     header_match = SECTION_HEADER_RE.search(raw)
+    if strict and (header_match is None or not 1 <= len(header_match.group(2).strip()) <= 500):
+        raise ValueError("Chunk analysis returned no valid classification")
     section_type = header_match.group(1) if header_match else "TEMAT"
     topic = header_match.group(2).strip() if header_match else ""
     text = raw[header_match.end():].strip() if header_match else raw.strip()
@@ -389,7 +391,7 @@ def parse_rewritten_chunk(raw: str) -> tuple[str, str, str]:
 
 
 def analyze_chunk_semantic(corrected_text: str, model: str,
-                           speakers: list[dict] | None = None) -> dict:
+                           speakers: list[dict] | None = None, *, strict: bool = False) -> dict:
     """Semantic-only re-analysis: classify + summarize already-corrected text.
 
     Skips the verbatim rewrite step. Use when corrected_text is already good
@@ -405,7 +407,9 @@ def analyze_chunk_semantic(corrected_text: str, model: str,
     )
     logger.info("semantic done: %d tokens", tokens)
 
-    section_type, topic, summary_text = parse_rewritten_chunk(raw)
+    section_type, topic, summary_text = parse_rewritten_chunk(raw, strict=strict)
+    if strict and section_type == "TEMAT" and not summary_text.strip():
+        raise ValueError("Chunk analysis returned no summary")
     return {
         "type": section_type,
         "topic": topic,
@@ -418,7 +422,7 @@ def analyze_chunk_semantic(corrected_text: str, model: str,
 
 def analyze_article_chunk(original_text: str, model: str,
                           position: int = 1, total: int = 1, *,
-                          template: prompt_templates.ResolvedTemplate | None = None) -> dict:
+                          template: prompt_templates.ResolvedTemplate | None = None, strict: bool = False) -> dict:
     """Analyze a chunk of a clean article/document — no verbatim rewrite.
 
     Article text is already clean (no STT artifacts), so a single LLM call
@@ -437,10 +441,12 @@ def analyze_article_chunk(original_text: str, model: str,
     raw, tokens = call_model(prompt.user, model, SUMMARY_MAX_TOKENS, operation=task, prompt_version=prompt.label)
     logger.info("article analysis done: %d tokens", tokens)
 
-    section_type, topic, summary_text = parse_rewritten_chunk(raw)
+    section_type, topic, summary_text = parse_rewritten_chunk(raw, strict=strict)
     # Bielik tends to prefix the summary with a literal "Streszczenie:" label
     summary_text = re.sub(r'^\s*Streszczenie:?\s*', '', summary_text, flags=re.IGNORECASE)
     summary = summary_text.strip() if section_type == "TEMAT" else ""
+    if strict and section_type == "TEMAT" and not summary:
+        raise ValueError("Chunk analysis returned no summary")
     versions = {"type": prompt.label}
     if topic:
         versions["topic"] = prompt.label

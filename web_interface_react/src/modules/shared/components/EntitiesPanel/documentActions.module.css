@@ -1,0 +1,17 @@
+/* Phones only: the whole-document buttons fold under one switch. Desktop is untouched. */
+.toggle {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .toggle {
+    display: inline-block;
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  /* Keeps the title, the switch itself and the "Cały dokument / Rozdział" scope links. */
+  .closed > :not(strong):not(.toggle):not([role="group"]) {
+    display: none !important;
+  }
+}

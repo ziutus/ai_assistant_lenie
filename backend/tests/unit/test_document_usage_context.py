@@ -88,12 +88,14 @@ def test_entity_refresh_alias_resolution(calls, monkeypatch):
 def _server_handler(name, session):
     # Execute the real handler without importing server's deployment configuration.
     path = Path(__file__).parents[2] / "server.py"
-    node = next(n for n in ast.parse(path.read_text(encoding="utf-8")).body
-                if isinstance(n, ast.FunctionDef) and n.name == name)
+    functions = {n.name: n for n in ast.parse(path.read_text(encoding="utf-8")).body
+                 if isinstance(n, ast.FunctionDef)}
+    node = functions[name]
     node.decorator_list = []
+    helpers = [functions[n] for n in ("_organization_description_provenance",) if n in functions]
     namespace = {"get_scoped_session": lambda: session, "Document": Document,
                  "jsonify": jsonify, "request": request}
-    exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), "exec"), namespace)
+    exec(compile(ast.Module(body=[*helpers, node], type_ignores=[]), str(path), "exec"), namespace)
     return namespace[name]
 
 

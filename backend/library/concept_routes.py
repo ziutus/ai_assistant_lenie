@@ -2,9 +2,11 @@
 
 Endpoints (x-api-key required via the global before_request; writes are blocked for read_only keys there):
   GET    /concepts?q=&limit=&offset=          — registry concepts with aliases and the documents that mention them
-  POST   /concepts                            — {name, description?, aliases?}: a name already owned answers the existing one
+  POST   /concepts                            — {name, description?, aliases?, expansion_pl?, expansion_en?}: a name
+                                                already owned answers the existing one
   GET    /concepts/<id>                       — one concept with all its documents
-  PATCH  /concepts/<id>                       — {name?, description?, aliases?: [new names to add]}
+  PATCH  /concepts/<id>                       — {name?, description?, aliases?: [new names to add],
+                                                expansion_pl?, expansion_en?: empty or null clears}
   DELETE /concepts/<id>                       — removes the concept, its aliases and links (mentions in documents stay)
   DELETE /concepts/<id>/aliases/<alias_id>
   GET    /concepts/unlinked?q=&limit=&offset= — concept mentions with no confirmed link, with suggestions
@@ -91,6 +93,8 @@ def post_concept():
             name=data.get("name"),
             description=data.get("description"),
             aliases=data.get("aliases") or [],
+            expansion_pl=data.get("expansion_pl"),
+            expansion_en=data.get("expansion_en"),
             user_id=_user_id(),
         )
         session.commit()
@@ -141,6 +145,8 @@ def patch_concept(concept_id: int):
             name=data.get("name"),
             description=data["description"] if "description" in data else ...,
             aliases=data.get("aliases"),
+            expansion_pl=data["expansion_pl"] if "expansion_pl" in data else ...,
+            expansion_en=data["expansion_en"] if "expansion_en" in data else ...,
         )
         session.commit()
         return jsonify({"status": "success", "concept": get_concept(session, concept_id)})

@@ -305,7 +305,8 @@ def get_or_create(session, canonical_name: str, variants: list[str] | None = Non
     return organization
 
 
-def resolve_or_create(session, canonical_name: str, variants: list[str] | None = None) -> tuple[Organization, str]:
+def resolve_or_create(session, canonical_name: str, variants: list[str] | None = None, *,
+                      nominative=None) -> tuple[Organization, str]:
     """Like get_or_create(), but also reports how the match was made.
 
     Returns (organization, confidence) where confidence is
@@ -316,6 +317,10 @@ def resolve_or_create(session, canonical_name: str, variants: list[str] | None =
     ner_observed aliases (audit/removable); a genuinely new name creates a
     fresh Organization with no aliases beyond what's passed in — canonical_name
     itself needs no alias row (resolve_alias() checks canonical_name directly).
+
+    ``nominative(name)`` is asked only when nothing matched: it may return the
+    nominative of an inflected multiword name (library/org_nominative.py), which
+    is then looked up again or becomes the new row's name, the surface its alias.
     """
     variants = [value for value in (variants or []) if not _is_document_only_variant(value)]
     names_to_try = [canonical_name, *variants]
@@ -350,12 +355,16 @@ def resolve_or_create(session, canonical_name: str, variants: list[str] | None =
             confidence = CONFIDENCE_ALIAS_MATCHED
 
     if organization is None:
-        organization = Organization(canonical_name=canonical_name)
-        session.add(organization)
-        session.flush()
-        for variant in variants:
-            _observe_variant(session, organization, variant)
-        return organization, CONFIDENCE_CANONICAL_MATCHED
+        proposed = nominative(canonical_name) if nominative is not None else None
+        if proposed:
+            organization = resolve_alias(session, proposed)
+        if organization is None:
+            organization = Organization(canonical_name=proposed or canonical_name)
+            session.add(organization)
+            session.flush()
+            for variant in names_to_try:
+                _observe_variant(session, organization, variant)
+            return organization, CONFIDENCE_CANONICAL_MATCHED
 
     for name in names_to_try:
         _observe_variant(session, organization, name)
@@ -429,51 +438,43 @@ class OrganizationInUseError(Exception):
 def delete_unused_organization(session, organization: Organization) -> dict[str, int]:
     """Delete an organization that nothing depends on (typically an orphan left by a split or a rename).
 
-    Refuses with OrganizationInUseError when documents still link to it, when an information source is
-    bound to it, or when it stands for a country (``organization_type='country'``: its note and ``kraj-*``
-    identity must not disappear). Otherwise its aliases, country ties and ambiguous-alias rows go with it
-    (``ON DELETE CASCADE``); returns how many of each were removed. Queues the delete without committing.
+    A source without curated details can go with the organization if all its document links
+    are disposable NER guesses. Returns removal counts and leaves committing to the caller.
     """
-    from library.db.models import InformationSource, OrganizationCountry, OrganizationRelation
+    from library.db.models import DocumentInformationSource, EntityRelation, InformationSource
+    from library.entity_relations_service import touching
+    from library.information_provenance import remove_ner_source_links
+    from library.organization_cleanup import REMOVAL_COUNTS, deletion_blockers, deletion_facts, removal_counts
 
-    if organization.organization_type == COUNTRY_ORGANIZATION_TYPE:
-        raise OrganizationInUseError("To organizacja-państwo (typ country) i nie można jej usunąć.")
-    from library.entity_relations_service import has_relations
-    if has_relations(session, "organization", organization.id):
-        raise OrganizationInUseError("Organizacja ma nieodrzucone relacje. Najpierw ją scal lub usuń relacje.")
-    documents = session.execute(
-        select(func.count()).select_from(DocumentOrganization)
-        .where(DocumentOrganization.organization_id == organization.id)
-    ).scalar() or 0
-    if documents:
-        raise OrganizationInUseError(
-            f"Organizacja jest powiązana z dokumentami ({documents}). Najpierw ją scal lub usuń powiązania.",
-            documents=documents,
-        )
-    source_id = session.execute(
-        select(InformationSource.id).where(InformationSource.organization_id == organization.id)
-    ).scalars().first()
-    if source_id is not None:
-        raise OrganizationInUseError(
-            "Do organizacji jest przypisane źródło informacji. Najpierw je odłącz lub scal.", information_source_id=source_id,
-        )
-    removed = {
-        "relations": session.scalar(select(func.count()).select_from(OrganizationRelation).where(
-            OrganizationRelation.organization_id == organization.id)) or 0,
-        "identifiers": len(organization.identifiers),
-        "aliases": session.execute(
-            select(func.count()).select_from(OrganizationAlias).where(OrganizationAlias.organization_id == organization.id)
-        ).scalar() or 0,
-        "countries": session.execute(
-            select(func.count()).select_from(OrganizationCountry)
-            .where(OrganizationCountry.organization_id == organization.id)
-        ).scalar() or 0,
-        "ambiguous_aliases": session.execute(
-            select(func.count()).select_from(OrganizationAmbiguousAlias)
-            .where(OrganizationAmbiguousAlias.organization_id == organization.id)
-        ).scalar() or 0,
-    }
-    session.delete(organization)
+    # The parent locks prevent new foreign-key references during validation. Child locks
+    # prevent an existing relation or source link from being approved before the delete.
+    org_id = organization.id
+    locked = session.scalar(select(Organization).where(
+        Organization.id == org_id,
+    ).with_for_update().execution_options(populate_existing=True))
+    if locked is None:
+        return dict.fromkeys(REMOVAL_COUNTS, 0)
+    session.scalars(select(EntityRelation.id).where(touching("organization", org_id)).with_for_update()).all()
+    source = session.scalar(select(InformationSource).where(
+        InformationSource.organization_id == org_id,
+    ).with_for_update().execution_options(populate_existing=True))
+    source_links = [] if source is None else session.scalars(select(DocumentInformationSource).where(
+        DocumentInformationSource.source_id == source.id,
+    ).with_for_update().execution_options(populate_existing=True)).all()
+
+    facts = deletion_facts(session, [org_id])[0]._mapping
+    blockers = deletion_blockers(locked, source, facts)
+    if blockers:
+        _, reason, counts = blockers[0]
+        raise OrganizationInUseError(reason, **counts)
+
+    removed = removal_counts(source, facts)
+    if source is not None:
+        remove_ner_source_links(session, source_links, reason="organization_delete")
+        # Flush audited document-link deletes and the source before removing its parent.
+        session.delete(source)
+        session.flush()
+    session.delete(locked)
     session.flush()
     return removed
 
@@ -633,6 +634,8 @@ def merge_ner_groups(org_groups: dict[str, dict]) -> dict[str, dict]:
         canonical_key = canonical_member.casefold()
         variant_set.pop(canonical_key, None)
         merged[canonical_member] = {"count": total_count, "variants": list(variant_set.values())}
+        if all(org_groups[m].get("inflected_only") for m in members):
+            merged[canonical_member]["inflected_only"] = True
         descriptors = list(dict.fromkeys(
             value for member in members for value in org_groups[member].get("descriptor_variants", [])
         ))

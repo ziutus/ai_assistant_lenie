@@ -3,10 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ToolProfileSuggest, { type ProfileSuggestion } from "./toolProfileSuggest";
 
+const proposalTokens = { description: "description-token", category: "category-token", "tag:python": "python-token" };
 const suggestion = (overrides: Partial<ProfileSuggestion> = {}): ProfileSuggestion => ({
   status: "ok", model: "openrouter/google/gemini-2.5-flash-lite", description: "Interaktywne środowisko do notatników Jupyter.",
   category: "DataScience", category_is_new: false, category_changed: true, tags: ["python", "jupyter"], confidence: "known",
-  tokens: 900, cost: "0.0004", currency: "USD", ...overrides,
+  tokens: 900, cost: "0.0004", currency: "USD", proposal_tokens: proposalTokens, ...overrides,
 });
 
 const setup = (result: ProfileSuggestion | Error, props: Partial<React.ComponentProps<typeof ToolProfileSuggest>> = {}) => {
@@ -46,14 +47,14 @@ describe("ToolProfileSuggest", () => {
     await ask();
 
     fireEvent.click(screen.getByRole("button", { name: "Zastąp opis" }));
-    expect(handlers.onUseDescription).toHaveBeenCalledWith("Interaktywne środowisko do notatników Jupyter.");
+    expect(handlers.onUseDescription).toHaveBeenCalledWith("Interaktywne środowisko do notatników Jupyter.", proposalTokens);
     expect(screen.getByText("✓ zapisano")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Użyj kategorii" }));
-    expect(handlers.onUseCategory).toHaveBeenCalledWith("DataScience");
+    expect(handlers.onUseCategory).toHaveBeenCalledWith("DataScience", proposalTokens);
 
     fireEvent.click(screen.getByRole("button", { name: "+ #python" }));
-    expect(handlers.onAddTags).toHaveBeenLastCalledWith(["python"]);
+    expect(handlers.onAddTags).toHaveBeenLastCalledWith(["python"], proposalTokens);
     expect(screen.queryByRole("button", { name: "+ #python" })).toBeNull();
     expect(screen.getByRole("button", { name: "+ #jupyter" })).toBeTruthy();
   });
@@ -63,7 +64,7 @@ describe("ToolProfileSuggest", () => {
     await ask();
     expect(screen.queryByRole("button", { name: "+ #notebooks" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Dodaj wszystkie" }));
-    expect(handlers.onAddTags).toHaveBeenCalledWith(["python", "jupyter"]);
+    expect(handlers.onAddTags).toHaveBeenCalledWith(["python", "jupyter"], proposalTokens);
   });
 
   it("flags a new category and keeps an unchanged one quiet", async () => {

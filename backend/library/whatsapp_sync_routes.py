@@ -15,6 +15,7 @@ import logging
 from flask import Blueprint, Response, abort, g, jsonify, request
 from sqlalchemy import func, select
 
+from library import deploy_slot
 from library.db.engine import get_scoped_session
 from library.db.models import ChatConversation, ChatMessage, WhatsappGroup, WhatsappSyncChat, WhatsappSyncState
 
@@ -61,7 +62,7 @@ def _bridge():
     from library.whatsapp_sync_service import BridgeClient
 
     config = load_config()
-    url, token = config.get("WHATSAPP_BRIDGE_URL"), config.get("WHATSAPP_BRIDGE_TOKEN")
+    url, token = deploy_slot.whatsapp_bridge(config)
     if not url or not token:
         return None
     return BridgeClient(url, token)

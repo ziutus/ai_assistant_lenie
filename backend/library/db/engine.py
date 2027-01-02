@@ -19,6 +19,7 @@ from sqlalchemy.orm import (
     sessionmaker,
 )
 
+from library import deploy_slot
 from library.config_loader import load_config
 
 # ---------------------------------------------------------------------------
@@ -53,6 +54,7 @@ def get_engine() -> Engine:
     ``POSTGRESQL_DATABASE``, ``POSTGRESQL_USER``, ``POSTGRESQL_PASSWORD``.
 
     Optional: ``POSTGRESQL_PORT`` (default 5432), ``POSTGRESQL_SSLMODE``.
+    A NAS test slot may use its own database (``library/deploy_slot.py``).
 
     Exits the process if required config keys are missing
     (via ``Config.require()`` convention — logs error and calls ``sys.exit(1)``).
@@ -68,7 +70,7 @@ def get_engine() -> Engine:
         cfg = load_config()
 
         host = cfg.require("POSTGRESQL_HOST")
-        database = cfg.require("POSTGRESQL_DATABASE")
+        database = deploy_slot.database_name(cfg)
         user = cfg.require("POSTGRESQL_USER")
         password = cfg.require("POSTGRESQL_PASSWORD")
 

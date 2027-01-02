@@ -32,7 +32,7 @@ Zwróć WYŁĄCZNIE poprawny obiekt JSON z dokładnie tymi polami:
   wydarzenia (np. "upadek muru berlińskiego"). Gdy podajesz już dokładny rok wyżej, zostaw oba
   te pola null.
 - temporal_expression: oryginalny fragment tekstu opisujący okres (do diagnostyki) albo null
-- document_types: lista spośród ['email', 'link', 'movie', 'obsidian_note', 'social_media_post', 'text', 'text_message', 'webpage', 'youtube'] albo pusta lista gdy nie sprecyzowano
+- document_types: lista spośród ['email', 'link', 'movie', 'obsidian_note', 'recipe', 'social_media_post', 'text', 'text_message', 'webpage', 'youtube'] albo pusta lista gdy nie sprecyzowano
 - languages: lista kodów języków ISO 639-1 (np. "pl", "en") albo pusta lista
 - sort: jedna z wartości ['relevance', 'published_desc', 'published_asc', 'ingested_desc']; "relevance" gdy nie sprecyzowano
 - interpretation_summary: jedno zdanie po polsku streszczające interpretację (zawsze wymagane)

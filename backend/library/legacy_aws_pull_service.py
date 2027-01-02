@@ -39,10 +39,10 @@ def parse_timestamp(value: str | datetime) -> datetime:
     return parsed.astimezone(timezone.utc).replace(microsecond=0)
 
 
-def last_successful_watermark(session) -> datetime | None:
+def last_successful_watermark(session, job_name: str = "legacy_aws_pull") -> datetime | None:
     value = session.scalar(
         select(ImportLog.started_at)
-        .where(ImportLog.script_name == "legacy_aws_pull", ImportLog.status == "success")
+        .where(ImportLog.script_name == job_name, ImportLog.status == "success")
         .order_by(ImportLog.finished_at.desc())
         .limit(1)
     )
@@ -103,6 +103,25 @@ class LegacyAwsPullService:
     boto3_module: Any | None = None
     now: Any = lambda: datetime.now(timezone.utc)
 
+    # What a subclass for another cloud source changes, next to _list_items and _item_sources.
+    job_name = "legacy_aws_pull"
+    source_label = "legacy AWS"
+    overlap_key = "AWS_LEGACY_PULL_OVERLAP_SECONDS"
+
+    def _first_since(self) -> datetime:
+        raise ValueError("since is required until legacy_aws_pull has a full successful run")
+
+    def _list_items(self, since: datetime, until: datetime) -> list[dict]:
+        self._aws = self._aws_session()
+        self._s3 = None
+        table = self._aws.resource("dynamodb").Table(self.config.require("AWS_LEGACY_PULL_DYNAMODB_TABLE"))
+        return self._query_items(table, since, until)
+
+    def _item_sources(self, external_uuid: str) -> tuple[str, str]:
+        if self._s3 is None:
+            self._s3 = self._aws.client("s3")
+        return self._fetch_sources(self._s3, self.config.require("AWS_LEGACY_PULL_S3_BUCKET"), external_uuid)
+
     def _boto3(self):
         if self.boto3_module is None:
             import boto3
@@ -161,28 +180,27 @@ class LegacyAwsPullService:
         parameters = parameters or {}
         allowed = {"since", "dry_run", "limit"}
         if set(parameters) - allowed:
-            raise ValueError("unsupported legacy_aws_pull parameter")
+            raise ValueError(f"unsupported {self.job_name} parameter")
         dry_run = parameters.get("dry_run", False)
         limit = parameters.get("limit", 0)
         if not isinstance(dry_run, bool) or not isinstance(limit, int) or isinstance(limit, bool) or not 0 <= limit <= 1000:
-            raise ValueError("invalid legacy_aws_pull parameters")
+            raise ValueError(f"invalid {self.job_name} parameters")
 
         explicit_since = parameters.get("since")
         if explicit_since is not None and not isinstance(explicit_since, str):
             raise ValueError("since must be null or an ISO-8601 timestamp")
-        watermark = None if dry_run else last_successful_watermark(self.session)
-        if explicit_since is None and watermark is None:
-            raise ValueError("since is required until legacy_aws_pull has a full successful run")
-        base_since = parse_timestamp(explicit_since) if explicit_since is not None else watermark
-        overlap = int(self.config.get("AWS_LEGACY_PULL_OVERLAP_SECONDS") or 300)
+        watermark = None if dry_run else last_successful_watermark(self.session, self.job_name)
+        if explicit_since is not None:
+            base_since = parse_timestamp(explicit_since)
+        else:
+            base_since = watermark or self._first_since()
+        overlap = int(self.config.get(self.overlap_key) or 300)
         if overlap < 0:
-            raise ValueError("AWS_LEGACY_PULL_OVERLAP_SECONDS must be non-negative")
+            raise ValueError(f"{self.overlap_key} must be non-negative")
         query_since = base_since - timedelta(seconds=overlap)
         started_at = self.now().astimezone(timezone.utc).replace(microsecond=0)
 
-        aws = self._aws_session()
-        table = aws.resource("dynamodb").Table(self.config.require("AWS_LEGACY_PULL_DYNAMODB_TABLE"))
-        items = self._query_items(table, query_since, started_at)
+        items = self._list_items(query_since, started_at)
         if limit:
             items = items[:limit]
         result = {"found": len(items), "added": 0, "skipped": 0, "refreshed": 0, "invalid": 0, "errors": 0,
@@ -190,9 +208,7 @@ class LegacyAwsPullService:
         if dry_run:
             return result
 
-        s3 = None
-        bucket = None
-        with ImportLogTracker("legacy_aws_pull", {"since": base_since.isoformat(), "dry_run": False, "limit": limit}) as tracker:
+        with ImportLogTracker(self.job_name, {"since": base_since.isoformat(), "dry_run": False, "limit": limit}) as tracker:
             tracker.set_dates(since_date=query_since.date(), until_date=started_at.date())
             ingest = DocumentIngestService(self.session, self.storage)
             for item in items:
@@ -201,7 +217,8 @@ class LegacyAwsPullService:
                     document_type = item.get("type", "link")
                     if not item.get("url"):
                         logger.warning(
-                            "legacy AWS item skipped permanently uuid=%s url=%s reason=missing_url",
+                            "%s item skipped permanently uuid=%s url=%s reason=missing_url",
+                            self.source_label,
                             external_uuid,
                             item.get("url"),
                         )
@@ -220,7 +237,8 @@ class LegacyAwsPullService:
                         continue
                     if not external_uuid:
                         logger.warning(
-                            "legacy AWS item skipped permanently uuid=%s url=%s reason=missing_uuid_for_source",
+                            "%s item skipped permanently uuid=%s url=%s reason=missing_uuid_for_source",
+                            self.source_label,
                             external_uuid,
                             item.get("url"),
                         )
@@ -236,10 +254,7 @@ class LegacyAwsPullService:
                     ) is not None:
                         result["skipped"] += 1
                         continue
-                    if s3 is None:
-                        s3 = aws.client("s3")
-                        bucket = self.config.require("AWS_LEGACY_PULL_S3_BUCKET")
-                    text, html = self._fetch_sources(s3, bucket, external_uuid)
+                    text, html = self._item_sources(external_uuid)
                     outcome = ingest.ingest(ingest_request_from_item(item, text, html), initiated_by_user_id=None)
                     if outcome.status == "added":
                         result["added"] += 1
@@ -248,12 +263,12 @@ class LegacyAwsPullService:
                     else:
                         result["skipped"] += 1
                 except Exception:
-                    logger.exception("legacy AWS item failed uuid=%s url=%s", external_uuid, item.get("url"))
+                    logger.exception("%s item failed uuid=%s url=%s", self.source_label, external_uuid, item.get("url"))
                     result["errors"] += 1
             tracker.set_counts(found=result["found"], added=result["added"] + result["refreshed"],
                                skipped=result["skipped"], error=result["errors"])
             if limit or result["errors"]:
                 tracker.mark_partial("diagnostic limit" if limit else "one or more items failed")
             if result["errors"]:
-                raise LegacyAwsPullPartialError(f"{result['errors']} legacy AWS item(s) failed")
+                raise LegacyAwsPullPartialError(f"{result['errors']} {self.source_label} item(s) failed")
         return result

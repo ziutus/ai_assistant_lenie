@@ -22,7 +22,7 @@ LEGAL = "ŻÓŁW SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ"
 def session():
     engine = create_engine("sqlite://")
     with engine.begin() as connection:
-        connection.execute(text("""CREATE TABLE organizations (
+        connection.execute(text("""CREATE TABLE organizations ( review_prompt_versions JSON,
             founded_on TEXT, dissolved_on TEXT, id INTEGER PRIMARY KEY, uuid TEXT, canonical_name TEXT, organization_type TEXT,
             description TEXT, headquarters_address TEXT, latitude NUMERIC, longitude NUMERIC,
             website TEXT, wikipedia_url TEXT, links JSON, obsidian_note_path TEXT,

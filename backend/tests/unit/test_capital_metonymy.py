@@ -150,3 +150,28 @@ def test_organization_merge_keeps_split_mentions():
     target = DocumentEntity(entity_type="orgName", entity_text="Kreml", variants=[], mention_count=1)
     merge_document_entities(source, target)
     assert target.scoped_mentions == [mention]
+
+
+def test_broken_lemma_row_is_not_counted_beside_the_capital(session):
+    """Doc 11443: spaCy named the group of "Kijowem" after the lemma "Kijoew"."""
+    rows = [_row(session, "placeName", "Kijoew", ["Kijowem"]),
+            _row(session, "placeName", "Kijów", ["Kijowie"])]
+    with patch("library.capital_metonymy.load_config", return_value={}), \
+            patch("library.ai.ai_ask", return_value=SimpleNamespace(response_text='{"odpowiedz": "wladze"}')), \
+            patch("library.organization_registry.resolve_or_create", side_effect=_resolve):
+        result = apply_capital_metonymy(session, 11443, rows, "Byłem w Kijowie. Współpraca z Kijowem trwa.",
+                                        MagicMock(byline=None), [])
+    assert sorted((row.entity_type, row.entity_text) for row in result) == [("orgName", "Kijów"),
+                                                                           ("placeName", "Kijów")]
+
+
+def test_lone_broken_lemma_row_takes_the_capital_name(session):
+    rows = [_row(session, "placeName", "Kijoew", ["Kijowem"])]
+    result, _ = _apply_text(session, rows, "Stali pod Kijowem.")
+    assert [(row.entity_type, row.entity_text, row.mention_count) for row in result] == [("placeName", "Kijów", 1)]
+
+
+def _apply_text(session, rows, text):
+    with patch("library.capital_metonymy.load_config", return_value={}), \
+            patch("library.ai.ai_ask") as ask:
+        return apply_capital_metonymy(session, 11443, rows, text, MagicMock(byline=None), []), ask

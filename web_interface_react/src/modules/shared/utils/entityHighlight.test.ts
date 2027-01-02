@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  entityDescription, officePersonEntries, sentenceIndexesForQuote, splitByEntities, type HighlightEntry,
+  entityDescription, officePersonEntries, placeWithCountry, sentenceIndexesForQuote, splitByEntities, type HighlightEntry,
 } from "./entityHighlight";
 
 describe("officePersonEntries", () => {
@@ -110,5 +110,22 @@ describe("entityDescription", () => {
     const item = { person_description: " ", person_long_description_excerpt: "Opis zapisany w rejestrze." };
     expect(entityDescription(item)).toBe("Opis zapisany w rejestrze.");
     expect(entityDescription({ ...item, person_description: "Krótki opis." })).toBe("Krótki opis.");
+  });
+});
+
+describe("placeWithCountry", () => {
+  it("adds the country of a place", () => {
+    expect(placeWithCountry("Belgrad", { display_name: "Belgrad, Serbia Centralna, Serbia" })).toBe("Belgrad - Serbia");
+    expect(placeWithCountry("Tunbridge Wells", { display_name: "Tunbridge Wells, Anglia, TN1 2BL, Wielka Brytania" }))
+      .toBe("Tunbridge Wells - Wielka Brytania");
+  });
+
+  it.each([
+    ["Serbia", { is_country: true, display_name: "Serbia" }],
+    ["Austria", { is_country: true, display_name: "Wiedeń, Austria" }],
+    ["indo-Pacyfik", {}],
+    ["Morze Czarne", { display_name: "Morze Czarne" }],
+  ])("leaves %s alone", (name, item) => {
+    expect(placeWithCountry(name, item)).toBe(name);
   });
 });

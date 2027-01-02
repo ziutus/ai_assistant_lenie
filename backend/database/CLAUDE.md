@@ -4,9 +4,16 @@ PostgreSQL database schema for Project Lenie. Init scripts are executed automati
 
 ## How Init Scripts Are Used
 
+Revision `bf20a6c379d1` adds nullable review prompt provenance for entity descriptions, world events and tool recommendations, and prompt labels for tool candidates and evidence. The bootstrap counterpart is `init/43-add-review-and-catalog-prompt-versions.sql`.
+
+
 The scripts in `init/` are copied into `/docker-entrypoint-initdb.d` inside the PostgreSQL container (see `infra/docker/Postgresql/Dockerfile`). PostgreSQL's official Docker image executes all `.sql` files in that directory **once** — only when the data directory is empty (first run). Re-running the container with an existing volume will **not** re-execute the scripts.
 
 To re-initialize the database, delete the named volume (`lenie-ai-db-data-3`) and restart the container.
+
+Revision \`d3914f78ab25\` adds nullable address review provenance, accepted contact photo classifications,
+recipe image labels, footnote marker decisions, and composed prompt dependencies in usage logs.
+The bootstrap counterpart is \`init/44-add-import-and-probe-prompt-versions.sql\`.
 
 ## Database: `lenie-ai`
 
@@ -44,7 +51,7 @@ Main document storage. Each row represents a collected web resource (article, vi
 | `title` | `text` | Original title |
 | `title_english` | `text` | English translation of title |
 | `text` | `text` | Cleaned text content |
-| `text_raw` | `text` | Raw extracted text before cleanup |
+| `text_raw` | `text` | Raw capture before cleanup (transcripts with timestamps, e-mail bodies). Webpage HTML is in object storage as `{uuid}.html` (`library/raw_html.py`); only older rows still hold it here, and `/website_get` returns it as `text_raw` either way |
 | `text_english` | `text` | English translation of text |
 | `text_md` | `text` | Markdown version of text |
 | `text_extracted` | `text` | Raw LLM article extraction output (pre `clean_article_text()`), diagnostic only — not exposed via API |
@@ -100,12 +107,13 @@ Vector embeddings for document chunks used in similarity search.
 | `language` | `varchar(10)` | Language of the embedded text |
 | `text` | `text` | Translated/processed text that was embedded |
 | `text_original` | `text` | Original text before translation |
-| `embedding` | `vector` | Vector embedding (dimensionless — supports multiple models with different dimensions) |
+| `embedding` | `halfvec` | Vector embedding, 16-bit floats (dimensionless — supports multiple models with different dimensions) |
 | `model` | `varchar(100) NOT NULL` | Embedding model used |
 | `chunk_id` | `integer` | FK → `document_chunks.id` (`ON DELETE SET NULL`), NULL for embeddings generated directly from the document (fallback path when no reviewed chunk run exists) |
 | `created_at` | `timestamp` | Row creation timestamp |
+| `index_version` | `smallint NOT NULL DEFAULT 1` | Which splitter produced the row (`library/embedding_chunking.py`). Search, counts and "missing embeddings" read only the version of `EMBEDDING_INDEX_VERSION`; bootstrap `init/45-add-embedding-index-version.sql`, Alembic `e2b7c49a1d63` |
 
-**Indexes:** `document_id`, `model`, HNSW partial indexes on `embedding` per model (cosine similarity). Each embedding model has its own partial index to support different vector dimensions.
+**Indexes:** `document_id`, `model`, `chunk_id`. No vector index: similarity search is an exact scan (ADR-020).
 
 ### Table: `public.document_analysis_runs`
 
@@ -366,6 +374,24 @@ must clear the label.
 
 **Index:** `(document_id, chapter_position)`.
 
+### Table: `public.recipe_ingredients`
+
+Products of recipe ingredient lines, one row each (`library/recipe_ingredients.py`), derived from `documents.text_md`
+and rebuildable. Key `(document_id, line_no, item_no)`; `name`, `quantity`/`quantity_max`, `unit`, `grams`, `category`
+(shop department), `variant` (`main`/`alternative`/`wege`), `optional`, `needs_review` + `review_reason`,
+`prompt_version`, `model`. Rows whose `source_hash` no longer matches the recipe's ingredient lines are ignored.
+
+### Table: `public.recipe_ratings`
+
+One household member's opinion on a recipe: `document_id` + `user_id` (unique, both cascade), `liked`
+(true / false / NULL), `comment`, `updated_at`. A row with neither is deleted. Written by
+`PUT /recipes/<id>/rating` (`library/recipe_routes.py`).
+
+### Tables: `public.meal_plan_entries`, `public.shopping_items`, `public.ingredient_aliases`
+
+Weekly meal plan (a row = a meal switched on for a date, optional recipe, portions, wege), what was ticked or added on
+a week's shopping list, and product names the reader merged.
+
 ### Table: `public.document_images`
 
 Images belonging to a document, from one of two independent sources — distinguished by which of `url`/`storage_key` is set (`document_images_source_present` CHECK: exactly one required):
@@ -492,6 +518,12 @@ Search audit and LLM usage accounting (stage 2 of [docs/search-contract.md](../.
 
 Reader identity and API key tables (`users`, `user_reading_progress`, `user_document_notes`, `api_keys` — init scripts 19-20) are out of scope for this section; see `library/reader_routes.py`, `library/auth.py` and `library/db/models.py` for their definitions.
 
+### Prompt provenance for decisions and source evidence
+
+Revision `c6a9f205d7e4` adds nullable prompt provenance on decision-service events, source attribution and source
+relationship approvals. Relation evidence reuses its extraction version and adds the verification label and outcome.
+Existing evidence keeps its prior label and has no verification status.
+
 ### Tables: `public.publishers`, `public.publisher_domains`
 
 Stage 7A search registry (migration `f5a6b7c8d9e0`). `publishers` stores the publication portal; `publisher_domains.domain` is globally unique and maps a normalized hostname to one publisher. `documents.publisher_id` is nullable (`ON DELETE SET NULL`, indexed). Migration backfills one bootstrap publisher per normalized hostname extracted from `documents.url`; its initial canonical name is the domain. This concept is separate from `sources` (discovery channel) and `information_sources` (claim/reporting provenance).
@@ -552,7 +584,7 @@ Connection configured via environment variables: `POSTGRESQL_HOST`, `POSTGRESQL_
 ## Known Issues
 
 - The `langauge` typo in `document_embeddings` was fixed — column renamed to `language` (migration: `08-fix-language-typo.sql`).
-- The `embedding` column uses dimensionless `vector` type to support multiple embedding models with different dimensions (e.g. OpenAI ada-002: 1536, Titan v2: 1024, BAAI/bge-multilingual-gemma2: 3584). Each model has a dedicated HNSW partial index. When adding a new embedding model, create a new partial index in `04-create-table.sql`.
+- The `embedding` column uses the dimensionless `halfvec` type, so models with different dimensions share the table. There is no vector index (ADR-020).
 
 ### Contact photo metadata
 

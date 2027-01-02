@@ -7,6 +7,7 @@ import json
 import os
 from sqlalchemy import select
 
+from library import deploy_slot
 from library.config_loader import load_config
 from library.db.engine import get_scoped_session
 from library.db.models import ContentGroup, TranscriptionLog, Document, EmailFooterRule
@@ -15,6 +16,7 @@ from library.document_service import DocumentService
 from library.document_ingest_service import DocumentIngestService, IngestRequest
 from library.search_service import SearchService
 from library.document_repository import DocumentRepository
+from library.raw_html import source_html
 from library.website.website_paid import website_is_paid
 from library.ai_intent_parser import parse_intent
 from library.models.stalker_document_status import StalkerDocumentStatus
@@ -52,6 +54,7 @@ from library.document_sources_routes import bp as document_sources_bp
 from library.concept_routes import bp as concepts_bp
 from library.product_routes import bp as products_bp
 from library.project_card_routes import bp as project_cards_bp
+from library.meal_plan_routes import bp as meal_plan_bp
 from library.recipe_routes import bp as recipes_bp
 from library.topic_routes import bp as topics_bp
 from library.cleanup_rules_routes import bp as cleanup_rules_bp
@@ -94,6 +97,10 @@ elif secrets_backend == "vault":
     logging.info("Secrets loaded from Vault (ENV_DATA not required)")
 elif secrets_backend == "aws":
     logging.info("Secrets loaded from AWS SSM (ENV_DATA not required)")
+
+deploy_slot.validate(cfg)
+if deploy_slot.slot_id():
+    logging.info("Test slot %s, database mode: %s", deploy_slot.slot_id(), deploy_slot.db_mode())
 
 llm_provider = cfg.require("LLM_PROVIDER")
 
@@ -175,6 +182,7 @@ app.register_blueprint(concepts_bp)
 app.register_blueprint(products_bp)
 app.register_blueprint(project_cards_bp)
 app.register_blueprint(recipes_bp)
+app.register_blueprint(meal_plan_bp)
 app.register_blueprint(topics_bp)
 app.register_blueprint(cleanup_rules_bp)
 app.register_blueprint(transcript_corrections_bp)
@@ -677,20 +685,26 @@ def website_get_by_id():
     # guess based on counting "\n\n\n" separators.
     from sqlalchemy import func as sa_func, select as sa_select
     from library.db.models import DocumentAnalysisRun, DocumentChunk, DocumentEmbedding
+    from library.embedding_chunking import active_index_version
 
     result = doc.dict()
     # text_length reflects the same text/text_raw fallback callers use to read
     # content — computed before include_text=0 strips the fields below, so
     # cheap metadata-only calls (e.g. /lenie-obsidian-note Step 1a) can still branch
     # on document length without paying for the full text payload.
-    result["text_length"] = len(doc.text or doc.text_raw or "")
+    # Webpage HTML lives in object storage; clients keep receiving it as text_raw.
+    # The HTML wins over a plain-text copy an earlier save may have left in the column.
+    if doc.document_type == "webpage" and (include_text or not doc.text):
+        result["text_raw"] = source_html(doc) or result.get("text_raw")
+    result["text_length"] = len(doc.text or result.get("text_raw") or "")
     if not include_text:
         result.pop("text", None)
         result.pop("text_raw", None)
         result.pop("text_md", None)
     result["embeddings_count"] = session.execute(
         sa_select(sa_func.count()).select_from(DocumentEmbedding)
-        .where(DocumentEmbedding.document_id == link_id_int)
+        .where(DocumentEmbedding.document_id == link_id_int,
+               DocumentEmbedding.index_version == active_index_version())
     ).scalar()
     result["content_locked"] = bool(result["embeddings_count"])
     result["approved_chunks_count"] = session.execute(
@@ -1156,7 +1170,11 @@ def person_update(person_id: int):
             person.canonical_name = name.strip()
             person_registry.add_person_alias(session, person, old_name)
         if description is not None:
+            from library.review_prompt_provenance import accepted_versions, remember
+
             person.description = description.strip() or None
+            remember(person, accepted_versions(session, ["person", person_id], {"description": person.description},
+                                               data.get("proposal_tokens")))
         if long_description is not None:
             person.long_description = long_description.strip() or None
         if links is not None:
@@ -2249,7 +2267,7 @@ def website_entities_to_place(entity_id: int):
         if from_organization:
             from library.entity_overrides import drop_organization_links
             link = link_result = None
-            drop_organization_links(session, entity)
+            drop_organization_links(session, entity, decision="organization_to_place")
         else:
             links = person_registry.document_links_of_entity(session, entity)
             link = links[0] if links else None
@@ -2310,7 +2328,7 @@ def website_entities_to_person(entity_id: int):
         if from_place:
             removed_tag = remove_orphaned_tag(session, document, entity) if document is not None else None
         else:
-            drop_organization_links(session, entity)
+            drop_organization_links(session, entity, decision="organization_to_person")
         person_entity = convert_entity_to_person(session, entity)
         record_entity_decision(
             session, document_id=person_entity.document_id, document_entity_id=person_entity.id,
@@ -2373,7 +2391,7 @@ def website_entities_to_product(entity_id: int):
         if old_type == "persName":
             person_registry.reject_entity_links(session, entity)
         elif old_type == "orgName":
-            drop_organization_links(session, entity)
+            drop_organization_links(session, entity, decision="entity_to_product")
         elif document is not None:
             removed_tag = remove_orphaned_tag(session, document, entity)
         product = convert_entity_to_product(session, entity, new_text, target_type=target_type)
@@ -2518,7 +2536,7 @@ def website_entities_transcription_error(entity_id: int):
         if wrong_type == "persName":
             person_registry.reject_entity_links(session, entity)
         elif wrong_type == "orgName":
-            drop_organization_links(session, entity)
+            drop_organization_links(session, entity, decision="transcription_error")
         elif document is not None:
             remove_orphaned_tag(session, document, entity)
         merge_document_entities(entity, target)
@@ -2705,28 +2723,45 @@ def website_entities_research_description(entity_id: int):
         from library.llm_usage.context import document_usage_context
 
         proposed_name = None
+        prompt_versions = {}
         with document_usage_context(entity.document_id):
             if is_person and person is None and not name:
                 try:
-                    proposed_name = research.draft_person_name(entity.entity_text, source.strip(), model=model)
+                    proposed_name = research.draft_person_name(
+                        entity.entity_text, source.strip(), model=model, provenance=prompt_versions)
                 except Exception as exc:
                     logging.error("Research name failed for entity %s: %s", entity_id, type(exc).__name__)
                 name = proposed_name or entity.entity_text
             try:
-                description = research.draft_description(entity.entity_type, name, source.strip(), model=model)
+                description = research.draft_description(
+                    entity.entity_type, name, source.strip(), model=model, provenance=prompt_versions)
             except Exception as exc:
                 logging.error("Research draft failed for entity %s: %s", entity_id, type(exc).__name__)
                 return jsonify(status="error", message="Model nie przygotował propozycji. Spróbuj ponownie."), 502
         if description and len(description) > research.MAX_DESCRIPTION_CHARS:
             return jsonify(status="error", message="Model zwrócił zbyt długi opis. Skróć materiał i ponów próbę."), 502
-        return jsonify(status="success", description=description, name=proposed_name)
+        from library.review_prompt_provenance import sign_fields
+
+        scope = ["research", entity_id, person_id if is_person else getattr(organization, "id", None)]
+        field = "long_description" if is_person else ("description" if organization is not None else "note")
+        versions = {field: prompt_versions.get("description"), "canonical_name": prompt_versions.get("name")}
+        tokens = sign_fields(session, scope, {field: [name, description] if description else None,
+                                            "canonical_name": proposed_name}, versions)
+        return jsonify(status="success", description=description, name=proposed_name,
+                       prompt_versions=prompt_versions, proposal_tokens=tokens)
 
     description = data.get("description")
     if not isinstance(description, str) or not 1 <= len(description.strip()) <= research.MAX_DESCRIPTION_CHARS:
         return jsonify(status="error", message="Podaj opis do zapisania (do 4 000 znaków)."), 400
+    from library.review_prompt_provenance import accepted_versions, remember
+
+    scope = ["research", entity_id, person_id if is_person else getattr(organization, "id", None)]
+    field = "long_description" if is_person else ("description" if organization is not None else "note")
+    versions = accepted_versions(session, scope, {field: [name, description.strip()], "canonical_name": name},
+                                 data.get("proposal_tokens"))
     try:
         if is_person:
-            person_id = research.append_person_description(session, entity, person, name, description.strip())
+            person_id = research.append_person_description(session, entity, person, name, description.strip(), versions)
         elif organization is not None:
             from library.organization_source_sync import set_description
 
@@ -2734,9 +2769,15 @@ def website_entities_research_description(entity_id: int):
                 InformationSource.organization_id == organization.id,
             ).with_for_update())
             current = organization.description or (linked_source.description if linked_source is not None else None)
-            set_description(organization, linked_source, research.append_description(current, description.strip()))
+            updated = research.append_description(current, description.strip())
+            if updated != current:
+                previous = (organization.review_prompt_versions or {}).get("description")
+                labels = previous if isinstance(previous, list) else ([previous] if previous else [])
+                set_description(organization, linked_source, updated)
+                if labels or versions.get("description"):
+                    remember(organization, {"description": [*labels, versions.get("description")]})
         else:
-            research.append_place_note(session, name, description.strip())
+            research.append_place_note(session, name, description.strip(), versions)
         session.commit()
     except IntegrityError:
         session.rollback()
@@ -2779,7 +2820,7 @@ def website_entities_describe(entity_id: int):
     doc_title = getattr(document, "title", "") or ""
     if entity.entity_type == "orgName":
         from library.event_description import (
-            MAX_CUSTOM_PROMPT_CHARS, build_organization_prompt, run_organization_description,
+            MAX_CUSTOM_PROMPT_CHARS, resolve_organization_prompt, run_organization_description,
         )
         from library.llm_model_registry import is_selectable
 
@@ -2796,23 +2837,46 @@ def website_entities_describe(entity_id: int):
         chapter = best_chapter(text, forms)
         if chapter is None:
             return jsonify(status="error", message="Nie znaleziono w tekście rozdziału z tą organizacją."), 404
-        prompt = custom_prompt if custom_prompt is not None else build_organization_prompt(
-            entity.entity_text, chapter[0], chapter[1], doc_title)
+        default = resolve_organization_prompt(entity.entity_text, chapter[0], chapter[1], doc_title)
+        prompt = custom_prompt if custom_prompt is not None else default.user
+        version = default.label if prompt == default.user else None
         from library.llm_usage.context import document_usage_context
 
         with document_usage_context(entity.document_id):
-            result = run_organization_description(prompt, model)
+            result = run_organization_description(prompt, model, prompt_version=version)
         return jsonify(status="success", result_status=result["status"], description=result["description"],
                        model=result["model"], latency_ms=result["latency_ms"],
-                       error_code=result.get("error_code"), chapter_title=chapter[0]), 200
+                       error_code=result.get("error_code"), chapter_title=chapter[0],
+                       **_organization_description_provenance(session, entity, result)), 200
     sentences = context_sentences(text, forms)
     if not sentences:
         return jsonify(status="error", message="Nie znaleziono w tekście zdań z tym wydarzeniem."), 404
     from library.llm_usage.context import document_usage_context
 
+    from library.review_prompt_provenance import sign_fields
+
+    versions = {}
     with document_usage_context(entity.document_id):
-        description = describe_event(entity.entity_text, sentences, doc_title)
-    return jsonify(status="success", description=description, sentences=sentences), 200
+        description = describe_event(entity.entity_text, sentences, doc_title, provenance=versions)
+    tokens = sign_fields(session, ["event-entity", entity_id], {"description": description}, versions)
+    return jsonify(status="success", description=description, sentences=sentences,
+                   prompt_version=versions.get("description"), proposal_tokens=tokens), 200
+
+
+def _organization_description_provenance(session, entity, result):
+    from library.db.models import DocumentOrganization
+    from library.review_prompt_provenance import sign_fields
+
+    label = result.get("prompt_version")
+    if not label or not result.get("description"):
+        return {}
+    organization_id = session.scalar(select(DocumentOrganization.organization_id).where(
+        DocumentOrganization.document_entity_id == entity.id,
+        DocumentOrganization.document_id == entity.document_id,
+    ))
+    tokens = sign_fields(session, ["organization", organization_id], {"description": result["description"]},
+                         {"description": label}) if type(organization_id) is int else {}
+    return {"prompt_version": label, "proposal_tokens": tokens}
 
 
 @app.route('/website_entities/<int:entity_id>/describe/preview', methods=['POST'])
@@ -2852,7 +2916,7 @@ def website_entities_describe_arena(entity_id: int):
 
     from library.db.models import DocumentEntity
     from library.event_description import (
-        MAX_CUSTOM_PROMPT_CHARS, best_chapter, build_organization_prompt, run_organization_description,
+        MAX_CUSTOM_PROMPT_CHARS, best_chapter, resolve_organization_prompt, run_organization_description,
     )
     from library.llm_model_registry import selectable_models
 
@@ -2883,8 +2947,10 @@ def website_entities_describe_arena(entity_id: int):
     chapter = best_chapter(text, [entity.entity_text, *(entity.variants or [])])
     if chapter is None:
         return jsonify(status="error", message="Nie znaleziono w tekście rozdziału z tą organizacją."), 404
-    prompt = custom_prompt if custom_prompt is not None else build_organization_prompt(
-        entity.entity_text, chapter[0], chapter[1], getattr(document, "title", "") or "")
+    default = resolve_organization_prompt(entity.entity_text, chapter[0], chapter[1],
+                                          getattr(document, "title", "") or "")
+    prompt = custom_prompt if custom_prompt is not None else default.user
+    version = default.label if prompt == default.user else None
 
     # The DB session is not shared with the workers: they only call the model with the finished prompt.
     pool = ThreadPoolExecutor(max_workers=len(models))
@@ -2893,7 +2959,7 @@ def website_entities_describe_arena(entity_id: int):
     from library.llm_usage.context import document_usage_context
 
     with document_usage_context(entity.document_id):
-        futures = {model: pool.submit(copy_context().run, run_organization_description, prompt, model)
+        futures = {model: pool.submit(copy_context().run, run_organization_description, prompt, model, prompt_version=version)
                    for model in models}
     wait(futures.values(), timeout=ARENA_DEADLINE_SECONDS)
     results = []
@@ -2908,6 +2974,7 @@ def website_entities_describe_arena(entity_id: int):
             "description": result["description"], "latency_ms": result["latency_ms"],
             "tokens": result.get("tokens"), "cost": result.get("cost"), "currency": result.get("currency"),
             "error_code": result.get("error_code"),
+            **_organization_description_provenance(session, entity, result),
         })
     pool.shutdown(wait=False, cancel_futures=True)
     return jsonify(status="success", results=results, chapter_title=chapter[0]), 200
@@ -2931,11 +2998,17 @@ def website_entities_set_description(entity_id: int):
     from library.entity_review_audit import record_entity_decision
 
     try:
+        from library.review_prompt_provenance import accepted_versions, remember
+
         entity.description = description.strip() or None
+        versions = accepted_versions(session, ["event-entity", entity_id], {"description": entity.description},
+                                     data.get("proposal_tokens"))
+        remember(entity, versions)
         # Audited so the text survives a reopen for editing (replay_manual_added_entities).
         record_entity_decision(
             session, document_id=entity.document_id, document_entity_id=entity.id, entity_type="eventName",
-            entity_text=entity.entity_text, decision="entity_described", details={"description": entity.description},
+            entity_text=entity.entity_text, decision="entity_described", details={"description": entity.description,
+                                                                 "prompt_versions": entity.review_prompt_versions},
         )
         session.commit()
     except Exception:
@@ -3173,7 +3246,7 @@ def website_entities_split_organization(entity_id: int):
         return jsonify(status="error", message="Encja nie jest organizacją."), 400
     try:
         old_text, old_variants, document_id = entity.entity_text, list(entity.variants or []), entity.document_id
-        results = split_organization_entity(session, entity, parts)
+        results = split_organization_entity(session, entity, parts, reviewed=True)
         rows = [row for row, _organization in results]
         record_entity_decision(
             session, document_id=document_id, document_entity_id=rows[0].id,
@@ -3210,6 +3283,7 @@ def website_entities_delete(entity_id: int):
     from library import person_registry
     from library.db.models import DocumentEntity, DocumentOrganization
     from library.entity_review_audit import record_entity_decision
+    from library.information_provenance import remove_organization_ner_source_links
     from library.place_verification import PLACE_ENTITY_TYPES, remove_orphaned_tag
     from library.relationship_audit import audit_removals
 
@@ -3269,6 +3343,8 @@ def website_entities_delete(entity_id: int):
                 DocumentOrganization.document_id == entity.document_id,
                 DocumentOrganization.document_entity_id == entity.id,
             ))
+            if organization_link is not None:
+                remove_organization_ner_source_links(session, entity.document_id, organization_link.organization_id)
             # An editor deletion must not leave a derived organization link in
             # the graph. Explicitly approved links remain protected: they are
             # a deliberate reader decision rather than NER-derived data.
@@ -3466,8 +3542,8 @@ def _organization_location_fields(organization) -> dict:
 def organization_countries(organization_id: int):
     """Countries an organization is based in / operates in / linked to.
 
-    GET: {countries, suggestions, relations} — suggestions are the kraj-* tags of
-    the organization's documents (candidates only, never auto-assigned).
+    GET: {countries, suggestions, seat_suggestions, relations}. The general
+    suggestions use document tags; seat suggestions carry a source quotation.
     POST: {"country_slug": "jemen", "relation": "operates_in", "note": "..."}
     (relation: based_in | operates_in | linked_to); 201 when created, 200 when
     the pair already existed."""
@@ -3482,10 +3558,17 @@ def organization_countries(organization_id: int):
         return {"status": "error", "message": "Organization not found"}, 404
 
     if request.method == 'GET':
+        from library.organization_seat_suggestions import headquarters_suggestions
+
+        countries = organization_location.list_countries(session, organization_id)
+        seat_suggestions = []
+        if not any(country["relation"] == "based_in" for country in countries):
+            seat_suggestions = headquarters_suggestions(session, organization_id)
         return {
             "status": "success",
-            "countries": organization_location.list_countries(session, organization_id),
+            "countries": countries,
             "suggestions": organization_location.country_suggestions(session, organization_id),
+            "seat_suggestions": seat_suggestions,
             "relations": organization_location.COUNTRY_RELATIONS,
         }, 200
 
@@ -3584,13 +3667,23 @@ def organization_documents(organization_id: int):
     }, 200
 
 
+@app.route('/organizations/cleanup_preview', methods=['GET'])
+def organization_cleanup_preview():
+    """List organizations without document links and assess explicit deletion."""
+    from library.organization_cleanup import cleanup_preview
+
+    offset = max(request.args.get("offset", 0, type=int), 0)
+    limit = min(max(request.args.get("limit", 25, type=int), 1), 100)
+    return jsonify(status="success", **cleanup_preview(get_scoped_session(), offset=offset, limit=limit)), 200
+
+
 @app.route('/organizations/<int:organization_id>', methods=['DELETE', 'OPTIONS'])
 def organization_delete(organization_id: int):
     """Delete an organization nothing depends on (an orphan left by a split or a rename).
 
-    409 with the reason when documents still link to it, an information source is bound to it, or it is a
-    country organization. On success its aliases, country ties and ambiguous aliases go with it; the
-    response reports how many of each (``removed``)."""
+    409 with the reason when documents or protected source data still link to it, or it is a country
+    organization. On success the response reports related deletions, including disposable information
+    sources and their links and aliases (``removed``)."""
     if request.method == 'OPTIONS':
         return {"status": "OK"}, 200
 
@@ -3696,7 +3789,12 @@ def organization_update(organization_id: int):
         # One description for the organization and the information source bound to it.
         linked_source = session.scalar(sa_select(InformationSource).where(
             InformationSource.organization_id == organization.id))
+        from library.review_prompt_provenance import accepted_versions, remember
+
         set_description(organization, linked_source, (data.get('description') or "").strip() or None)
+        remember(organization, accepted_versions(session, ["organization", organization_id],
+                                                 {"description": organization.description},
+                                                 data.get("proposal_tokens")))
     if 'organization_type' in data:
         organization.organization_type = organization_type
     for field in ('website', 'obsidian_note_path'):
@@ -4052,25 +4150,17 @@ def document_organizations_merge(doc_id: int):
     source_entity_variants = list(source_entity.variants or [])
     target_variants_before = list(target_entity.variants or []) if target_entity is not None else []
 
-    from library.organization_source_sync import merge_organizations
+    from library.organization_source_sync import fold_organization_entity, merge_organizations
 
     try:
         result = merge_organizations(
             session, source_link.organization_id, target_organization_id,
             make_global_alias=make_global_alias,
+            skip_document_id=doc_id if target_entity is not None else None,
         )
         if target_entity is not None:
             # Both entities were already in this document — combine onto the target row.
-            target_entity.mention_count += source_entity.mention_count
-            combined_variants = dict.fromkeys(target_entity.variants or [])
-            for value in [source_entity_text, *source_entity_variants]:
-                if value.casefold() != target_entity.entity_text.casefold():
-                    combined_variants.setdefault(value)
-            target_entity.variants = list(combined_variants)
-            # Quoted evidence ("(institution) (country)" rows have nothing else) moves with the mentions.
-            target_entity.scoped_mentions = [
-                *(target_entity.scoped_mentions or []), *(source_entity.scoped_mentions or []),
-            ] or None
+            fold_organization_entity(source_entity, target_entity)
             session.delete(source_entity)
             surviving_entity = target_entity
         else:
@@ -4154,6 +4244,7 @@ def document_places_merge(doc_id: int):
         return {"status": "OK"}, 200
 
     from library.db.models import DocumentEntity
+    from library.entity_overrides import drop_organization_links
     from library.entity_review_audit import record_entity_decision
     from library.entity_service import MERGEABLE_PLACE_SOURCE_TYPES, PLACE_TYPES, merge_document_entities
 
@@ -4193,6 +4284,8 @@ def document_places_merge(doc_id: int):
     source_variants = list(source_entity.variants or [])
 
     try:
+        if source_entity_type == "orgName":
+            drop_organization_links(session, source_entity, preserve_approved=True, decision="place_merged")
         merge_document_entities(source_entity, target_entity)
         session.delete(source_entity)
         session.flush()

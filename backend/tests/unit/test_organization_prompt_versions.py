@@ -42,9 +42,8 @@ def test_builtin_request_bytes(monkeypatch, case):
     if module is common_word_media:
         MEDIA_BATCH(data["batch"], title, 1, "test", template)
     elif module is org_ambiguous_words:
-        monkeypatch.setattr(module, "decision_models", lambda _: [])
         ask.return_value.response_text = '{"odpowiedz":"zwykly_rzeczownik"}'
-        module._verify(data["state"], data["state"]["title"], 1, {}, template)
+        module._verify(data["state"], data["state"]["title"], 1, {}, template, [], None)
     elif module is org_bare_heads:
         batch = data["batch"]
         ask.return_value.response_text = json.dumps({"mentions": [
@@ -116,7 +115,6 @@ def test_split_and_confirmation_use_one_template(monkeypatch, module):
 def test_typed_verdict_and_chat_fallback_have_separate_attribution(monkeypatch):
     module = org_ambiguous_words
     task = module.TASK
-    monkeypatch.setattr(module, "decision_models", lambda _: ["typed"])
     choose = Mock(side_effect=[("po", {"confidence": 0.9}), RuntimeError("unavailable")])
     monkeypatch.setattr(module.fabryka_client, "choose_openrouter", choose)
     ask = Mock(return_value=SimpleNamespace(response_text='{"odpowiedz":"partia_platforma_obywatelska"}'))
@@ -124,7 +122,8 @@ def test_typed_verdict_and_chat_fallback_have_separate_attribution(monkeypatch):
     invalid = prompt_templates.ResolvedTemplate(15, f"{task}-v4", "System", "{{ unknown }}")
     mention = {"context": "[[Platforma]]"}
 
-    assert module._verify(mention, "T", 1, {}, invalid) == (True, None)
+    typed = prompt_templates.builtin(module.DECISION_TASK, module.DECISION_TASK)
+    assert module._verify(mention, "T", 1, {}, invalid, ["typed"], typed) == (True, typed.label)
     ask.assert_not_called()
-    assert module._verify(mention, "T", 1, {}, invalid) == (True, f"{task}-builtin")
+    assert module._verify(mention, "T", 1, {}, invalid, ["typed"], typed) == (True, f"{task}-builtin")
     assert ask.call_args.kwargs["prompt_version"] == f"{task}-builtin"

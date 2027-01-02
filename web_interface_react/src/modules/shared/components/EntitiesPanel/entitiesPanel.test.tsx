@@ -4,9 +4,12 @@ import type React from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EntitiesPanel, { EntityChips, placeMentionMenu } from "./entitiesPanel";
+import ConceptRegistryDialog from "../ConceptRegistryDialog/conceptRegistryDialog";
 import EntityResearchDialog from "./entityResearchDialog";
 import { buildDebugData, type DebugData } from "../../utils/debugData";
 
+// Tested on its own; here it would shift the GET calls these tests count.
+vi.mock("../DocumentRelationProposals/documentRelationProposals", () => ({ default: () => null }));
 vi.mock("axios");
 afterEach(cleanup);
 
@@ -364,7 +367,7 @@ it("changes a place into an organization from the menu", async () => {
 it("renames a place without edit mode and refetches entities", async () => {
   render(<MemoryRouter><EntitiesPanel docId={10753} /></MemoryRouter>);
   await openMenu();
-  expect(screen.getAllByRole("menuitem")).toHaveLength(13);
+  expect(screen.getAllByRole("menuitem")).toHaveLength(14);
   fireEvent.click(screen.getByRole("menuitem", { name: "Popraw nazwę" }));
   const input = screen.getByRole("textbox", { name: "Popraw nazwę miejsca" });
   expect((input as HTMLInputElement).value).toBe(place.text);
@@ -764,7 +767,7 @@ it("an organization that is not a source gets 'Opis organizacji' and the registr
   await openOrgMenu("ONZ");
 
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-    "Kopiuj nazwę", "Szukaj w Google", "Otwórz w rejestrze organizacji", "Popraw nazwę", "Opis organizacji",
+    "Kopiuj nazwę", "Szukaj w Google", "Otwórz w rejestrze organizacji", "Popraw nazwę", "Opis organizacji", "Kraj siedziby…",
     "Połącz z inną organizacją", "Dodaj stronę Wikipedii", "Podziel na kilka organizacji…", "To błąd transkrypcji…", "Zmień na… ▸",
     "× Usuń encję", "🚫 Usuń i nie wykrywaj więcej", "Dane do debug",
   ]);
@@ -1446,7 +1449,7 @@ it("proposes geopolitical events with the default model, reports the cost and ke
   expect(message).toContain("6 nowych wydarzeń");
   expect(message).toContain("2 propozycji relacji (+4 dowodów dołączono do istniejących)");
   expect(message).toContain("odrzucone przez walidację: 1");
-  expect(message).toContain("Zatwierdź je w Geopolityka → Propozycje");
+  expect(message).toContain("Propozycje do zatwierdzenia są niżej");
   expect(message).toContain("Koszt 0.0042 EUR (szacunek), model Bielik-11B-v3.0-Instruct");
   expect(onBusyChange).toHaveBeenLastCalledWith(false);
   expect((screen.getByRole("button", { name: "Zaproponuj relacje geopolityczne" }) as HTMLButtonElement).disabled).toBe(false);
@@ -1674,4 +1677,92 @@ it("keeps the document-level extras under the chapters on the review page", asyn
   render(<MemoryRouter><EntitiesPanel docId={10753} chapterRenderer={() => <div />} /></MemoryRouter>);
   expect(await screen.findByText(/Tagi miejsc: miejsce-aden/)).toBeTruthy();
   expect(screen.getByText("Nord Stream")).toBeTruthy();
+});
+
+
+it("shows a base once alongside an ordinary place and a pipeline in the NER chapter", async () => {
+  const baseName = "Baza lotnicza Kleine-Brogel";
+  const groups = {
+    placeName: [
+      { id: 1, text: "Kleine-Brogel", count: 2, base_mentions: [{ kind: "air_base", count: 2 }] },
+      { id: 2, text: "Bruksela", count: 3 },
+      { id: 3, text: "Rurociąg testowy", count: 1, place_kind: "pipeline" },
+    ],
+    facility: [{ id: 1, text: baseName, count: 2, facility_type: "air_base", place_kind: "air_base" }],
+  };
+  render(<MemoryRouter initialEntries={["/ner/11416"]}><EntitiesPanel docId={11416}
+    chapterRenderer={(renderGroups) => renderGroups(groups, { position: 0, title: "", wholeDocument: false })} />
+  </MemoryRouter>);
+  expect(await screen.findByRole("button", { name: baseName })).toBeTruthy();
+  expect(screen.getByText("×2")).toBeTruthy();
+  expect(screen.getByText("×3")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Rurociąg testowy" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Kleine-Brogel" })).toBeNull();
+});
+
+it("lists concepts with a menu outside chapter mode (reader) and opens its own registry dialog", async () => {
+  vi.mocked(axios.get).mockImplementation(async url => ({ data: url.endsWith("enrichment_job") ? { job: null }
+    : url.endsWith("/concepts/candidates") ? { candidates: [] }
+    : { entities: { persName: [], orgName: [], geogName: [], placeName: [],
+      conceptName: [{ id: 91, text: "FIMI", count: 2, registry_concept: null }] } } }));
+  render(<MemoryRouter><EntitiesPanel docId={11423} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "FIMI" }));
+  fireEvent.click(screen.getByText("Dodaj do rejestru pojęć…"));
+  expect(await screen.findByRole("dialog", { name: "Rejestr pojęć: FIMI" })).toBeTruthy();
+  expect(screen.getByLabelText(/Rozwinięcie polskie/)).toBeTruthy();
+  await act(async () => {});
+});
+
+it("opens the concept menu for a mention clicked in the text", async () => {
+  const item = { id: 91, text: "FIMI", count: 2,
+    registry_concept: { id: 9, name: "FIMI", surface: "FIMI", expansion_pl: "zagraniczna manipulacja" } };
+  vi.mocked(axios.get).mockImplementation(async url => ({ data: url.endsWith("enrichment_job") ? { job: null }
+    : { entities: { persName: [], orgName: [], geogName: [], placeName: [], conceptName: [] } } }));
+  render(<MemoryRouter><EntitiesPanel docId={11423} onLinkConcept={() => {}}
+    mentionMenu={{ item, kind: "concept", x: 10, y: 10 }} /></MemoryRouter>);
+  const menu = await screen.findByRole("menu", { name: "Działania: FIMI" });
+  for (const label of ["🔗 W rejestrze: #9 FIMI", "Zmień powiązanie z rejestrem…", "Odłącz od pojęcia z rejestru",
+    "Popraw nazwę", "× Usuń encję"]) expect(within(menu).getByText(label)).toBeTruthy();
+  await act(async () => {});
+});
+
+it("opens the event menu for a mention clicked in the text", async () => {
+  const item = { id: 64124, text: "Impact Leading Minds", count: 2 };
+  vi.mocked(axios.get).mockImplementation(async url => ({ data: url.endsWith("enrichment_job") ? { job: null }
+    : { entities: { persName: [], orgName: [], geogName: [], placeName: [], eventName: [] } } }));
+  render(<MemoryRouter><EntitiesPanel docId={11443} onLinkEvent={() => {}}
+    mentionMenu={{ item, kind: "event", x: 10, y: 10 }} /></MemoryRouter>);
+  const menu = await screen.findByRole("menu", { name: "Działania: Impact Leading Minds" });
+  for (const label of ["Dodaj do rejestru wydarzeń…", "× Usuń encję"]) expect(within(menu).getByText(label)).toBeTruthy();
+  await act(async () => {});
+});
+
+it.each([
+  ["product", "Starlink", "Otwórz stronę produktu"], ["ethnicGroup", "Kurdowie", "Szukaj dokumentów o tej grupie"],
+] as const)("opens the %s menu for a mention clicked in the text", async (kind, text, label) => {
+  vi.mocked(axios.get).mockImplementation(async url => ({ data: url.endsWith("enrichment_job") ? { job: null }
+    : { entities: { persName: [], orgName: [], geogName: [], placeName: [] } } }));
+  render(<MemoryRouter><EntitiesPanel docId={11443} onDebugData={() => {}}
+    mentionMenu={{ item: { id: 5, text, count: 1 }, kind, x: 10, y: 10 }} /></MemoryRouter>);
+  const menu = await screen.findByRole("menu", { name: `Działania: ${text}` });
+  for (const entry of [label, "Dane do debug"]) expect(within(menu).getByText(entry)).toBeTruthy();
+  await act(async () => {});
+});
+
+it("the registry dialog stores further forms of a new concept", async () => {
+  vi.mocked(axios.get).mockImplementation((url: string) => Promise.resolve({ data: url.endsWith("/concepts/candidates")
+    ? { candidates: [] } : {} }));
+  vi.mocked(axios.post).mockResolvedValue({ data: { concept: { id: 21, name: "interregnum" } } });
+  vi.mocked(axios.patch).mockResolvedValue({ data: {} });
+  const onDone = vi.fn();
+  render(<ConceptRegistryDialog name="Interregna" docId={5} apiUrl="http://x" headers={{}}
+    onClose={vi.fn()} onDone={onDone} />);
+  fireEvent.change(screen.getByLabelText("Nazwa pojęcia"), { target: { value: "interregnum" } });
+  fireEvent.change(screen.getByLabelText(/Inne formy/), { target: { value: "bezkrólewie\n\n interregnami " } });
+  fireEvent.click(screen.getByRole("button", { name: "Utwórz pojęcie i powiąż" }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(axios.post).toHaveBeenCalledWith("http://x/concepts",
+    { name: "interregnum", aliases: ["Interregna", "bezkrólewie", "interregnami"] }, { headers: {} });
+  expect(axios.patch).toHaveBeenCalledWith("http://x/concepts/21",
+    { aliases: ["bezkrólewie", "interregnami"] }, { headers: {} });
 });

@@ -5,7 +5,7 @@ import logging
 import re
 from urllib.parse import urlparse
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from library.db.models import (
     DocumentEntity,
@@ -13,8 +13,10 @@ from library.db.models import (
     DocumentOrganization,
     InformationSource,
     InformationSourceAlias,
+    Organization,
 )
 from library.org_generic_nouns import is_generic_group
+from library.prompt_templates import load_active_prompt, resolve_document_analysis_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +84,26 @@ OWN_FINDINGS_PREFIX = re.compile(
     re.IGNORECASE,
 )
 
+# Titles are written as "The Telegraph" / „Bild": the quotes must not separate a name from its attribution.
+QUOTE_CHARS = re.compile(r'["„”“«»]')
+
+# A media outlet's own findings. These forms are too loose for other organizations ("policja ustala
+# okoliczności", "dokumenty zebrane przez policję"), so they apply to media only.
+MEDIA_SOURCE_TYPES = ("newspaper", "agency", "broadcaster", "portal")
+_MEDIA_NOUN = r"(?:dziennik|gazet[aę]|tygodnik|magazyn|portal|serwis|agencj[aię]|telewizj[aię]|stacj[aię])"
+_FINDING_VERB = r"(?:ujawnia(?:ją)?|ujawnił(?:a|o|y)?|ustalił(?:a|o|y)?|opisuje|opisał(?:a|o|y)?)"
+MEDIA_NOUN_PREFIX = re.compile(rf"\b{_MEDIA_NOUN}\s+$", re.IGNORECASE)
+MEDIA_FINDINGS_PREFIX = re.compile(
+    # "jak ujawnia X", "- ujawnił X", "ujawnia dziennik X"
+    rf"(?:(?:\bjak|[-–—])\s+{_FINDING_VERB}\s+(?:{_MEDIA_NOUN}\s+)?"
+    rf"|\b{_FINDING_VERB}\s+{_MEDIA_NOUN}\s+"
+    # "dokumenty zebrane przez X", "śledztwo przeprowadzone przez X"
+    r"|\b(?:ujawnion|zebran|zdobyt|uzyskan|zgromadzon|przeanalizowan|przeprowadzon)\w*\s+przez\s+"
+    rf"(?:{_MEDIA_NOUN}\s+)?)$",
+    re.IGNORECASE,
+)
+MEDIA_FINDINGS_SUFFIX = re.compile(rf"^\s*(?:,\s*)?{_FINDING_VERB}\b", re.IGNORECASE)
+
 SPEAKER_ATTRIBUTION = re.compile(
     r"^\s+(?:powiedział|stwierdził|oświadczył|przyznał|wyjaśnił)a?"
     r"(?:\s+(?:stacji|telewizji|agencji|dziennikowi|gazecie|portalowi)\s+[^:,.!?\n]{1,100})?"
@@ -120,21 +142,91 @@ def extract_known_reporting_sources(text: str) -> list[dict]:
     return result
 
 
-def _own_findings(sentences: list[str], variants: list[str]) -> tuple[str, str] | None:
-    """The first ``(sentence, mention)`` that presents the named organization's own findings."""
-    for sentence in sentences:
+def _alternation(names: list[str]) -> str:
+    return "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True)) or r"(?!)"
+
+
+def _without_co_authors(prefix: str, suffix: str, before_names: list[str],
+                        after_names: list[str]) -> tuple[str, str, bool]:
+    """Cut the co-authors of a list off a mention, so that it shares their attribution.
+
+    "przez X i Y" reads as "przez Y", "X i Y ujawniły" as "X ujawniły". A comma continues a list only when "i" /
+    "oraz" already closed it: "Jak ujawnia X, Y zaprzecza" says nothing about Y. The third value tells that an
+    earlier name of the list was cut off.
+    """
+    names = _alternation(before_names)
+    noun = rf"(?:{_MEDIA_NOUN}\s+)?"
+    before = re.search(rf"(?<!\w)(?:{names})\s+(?:i|oraz)\s+{noun}$", prefix, re.IGNORECASE)
+    shared = before is not None
+    while before:
+        prefix = prefix[:before.start()]
+        before = re.search(rf"(?<!\w)(?:{names})\s*,\s*{noun}$", prefix, re.IGNORECASE)
+    after = re.match(rf"\s+(?:i|oraz)\s+{noun}(?:{_alternation(after_names)})(?!\w)", suffix, re.IGNORECASE)
+    if after:
+        suffix = suffix[after.end():]
+    return prefix, suffix, shared
+
+
+def _own_findings(
+    sentences: list[str], variants: list[str], is_media: bool, outlets: list[str], organization_names: list[str],
+) -> tuple[int, str] | None:
+    """The first ``(sentence index, mention)`` that presents the named organization's own findings."""
+    for index, sentence in enumerate(sentences):
         for variant in variants:
             for match in re.finditer(rf"(?<!\w){re.escape(variant)}(?!\w)", sentence, re.IGNORECASE):
-                if OWN_FINDINGS_PREFIX.search(sentence[:match.start()]):
-                    return sentence, match.group(0)
+                # Anyone shares an outlet's attribution; an outlet also reads past any co-author listed after it.
+                prefix, suffix, shared = _without_co_authors(
+                    sentence[:match.start()], sentence[match.end():], outlets,
+                    organization_names if is_media else outlets,
+                )
+                if OWN_FINDINGS_PREFIX.search(prefix):
+                    return index, match.group(0)
+                media = is_media or shared or MEDIA_NOUN_PREFIX.search(prefix)
+                if media and (MEDIA_FINDINGS_PREFIX.search(prefix) or MEDIA_FINDINGS_SUFFIX.search(suffix)):
+                    return index, match.group(0)
     return None
+
+
+def _with_media_flags(session, organizations: list[dict] | list[str]) -> list[dict] | list[str]:
+    """Mark the registry organizations that are media outlets (by their type or their information source)."""
+    ids = [
+        item["organization_id"] for item in organizations
+        if isinstance(item, dict) and item.get("organization_id") is not None
+    ]
+    if not ids:
+        return organizations
+    media = set(session.scalars(select(Organization.id).where(
+        Organization.id.in_(ids), Organization.organization_type == "media",
+    )).all())
+    media.update(session.scalars(select(InformationSource.organization_id).where(
+        InformationSource.organization_id.in_(ids), InformationSource.source_type.in_(MEDIA_SOURCE_TYPES),
+    )).all())
+    return [
+        {**item, "is_media": item.get("organization_id") in media} if isinstance(item, dict) else item
+        for item in organizations
+    ]
 
 
 def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) -> list[dict]:
     """Classify NER organizations as cited sources using grounded attribution phrases."""
-    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text) if part.strip()]
+    originals = [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text) if part.strip()]
+    # Matching runs without quotation marks; the stored evidence keeps them.
+    sentences = [QUOTE_CHARS.sub("", part) for part in originals]
     result: list[dict] = []
     seen: set[str] = set()
+    # A co-author listed next to a media outlet of this document shares its attribution.
+    organization_names: list[str] = []
+    outlets: list[str] = []
+    for item in organizations:
+        if isinstance(item, str):
+            values, media = [item], False
+        else:
+            values = [item.get("text") or item.get("canonical_name"), *(item.get("variants") or [])]
+            media = bool(item.get("is_media"))
+        names = [plain for value in values if (plain := QUOTE_CHARS.sub("", str(value or "")).strip())]
+        organization_names.extend(names)
+        if media:
+            outlets.extend(names)
     for organization in organizations:
         if isinstance(organization, str):
             canonical_name, variants, organization_id = organization, [organization], None
@@ -148,11 +240,14 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
             organization_id = organization.get("organization_id")
         if not canonical_name:
             continue
+        is_media = isinstance(organization, dict) and bool(organization.get("is_media"))
+        variants = [plain for value in variants if (plain := QUOTE_CHARS.sub("", value).strip())]
         if organization_id is None and is_generic_group(canonical_name, variants):
             # "trybunał" alone is no source: it would become a global alias of whichever tribunal came first.
             continue
-        findings = _own_findings(sentences, variants)
-        for sentence in [findings[0]] if findings else sentences:
+        findings = _own_findings(sentences, variants, is_media, outlets, organization_names)
+        for index in [findings[0]] if findings else range(len(sentences)):
+            sentence = sentences[index]
             match = next((
                 match
                 for variant in variants
@@ -200,7 +295,7 @@ def extract_ner_cited_sources(text: str, organizations: list[dict] | list[str]) 
                 "role": "original_reporting" if findings else "cited",
                 "source_type": known.get("source_type", "organization"),
                 "domain": known.get("domain"),
-                "evidence_excerpt": sentence[:1000],
+                "evidence_excerpt": originals[index][:1000],
                 "confidence": 90,
                 "extraction_method": "ner_context_rule",
                 "organization_id": organization_id,
@@ -283,31 +378,11 @@ def extract_information_sources(text: str, title: str, model: str) -> list[dict]
     """Use the LLM to classify explicitly attributed sources in an article."""
     from library.chunk_llm_analysis import call_model
 
-    prompt = f"""Wykryj źródła informacji jawnie wymienione w artykule.
-Nie wpisuj autora artykułu ani portalu publikującego, jeśli nie jest on źródłem cytowanych ustaleń.
-Rozróżnij role:
-- original_reporting: artykuł przypisuje źródłu pierwotne ustalenia/śledztwo,
-- cited: źródło jest cytowane lub przywołane,
-- republication: tekst jest przedrukiem lub opracowaniem materiału źródła,
-- data_source: raport, urząd, badanie albo baza dostarczająca dane.
-Konkretne badanie, raport lub publikację naukową (np. „badanie Sherry Towers i in.”) wpisz jako źródło
-z source_type "study" (badanie, artykuł naukowy, praca), "report" (raport instytucji lub firmy) albo "book".
-Nazwa takiego źródła to autorzy i/lub tytuł, a nie rok ani nazwa czasopisma.
-
-Ujednolicaj nazwy (np. WSJ -> The Wall Street Journal), ale raw_mention zachowaj tak jak w tekście.
-evidence_excerpt musi być dokładnym, krótkim cytatem z tekstu potwierdzającym relację.
-Zwróć wyłącznie JSON:
-[{{"canonical_name":"...", "raw_mention":"...", "role":"original_reporting|cited|republication|data_source",
-   "source_type":"newspaper|portal|agency|institution|report|study|book|database|other",
-   "domain":null, "evidence_excerpt":"...", "confidence":0}}]
-Pomiń niepewne pozycje poniżej confidence 60. Nie dopowiadaj domen ani URL-i.
-
-Tytuł: {title}
-Tekst:
-{text}"""
+    prompt = resolve_document_analysis_prompt("information_provenance", title=title, text=text)
     # 1200 tokenów nie starczało na artykuły z długą listą źródeł — odpowiedź
     # była ucinana w połowie obiektu JSON.
-    raw, _ = call_model(prompt, model, max_tokens=2400, operation="information_provenance")
+    raw, _ = call_model(prompt.user, model, max_tokens=2400, operation="information_provenance",
+                        prompt_version=prompt.label)
     candidates = _json_array(raw)
     result = []
     for item in candidates:
@@ -331,6 +406,7 @@ Tekst:
             "domain": (str(item.get("domain")).strip() if item.get("domain") else None),
             "evidence_excerpt": evidence,
             "confidence": confidence,
+            "prompt_version": prompt.label,
         })
     return result
 
@@ -381,32 +457,9 @@ def analyze_source_relationships(quote: str, model: str, candidates: list[str]) 
 
     from library.chunk_llm_analysis import call_model
     candidate_list = "\n".join(f"- {candidate}" for candidate in candidates)
-    prompt = f"""Przeanalizuj wyłącznie zaznaczony cytat pod kątem relacji
-pochodzenia informacji. Zwróć relację tylko wtedy, gdy można ją obronić
-dosłownym fragmentem tego cytatu. Nie używaj wiedzy spoza cytatu.
-
-Subject i object mogą być wyłącznie pozycjami z listy znanych podmiotów.
-Nie wpisuj zdarzeń, przedmiotów, miejsc, ani opisów czynności jako subject lub object.
-
-Znane podmioty:
-{candidate_list}
-
-Kierunek relacji:
-- issued_statement: organizacja/osoba wydała komunikat, który medium podaje,
-- reported_by: źródło pierwotne jest relacjonowane przez medium/agencję,
-- cited_by: medium lub źródło jest przywołane przez publikację,
-- data_provided_to: instytucja dostarczyła dane medium.
-
-Zwróć wyłącznie JSON:
-[{{"subject":"...", "predicate":"issued_statement|reported_by|cited_by|data_provided_to",
-   "object":"...", "evidence_excerpt":"...", "confidence":0}}]
-
-subject, object i evidence_excerpt muszą występować dosłownie w cytacie.
-Pomiń relację, jeśli cytat nie wskazuje jej jednoznacznie albo confidence < 60.
-
-Cytat:
-{quote}"""
-    raw, _ = call_model(prompt, model, max_tokens=900, operation="source_relationship_analysis")
+    prompt = resolve_document_analysis_prompt("source_relationship_analysis", candidate_list=candidate_list, quote=quote)
+    raw, _ = call_model(prompt.user, model, max_tokens=900, operation="source_relationship_analysis",
+                        prompt_version=prompt.label)
     result = []
     for item in _json_array(raw):
         subject = str(item.get("subject") or "").strip()
@@ -426,7 +479,7 @@ Cytat:
         result.append({
             "subject": candidates_by_compact[compact(subject)], "predicate": predicate,
             "object": candidates_by_compact[compact(object_name)],
-            "evidence_excerpt": evidence, "confidence": confidence,
+            "evidence_excerpt": evidence, "confidence": confidence, "prompt_version": prompt.label,
         })
     return result
 
@@ -515,6 +568,15 @@ def _source_names(session, doc_id: int, link: DocumentInformationSource) -> list
     return list(dict.fromkeys(name.strip() for name in names if name and name.strip()))
 
 
+def clear_source_prompt_versions(session, source_id):
+    """Clear document link provenance when the shared source identity is edited."""
+    links = session.scalars(select(DocumentInformationSource).where(
+        DocumentInformationSource.source_id == source_id,
+    )).all()
+    for link in links:
+        link.prompt_version = link.attribution_prompt_version = None
+
+
 def apply_source_attribution(session, doc, text: str, model: str | None = None) -> dict:
     """Set how the text attributes each cited source of the document (anonymous / official / leaked / unspecified).
 
@@ -529,14 +591,16 @@ def apply_source_attribution(session, doc, text: str, model: str | None = None) 
         DocumentInformationSource.role.in_(ATTRIBUTABLE_ROLES),
         DocumentInformationSource.review_status != "rejected",
     )).scalars().all()
+    template = load_active_prompt("source_attribution", "source_attribution") if model else None
     updated = []
     for link in links:
         if link.attribution_method == "manual":
             continue
-        result = compute_attribution(text, _source_names(session, doc.id, link), model)
+        result = compute_attribution(text, _source_names(session, doc.id, link), model, template=template)
         link.attribution = result["attribution"]
         link.attribution_counts = result["counts"]
         link.attribution_method = result["method"]
+        link.attribution_prompt_version = result.get("prompt_version")
         updated.append({"source": link.source.canonical_name, **result})
     return {"updated": updated}
 
@@ -597,14 +661,14 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
             DocumentOrganization.document_id == doc.id,
         )).scalars().all()
     }
-    candidates = extract_ner_cited_sources(text, [
+    candidates = extract_ner_cited_sources(text, _with_media_flags(session, [
         {
             "text": row.entity_text,
             "variants": row.variants or [],
             "organization_id": organization_ids_by_entity.get(row.id),
         }
         for row in entity_rows if row.entity_type == "orgName"
-    ])
+    ]))
     candidates.extend(extract_ner_cited_people(text, [
         row.entity_text for row in entity_rows if row.entity_type == "persName"
     ]))
@@ -631,6 +695,7 @@ def refresh_document_information_sources(session, doc, text: str, model: str) ->
             evidence_excerpt=item["evidence_excerpt"],
             confidence=item["confidence"],
             extraction_method=item.get("extraction_method", "llm"),
+            prompt_version=item.get("prompt_version"),
             review_status="auto_accepted" if item["confidence"] >= 80 else "needs_review",
         ))
         created.append((source.canonical_name, item["role"]))
@@ -684,24 +749,49 @@ def refresh_rule_based_sources(session, doc, items: list[dict]) -> dict:
     return {"sources": created}
 
 
+def removable_ner_source_link():
+    """SQL predicate for a source link with no human review or attribution."""
+    return and_(
+        DocumentInformationSource.extraction_method == "ner_context_rule",
+        DocumentInformationSource.review_status.notin_(("approved", "rejected")),
+        or_(DocumentInformationSource.attribution_method.is_(None),
+            DocumentInformationSource.attribution_method != "manual"),
+    )
+
+
+def remove_ner_source_links(session, links, *, reason: str) -> None:
+    """Audit and queue deletion of links already selected by the caller."""
+    from library.relationship_audit import audit_removals
+
+    for link in links:
+        audit_removals(session, link.document_id, "information_source", reason, [link], lambda row: {
+            "source_id": row.source_id, "role": row.role, "raw_mention": row.raw_mention,
+            "review_status": row.review_status, "extraction_method": row.extraction_method,
+        })
+        session.delete(link)
+
+
+def remove_organization_ner_source_links(session, document_id: int, organization_id: int) -> None:
+    """Remove only the unreviewed NER provenance for this organization in this document."""
+    links = session.execute(select(DocumentInformationSource).join(InformationSource).where(
+        DocumentInformationSource.document_id == document_id,
+        InformationSource.organization_id == organization_id,
+        removable_ner_source_link(),
+    ).with_for_update(of=DocumentInformationSource)).scalars().all()
+    remove_ner_source_links(session, links, reason="organization_entity_correction")
+
+
 def refresh_ner_cited_sources(
     session, doc, text: str, organizations: list[dict], *, people: list[str] | None = None,
 ) -> dict:
     """Refresh only cheap NER/context source links, preserving URL and LLM provenance."""
-    from library.relationship_audit import audit_removals
     removable = session.execute(select(DocumentInformationSource).where(
         DocumentInformationSource.document_id == doc.id,
-        DocumentInformationSource.extraction_method == "ner_context_rule",
-        DocumentInformationSource.review_status.notin_(("approved", "rejected")),
-    )).scalars().all()
-    audit_removals(session, doc.id, "information_source", "ner_refresh", removable, lambda row: {
-        "source_id": row.source_id, "role": row.role, "raw_mention": row.raw_mention,
-        "review_status": row.review_status, "extraction_method": row.extraction_method,
-    })
-    for row in removable:
-        session.delete(row)
+        removable_ner_source_link(),
+    ).with_for_update()).scalars().all()
+    remove_ner_source_links(session, removable, reason="ner_refresh")
     created = []
-    candidates = extract_ner_cited_sources(text, organizations)
+    candidates = extract_ner_cited_sources(text, _with_media_flags(session, organizations))
     candidates.extend(extract_ner_cited_people(text, people or []))
     for item in candidates:
         source = _get_or_create_source(session, item)

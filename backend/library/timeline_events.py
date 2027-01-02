@@ -13,7 +13,7 @@ from unidecode import unidecode
 from library import prompt_templates
 from library.ai import ai_ask
 from library.config_loader import load_config
-from library.db.models import DocumentEvent, NerTemporalCandidate
+from library.db.models import DocumentEvent, GeoEventSource, NerTemporalCandidate
 from library.llm_usage.report import combine_usage_reports, usage_report
 from library.text_functions import detect_chapters
 from library.default_models import DEFAULT_LLM_MODEL
@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TIMELINE_MODEL = DEFAULT_LLM_MODEL
 MAX_FRAGMENT_CHARS = 10_000
+KEPT_EVENTS_MESSAGE = "Odpowiedź modelu była częściowo nieczytelna. Poprzednie wydarzenia zostały bez zmian, ponów analizę."
 
 # Genitive/locative forms come from the article text ("w lutym 2024 r."); the
 # nominative ones from the LLM, which often normalizes date_text to "luty 2024 r.".
@@ -71,6 +72,16 @@ _TIME_OF_DAY_RE = re.compile(
 _PAST = r"(?:miniony|miniona|ubiegly|ubiegla|zeszly|zeszla)"
 _LOCATIVE_MONTHS = "|".join(
     name for name in _MONTHS if name.endswith("u") or name in ("lutym", "listopadzie")
+)
+# Months of a season. Winter spans two calendar years and "zimą 2026" does not say which, so it keeps the whole year.
+_SEASON_MONTHS = {
+    **dict.fromkeys(("wiosna", "wiosny", "wiosnie"), (3, 5)),
+    **dict.fromkeys(("lato", "latem", "lecie"), (6, 8)),
+    **dict.fromkeys(("jesien", "jesienia", "jesieni"), (9, 11)),
+    **dict.fromkeys(("zima", "zimy", "zimie"), (1, 12)),
+}
+_SEASON_RE = re.compile(
+    rf"\s*(?:(?:w|we)\s+)?({'|'.join(_SEASON_MONTHS)})\s+(\d{{4}})\s*(?:r\.?|roku)?\s*"
 )
 _DECADE_WORDS = {
     "dziesiate": 10,
@@ -139,6 +150,9 @@ def _day_range(first: int, last: int, month: int, year: int | None, reference: d
     return _date_result("day", start.year, start, end) if start <= end else None
 
 
+_RELATIVE_YEAR_RE = re.compile(r"(?:w\s+)?(tym|biezacym|ubieglym|zeszlym|minionym|poprzednim)\s+roku")
+
+
 def _relative_date(plain: str, reference: datetime.date) -> dict | None:
     """Expressions counted back from the publication date: "we wtorek", "w listopadzie", "w zeszłym tygodniu".
 
@@ -158,6 +172,13 @@ def _relative_date(plain: str, reference: datetime.date) -> dict | None:
         start = reference - datetime.timedelta(days=reference.weekday() + 7)
         return _date_result("day", start.year, start, start + datetime.timedelta(days=6))
 
+    if re.fullmatch(r"(?:w\s+)?(?:zeszlym|ubieglym|minionym|poprzednim)\s+miesiacu", plain):
+        last_day = reference.replace(day=1) - datetime.timedelta(days=1)
+        return _date_result("month", last_day.year, last_day.replace(day=1), last_day)
+
+    if plain.endswith((" br.", " br")):
+        plain = re.sub(r" br\.?$", " biezacego roku", plain)
+
     month_match = re.fullmatch(
         rf"(?:(?:w\s+)?({_LOCATIVE_MONTHS})|od\s+({_MONTH_PATTERN}))"
         r"(\s+(?:tego|biezacego|ubieglego|zeszlego|minionego)\s+roku)?",
@@ -174,6 +195,10 @@ def _relative_date(plain: str, reference: datetime.date) -> dict | None:
             "month", year, datetime.date(year, month, 1),
             datetime.date(year, month, calendar.monthrange(year, month)[1]),
         )
+    year_match = _RELATIVE_YEAR_RE.fullmatch(plain)
+    if year_match:
+        year = reference.year - (year_match.group(1) not in ("tym", "biezacym"))
+        return _date_result("year", year, datetime.date(year, 1, 1), datetime.date(year, 12, 31))
     return None
 
 
@@ -198,6 +223,17 @@ def normalize_date_text(date_text: str, reference_date: datetime.date | None = N
             )
         except ValueError:
             return None
+
+    # Stored with "year" precision (there is no season one); the dates narrow it to the season's months.
+    season_match = _SEASON_RE.fullmatch(plain)
+    if season_match:
+        (first, last), year = _SEASON_MONTHS[season_match.group(1)], int(season_match.group(2))
+        if not 500 <= year <= 2100:
+            return None
+        return _date_result(
+            "year", year, datetime.date(year, first, 1),
+            datetime.date(year, last, calendar.monthrange(year, last)[1]),
+        )
 
     compact_day_match =re.fullmatch(r"\s*([0-3]?\d)[./-]([01]?\d)[.]?\s*", plain)
     if compact_day_match and reference_date is not None:
@@ -481,6 +517,26 @@ def _complete_array_prefix(raw: str) -> str | None:
     return raw[array_start:last_complete_object + 1].rstrip().rstrip(",") + "]"
 
 
+def _readable_objects(raw: str) -> list[dict]:
+    """Every event object that parses on its own, from an answer that is not valid JSON as a whole.
+
+    The model sometimes breaks a single object (``"type": "event": "event"``) or is cut off in the middle of one.
+    """
+    decoder = json.JSONDecoder()
+    found = []
+    start = raw.find("{")
+    while start >= 0:
+        try:
+            item, end = decoder.raw_decode(raw, start)
+        except json.JSONDecodeError:
+            start = raw.find("{", start + 1)
+            continue
+        if "date_text" in item or "quote" in item:
+            found.append(item)
+        start = raw.find("{", end)
+    return found
+
+
 def _parse_events_response(raw_response: str) -> tuple[list[dict], bool]:
     """Parse an event list and report whether the original JSON was invalid."""
     raw = (raw_response or "").strip()
@@ -492,12 +548,8 @@ def _parse_events_response(raw_response: str) -> tuple[list[dict], bool]:
         payload = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         invalid_json = True
-        repaired = _complete_array_prefix(raw)
-        try:
-            payload = json.loads(repaired) if repaired is not None else None
-        except (json.JSONDecodeError, TypeError):
-            payload = None
-        if payload is None:
+        payload = _readable_objects(raw)
+        if not payload:
             logger.warning("timeline LLM returned invalid JSON that could not be recovered")
             return [], True
     if isinstance(payload, dict):
@@ -523,11 +575,29 @@ _REFERENCE_MARKER_RE = re.compile(r"\s*\[(?:link|img)\d+\]")
 
 
 def _comparable_quote_text(value: str) -> str:
-    return _normalize_quote_typography(_REFERENCE_MARKER_RE.sub("", value))
+    # Markdown bold in the text ("**koncepcję … odstraszania,**") is dropped by the model's quote too.
+    return _normalize_quote_typography(_REFERENCE_MARKER_RE.sub("", value).replace("**", ""))
 
 
 def _quote_is_grounded(quote: str, fragment: str) -> bool:
     return bool(quote.strip()) and _comparable_quote_text(quote) in _comparable_quote_text(fragment)
+
+
+_QUOTE_WRAPPING = " \"'„“”‟«»‘’‚‛"
+
+
+def _grounded_quote(quote: str, fragment: str) -> str | None:
+    """The quote as the fragment spells it, or ``None``.
+
+    A model often changes the case of the first letter, ends with a period a sentence the text continues, or wraps
+    the quote in quotation marks of its own.
+    """
+    trimmed = quote.rstrip(" .")
+    for candidate in (quote, trimmed, trimmed.strip(_QUOTE_WRAPPING).rstrip(" .")):
+        for variant in (candidate, candidate[:1].swapcase() + candidate[1:]):
+            if _quote_is_grounded(variant, fragment):
+                return variant
+    return None
 
 
 def split_timeline_fragments(text: str, max_chars: int = MAX_FRAGMENT_CHARS) -> list[str]:
@@ -619,6 +689,16 @@ DATE_FROM_INGESTION_NOTE = " (data ustalona z daty dodania dokumentu do bazy, br
 REFERENCE_PUBLISHED = "published"
 REFERENCE_INGESTED = "ingested"
 KNOWLEDGE_YEAR_NOTE =" (rok ustalony przez model z jego wiedzy, nie odczytany z tekstu)"
+DATE_ORIGIN_NOTES = (
+    YEAR_FROM_REFERENCE_NOTE, DATE_FROM_REFERENCE_NOTE, YEAR_FROM_INGESTION_NOTE, KNOWLEDGE_YEAR_NOTE,
+)
+
+
+def strip_date_origin_note(text: str) -> str:
+    """The wording without the remark about where the date came from: it belongs to the entry, not to a title."""
+    for note in DATE_ORIGIN_NOTES:
+        text = text.replace(note.strip(), "")
+    return " ".join(text.split()).replace(" .", ".")
 _KNOWLEDGE_MIN_YEAR = 500
 _KNOWLEDGE_MAX_YEAR = 2100
 
@@ -723,7 +803,8 @@ def validate_fragment_events(
         date_text = str(candidate.get("date_text") or "").strip()
         description = str(candidate.get("description") or "").strip()
         quote = str(candidate.get("quote") or "").strip()
-        if not description or not _quote_is_grounded(quote, fragment):
+        quote = _grounded_quote(quote, fragment)
+        if not description or quote is None:
             rejected_quote += 1
             continue
         # The model says what the entry is; the sentence check catches a publication it labelled an event. Such an
@@ -770,8 +851,10 @@ def validate_fragment_events(
         if normalized_date is None:
             rejected_date += 1
             continue
-        if (not counted_from_text and normalized_date["date_precision"] in ("day", "month")
-                and not re.search(r"\d{4}", date_text)):
+        from_reference = normalized_date["date_precision"] in ("day", "month") or bool(
+            _RELATIVE_YEAR_RE.fullmatch(unidecode(" ".join(date_text.split())).casefold())
+        )
+        if not counted_from_text and from_reference and not re.search(r"\d{4}", date_text):
             stated = month_adjective or re.search(rf"\d|\b(?:{_MONTH_PATTERN})\b", unidecode(date_text).casefold())
             ingested = reference_source == REFERENCE_INGESTED
             if stated:
@@ -965,25 +1048,43 @@ def refresh_document_events(
     return store_document_events(session, doc, result, chapter_position=chapter_position)
 
 
+def events_run_succeeded(result: dict) -> bool:
+    """False when nothing usable came out of the answer."""
+    report = (result.get("chapters") or [{}])[0]
+    if result.get("kept_previous") or report.get("invalid_json"):
+        return False
+    rejected = report.get("rejected_without_quote", 0) or report.get("rejected_without_date", 0)
+    return bool(result.get("events") or result.get("publication_sources")) or not rejected
+
+
 def store_document_events(session, doc, result: dict, *, chapter_position: int | None = None) -> dict:
-    """Store already validated timeline events and publication sources."""
-    # Proposals the reader dismissed or marked for a fix stay as they are, and a new proposal about the same passage
-    # is not stored again.
+    """Store already validated timeline events and publication sources.
+
+    When part of a model answer was unreadable and there are earlier proposals, nothing is changed
+    (``kept_previous``): a partial result must not delete them.
+    """
+    protected = or_(
+        DocumentEvent.ignored_at.is_not(None),
+        DocumentEvent.review_requested_at.is_not(None),
+        select(GeoEventSource.id).where(GeoEventSource.document_event_id == DocumentEvent.id).exists(),
+    )
+    scope = [DocumentEvent.document_id == doc.id, ~protected]
+    if chapter_position is not None:
+        scope.append(DocumentEvent.chapter_position == chapter_position)
+    if (any(report.get("invalid_json") for report in result.get("chapters", []))
+            and session.scalars(select(DocumentEvent.id).where(*scope).limit(1)).first() is not None):
+        logger.warning("timeline doc=%s: unreadable model answer, previous events kept", doc.id)
+        result.update(kept_previous=True, events=[], rows=[], publication_names=[], skipped_ignored=0)
+        return result
+    # Keep dismissed, promoted and flagged proposals and suppress new copies of those passages.
     ignored = session.scalars(select(DocumentEvent).where(
-        DocumentEvent.document_id == doc.id,
-        or_(DocumentEvent.ignored_at.is_not(None), DocumentEvent.review_requested_at.is_not(None)),
+        DocumentEvent.document_id == doc.id, protected,
     )).all()
     ignored_passages = [passage_key(row.anchor_quote or row.description) for row in ignored]
     kept = [event for event in result["events"] if not is_ignored_passage(event, ignored_passages)]
     result["skipped_ignored"] = len(result["events"]) - len(kept)
     result["events"] = kept
-    statement = delete(DocumentEvent).where(
-        DocumentEvent.document_id == doc.id, DocumentEvent.ignored_at.is_(None),
-        DocumentEvent.review_requested_at.is_(None),
-    )
-    if chapter_position is not None:
-        statement = statement.where(DocumentEvent.chapter_position == chapter_position)
-    session.execute(statement)
+    session.execute(delete(DocumentEvent).where(*scope))
     rows = [
         DocumentEvent(document_id=doc.id, **event)
         for event in result["events"]

@@ -77,6 +77,23 @@ numeric thresholds that trigger revisiting this decision.
 - **Deferred:** `pg_trgm` GIN (lexical) and HNSW-over-`halfvec` (vector) are
   the documented next steps, not implemented today.
 
+### Update 2026-12-27: `halfvec` column, still no HNSW
+
+The column is now `halfvec`, and the unused `idx_emb_*` indexes are dropped
+(migration `c5d9e2f4a817`). Measured on the NAS with 11,671 gemma2 embeddings
+and 200 queries:
+
+| Variant | No filter | Filter ~10% | Filter ~2% |
+|---|---|---|---|
+| exact scan, `halfvec` (recall@20, time) | 99.97%, 547 ms | 99.97%, 49 ms | 100%, 11 ms |
+| HNSW, default settings | 98.2%, 52 ms | 53%, 41 ms | 4%, 40 ms |
+| HNSW, `hnsw.iterative_scan=relaxed_order` | 98.2%, 51 ms | 99.2%, 178 ms | 99.7%, 442 ms |
+
+The exact scan stays. The thresholds above (25,000 embeddings or 1 s) still
+apply. An index added later must set `hnsw.iterative_scan=relaxed_order`; it
+took 453 s to build and 89 MB, and its worst query without a filter returned
+only 30% of the true top 20. The filters in the test were synthetic.
+
 ### Related Artifacts
 
 - [search-hybrid.md](../search-hybrid.md) — full measurement table and
@@ -89,3 +106,10 @@ numeric thresholds that trigger revisiting this decision.
 - `backend/library/search_service.py`, `backend/library/document_repository.py`
   (`search_text()`), `backend/library/document_repository.py` (`get_similar()`)
   — implementation
+
+## Update 2026-12-28: lexical trigram index added
+
+The lexical leg averaged 8.4 s on ~11.2k documents (~70M characters), above the 3 s revisit
+threshold. Decision 1 is replaced: `documents.search_blob` is a generated, unaccented column with a
+`pg_trgm` GIN index (migration `f4c8a1d6b973`), so substring matching is unchanged. The vector index
+decision stands.

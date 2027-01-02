@@ -43,7 +43,7 @@ class TestGetSimilarFilters:
         repo.get_similar([0.1, 0.2], model="m")
         sql = _compiled_sql(session)
         assert "document_type IN" not in sql
-        assert "EXISTS" not in sql
+        assert "document_time_periods" not in sql
 
     def test_filters_applied_to_where_clause(self):
         repo, session = _repo_with_mock_session()

@@ -203,7 +203,7 @@ def replay_manual_added_entities(session, document_id: int, doc=None) -> dict:
     )).all())
     # An entity the reviewer added and later deleted stays deleted: the newest decision about a name wins.
     deleted_after: dict[tuple[str, str], int] = {}
-    descriptions: dict[str, str | None] = {}
+    descriptions: dict[str, dict] = {}
     for removal in session.scalars(select(EntityReviewDecision).where(
         EntityReviewDecision.document_id == document_id,
         EntityReviewDecision.decision.in_(
@@ -216,7 +216,7 @@ def replay_manual_added_entities(session, document_id: int, doc=None) -> dict:
                 renames[(removal.entity_type, removal.entity_text.casefold())] = new_name
             continue
         if removal.decision == "entity_described":
-            descriptions[removal.entity_text.casefold()] = (removal.details or {}).get("description")
+            descriptions[removal.entity_text.casefold()] = removal.details or {}
             continue
         kind = "placeName" if removal.entity_type in PLACE_TYPES else removal.entity_type
         deleted_after[(kind, removal.entity_text.casefold())] = removal.id or 0
@@ -254,8 +254,10 @@ def replay_manual_added_entities(session, document_id: int, doc=None) -> dict:
                     seen.add(value.casefold())
             row.variants = variants
         if row.entity_type in ("eventName", "productName") and row.description is None:
-            row.description = next((descriptions[value.casefold()] for value in reversed(old_names)
-                                    if value.casefold() in descriptions), None)
+            description = next((descriptions[value.casefold()] for value in reversed(old_names)
+                                if value.casefold() in descriptions), {})
+            row.description = description.get("description")
+            row.review_prompt_versions = description.get("prompt_versions")
     if doc is not None:
         from library.country_gazetteer import canonical_country_name
         from library.place_verification import geocode_single_place
@@ -502,14 +504,30 @@ def split_place_entity(
     return rows
 
 
-def drop_organization_links(session, entity: DocumentEntity) -> None:
-    """Delete the document's organization links that point at ``entity`` (the organization stays)."""
+def drop_organization_links(
+    session, entity: DocumentEntity, *, preserve_approved: bool = False, decision: str | None = None,
+) -> None:
+    """Drop the entity's registry links and unreviewed organization-source links."""
     from library.db.models import DocumentOrganization
+    from library.information_provenance import remove_organization_ner_source_links
+    from library.relationship_audit import audit_removals
 
     for link in session.scalars(select(DocumentOrganization).where(
+        DocumentOrganization.document_id == entity.document_id,
         DocumentOrganization.document_entity_id == entity.id,
     )).all():
-        session.delete(link)
+        remove_organization_ner_source_links(session, entity.document_id, link.organization_id)
+        if not preserve_approved or link.review_status != "approved":
+            if decision:
+                audit_removals(session, entity.document_id, "organization", "organization_entity_correction",
+                               [link], lambda row: {
+                                   "organization_id": row.organization_id,
+                                   "document_entity_id": row.document_entity_id,
+                                   "confidence": row.confidence,
+                                   "review_status": row.review_status,
+                                   "decision": decision,
+                               })
+            session.delete(link)
 
 
 _drop_organization_links = drop_organization_links
@@ -517,7 +535,7 @@ _drop_organization_links = drop_organization_links
 
 def split_organization_entity(
     session, entity: DocumentEntity, parts: list[str], entities: list[DocumentEntity] | None = None,
-    *, fold_counts: bool = True,
+    *, fold_counts: bool = True, reviewed: bool = False,
 ) -> list[tuple[DocumentEntity, object]]:
     """Replace one orgName entity made of several glued mentions ("NATO Moskwa") with one per part.
 
@@ -546,7 +564,7 @@ def split_organization_entity(
         entities = list(session.scalars(select(DocumentEntity).where(
             DocumentEntity.document_id == document_id, DocumentEntity.entity_type == "orgName",
         )).all())
-    _drop_organization_links(session, entity)
+    _drop_organization_links(session, entity, decision="organization_split" if reviewed else None)
     session.delete(entity)
     if entity in entities:
         entities.remove(entity)
@@ -590,7 +608,10 @@ def split_organization_entity(
 
 
 def replay_manual_organization_decisions(session, document_id: int) -> dict:
-    """Re-apply the document's ``organization_split`` decisions after its entities were rebuilt.
+    """Re-apply the document's ``organization_split`` and ``organization_merged`` decisions after a rebuild.
+
+    A merge without a global alias lets NER recreate the merged-away name: its row is folded back into
+    the organization it was merged into (or renamed to it when the document has no such row).
 
     NER returns the glued span again ("NATO Moskwa"). When the manual part rows survived the refresh
     (they are ``source='manual'``), only the glued row and its link are removed — counts are not added a
@@ -600,7 +621,7 @@ def replay_manual_organization_decisions(session, document_id: int) -> dict:
     decisions = session.scalars(
         select(EntityReviewDecision).where(
             EntityReviewDecision.document_id == document_id,
-            EntityReviewDecision.decision == "organization_split",
+            EntityReviewDecision.decision.in_(("organization_split", "organization_merged")),
             EntityReviewDecision.entity_type == "orgName",
         ).order_by(EntityReviewDecision.id)
     ).all()
@@ -609,9 +630,12 @@ def replay_manual_organization_decisions(session, document_id: int) -> dict:
     entities = list(session.scalars(select(DocumentEntity).where(
         DocumentEntity.document_id == document_id, DocumentEntity.entity_type == "orgName",
     )).all())
-    replayed = 0
+    replayed = merged = 0
     for decision in decisions:
         details = decision.details or {}
+        if decision.decision == "organization_merged":
+            merged += _replay_organization_merge(session, document_id, details, entities)
+            continue
         parts = [p for p in details.get("parts", []) if p]
         row = _by_name_or_variant(entities, decision.entity_text, ("orgName",))
         if row is None or len(parts) < 2:
@@ -627,7 +651,50 @@ def replay_manual_organization_decisions(session, document_id: int) -> dict:
         replayed += 1
     if replayed:
         logger.info("Re-applied %d organization split(s) for doc %s", replayed, document_id)
-    return {"organization_split": replayed} if replayed else {}
+    if merged:
+        logger.info("Re-applied %d organization merge(s) for doc %s", merged, document_id)
+    stats = {"organization_split": replayed, "organization_merged": merged}
+    return {key: value for key, value in stats.items() if value}
+
+
+def _replay_organization_merge(session, document_id: int, details: dict, entities: list[DocumentEntity]) -> int:
+    from library.db.models import DocumentOrganization, Organization
+    from library.entity_service import clear_entity_prompt_provenance
+    from library.organization_source_sync import fold_organization_entity
+
+    organization = session.get(Organization, details.get("organization_id"))
+    source_text = details.get("source_entity_text")
+    if organization is None or not source_text:
+        return 0
+    row = _exact(entities, source_text, ("orgName",))
+    canonical = organization.canonical_name
+    if row is None or row.entity_text.casefold() == canonical.casefold():
+        return 0
+    target = _exact(entities, canonical, ("orgName",))
+    _drop_organization_links(session, row, preserve_approved=True)
+    if target is not None:
+        # A manual row survived the refresh and already carries these mentions.
+        fold_organization_entity(row, target, add_count=target.source != "manual")
+        session.delete(row)
+        entities.remove(row)
+    else:
+        row.variants = list(dict.fromkeys([*(row.variants or []), row.entity_text]))
+        row.entity_text = canonical
+        clear_entity_prompt_provenance(row)
+        target = row
+    session.flush()
+    link = session.scalar(select(DocumentOrganization).where(
+        DocumentOrganization.document_id == document_id,
+        DocumentOrganization.organization_id == organization.id,
+    ))
+    if link is None:
+        session.add(DocumentOrganization(
+            document_id=document_id, organization_id=organization.id,
+            document_entity_id=target.id, confidence="manual_confirmed",
+        ))
+    elif link.document_entity_id is None:
+        link.document_entity_id = target.id
+    return 1
 
 
 def apply_decisions(session, decisions, entities: list[DocumentEntity]) -> tuple[dict[int, DocumentEntity], dict]:
@@ -808,10 +875,18 @@ def apply_decisions(session, decisions, entities: list[DocumentEntity]) -> tuple
                         break
             if target is None or source is None or source is target:
                 continue
+            if source.entity_type == "orgName":
+                drop_organization_links(session, source, preserve_approved=True)
             merge_document_entities(source, target, add_count=id(target) not in survivors)
             drop(source)
             touched[id(target)] = target
             stats["merged"] += 1
+        elif decision.entity_type == "orgName" and decision.decision in ("deleted", "rejected"):
+            row = _exact(entities, decision.entity_text, ("orgName",))
+            if row is not None and row.source != "manual":
+                drop_organization_links(session, row, preserve_approved=True)
+                drop(row)
+                stats["deleted"] += 1
         else:  # deleted / rejected: exact text only, never a merged row hiding behind a variant
             row = _exact(entities, decision.entity_text, PLACE_TYPES)
             if row is None:
@@ -845,7 +920,8 @@ def replay_manual_place_decisions(session, document_id: int, doc=None) -> dict:
                      "entity_to_product")),
                 (EntityReviewDecision.entity_type == "orgName")
                 & EntityReviewDecision.decision.in_(
-                    ("organization_to_place", "organization_to_person", "transcription_error", "entity_to_product")),
+                    ("organization_to_place", "organization_to_person", "transcription_error",
+                     "entity_to_product", "deleted", "rejected")),
                 EntityReviewDecision.entity_type.in_(("productName", "eventName", "conceptName"))
                 & (EntityReviewDecision.decision == "product_to_entity"),
             ),

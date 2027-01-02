@@ -822,7 +822,8 @@ class TestContactAddresses:
         monkeypatch.setattr("library.address_parsing.load_config", lambda: {})
         response = client.post("/addresses/parse", json={"text": "Wyczółki 32, 08-207 Wyczółki. Domofon: 5869"})
         assert response.status_code == 200
-        assert response.json == {"status": "success", **fields}
+        assert response.json == {"status": "success", **fields,
+                                 "prompt_version": "address_parse-builtin", "proposal_tokens": {}}
         assert ask.call_args.args == ("Wyczółki 32, 08-207 Wyczółki. Domofon: 5869",)
         kwargs = ask.call_args.kwargs
         assert kwargs["model"] == DEFAULT_ADDRESS_PARSE_MODEL
@@ -832,7 +833,8 @@ class TestContactAddresses:
         assert set(schema["required"]) == set(fields)
         assert schema["additionalProperties"] is False
         assert all(value["type"] == ["string", "null"] for value in schema["properties"].values())
-        session.get.assert_not_called()
+        assert kwargs["prompt_version"] == "address_parse-builtin" and kwargs["store_payload"] is False
+        session.commit.assert_not_called()
 
     @pytest.mark.parametrize("response_text", [
         "not JSON", '{"city": "Warszawa"}', "null", "[]", None,

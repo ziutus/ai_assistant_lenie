@@ -13,7 +13,8 @@ RUN apt-get update && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+# Docker Hub, not ghcr.io: the fallback build must work when GHCR is down.
+COPY --from=astral/uv:0.9.9 /uv /uvx /bin/
 
 COPY lenie_mcp/pyproject.toml lenie_mcp/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project

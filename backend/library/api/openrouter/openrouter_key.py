@@ -13,6 +13,7 @@ import time
 
 import requests
 
+from library import deploy_slot
 from library.api.openrouter.openrouter_completion import OPENROUTER_BASE_URL
 from library.external_service_events import observed_request
 
@@ -53,7 +54,7 @@ def interpret_key_data(data: dict) -> dict:
 def _api_key() -> str | None:
     try:
         from library.config_loader import load_config
-        return load_config().get("OPENROUTER_API_KEY") or None
+        return deploy_slot.openrouter_api_key(load_config())
     except (Exception, SystemExit):  # config trouble must not break a status read
         return None
 

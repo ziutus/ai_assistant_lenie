@@ -18,12 +18,44 @@ type DocumentRow = CostRow & { document_id: number | null; title: string | null 
 type CallRow = { id: number; document_id: number | null; job_id: string | null; run_id: number | null; called_at: string;
   operation: string; provider: string; model: string; prompt_tokens: number | null; completion_tokens: number | null;
   tokens: number | null; cost: string | null; currency: string | null; cost_status: string; success: boolean; error_code: string | null; has_payload?: boolean };
-type Report = { totals: CostRow[]; providers?: ProviderRow[]; documents: DocumentRow[]; daily: DailyRow[];
+type LedgerRow = CostRow & { environment: string };
+type Ledger = { status: "ok" | "off" | "unavailable"; rows: LedgerRow[] };
+type Report = { ledger?: Ledger | null; totals: CostRow[]; providers?: ProviderRow[]; documents: DocumentRow[]; daily: DailyRow[];
   operations: OperationRow[]; prompt_versions?: PromptVersionRow[]; analyses: AnalysisRow[]; calls: CallRow[] };
 
 const OPERATION_LABELS: Record<string, string> = {
+  address_parse: "Podział tekstu adresu",
+  contact_photo_description: "Opis zdjęcia kontaktu",
+  contact_photo_classification: "Klasyfikacja zdjęcia kontaktu",
+  organization_description_backfill: "Uzupełnianie opisów organizacji",
+  organization_type_backfill: "Uzupełnianie typów organizacji",
+  recipe_photo_match: "Dopasowanie zdjęcia do przepisu",
+  footnote_marker_locate: "Lokalizacja znacznika przypisu",
+  intent_parsing: "Rozpoznawanie polecenia użytkownika",
+  narrative_trial: "Ocena zgodności tekstu z narracją",
+  bedrock_titan_wrapper: "Instrukcja Bedrock Titan",
+  bedrock_image_description: "Opis obrazu w Bedrock",
+  bedrock_image_demo: "Próba opisu zdjęcia w Bedrock",
+  openrouter_smoke_probe: "Próba połączenia z OpenRouterem",
+  model_identity_comparison: "Porównanie tożsamości modeli",
+  whatsapp_neighbor_profile: "Analiza profilu WhatsApp",
   combined_chapter_analysis: "Łączna analiza rozdziału",
   pr_analysis: "Analiza działań PR",
+  version_conflict_prototype: "Analiza działań PR (CLI)",
+  document_quality: "Ocena jakości artykułu",
+  author_biography_extract: "Biogram autora",
+  author_biography_merge: "Porównanie biogramów autora",
+  entity_description_batch: "Opisy encji w rozdziale",
+  entity_research_name: "Pełne nazwisko osoby",
+  entity_research_description: "Opis encji na podstawie źródeł",
+  event_description: "Opis wzmianki o wydarzeniu",
+  organization_description: "Opis organizacji z rozdziału",
+  world_event_participants: "Uczestnicy wydarzenia",
+  recipe_ingredients: "Składniki przepisu",
+  world_event_web_enrich: "Uzupełnianie wydarzenia z internetu",
+  tool_candidate_detect: "Wykrywanie narzędzi w newsletterze",
+  tool_tag_suggestion: "Propozycje tagów narzędzi",
+  tool_profile_suggestion: "Propozycje profilu narzędzia",
   transcript_paragraphization: "Podział transkrypcji na akapity",
   chunk_combined_analysis: "Łączna analiza fragmentu transkrypcji",
   chunk_rewrite: "Korekta transkrypcji STT",
@@ -51,9 +83,17 @@ const OPERATION_LABELS: Record<string, string> = {
   ner_org_descriptor_verification: "Weryfikacja opisowych określeń organizacji",
   ner_org_person_verification: "Rozróżnianie organizacji i osób",
   ner_org_short_name_verification: "Weryfikacja skróconych nazw organizacji",
+  ner_org_nominative: "Mianownik nazwy organizacji",
   organization_alias_context_resolution: "Rozstrzyganie wieloznacznych aliasów organizacji",
   ner_place_context_verification: "Weryfikacja miejsc w kontekście",
   information_provenance: "Analiza źródeł informacji",
+  ner_entity_sense: "Rozpoznawanie znaczenia wzmianki (model czatowy)",
+  ner_entity_sense_decision: "Rozpoznawanie znaczenia wzmianki (decyzja typowana)",
+  ner_org_ambiguous_word_decision: "Wieloznaczne nazwy organizacji (decyzja typowana)",
+  relation_extraction: "Wydobywanie i weryfikacja relacji między encjami",
+  relation_verification: "Weryfikacja relacji między encjami",
+  source_attribution: "Klasyfikacja sposobu cytowania źródła",
+  source_relationship_analysis: "Relacje źródeł w cytacie",
   infrastructure_relevance: "Weryfikacja krajów z gazetteera",
   transcript_spellcheck: "Błędy transkrypcji (pierwsza analiza)",
   transcript_spellcheck_reanalysis: "Błędy transkrypcji (ponowna analiza)",
@@ -173,6 +213,13 @@ const LlmCosts = () => {
           {!!r.unknown_calls && <div style={{ color: "#b45309" }}>{r.unknown_calls} bez wyceny</div>}
         </div>)}</div>
       {!report.totals.length && <p>Brak wywołań w wybranym okresie.</p>}
+      {report.ledger?.status === "unavailable" && <p role="alert" style={{ color: "#b45309" }}>Wspólny rejestr kosztów jest niedostępny — widać tylko tę instancję.</p>}
+      {report.ledger?.status === "ok" && <>
+        <h3>Wszystkie środowiska (wspólny rejestr)</h3>
+        <table style={tableStyle} aria-label="Koszty wszystkich środowisk"><thead><tr><th style={th}>Środowisko</th><th style={th}>Koszt</th><th style={th}>Wywołania</th><th style={th}>Tokeny</th><th style={th}>Bez ceny</th></tr></thead><tbody>
+          {report.ledger.rows.map(r => <tr key={`${r.environment}-${r.currency}`}><td style={td}>{r.environment}</td><td style={td}>{money(r.cost, r.currency)}</td><td style={td}>{r.calls}</td><td style={td}>{r.tokens.toLocaleString("pl")}</td><td style={td}>{r.unknown_calls || "—"}</td></tr>)}
+        </tbody></table>
+      </>}
       {!!report.providers?.length && <>
         <h3>Koszt per dostawca</h3>
         <table style={tableStyle}><thead><tr><th style={th}>Dostawca</th><th style={th}>Koszt</th><th style={th}>Wywołania</th><th style={th}>Tokeny</th><th style={th}>Wycena</th><th style={th}>Błędy</th></tr></thead><tbody>

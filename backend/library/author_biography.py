@@ -7,6 +7,8 @@ import re
 
 from sqlalchemy import select
 
+from library.review_prompt_provenance import remember
+from library.prompt_templates import resolve_document_analysis_prompt
 from library.db.models import DocumentPerson, Person
 
 logger = logging.getLogger(__name__)
@@ -111,37 +113,27 @@ def _evaluate_biography(person: Person, excerpt: str, model: str) -> dict:
     from library.chunk_llm_analysis import call_model
 
     if not (person.description or "").strip():
-        prompt = f"""Utwórz zwięzły, faktograficzny opis osoby na podstawie notki źródłowej.
-Nie dopowiadaj faktów. Zwróć wyłącznie JSON:
-{{"description": "opis w 1-3 zdaniach"}}
-
-Osoba: {person.canonical_name}
-Notka źródłowa:
-{excerpt}"""
-        raw, _ = call_model(prompt, model, max_tokens=350, operation="author_biography_extract")
+        prompt = resolve_document_analysis_prompt(
+            "author_biography_extract", name=person.canonical_name, excerpt=excerpt,
+        )
+        raw, _ = call_model(prompt.user, model, max_tokens=350, operation="author_biography_extract",
+                            prompt_version=prompt.label)
         result = _json_object(raw)
         description = str(result.get("description") or "").strip()
         if not description:
             raise ValueError("LLM returned an empty description")
-        return {"decision": "auto_applied", "proposed_description": description}
+        return {"decision": "auto_applied", "proposed_description": description, "prompt_version": prompt.label}
 
-    prompt = f"""Porównaj nową notkę biograficzną z obecnym opisem osoby.
-Oceń fakty, nie podobieństwo brzmienia. Zwróć wyłącznie JSON:
-{{"decision": "no_new_information|new_information|conflicting_information",
-  "new_facts": [], "conflicts": [], "proposed_description": null, "reason": "krótko"}}
-Pole proposed_description uzupełnij kompletnym scalonym opisem tylko przy nowych lub sprzecznych informacjach.
-Nie dopowiadaj faktów.
-
-Osoba: {person.canonical_name}
-Obecny opis: {person.description}
-Nowa notka źródłowa:
-{excerpt}"""
-    raw, _ = call_model(prompt, model, max_tokens=600, operation="author_biography_merge")
+    prompt = resolve_document_analysis_prompt(
+        "author_biography_merge", name=person.canonical_name, description=person.description, excerpt=excerpt,
+    )
+    raw, _ = call_model(prompt.user, model, max_tokens=600, operation="author_biography_merge",
+                        prompt_version=prompt.label)
     result = _json_object(raw)
     allowed = {"no_new_information", "new_information", "conflicting_information"}
     if result.get("decision") not in allowed:
         raise ValueError("LLM returned an unsupported decision")
-    return result
+    return {**result, "prompt_version": prompt.label}
 
 
 def process_author_biography(session, doc, excerpt: str, model: str) -> dict:
@@ -173,6 +165,7 @@ def process_author_biography(session, doc, excerpt: str, model: str) -> dict:
         decision = result["decision"]
         if decision == "auto_applied":
             person.description = result["proposed_description"]
+            remember(person, {"description": result["prompt_version"]} if result.get("prompt_version") else {})
             link.bio_review_status = "auto_applied"
         elif decision == "no_new_information":
             link.bio_review_status = "no_new_information"
@@ -213,6 +206,8 @@ def decide_biography_review(link: DocumentPerson, action: str) -> dict:
         if not proposed:
             raise ValueError("Review has no proposed description")
         link.person.description = proposed
+        if label := (link.bio_review_result or {}).get("prompt_version"):
+            remember(link.person, {"description": label})
         link.bio_review_status = "approved"
     elif action == "reject":
         link.bio_review_status = "rejected"

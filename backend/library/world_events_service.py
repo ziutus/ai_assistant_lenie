@@ -31,6 +31,7 @@ from library.geopolitics_service import (
     _add_source,
     _ensure_aliases,
     create_event,
+    set_event_status,
     event_to_dict,
     list_events,
     name_key,
@@ -209,6 +210,7 @@ def find_events_by_name(session, name: str, *, exclude_ids=(), limit: int = 5) -
                 "title": events[event_id].title,
                 "kind": events[event_id].kind,
                 "event_date": events[event_id].event_date.isoformat() if events[event_id].event_date else None,
+                "date_precision": events[event_id].date_precision,
                 "status": events[event_id].status,
             },
         }
@@ -401,9 +403,13 @@ def promote_document_event(
     title: str | None = None,
     kind: str = "other",
     participants=(),
+    status: str = "proposed",
     user_id=None,
 ) -> tuple[GeoEvent, bool]:
     """Turn a timeline entry of one document into a registry event, or into a source of an existing one.
+
+    ``status="confirmed"`` says a person decided it (the registry form); attaching a source to an event chosen by
+    ``event_id`` never changes that event's status.
 
     ``participants`` (countries, organizations, persons; same specs as ``create_event``) are attached to a NEW
     event only: a timeline entry carries none, so without them the event would have no country or person.
@@ -420,13 +426,16 @@ def promote_document_event(
         _add_source(session, event, source)
         return event, False
     description = normalize_text(row.description or "")
-    heading = normalize_text(title or "") or (
-        description[:120].rsplit(" ", 1)[0] if len(description) > 120 else description
+    from library.timeline_events import strip_date_origin_note
+
+    wording = strip_date_origin_note(description)
+    heading = strip_date_origin_note(normalize_text(title or "")) or (
+        wording[:120].rsplit(" ", 1)[0] if len(wording) > 120 else wording
     )
     date_text = _timeline_date(row)
     if date_text is None and row.date_text:
         description = normalize_text(f"{description} Data w tekście: „{row.date_text}”.")
-    return create_event(
+    event, created = create_event(
         session,
         title=heading,
         event_date=date_text,
@@ -434,8 +443,14 @@ def promote_document_event(
         kind=kind,
         participants=participants,
         source=source,
+        status=status,
         user_id=user_id,
     )
+    # The same report may already wait as a proposal (equal title, date and participants): the reader's click decides
+    # it too. A rejected one stays rejected.
+    if not created and status == "confirmed" and event.status == "proposed":
+        set_event_status(session, event, "confirmed", user_id)
+    return event, created
 
 
 def suggest_countries(session, document_event_id: int, *, document_limit: int = 5) -> dict:

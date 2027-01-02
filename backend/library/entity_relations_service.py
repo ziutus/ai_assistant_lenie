@@ -85,7 +85,10 @@ def _title(value):
 def add_evidence(session, row, evidence):
     if not evidence:
         return False
-    values = {k: evidence.get(k) for k in ("document_id", "quote", "claim", "source_url", "model", "prompt_version")}
+    values = {k: evidence.get(k) for k in ("document_id", "quote", "claim", "source_url", "model", "prompt_version",
+                                           "verification_prompt_version", "verified")}
+    if row.status == "rejected":
+        values.update(model=None, prompt_version=None, verification_prompt_version=None, verified=None)
     from library.relation_extraction import CLAIMS
     if values["claim"] is not None and values["claim"] not in CLAIMS:
         raise RelationError("Invalid claim")
@@ -189,6 +192,11 @@ def unproject(session, row):
         session.flush()
 
 
+def _clear_model_attribution(row):
+    for evidence in row.evidence:
+        evidence.model = evidence.prompt_version = evidence.verification_prompt_version = evidence.verified = None
+
+
 def decide_relation(session, row, status, user_id=None):
     if status not in ("confirmed", "rejected"):
         raise RelationError("Invalid status")
@@ -198,6 +206,7 @@ def decide_relation(session, row, status, user_id=None):
     if status == "confirmed":
         project(session, row)
     else:
+        _clear_model_attribution(row)
         unproject(session, row)
     session.flush()
     return row
@@ -214,9 +223,10 @@ def edit_relation(session, row, **fields):
     if set(fields) - {"title", "valid_from", "valid_to"}:
         raise RelationError("Invalid fields")
     start, end = _period(fields.get("valid_from", row.valid_from), fields.get("valid_to", row.valid_to))
-    if "title" in fields:
-        row.title = _title(fields["title"])
-    row.valid_from, row.valid_to = start, end
+    title = _title(fields["title"]) if "title" in fields else row.title
+    if (title, start, end) != (row.title, row.valid_from, row.valid_to):
+        _clear_model_attribution(row)
+    row.title, row.valid_from, row.valid_to = title, start, end
     if row.status == "confirmed":
         project(session, row)
     session.flush()
@@ -250,7 +260,9 @@ def relation_dict(session, row, perspective=None):
         result["evidence"].append({"id": evidence.id, "document_id": evidence.document_id,
                                    "document_title": doc.title if doc else None, "quote": evidence.quote,
                                    "claim": evidence.claim, "source_url": evidence.source_url, "model": evidence.model,
-                                   "prompt_version": evidence.prompt_version, "content_hash": evidence.content_hash})
+                                   "prompt_version": evidence.prompt_version, "content_hash": evidence.content_hash,
+                                   "verification_prompt_version": evidence.verification_prompt_version,
+                                   "verified": evidence.verified})
     reverse = perspective is not None and key(perspective) == key(obj)
     result.update(direction="incoming" if reverse else "outgoing",
                   label=VOCABULARY[row.relation][int(reverse)], other=subject if reverse else obj)
@@ -329,6 +341,7 @@ def absorb_relations(session, kind, source_id, target_id):
         if row.relation in SYMMETRIC and (subject["type"] != obj["type"] and subject["type"] == "organization" or
                                   subject["type"] == obj["type"] and key(subject) > key(obj)):
             subject, obj = obj, subject
+        _clear_model_attribution(row)
         values = _columns(subject, obj)
         for name, value in values.items():
             setattr(row, name, value)
@@ -339,6 +352,8 @@ def absorb_relations(session, kind, source_id, target_id):
         if duplicate:
             rank = {"confirmed": 2, "proposed": 1, "rejected": 0}
             if rank[row.status] > rank[duplicate.status]:
+                if (row.title, row.valid_from, row.valid_to) != (duplicate.title, duplicate.valid_from, duplicate.valid_to):
+                    _clear_model_attribution(duplicate)
                 for name in ("status", "title", "valid_from", "valid_to", "decided_at", "decided_by_user_id"):
                     setattr(duplicate, name, getattr(row, name))
             hashes = {e.content_hash for e in duplicate.evidence}

@@ -35,7 +35,7 @@ from library.db.models import (
     Organization,
     Person,
 )
-from library.geo_event_source_anchor import locate_quote
+from library.geo_event_source_anchor import locate_quote, same_passage
 from library.partial_dates import format_partial_date
 
 # axis -> (label, what -2 and +2 mean). Scores are -2..+2 on every axis.
@@ -534,7 +534,13 @@ def update_event(session, event: GeoEvent, *, expected_version: int | None = Non
 
 def add_participant(session, event: GeoEvent, spec) -> GeoEvent:
     ptype, row, role = resolve_participant(session, spec)
+    from library.review_prompt_provenance import accepted_versions, remember
+
     _attach_participants(event, [(ptype, row, role)])
+    key = f"{ptype}:{spec.get('ref')}"
+    fields = {key: {"type": ptype, "ref": spec.get("ref"), "role": role}}
+    if label := accepted_versions(session, ["web-event", event.id], fields, spec.get("proposal_tokens")).get(key):
+        remember(event, {f"participant:{ptype}:{row.id}:{role}": label})
     session.flush()
     session.refresh(event)
     return event
@@ -570,6 +576,43 @@ def remove_participant(session, event: GeoEvent, ptype: str, participant_id: int
         raise GeopoliticsError("No such participant in this event", 404)
     for row in rows:
         session.delete(row)
+    if event.review_prompt_versions:
+        versions = dict(event.review_prompt_versions)
+        versions.pop(f"participant:{ptype}:{participant_id}:{role}", None)
+        event.review_prompt_versions = versions or None
+    session.flush()
+    session.refresh(event)
+    return event
+
+
+def change_participant_role(
+    session, event: GeoEvent, ptype: str, participant_id: int, role: str, new_role: str,
+) -> GeoEvent:
+    """Give one participant another role; the country / organization / person itself stays in the event."""
+    if new_role not in ROLES:
+        raise GeopoliticsError(f"participant role must be one of: {', '.join(ROLES)}")
+    if ptype == "person" and new_role in PERSON_FORBIDDEN_ROLES:
+        raise GeopoliticsError(f"a person cannot have the role {new_role!r}")
+    collections = {
+        "country": ("participants", "country_id"),
+        "organization": ("organizations", "organization_id"),
+        "person": ("persons", "person_id"),
+    }
+    if ptype not in collections:
+        raise GeopoliticsError(f"participant type must be one of: {', '.join(PARTICIPANT_TYPES)}")
+    attribute, key = collections[ptype]
+    mine = {p.role: p for p in getattr(event, attribute) if getattr(p, key) == participant_id}
+    if role not in mine:
+        raise GeopoliticsError("No such participant in this event", 404)
+    if new_role == role:
+        return event
+    if new_role in mine:
+        raise GeopoliticsError("The participant already has this role in the event", 409)
+    mine[role].role = new_role
+    if event.review_prompt_versions:
+        versions = dict(event.review_prompt_versions)
+        versions.pop(f"participant:{ptype}:{participant_id}:{role}", None)
+        event.review_prompt_versions = versions or None
     session.flush()
     session.refresh(event)
     return event
@@ -621,6 +664,20 @@ def _add_source(session, event: GeoEvent, source: dict) -> GeoEventSource | None
             return existing
     document = session.get(Document, document_id)
     chapter_position, char_offset = locate_quote(document.text, quote)
+    # A quote contained in an already cited one (or the other way round) is the same source: keep the longer.
+    for existing in event.sources:
+        if existing.document_id != document_id or existing.stance != stance:
+            continue
+        if not same_passage(existing.anchor_quote, quote):
+            continue
+        # A longer wording that is not in the text must not replace one that is.
+        if len(quote) > len(existing.anchor_quote) and (chapter_position is not None or existing.chapter_position is None):
+            existing.anchor_quote, existing.content_hash = quote, digest
+            existing.chapter_position, existing.char_offset = chapter_position, char_offset
+        if existing.document_event_id is None:
+            existing.document_event_id = document_event_id
+        session.flush()
+        return existing
     row = GeoEventSource(
         event_id=event.id,
         document_id=document_id,
@@ -1080,14 +1137,19 @@ def decide_assessment(
     return row
 
 
-def list_proposals(session, *, limit: int = 50) -> list[dict]:
-    """Pending assessments with the current confirmed one they would replace."""
-    rows = session.scalars(
-        select(CountryRelationAssessment)
-        .where(CountryRelationAssessment.status == "proposed")
-        .order_by(CountryRelationAssessment.created_at.desc())
-        .limit(limit)
-    ).all()
+def list_proposals(session, *, document_id: int | None = None, limit: int = 50) -> list[dict]:
+    """Pending assessments with the current confirmed one they would replace.
+
+    ``document_id`` keeps the proposals resting on an event that cites that document.
+    """
+    query = select(CountryRelationAssessment).where(CountryRelationAssessment.status == "proposed")
+    if document_id is not None:
+        query = query.where(CountryRelationAssessment.id.in_(
+            select(CountryRelationEvidence.assessment_id)
+            .join(GeoEventSource, GeoEventSource.event_id == CountryRelationEvidence.event_id)
+            .where(GeoEventSource.document_id == document_id)
+        ))
+    rows = session.scalars(query.order_by(CountryRelationAssessment.created_at.desc()).limit(limit)).all()
     out = []
     for row in rows:
         current = session.scalar(
@@ -1104,6 +1166,55 @@ def list_proposals(session, *, limit: int = 50) -> list[dict]:
         item["current"] = assessment_to_dict(current) if current else None
         out.append(item)
     return out
+
+
+def list_hostile_actions(
+    session, *, country_id: int | None = None, limit: int = 20, offset: int = 0,
+) -> tuple[list[dict], int]:
+    """Hostile actions of states found by the text rule (``detection_method='rule'``), newest first.
+
+    One item per (action, actor, target) with the citing documents and the relation assessments resting on it.
+    ``country_id`` keeps the actions in which that country takes part, as actor or as target.
+    """
+    query = select(GeoEvent).where(GeoEvent.detection_method == "rule")
+    if country_id is not None:
+        query = query.where(
+            GeoEvent.id.in_(select(GeoEventParticipant.event_id).where(GeoEventParticipant.country_id == country_id))
+        )
+    total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
+    events = session.scalars(query.order_by(GeoEvent.id.desc()).limit(limit).offset(offset)).all()
+
+    document_ids = {s.document_id for e in events for s in e.sources}
+    titles = dict(session.execute(select(Document.id, Document.title).where(Document.id.in_(document_ids))).all())
+    assessments: dict[int, list[dict]] = {}
+    rows = session.execute(
+        select(CountryRelationEvidence.event_id, CountryRelationAssessment)
+        .join(CountryRelationAssessment, CountryRelationAssessment.id == CountryRelationEvidence.assessment_id)
+        .where(CountryRelationEvidence.event_id.in_([e.id for e in events]))
+        .order_by(CountryRelationAssessment.id)
+    ).all()
+    for event_id, row in rows:
+        assessments.setdefault(event_id, []).append(assessment_to_dict(row))
+
+    items = []
+    for event in events:
+        data = event_to_dict(event)
+        by_role: dict[str, list[dict]] = {"actor": [], "target": []}
+        for participant in data["participants"]:
+            if participant["type"] == "country" and participant["role"] in by_role:
+                by_role[participant["role"]].append(participant["country"])
+        items.append({
+            "event_id": event.id,
+            # The rule titles an event "<action>: <actor> → <target>".
+            "action": event.title.split(":", 1)[0],
+            "title": event.title,
+            "status": event.status,
+            "actors": by_role["actor"],
+            "targets": by_role["target"],
+            "sources": [{**source, "document_title": titles.get(source["document_id"])} for source in data["sources"]],
+            "assessments": assessments.get(event.id, []),
+        })
+    return items, total
 
 
 def relations_at(

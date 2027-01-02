@@ -215,14 +215,21 @@ const SelectionEntityMenu = ({ x, y, text, apiUrl, docId, headers, byline, chapt
   };
 
   const left = Math.max(8, Math.min(x, window.innerWidth - 300));
-  const top = Math.max(8, Math.min(y, window.innerHeight - 220));
+  // The height differs per mode (and grows with an error), so measure it after every render and move the
+  // menu up enough to keep its last entries on screen.
+  const [top, setTop] = React.useState(y);
+  React.useLayoutEffect(() => {
+    setTop(Math.max(8, Math.min(y, window.innerHeight - (ref.current?.offsetHeight ?? 0) - 8)));
+  });
   return (
     <div ref={ref} role="menu" aria-label="Dodaj encję z zaznaczenia"
       style={{
-        position: "fixed", left, top, zIndex: 1000, width: 280, padding: 10, background: "#fff",
+        position: "fixed", left, top, zIndex: 1000, width: 280, maxHeight: "calc(100vh - 16px)", overflowY: "auto", padding: 10, background: "#fff",
         border: "1px solid #94a3b8", borderRadius: 8, boxShadow: "0 4px 16px rgba(0,0,0,0.25)", fontSize: "0.9em",
       }}>
       <div style={{ marginBottom: 6 }}>Zaznaczono: <strong>„{text}”</strong></div>
+      <button type="button" role="menuitem" style={{ display: "block", marginBottom: 6 }}
+        onClick={() => void copy()}>📋 Kopiuj</button>
       {chapterPosition != null && !officeMode && <button onClick={openOffices}>To stanowisko…</button>}
       <OfficeError error={officeFailure} />
       {officeMode ? <>
@@ -285,7 +292,6 @@ const SelectionEntityMenu = ({ x, y, text, apiUrl, docId, headers, byline, chapt
               onChange={(event) => setName(event.target.value)} style={{ width: "100%", boxSizing: "border-box" }} />
           </label>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            <button type="button" role="menuitem" onClick={() => void copy()}>📋 Kopiuj</button>
             {CHOICES.map((choice) => (
               <button key={choice.type} type="button" role="menuitem" disabled={busy || !name.trim()}
                 onClick={() => void add(choice.type)}>{choice.label}</button>

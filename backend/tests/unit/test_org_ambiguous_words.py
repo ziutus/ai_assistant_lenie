@@ -69,7 +69,9 @@ def test_threshold(providers, answer, raw, accepted):
     target = row()
     refresh(session(), [target])
     assert bool(target.scoped_mentions) == accepted
-    assert all("prompt_version" not in mention for mention in target.scoped_mentions or [])
+    label = decision.call_args.kwargs["prompt_version"]
+    assert label == "ner_org_ambiguous_word_decision-builtin"
+    assert all(mention["prompt_version"] == label for mention in target.scoped_mentions or [])
     assert decision.call_args.kwargs["model"] == "typesafe/jev-1.13"
     ask.assert_not_called()
 
@@ -255,6 +257,7 @@ def test_refresh_cleans_empty_retained_target_with_audit(providers, outcome, pro
     exclusion = NerExclusion(entity_type="orgName", entity_text="platforma", scope="document", document_id=7774)
     db = _session_with_exclusions([exclusion] if outcome == "excluded" else [])
     db.get.return_value.document_type = "email" if outcome == "private" else "youtube"
+    db.get.return_value.title = "Tytuł"
     target = row()
     if protection == "manual":
         target.source = "manual"

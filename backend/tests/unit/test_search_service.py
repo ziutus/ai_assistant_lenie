@@ -123,6 +123,7 @@ class TestHybridSearch:
             "text-embedding-ada-002",
             limit=20,
             filters=SearchFilters(),
+            include_recipes=False,
         )
 
     @patch("library.search_service.embedding.get_embedding")
@@ -178,6 +179,7 @@ class TestHybridSearch:
             "text-embedding-ada-002",
             limit=50,
             filters=SearchFilters(),
+            include_recipes=False,
         )
 
     @patch("library.search_service.embedding.get_embedding")
@@ -237,6 +239,35 @@ class TestHybridSearch:
         assert result[0]["search_match"] == "text"
         assert result[0]["similarity"] > 0.5
         mock_similar.assert_not_called()
+
+
+class TestRecipesOnRequest:
+    @pytest.mark.parametrize("query, expected", [
+        ("czy politycy mieli problemy z deep fake?", False),
+        ("Przepis na sernik", True),
+        ("co ugotować na obiad", True),
+    ])
+    def test_query_words(self, query, expected):
+        assert SearchService._asks_for_recipes(query, None) is expected
+
+    def test_type_filter_includes_recipes(self):
+        assert SearchService._asks_for_recipes("sernik", SearchFilters(document_types=["recipe"])) is True
+
+
+class TestMergeBestFragment:
+    def test_document_keeps_its_best_fragment(self):
+        service = SearchService(_make_session())
+        fragments = [
+            {"document_id": 1, "id": "best", "similarity": 0.80},
+            {"document_id": 2, "id": "other", "similarity": 0.60},
+            {"document_id": 1, "id": "worst", "similarity": 0.40},
+        ]
+
+        for semantic in (fragments, fragments[::-1]):
+            merged = service._merge_results("xyz", [], semantic, 10)
+
+            assert [(row["document_id"], row["id"]) for row in merged] == [(1, "best"), (2, "other")]
+            assert merged[0]["similarity"] == 0.80
 
 
 class TestSearchByFilters:
@@ -332,3 +363,35 @@ class TestStage8Search:
                 "temat", SearchFilters(), sort=SearchSort.PUBLISHED_DESC,
             )
         assert [item["document_id"] for item in result] == [3, 2, 1]
+
+
+class TestMergeScoring:
+    """Short queries let an exact match win; longer ones rank by meaning."""
+
+    @staticmethod
+    def _merge(query, semantic, lexical):
+        return SearchService(MagicMock())._merge_results(query, lexical, semantic, 10)
+
+    def test_short_query_lets_the_lexical_match_win(self):
+        ranked = self._merge(
+            "Jasionka", [{"document_id": 1, "similarity": 0.6}],
+            [{"document_id": 2, "title": "Jasionka", "text_for_scoring": "Jasionka Jasionka"}])
+
+        assert [row["document_id"] for row in ranked] == [2, 1]
+
+    def test_long_query_ranks_by_meaning(self):
+        ranked = self._merge(
+            "kulisy tajnej bazy lotniczej", [{"document_id": 1, "similarity": 0.6}],
+            [{"document_id": 2, "title": "Kulisy tajnej bazy lotniczej",
+              "text_for_scoring": "kulisy tajnej bazy lotniczej kulisy tajnej bazy lotniczej"}])
+
+        assert [row["document_id"] for row in ranked] == [1, 2]
+        assert ranked[1]["similarity"] == 0.1
+
+    def test_link_loses_to_a_text_of_nearly_the_same_similarity(self):
+        ranked = self._merge("kulisy tajnej bazy lotniczej", [
+            {"document_id": 1, "similarity": 0.63, "document_type": "link"},
+            {"document_id": 2, "similarity": 0.60, "document_type": "webpage"},
+        ], [])
+
+        assert [row["document_id"] for row in ranked] == [2, 1]

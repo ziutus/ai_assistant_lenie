@@ -15,4 +15,5 @@ class StalkerDocumentType(Enum):
     email = 7
     social_media_post = 8
     obsidian_note = 9
+    recipe = 10
 

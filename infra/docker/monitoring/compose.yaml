@@ -1,0 +1,69 @@
+# Monitoring stack of the NAS (ADR-044), separate from compose.nas.yaml so it can be stopped or removed
+# without touching Lenie. Runbook: docs/deployment/nas/monitoring.md
+name: lenie-monitoring
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: lenie-prometheus
+    restart: unless-stopped
+    mem_limit: 512m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=90d
+      - --storage.tsdb.retention.size=10GB
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    logging: *logging
+
+  victorialogs:
+    image: victoriametrics/victoria-logs:v1.57.0
+    container_name: lenie-victorialogs
+    restart: unless-stopped
+    mem_limit: 384m
+    command:
+      - -storageDataPath=/vlogs
+      # The default is 7d, and older entries are rejected on ingestion (matters when sending a backlog).
+      - -retentionPeriod=180d
+      - -retention.maxDiskSpaceUsageBytes=10GiB
+    ports:
+      - "9428:9428"
+    volumes:
+      - victorialogs-data:/vlogs
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    container_name: lenie-grafana
+    restart: unless-stopped
+    mem_limit: 384m
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set it in monitoring.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_PLUGINS_PREINSTALL_SYNC: victoriametrics-logs-datasource@0.36.1
+    ports:
+      - "3030:3000"
+    volumes:
+      - ./grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/dashboard-providers:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - victorialogs
+    logging: *logging
+
+volumes:
+  prometheus-data:
+  victorialogs-data:
+  grafana-data:

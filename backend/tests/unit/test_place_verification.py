@@ -1,6 +1,6 @@
 """Unit tests for library/place_verification.py — geocode cache + miejsce-* tagging."""
 
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import ANY, MagicMock, call, patch
 
 import pytest
 
@@ -104,7 +104,7 @@ def test_context_not_place_rejects_entity(resolved, verdict, context_not_place_r
             assert ent.place_verification_status is None
             assert ent.place_review_reason is None
         if verdict == "organization":
-            reclassify.assert_called_once_with(session, doc, ent)
+            reclassify.assert_called_once_with(session, doc, ent, CONTEXT_NOT_PLACE_SENTENCE)
             assert summary["tagged"] == []
         else:
             reclassify.assert_not_called()
@@ -180,7 +180,7 @@ def test_unresolved_west_routes_bloc_but_rejects_formation_fragment(etype, docum
         sentence, "", {"Zachodzie": {"surface": "Zachodzie", "variants": []}}, document_id,
     )
     if verdict == "organization":
-        reclassify.assert_called_once_with(session, doc, ent)
+        reclassify.assert_called_once_with(session, doc, ent, sentence)
         assert ent.place_verification_status is None
         assert ent.place_review_reason is None
     else:
@@ -630,6 +630,39 @@ class TestVerifyDocumentPlaces:
         assert doc.tags == "geopolityka,miejsce-ciesnina-ormuz"
         session.add.assert_called_once()  # GeocodeCache row created
 
+    @pytest.mark.parametrize(("initial", "surface", "name", "source_excerpt"), [
+        ("Lwowo", "Lwowie", "Lwów", "szwedzki król spotkał się we Lwowie"),
+        ("Sztokholmie", "Sztokholmie", "Sztokholm", "przed ambasadą Turcji w Sztokholmie"),
+    ])
+    @pytest.mark.parametrize("valid", [True, False])
+    def test_recovers_doc_11423_inflection(self, initial, surface, name, source_excerpt, valid):
+        old_row = GeocodeCache(query=initial, resolved=False)
+        ent = _entity(initial, geocode_id=1, geocode=old_row)
+        ent.source, ent.place_verification_status, ent.variants = "ner", None, [surface]
+        session = _session_with_entities([ent])
+        doc = self._doc()
+        verdict = {
+            "key": initial, "entity_text": surface, "context": source_excerpt, "predicted_class": "place",
+            "confidence": "high", "full_name": name if valid else "Kraków", "rationale": "",
+            "model": "Bielik", "dropped": False, "organization": False, "prompt_version": "ner_place_context_verification-v1",
+        }
+        hit = {"display_name": f"{name}, Europa", "class": "place"}
+        with patch("library.place_context_classifier.classify_place_context_candidates",
+                   return_value=[verdict]), patch(
+            "library.place_verification.geocode", return_value=hit,
+        ) as geocode, patch("library.article_tagging.confirm_places_with_llm", return_value=[surface]):
+            summary = verify_document_places(session, doc, source_excerpt)
+        if valid:
+            geocode.assert_called_once_with(name, raise_on_failure=True)
+            assert ent.entity_text == name and surface in ent.variants
+            assert ent.geocode is not old_row and summary["resolved"] == [name]
+            assert summary["tagged"] == ["miejsce-" + _slugify(name)]
+            assert ent.prompt_evidence[0]["prompt_version"] == "ner_place_context_verification-v1"
+        else:
+            geocode.assert_not_called()
+            assert ent.entity_text == initial and ent.geocode is old_row
+            assert summary["tagged"] == []
+
     def test_implausible_hit_cached_as_unresolved_no_tag(self):
         ent = _entity("Cieśnina Ormuz")
         session = _session_with_entities([ent])
@@ -781,7 +814,7 @@ class TestVerifyDocumentPlaces:
 
         with patch("library.place_verification._is_country", return_value=False):
             with patch("library.article_tagging.confirm_places_with_llm",
-                       return_value=["Kijow"]):
+                       return_value=["Kijów"]):
                 summary = verify_document_places(session, doc, "tekst")
 
         assert summary["tagged"] == ["miejsce-kijow"]
@@ -828,12 +861,12 @@ class TestVerifyDocumentPlaces:
         assert doc.tags == ""
 
     def test_context_classifier_result_persisted_as_audit_row(self):
-        ent = _entity("Kijów", geocode_id=7, geocode=_resolved_geocode("Kijów, Ukraina"))
+        ent = _entity("Lwów", geocode_id=7, geocode=_resolved_geocode("Lwów, Ukraina"))
         session = _session_with_entities([ent])
         doc = self._doc()
 
         confirmed_result = [{
-            "key": "Kijów", "entity_text": "Kijów", "context": "stolica Ukrainy",
+            "key": "Lwów", "entity_text": "Lwów", "context": "w mieście na zachodzie Ukrainy",
             "predicted_class": "place", "confidence": "high",
             "rationale": "Mowa o mieście.", "model": "Bielik", "dropped": False,
             "organization": False,
@@ -841,8 +874,8 @@ class TestVerifyDocumentPlaces:
         with patch("library.place_verification._is_country", return_value=False):
             with patch("library.place_context_classifier.classify_place_context_candidates",
                        return_value=confirmed_result):
-                with patch("library.article_tagging.confirm_places_with_llm", return_value=["Kijów"]):
-                    verify_document_places(session, doc, "stolica Ukrainy")
+                with patch("library.article_tagging.confirm_places_with_llm", return_value=["Lwów"]):
+                    verify_document_places(session, doc, "w mieście na zachodzie Ukrainy")
 
         added = [
             call.args[0] for call in session.add_all.call_args_list
@@ -919,7 +952,7 @@ class TestVerifyDocumentPlaces:
                                return_value=(fake_org, "canonical_matched")) as mock_resolve:
                         summary = verify_document_places(session, doc, "Na Kremlu rozumieją, że...")
 
-        mock_resolve.assert_called_once_with(session, "Kremlu", [])
+        mock_resolve.assert_called_once_with(session, "Kremlu", [], nominative=ANY)
         assert ent.entity_type == "orgName"
         assert ent.geocode is None
         assert ent.geocode_id is None
@@ -1006,12 +1039,25 @@ class TestCanonicalizeAndMergePlaces:
         keys = [(ent.document_id, ent.entity_type, ent.entity_text) for ent in live]
         assert len(keys) == len(set(keys))
         assert set(survivors) == set(live) == {home, ukrainian}
-        assert ukrainian.entity_text == "Kijow"
+        assert ukrainian.entity_text == "Kijów"
         assert ukrainian.geocode_id == 8
         assert ukrainian.mention_count == 2
         assert set(ukrainian.variants) == {"Kijowa", "Kijowie"}
         assert home.entity_text == "Dom"
         assert home.geocode_id == 19 and home.mention_count == 1 and home.variants == ["Domu"]
+
+    def test_accentless_answer_joins_the_accented_name(self):
+        """Doc 11443: "Kijów" and "Kijowa" got the same "Kijow, Ukraina" answer."""
+        nominative = _entity("Kijów", etype="placeName", geocode=_resolved_geocode("Kijow, Ukraina"))
+        genitive = _entity("Kijowa", etype="placeName", geocode=_resolved_geocode("Kijow, Ukraina"))
+        for ent, entity_id in ((nominative, 1), (genitive, 2)):
+            ent.id, ent.document_id, ent.variants = entity_id, 11443, []
+            ent.source, ent.place_verification_status = "ner", None
+        session = self._session()
+
+        [survivor] = _canonicalize_and_merge_places(session, [nominative, genitive])
+
+        assert survivor.entity_text == "Kijów" and survivor.mention_count == 2
 
     def test_two_entities_with_same_canonical_name_are_merged(self):
         """'Port Sudan' (placeName) and 'Port Sudanem' (geogName) never

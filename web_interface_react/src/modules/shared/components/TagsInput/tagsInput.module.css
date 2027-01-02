@@ -1,0 +1,18 @@
+/* Phones only: a document can carry dozens of tags, so they start folded. */
+.toggle {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .toggle {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    text-align: left;
+  }
+
+  .closed {
+    display: none;
+  }
+}

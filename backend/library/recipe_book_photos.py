@@ -15,6 +15,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
+from library import prompt_templates
 from library.recipe_book_parser import Recipe
 
 _WATERMARK_RE = re.compile(r"ebookpoint kopia dla:|^[0-9a-f]{32}$")
@@ -44,6 +45,7 @@ class PhotoMatch:
     confidence: float
     candidates: list[str] = field(default_factory=list)
     dish: str | None = None
+    prompt_version: str | None = None
 
 
 def _visible_text_length(page) -> int:
@@ -110,30 +112,34 @@ def candidates_for(photo: Photo, index: dict[int, list[Recipe]], *, reach: int =
 VISION_MODEL = "google/gemma-4-31B-it"
 
 
-def vision_prompt(titles: list[str]) -> str:
+def _vision_request(titles: list[str], template=None) -> prompt_templates.ResolvedTemplate:
     listing = "\n".join(f"{i}: {title}" for i, title in enumerate(titles))
-    return (
-        "To zdjęcie pochodzi z książki kucharskiej. Poniżej tytuły przepisów wydrukowanych w pobliżu zdjęcia.\n"
-        "Napisz krótko po polsku, co jest na zdjęciu (pole dish), i wskaż numer przepisu, który zdjęcie przedstawia "
-        "(pole index). Jeśli żaden nie pasuje albo nie ma pewności, ustaw index na null. "
-        "W polu confidence podaj pewność od 0 do 1. Odpowiedz wyłącznie obiektem JSON: "
-        '{"dish": "...", "index": 0, "confidence": 0.9}.\n\n'
-        f"Przepisy:\n{listing}"
-    )
+    return prompt_templates.resolve_document_analysis_prompt("recipe_photo_match", template, listing=listing)
+
+
+def vision_prompt(titles: list[str]) -> str:
+    return _vision_request(titles).user
 
 
 def match_with_vision(jpeg: bytes, titles: list[str], *, model: str = VISION_MODEL) -> tuple[int | None, float, str]:
-    """Ask the vision model which of `titles` the photo shows: (index or None, confidence, dish)."""
+    """Ask the vision model which of the titles the photo shows."""
+    result, _ = _match_with_vision(jpeg, titles, model=model)
+    return result
+
+
+def _match_with_vision(jpeg, titles, *, model=VISION_MODEL, template=None):
     from library.ai import ai_ask
 
+    prompt = _vision_request(titles, template)
     raw = ""
     for _attempt in range(3):  # the gateway occasionally answers with nothing (2 of 157 photos)
         response = ai_ask(
-            vision_prompt(titles),
+            prompt.user,
             model,
             temperature=0,
             max_token_count=1000,  # the model spends ~350 tokens thinking before the JSON
             operation="recipe_photo_match",
+            prompt_version=prompt.label,
             image_base64=base64.b64encode(jpeg).decode("ascii"),
             image_media_type="image/jpeg",
         )
@@ -147,9 +153,9 @@ def match_with_vision(jpeg: bytes, titles: list[str], *, model: str = VISION_MOD
         index = data.get("index")
         if not isinstance(index, int) or not 0 <= index < len(titles):
             index = None
-        return index, float(data.get("confidence") or 0), str(data.get("dish") or "")
+        return (index, float(data.get("confidence") or 0), str(data.get("dish") or "")), prompt.label
     except (ValueError, TypeError, AttributeError):
-        return None, 0.0, ""
+        return (None, 0.0, ""), prompt.label
 
 
 def match_photo(
@@ -158,7 +164,8 @@ def match_photo(
     index: dict[int, list[Recipe]],
     *,
     min_confidence: float = 0.6,
-    vision=match_with_vision,
+    vision=None,
+    template: prompt_templates.ResolvedTemplate | None = None,
 ) -> PhotoMatch:
     candidates = candidates_for(photo, index)
     keys = [recipe.key for recipe in candidates]
@@ -166,10 +173,15 @@ def match_photo(
         return PhotoMatch(photo, None, "none", 0.0)
     if len(candidates) == 1 and not photo.full_page:
         return PhotoMatch(photo, keys[0], "sole", 1.0, keys)
-    chosen, confidence, dish = vision(jpeg_for_vision, [recipe.title for recipe in candidates])
+    titles = [recipe.title for recipe in candidates]
+    if vision is None:
+        (chosen, confidence, dish), version = _match_with_vision(jpeg_for_vision, titles, template=template)
+    else:
+        chosen, confidence, dish = vision(jpeg_for_vision, titles)
+        version = None
     if chosen is None or confidence < min_confidence:
-        return PhotoMatch(photo, None, "vision", confidence, keys, dish)
-    return PhotoMatch(photo, keys[chosen], "vision", confidence, keys, dish)
+        return PhotoMatch(photo, None, "vision", confidence, keys, dish, version)
+    return PhotoMatch(photo, keys[chosen], "vision", confidence, keys, dish, version)
 
 
 def thumb_key(storage_key: str) -> str:

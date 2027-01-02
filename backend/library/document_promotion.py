@@ -84,7 +84,7 @@ def promote_link_to_webpage(
             # Re-attach a fresh source and re-run extraction. This is the
             # recovery path after a failed download left an empty webpage.
             _store_source_html(session, storage, doc, html)
-            doc.text_raw = html
+            doc.text_raw = None
             doc.text_md = None
             doc.text_extracted = None
             doc.processing_error_code = None
@@ -121,7 +121,7 @@ def promote_link_to_webpage(
 
     # 6-9. Flip the type and hand off to document_prepare.
     doc.set_document_type("webpage")
-    doc.text_raw = html_str
+    doc.text_raw = None
     doc.set_processing_status("NEED_CLEAN_MD")
 
     # 10. Re-sync feed items (idempotent) unless the caller owns that.

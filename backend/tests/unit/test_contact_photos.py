@@ -13,11 +13,11 @@ from library.db.models import Contact
 
 @pytest.fixture
 def setup(monkeypatch):
-    photo = SimpleNamespace(storage_key="contacts/one/photo.png", user_description="To bliźnięta.",
+    photo = SimpleNamespace(id="8f1f3c9a-0000-4000-8000-000000000001", storage_key="contacts/one/photo.png", user_description="To bliźnięta.",
                             user_description_revision=3, ai_descriptions={})
     contact = SimpleNamespace(id=1, photo_storage_key=photo.storage_key)
     session = MagicMock()
-    session.get.side_effect = lambda model, key, **kw: contact if model is Contact else photo
+    session.get.side_effect = lambda model, key, **kw: {Contact: contact, photos.ContactPhoto: photo}.get(model)
     monkeypatch.setattr(photos, "load_config", lambda: {"CLOUDFERRO_SHERLOCK_KEY": "test"})
     storage = MagicMock()
     image = BytesIO()
@@ -135,7 +135,8 @@ def test_classification_suggestion_is_on_demand_and_not_persisted(setup):
     photo_id = by_photo_id(session, photo)
     ask.return_value = SimpleNamespace(response_text='{"subject_kind": "people", "people_count": 4}', usage=None)
     result, status = photos.suggest_classification(session, photo_id, {})
-    assert (status, result) == (200, {"subject_kind": "people", "people_count": 4})
+    assert (status, result) == (200, {"subject_kind": "people", "people_count": 4,
+                                     "prompt_version": "contact_photo_classification-builtin", "proposal_token": None})
     assert photo.subject_kind == "unknown" and photo.classification_revision == 0
     session.commit.assert_not_called()
     call = ask.call_args
@@ -266,7 +267,8 @@ def test_suggestion_is_explicit_unpersisted_and_prompt_has_no_user_data(setup):
     ask.return_value.response_text = '{"subject_kind":"people","people_count":3}'
     result, status = photos.suggest_classification(session, "id", {})
     assert status == 200
-    assert result == {"subject_kind": "people", "people_count": 3}
+    assert result == {"subject_kind": "people", "people_count": 3,
+                      "prompt_version": "contact_photo_classification-builtin", "proposal_token": None}
     assert photo.subject_kind == "unknown"
     assert photo.classification_revision == 7
     session.commit.assert_not_called()
@@ -377,3 +379,19 @@ def test_photo_detail_lists_all_linked_contacts(setup):
         {"contact_id": 2, "uuid": "two", "display_name": "Child", "depicts_contact": None,
          "link_revision": 0, "is_current_photo": False},
     ]
+
+def test_only_unchanged_photo_classification_retains_its_prompt(setup, monkeypatch):
+    from itsdangerous import Signer
+
+    _, photo, session, ask = setup
+    photo_id = by_photo_id(session, photo)
+    monkeypatch.setattr(photos.review_prompt_provenance, "_signer", lambda *_a, **_kw: Signer("test-only-key"))
+    ask.return_value.response_text = '{"subject_kind": "people", "people_count": 4}'
+    suggestion, status = photos.suggest_classification(session, photo_id, {})
+    assert status == 200 and suggestion["proposal_token"]
+    assert photos.update_classification(session, photo_id, {**suggestion, "classification_revision": 0})[1] == 200
+    assert photo.classification_prompt_version == suggestion["prompt_version"]
+    assert photos.update_classification(
+        session, photo_id, {**suggestion, "people_count": 3, "classification_revision": 1},
+    )[1] == 200
+    assert photo.classification_prompt_version is None

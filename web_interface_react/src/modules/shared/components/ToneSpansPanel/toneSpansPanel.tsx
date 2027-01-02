@@ -1,3 +1,4 @@
+import ElementMenu from "../ElementMenu/elementMenu";
 import React from "react";
 import axios from "axios";
 import { AuthorizationContext } from "../../context/authorizationContext";
@@ -65,7 +66,7 @@ const ToneSpansPanel: React.FC<Props> = ({
 }) => {
   const { apiUrl, apiKey } = React.useContext(AuthorizationContext);
   const headers = React.useMemo(() => ({ "x-api-key": apiKey ?? "" }), [apiKey]);
-  const modelState = useChapterModel(apiUrl, apiKey);
+  const modelState = useChapterModel(apiUrl, apiKey, "/chapter_analysis/model?stage=tone");
   const [busy, setBusy] = React.useState<"detect" | "core" | null>(null);
   const [note, setNote] = React.useState("");
   const [error, setError] = React.useState<RequestErrorInfo | null>(null);
@@ -187,6 +188,8 @@ const ToneSpansPanel: React.FC<Props> = ({
                 opacity: span.status === "rejected" ? 0.55 : 1,
               }}>
                 <strong>{style?.icon} {span.label}</strong>
+                <ElementMenu docId={docId} element="Fragment tonu" name={span.label}
+                  details={[["ID fragmentu", span.id], ["Cytat", span.quote], ["Status", span.status], ["Wersja prompta", span.prompt_version]]} />
                 {" "}<small style={{ color: "#64748b" }}>
                   {ROLE_LABEL[span.role]}{span.importance ? ` · waga ${span.importance}/3` : ""} · {STATUS_LABEL[span.status]}
                 </small>

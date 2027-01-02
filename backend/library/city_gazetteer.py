@@ -78,6 +78,10 @@ _CITY_DATA: list[tuple[str, tuple[str, ...]]] = [
     # doc #10872: "do Tela Avivwu" (transcript spelling + genitive) was tagged orgName by spaCy;
     # aggregate_entities_detailed() relabels an orgName that names a gazetteer city as a place.
     ("Tel Awiw", ("tel aviv*", "tela aviv*", "tel awiw*", "tela awiw*")),
+    # doc #11365: "w Londynie" / "w Belgradzie" reached the geocoder inflected and were answered with a
+    # monument carrying that form in its name. Closed forms: "londyńska" and "belgradzki" are not the city.
+    ("Londyn", ("londyn", "londynu", "londynowi", "londynem", "londynie")),
+    ("Belgrad", ("belgrad", "belgradu", "belgradowi", "belgradem", "belgradzie")),
 ]
 
 

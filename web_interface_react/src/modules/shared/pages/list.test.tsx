@@ -148,6 +148,31 @@ describe("List — obsidian_note row actions", () => {
 });
 
 
+describe("List — delete needs a confirmation", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ json: () => Promise.resolve({ content_groups: [] }) }));
+    mockedGet.mockReset().mockImplementation((url: string) => {
+      if (url.endsWith("/document_states")) return Promise.resolve({ data: { states: ["ALL"], types: ["text"], errors: [] } });
+      return Promise.resolve({ data: { websites: [textItemWithMarkdown], all_results_count: 1 } });
+    });
+    vi.mocked(axios.delete).mockReset().mockResolvedValue({ data: { status: "success" } });
+  });
+
+  it("deletes only after the second button, and Anuluj backs out", async () => {
+    render(<AuthorizationContext.Provider value={auth}><MemoryRouter><List /></MemoryRouter></AuthorizationContext.Provider>);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
+    expect(axios.delete).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(axios.delete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Usuń na pewno" }));
+    await waitFor(() => expect(axios.delete).toHaveBeenCalledWith(
+      "http://api.test/website_delete", expect.objectContaining({ params: { id: "10430" } })));
+  });
+});
+
 describe("List telemetry", () => {
   beforeEach(() => {
     localStorage.clear();

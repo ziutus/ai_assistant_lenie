@@ -3,7 +3,9 @@
 A ``conceptName`` mention is a manual or automatically detected ``document_entities`` row marked on ``/ner/:id`` (plain, document-scoped).
 This module adds the canonical side:
 
-* ``concepts`` + ``concept_aliases``: one entry per concept with a description and every name it is known by;
+* ``concepts`` + ``concept_aliases``: one entry per concept with a description and every name it is known by.
+  The Polish and English expansions of an abbreviation are alias rows marked with ``expansion_lang``, so
+  detection, search and name ownership treat them like any other name, while the API keeps them apart;
 * ``concept_mention_links``: the reader's decision "in document D the name N means concept C", stored by
   (document, normalized name) because the mention rows are rebuilt on every NER refresh;
 * the queue of mentions not linked yet, with suggestions (exact alias, then trigram similarity).
@@ -22,6 +24,7 @@ SIMILARITY_THRESHOLD = 0.45
 MAX_DOCUMENTS_LISTED = 10
 MAX_NAME_LENGTH = 200
 MAX_DESCRIPTION_LENGTH = 4000
+EXPANSION_LANGS = ("pl", "en")
 
 
 class ConceptError(Exception):
@@ -61,12 +64,61 @@ def _ensure_aliases(concept: Concept, names) -> None:
         have.add(key)
 
 
+def expansions_of(concept: Concept) -> dict[str, str | None]:
+    """``{"expansion_pl": ..., "expansion_en": ...}`` of a concept."""
+    found = {alias.expansion_lang: alias.alias for alias in concept.aliases if alias.expansion_lang}
+    return {f"expansion_{lang}": found.get(lang) for lang in EXPANSION_LANGS}
+
+
+def _clean_expansion(value, field: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ConceptError(f"{field} must be a string")
+    text = normalize_text(value)
+    if len(text) > MAX_NAME_LENGTH:
+        raise ConceptError(f"{field} is too long")
+    return text or None
+
+
+def _set_expansion(session, concept: Concept, lang: str, value) -> None:
+    """Set (or clear, with an empty value) one expansion. An ordinary alias with the same name becomes it."""
+    text = _clean_expansion(value, f"expansion_{lang}")
+    current = next((alias for alias in concept.aliases if alias.expansion_lang == lang), None)
+    if text is None:
+        if current is not None:
+            concept.aliases.remove(current)
+            session.flush()
+        return
+    key = name_key(text)
+    if key == name_key(concept.name):
+        raise ConceptError("Rozwinięcie nie może być takie samo jak nazwa pojęcia")
+    if _owner_of_key(session, key, exclude_id=concept.id) is not None:
+        raise ConceptError(f"The name „{text}” belongs to another concept", 409)
+    same = next((alias for alias in concept.aliases if alias.name_key == key), None)
+    if same is not None and same is not current:
+        if same.expansion_lang:
+            raise ConceptError("Rozwinięcia polskie i angielskie muszą się różnić")
+        if current is not None:
+            concept.aliases.remove(current)
+            session.flush()
+        same.expansion_lang = lang
+    elif current is not None:
+        current.alias, current.name_key, current.search_key = text, key, search_key(text)
+    else:
+        concept.aliases.append(
+            ConceptAlias(alias=text, name_key=key, search_key=search_key(text), expansion_lang=lang)
+        )
+    session.flush()
+
+
 def concept_to_dict(concept: Concept, *, documents=None, document_count=None) -> dict:
     item = {
         "id": concept.id,
         "name": concept.name,
         "description": concept.description,
-        "aliases": [{"id": a.id, "alias": a.alias} for a in concept.aliases],
+        **expansions_of(concept),
+        "aliases": [{"id": a.id, "alias": a.alias} for a in concept.aliases if not a.expansion_lang],
         "created_at": concept.created_at.isoformat() if concept.created_at else None,
         "updated_at": concept.updated_at.isoformat() if concept.updated_at else None,
     }
@@ -138,11 +190,13 @@ def _owner_of_key(session, key: str, *, exclude_id: int | None = None) -> int | 
 
 
 def create_concept(
-    session, *, name, description=None, aliases=(), user_id=None
+    session, *, name, description=None, aliases=(), expansion_pl=None, expansion_en=None, user_id=None
 ) -> tuple[Concept, bool]:
     """A new concept, or the existing one when the name (or an alias) already belongs to a concept."""
     title = _clean_name(name)
-    for candidate in (title, *[a for a in aliases if isinstance(a, str)]):
+    expansions = {lang: _clean_expansion(value, f"expansion_{lang}")
+                  for lang, value in (("pl", expansion_pl), ("en", expansion_en))}
+    for candidate in (title, *[a for a in aliases if isinstance(a, str)], *filter(None, expansions.values())):
         existing_id = _owner_of_key(session, name_key(candidate))
         if existing_id is not None:
             return session.get(Concept, existing_id), False
@@ -150,10 +204,15 @@ def create_concept(
     session.add(concept)
     _ensure_aliases(concept, [title, *aliases])
     session.flush()
+    for lang, value in expansions.items():
+        if value:
+            _set_expansion(session, concept, lang, value)
     return concept, True
 
 
-def update_concept(session, concept_id: int, *, name=None, description=..., aliases=None) -> Concept:
+def update_concept(
+    session, concept_id: int, *, name=None, description=..., aliases=None, expansion_pl=..., expansion_en=...
+) -> Concept:
     concept = session.get(Concept, concept_id)
     if concept is None:
         raise ConceptError("Concept not found", 404)
@@ -163,6 +222,9 @@ def update_concept(session, concept_id: int, *, name=None, description=..., alia
             raise ConceptError("Another concept already uses this name", 409)
         concept.name = title
         _ensure_aliases(concept, [title])
+        for alias in concept.aliases:
+            if alias.name_key == name_key(title):
+                alias.expansion_lang = None  # an expansion promoted to the name is no longer an expansion
     if description is not ...:
         concept.description = _clean_description(description)
     if aliases is not None:
@@ -173,15 +235,18 @@ def update_concept(session, concept_id: int, *, name=None, description=..., alia
                 raise ConceptError(f"The name „{raw}” belongs to another concept", 409)
         _ensure_aliases(concept, aliases)
     session.flush()
+    for lang, value in (("pl", expansion_pl), ("en", expansion_en)):
+        if value is not ...:
+            _set_expansion(session, concept, lang, value)
     return concept
 
 
 def remove_alias(session, concept_id: int, alias_id: int) -> None:
     alias = session.get(ConceptAlias, alias_id)
-    if alias is None or alias.concept_id != concept_id:
+    if alias is None or alias.concept_id != concept_id or alias.expansion_lang:
         raise ConceptError("Alias not found", 404)
     concept = session.get(Concept, concept_id)
-    if len(concept.aliases) <= 1:
+    if sum(1 for item in concept.aliases if not item.expansion_lang) <= 1:
         raise ConceptError("A concept needs at least one name")
     session.delete(alias)
     session.flush()
@@ -221,7 +286,8 @@ def find_concepts_by_name(session, name: str, *, exclude_ids=(), limit: int = 5)
     concepts = {c.id: c for c in session.scalars(select(Concept).where(Concept.id.in_(list(found))))}
     ranked = sorted((cid for cid in found if cid in concepts), key=lambda cid: (-found[cid]["score"], cid))
     return [
-        {**found[cid], "concept": {"id": cid, "name": concepts[cid].name, "description": concepts[cid].description}}
+        {**found[cid], "concept": {"id": cid, "name": concepts[cid].name, "description": concepts[cid].description,
+                                   **expansions_of(concepts[cid])}}
         for cid in ranked[:limit]
     ]
 

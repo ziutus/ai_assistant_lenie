@@ -22,5 +22,14 @@ resource "google_compute_instance" "vpn_relay" {
     scopes = ["cloud-platform"]
   }
 
+  # Stops the relay 6 h after every start, so it is not left on by accident. Set on the running
+  # instance with `gcloud compute instances set-scheduling`; declared here so a recreated VM keeps it.
+  scheduling {
+    max_run_duration {
+      seconds = 21600
+    }
+    instance_termination_action = "STOP"
+  }
+
   metadata_startup_script = file("${path.module}/data/openvpn-install-startup.sh")
 }

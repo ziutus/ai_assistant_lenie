@@ -24,6 +24,10 @@ def _word_pattern(word: str) -> str:
         elif lower.endswith(("y", "i", "e")):
             forms.update(word[:-1] + ending for ending in ("y", "i", "e", "ego", "emu", "ym", "im", "ych", "ich",
                                                           "ymi", "imi", "a", "ą", "ej"))
+            if lower.endswith(("ki", "gi")):
+                # Also a masculine plural noun ("ataki" → atak, ataku, ataków); on an adjective these
+                # endings only add non-words.
+                forms.update(word[:-1] + ending for ending in ("", "u", "iem", "owi", "ów", "om", "ami", "ach"))
         elif lower.endswith("a"):
             forms.update(word[:-1] + ending for ending in ("y", "i", "ę", "ą", "o", "om", "ami", "ach"))
             if lower.endswith(("ska", "cka", "dzka")):
@@ -38,6 +42,10 @@ def _word_pattern(word: str) -> str:
         else:
             forms.update(word + ending for ending in ("a", "u", "em", "iem", "i", "y", "ów", "ami", "ach",
                                                      "om", "owi", "ie"))
+            # Latin neuter nouns take their plural from the stem: interregnum → interregna, kryteriów.
+            # The longer endings leave out Polish words such as "rozum".
+            if lower.endswith(("ium", "uum", "num", "dum", "tum", "rum")):
+                forms.update(word[:-2] + ending for ending in ("a", "ów", "om", "ami", "ach"))
     return "(?i:" + "|".join(re.escape(form) for form in sorted(forms, key=lambda value: (-len(value), value))) + ")"
 
 
@@ -124,6 +132,12 @@ def plan_concept_mentions(session, document_id: int, text: str) -> list[ConceptM
                          raw_terms=names, document_id=document_id):
             match.skip_reason = "NER exclusion"
     return matches
+
+
+def concept_surfaces(concept: Concept, text: str) -> tuple[list[str], int]:
+    """Every spelling of one concept (names and expansions, inflected) found in ``text``, and their number."""
+    match = next(iter(find_concept_mentions(text, [concept])), None)
+    return (match.surfaces, match.mention_count) if match else ([], 0)
 
 
 def apply_concept_mentions(session, document_id: int, text: str) -> list[DocumentEntity]:

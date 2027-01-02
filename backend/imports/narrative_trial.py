@@ -12,11 +12,14 @@ Usage (from backend/):
 """
 
 import argparse
+import hashlib
 import json
 import logging
+from pathlib import Path
 
 from sqlalchemy import func, select
 
+from library import prompt_templates
 from library.db.engine import get_session
 from library.db.models import Document
 from library.narrative_service import load_seed, score_text
@@ -75,14 +78,17 @@ def main() -> None:
     narrative_set, narratives = load_seed(args.seed)
     ids = [int(x) for x in args.ids.split(",") if x.strip()]
 
-    report = {"set": narrative_set["slug"], "documents": []}
+    task = prompt_templates.NARRATIVE_TRIAL
+    template = prompt_templates.load_active_prompt(task, task)
+    report = {"set": narrative_set["slug"], "seed_sha256": hashlib.sha256(Path(args.seed).read_bytes()).hexdigest(),
+              "selected_prompt_version": template.label, "documents": []}
     session = get_session()
     try:
         for label, doc in pick_documents(session, args.related, args.control, ids):
             text = _text_of(doc)
             logger.info("[%s] #%s %s (%d chars)", label, doc.id, (doc.title or "")[:70], len(text))
             try:
-                scores = score_text(text, narratives, max_pieces=args.max_pieces)
+                scores = score_text(text, narratives, max_pieces=args.max_pieces, template=template)
             except Exception as e:  # noqa: BLE001 - trial script: record and continue
                 logger.warning("  failed: %s", e)
                 report["documents"].append({"id": doc.id, "label": label, "title": doc.title, "error": str(e)})
@@ -91,8 +97,8 @@ def main() -> None:
             logger.info("  top: %s", ", ".join(f"{c}={s['probability']:.2f}" for c, s in top))
             report["documents"].append({
                 "id": doc.id, "label": label, "title": doc.title, "url": doc.url, "chars": len(text),
-                "scores": {c: {"p": round(s["probability"], 3), "confidence": s["confidence"], "piece": s["piece"]}
-                           for c, s in scores.items()},
+                "scores": {c: {"p": round(s["probability"], 3), "confidence": s["confidence"], "piece": s["piece"],
+                               "prompt_version": s["prompt_version"]} for c, s in scores.items()},
             })
             with open(args.out, "w", encoding="utf-8", newline="\n") as f:
                 json.dump(report, f, ensure_ascii=False, indent=1)

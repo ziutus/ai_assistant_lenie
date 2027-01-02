@@ -303,3 +303,12 @@ def test_sentence_spans_long_transcript_is_fast():
     started = time.perf_counter()
     assert len(_sentence_spans(body)) == 40000
     assert time.perf_counter() - started < 3
+
+
+def test_ds_does_not_end_a_sentence():
+    from library.transcript_chapter_boundaries import describe_sections
+
+    text = "Posłom w Międzyparlamentarnym Sojuszu ds. Chin dano akta. Koniec."
+    [section] = describe_sections(text, with_sentences=True)
+    assert [item["text"] for item in section["sentences"]] == [
+        "Posłom w Międzyparlamentarnym Sojuszu ds. Chin dano akta.", "Koniec."]

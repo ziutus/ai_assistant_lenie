@@ -2,9 +2,10 @@ import datetime
 import logging
 from typing import Any
 
-from sqlalchemy import Float, and_, delete, func, literal, or_, select
+from sqlalchemy import Float, and_, delete, exists, func, literal, or_, select, literal_column
 from sqlalchemy.orm import Session, aliased
 
+from library.embedding_chunking import active_index_version
 from library.db.models import (
     ContentGroup, DocumentAnalysisRun, DocumentChunk, Document, DocumentEmbedding, DocumentGroupMembership,
     DocumentLink,
@@ -14,6 +15,16 @@ from library.models.stalker_document_status_error import StalkerDocumentStatusEr
 from library.models.stalker_document_type import StalkerDocumentType
 
 logger = logging.getLogger(__name__)
+
+# Semantic search skips shorter fragments of documents that have longer ones.
+MIN_SEMANTIC_FRAGMENT_CHARS = 50
+# Extra ranked rows fetched so that skipped short fragments do not shorten the result.
+SHORT_FRAGMENT_SLACK = 50
+
+
+def _index_version_condition(entity, index_version: int | None = None):
+    """Restrict embedding rows to one index version (default: the active one)."""
+    return entity.index_version == (index_version or active_index_version())
 
 
 class DocumentRepository:
@@ -114,6 +125,7 @@ class DocumentRepository:
         if without_embedding:
             stmt = stmt.where(~select(DocumentEmbedding.id).where(
                 DocumentEmbedding.document_id == Document.id,
+                _index_version_condition(DocumentEmbedding),
             ).exists())
 
         topic_group_ids = topic_group_ids or []
@@ -413,8 +425,11 @@ class DocumentRepository:
     # ------------------------------------------------------------------
 
     def get_similar(self, embedding, model: str, limit: int = 3, minimal_similarity: float = 0.30,
-                    filters=None) -> list[dict[str, Any]] | None:
+                    filters=None, include_recipes: bool = True,
+                    index_version: int | None = None) -> list[dict[str, Any]] | None:
         """Vector similarity search.
+
+        Reads one embedding index version: ``index_version`` or the active one.
 
         ``filters`` (an optional ``library.search.types.SearchFilters``) is
         applied via ``library.search.sql_filters.build_document_filters()``
@@ -430,13 +445,44 @@ class DocumentRepository:
         if embedding is None:
             return None
 
-        similarity = (
-            literal(1) - func.cast(
-                DocumentEmbedding.embedding.cosine_distance(embedding),
-                Float,
-            )
-        ).label("similarity")
+        # A fragment such as "[muzyka]" or "kolejny temat" is loosely similar to
+        # any query. Skip it unless its document has nothing longer.
+        sibling = aliased(DocumentEmbedding)
+        informative = or_(
+            func.length(func.trim(DocumentEmbedding.text)) >= MIN_SEMANTIC_FRAGMENT_CHARS,
+            ~exists().where(
+                sibling.document_id == DocumentEmbedding.document_id,
+                sibling.model == model,
+                _index_version_condition(sibling, index_version),
+                func.length(func.trim(sibling.text)) >= MIN_SEMANTIC_FRAGMENT_CHARS,
+            ),
+        )
 
+        # Rank ids first and fetch the details only for the winners: joining the
+        # documents (and measuring their full text) for every row above the
+        # threshold made the query pay for thousands of rows it then dropped.
+        ranking = (
+            select(
+                DocumentEmbedding.id.label("embedding_id"),
+                DocumentEmbedding.embedding.cosine_distance(embedding).label("distance"),
+            )
+            .outerjoin(Document, DocumentEmbedding.document_id == Document.id)
+            .where(DocumentEmbedding.model == model,
+                   _index_version_condition(DocumentEmbedding, index_version))
+            .order_by("distance")
+            # The fragment check runs on the leaders only; on every row it cost 2 s.
+            .limit(limit + SHORT_FRAGMENT_SLACK)
+        )
+        if not include_recipes:
+            ranking = ranking.where(Document.document_type != StalkerDocumentType.recipe.name)
+        if filters is not None:
+            from library.search.sql_filters import build_document_filters
+            ranking = ranking.where(*build_document_filters(filters))
+        ranked = ranking.subquery("ranked")
+
+        # The rows are ranked by distance, so applying the threshold after the
+        # limit returns the same rows as applying it before.
+        similarity = (literal(1) - func.cast(ranked.c.distance, Float)).label("similarity")
         stmt = (
             select(
                 DocumentEmbedding.document_id,
@@ -456,22 +502,14 @@ class DocumentRepository:
                 DocumentEmbedding.chunk_id,
                 DocumentChunk.obsidian_note_paths,
             )
+            .select_from(ranked)
+            .join(DocumentEmbedding, DocumentEmbedding.id == ranked.c.embedding_id)
             .outerjoin(Document, DocumentEmbedding.document_id == Document.id)
             .outerjoin(DocumentChunk, DocumentEmbedding.chunk_id == DocumentChunk.id)
-            .where(DocumentEmbedding.model == model)
-            .where(
-                literal(1) - func.cast(
-                    DocumentEmbedding.embedding.cosine_distance(embedding),
-                    Float,
-                ) > minimal_similarity
-            )
-            .order_by(DocumentEmbedding.embedding.cosine_distance(embedding))
+            .where(literal(1) - func.cast(ranked.c.distance, Float) > minimal_similarity, informative)
+            .order_by(ranked.c.distance)
             .limit(limit)
         )
-
-        if filters is not None:
-            from library.search.sql_filters import build_document_filters
-            stmt = stmt.where(*build_document_filters(filters))
 
         rows = self.session.execute(stmt).all()
         return [
@@ -522,23 +560,18 @@ class DocumentRepository:
             return []
 
         tokens = list(dict.fromkeys(word for word in query.split() if len(word) >= 3))
-        searchable = func.unaccent(func.concat_ws(
-            " ",
-            func.coalesce(Document.title, ""),
-            func.coalesce(Document.tags, ""),
-            func.coalesce(Document.search_terms, ""),
-            func.coalesce(Document.note, ""),
-            func.coalesce(func.nullif(Document.text_md, ""), Document.text, ""),
-        ))
-        title = func.unaccent(func.coalesce(Document.title, ""))
-        phrase = func.unaccent(f"%{query}%")
-        conditions = [title.ilike(phrase), searchable.ilike(phrase)]
+        # Title, tags, search terms, note and body, unaccented once on write and trigram-indexed
+        # (migration f4c8a1d6b973). The column is not mapped: nothing else reads it.
+        searchable = literal_column("documents.search_blob")
         if tokens:
-            conditions.append(and_(*(searchable.ilike(func.unaccent(f"%{token}%")) for token in tokens)))
+            # A phrase match implies that every token matches, so the tokens alone find the same rows.
+            condition = and_(*(searchable.ilike(func.unaccent(f"%{token}%")) for token in tokens))
+        else:
+            condition = searchable.ilike(func.unaccent(f"%{query}%"))
 
         stmt = (
             select(Document)
-            .where(or_(*conditions))
+            .where(condition)
             .order_by(Document.ingested_at.desc(), Document.id.desc())
             .limit(limit)
         )
@@ -632,8 +665,10 @@ class DocumentRepository:
     # Embedding CRUD
     # ------------------------------------------------------------------
 
-    def embedding_add(self, document_id, embedding, language, text, text_original, model, chunk_id=None) -> None:
+    def embedding_add(self, document_id, embedding, language, text, text_original, model, chunk_id=None,
+                      index_version=None) -> None:
         emb = DocumentEmbedding(
+            index_version=index_version or active_index_version(),
             document_id=document_id,
             language=language,
             text=text,
@@ -644,11 +679,18 @@ class DocumentRepository:
         )
         self.session.add(emb)
 
-    def embedding_delete(self, document_id: int, model: str) -> None:
+    def embedding_delete(self, document_id: int, model: str, index_version: int | None = None) -> None:
+        """Delete a document's embeddings for ``model``.
+
+        Without ``index_version`` every version goes: callers replace content, so
+        rows of an inactive version would describe the old text.
+        """
         stmt = delete(DocumentEmbedding).where(
             DocumentEmbedding.document_id == document_id,
             DocumentEmbedding.model == model,
         )
+        if index_version is not None:
+            stmt = stmt.where(DocumentEmbedding.index_version == index_version)
         self.session.execute(stmt)
 
     # ------------------------------------------------------------------
@@ -666,6 +708,7 @@ class DocumentRepository:
                 and_(
                     Document.id == DocumentEmbedding.document_id,
                     DocumentEmbedding.model == embedding_model,
+                    _index_version_condition(DocumentEmbedding),
                 ),
             )
             .where(

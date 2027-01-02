@@ -767,3 +767,28 @@ def test_historical_periods_are_only_a_second_chance(first, periods, calls):
         resolve_document_persons(_session([_entity("Donald Tusk")]), _doc(), "tekst")
     assert llm.call_count == calls
     assert "periods" not in llm.call_args_list[0].kwargs
+
+
+class TestInflectedFullName:
+    """Doc 11443: "Alexandrem Stubbem" has no Wikidata hit until it is put in the nominative."""
+
+    STUBB = [{"qid": "Q503143", "label": "Alexander Stubb", "description": "prezydent Finlandii"}]
+
+    def _search(self, query):
+        return self.STUBB if query == "Alexander Stubb" else []
+
+    def test_confirmed_nominative_is_linked(self):
+        session = _session([_entity("Alexandrem Stubbem")])
+        with patch("library.wikidata_client.search_persons", side_effect=self._search), \
+                patch("library.org_nominative.propose_nominative", return_value="Alexander Stubb"), \
+                patch("library.wikidata_life_dates.life_dates_for_qid", return_value={}), \
+                patch("library.article_tagging.confirm_person_with_llm", return_value="Q503143"):
+            result = resolve_document_persons(session, _doc(), "z Alexandrem Stubbem")
+        assert result["linked"] == [("Alexandrem Stubbem", "Alexander Stubb", CONFIDENCE_WIKIDATA)]
+
+    def test_unconfirmed_nominative_changes_nothing(self):
+        session = _session([_entity("Alexandrem Stubbem")])
+        with patch("library.wikidata_client.search_persons", return_value=[]), \
+                patch("library.org_nominative.propose_nominative", return_value="Alexander Stubb"):
+            result = resolve_document_persons(session, _doc(), "z Alexandrem Stubbem")
+        assert result["linked"] == [("Alexandrem Stubbem", "Alexandrem Stubbem", CONFIDENCE_MANUAL_REVIEW)]

@@ -47,6 +47,8 @@ import ContactCategories from "./modules/shared/pages/contactCategories";
 import ProjectCards from "./modules/shared/pages/projectCards";
 import ProjectCard from "./modules/shared/pages/projectCard";
 import Recipes from "./modules/shared/pages/recipes";
+import MealPlan from "./modules/shared/pages/mealPlan";
+import ShoppingList from "./modules/shared/pages/shoppingList";
 import ControlQuestions from "./modules/shared/pages/controlQuestions";
 import Recipe from "./modules/shared/pages/recipe";
 import ContactGroups from "./modules/shared/pages/contactGroups";
@@ -109,6 +111,8 @@ function App() {
                   <Route path="/webpage/:id/content" element={<Webpage key="webpage-content" content />} />
                   <Route path="/text/:id?" element={<DocumentEditorWithGroups><Webpage key="text" documentType="text" /></DocumentEditorWithGroups>} />
                   <Route path="/text/:id/content" element={<Webpage key="text-content" content documentType="text" />} />
+                  <Route path="/recipe/:id?" element={<DocumentEditorWithGroups><Webpage key="recipe" documentType="recipe" /></DocumentEditorWithGroups>} />
+                  <Route path="/recipe/:id/content" element={<Webpage key="recipe-content" content documentType="recipe" />} />
                   <Route path="/link/:id?" element={<DocumentEditorWithGroups><Link /></DocumentEditorWithGroups>} />
                   <Route path="/movie/:id?" element={<DocumentEditorWithGroups><Movie /></DocumentEditorWithGroups>} />
                   <Route path="/movie/:id/content" element={<Movie key="movie-content" content />} />
@@ -157,6 +161,8 @@ function App() {
                   <Route path="/project-cards" element={<ProjectCards />} />
                   <Route path="/project-cards/:id" element={<ProjectCard />} />
                   <Route path="/recipes" element={<Recipes />} />
+                  <Route path="/meal-plan" element={<MealPlan />} />
+                  <Route path="/meal-plan/shopping" element={<ShoppingList />} />
                   <Route path="/control-questions" element={<ControlQuestions />} />
                   <Route path="/recipes/:id" element={<Recipe />} />
                   <Route path="/contact-groups" element={<ContactGroups />} />

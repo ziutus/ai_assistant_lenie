@@ -44,7 +44,7 @@ from library.contact_channels import sync_contact_channels
 from library.publisher_domain import normalize_publisher_domain, registrable_domain
 from library.url_normalization import canonicalize_url
 
-from pgvector.sqlalchemy import Vector
+from pgvector.sqlalchemy import HALFVEC
 
 from library.db.engine import Base
 from library.models.stalker_document_status import StalkerDocumentStatus
@@ -76,6 +76,7 @@ DOCUMENT_TYPE_LOOKUP = {
     "social_media_post": StalkerDocumentType.social_media_post.name,
     "social": StalkerDocumentType.social_media_post.name,
     "obsidian_note": StalkerDocumentType.obsidian_note.name,
+    "recipe": StalkerDocumentType.recipe.name,
 }
 
 PROCESSING_STATUS_LOOKUP = {
@@ -468,7 +469,7 @@ class Job(Base):
     initiated_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     idempotency_key: Mapped[str | None] = mapped_column(String(255), unique=True)
     __table_args__ = (
-        CheckConstraint("type IN ('feed_check','feed_check_all','feed_auto_import','feed_daily','content_group_suggest','document_prepare','entity_enrichment','channel_auto_analysis','legacy_aws_pull','obsidian_reimport','tool_candidate_detect','retention_sweep','model_catalog_check','whatsapp_sync','whatsapp_groups_sync')", name="ck_jobs_type"),
+        CheckConstraint("type IN ('feed_check','feed_check_all','feed_auto_import','feed_daily','content_group_suggest','document_prepare','entity_enrichment','channel_auto_analysis','legacy_aws_pull','obsidian_reimport','tool_candidate_detect','retention_sweep','model_catalog_check','whatsapp_sync','whatsapp_groups_sync','gcp_ingest_pull','finish_chapter_analysis','link_embedding')", name="ck_jobs_type"),
     )
 
 
@@ -829,6 +830,7 @@ class Document(Base):
         ForeignKey("collections.id", ondelete="SET NULL"), index=True,
     )
     text_md: Mapped[str | None] = mapped_column(Text)
+    footnote_marker_decisions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     # Raw LLM article extraction output (pre clean_article_text) — diagnostic only,
     # intentionally NOT exposed via dict()/API (used for article_cleaner regression checks).
     text_extracted: Mapped[str | None] = mapped_column(Text)
@@ -978,7 +980,7 @@ class Document(Base):
         if mapped_type is None:
             raise ValueError(
                 f"document_type must be one of 'movie', 'webpage', 'text_message', 'text', 'link', 'email', 'social_media_post', "
-                f"'obsidian_note' not >{document_type}<"
+                f"'obsidian_note', 'recipe' not >{document_type}<"
             )
         self.document_type = mapped_type
 
@@ -1039,7 +1041,8 @@ class Document(Base):
         if self.processing_status == StalkerDocumentStatus.EMBEDDING_EXIST.name:
             return None
 
-        if not self.text_raw:
+        # A webpage's raw source is its HTML in object storage; a copy of the text would only hide it.
+        if not self.text_raw and self.document_type != StalkerDocumentType.webpage.name:
             logger.info("This is adding new entry, so raw text is equal to text")
             self.text_raw = self.text
 
@@ -1162,6 +1165,10 @@ class ObsidianNoteDocument(Document):
     __mapper_args__ = {"polymorphic_identity": "obsidian_note"}
 
 
+class RecipeDocument(Document):
+    __mapper_args__ = {"polymorphic_identity": "recipe"}
+
+
 # ---------------------------------------------------------------------------
 # DocumentEmbedding — vector embeddings for document chunks
 # ---------------------------------------------------------------------------
@@ -1178,13 +1185,15 @@ class DocumentEmbedding(Base):
     language: Mapped[str | None] = mapped_column(String(10))
     text: Mapped[str | None] = mapped_column(Text)
     text_original: Mapped[str | None] = mapped_column(Text)
-    embedding: Mapped[list | None] = mapped_column(Vector(), nullable=True)
+    embedding: Mapped[list | None] = mapped_column(HALFVEC(), nullable=True)
     model: Mapped[str] = mapped_column(
         String(100), ForeignKey("embedding_models.name"), nullable=False,
     )
     chunk_id: Mapped[int | None] = mapped_column(
         ForeignKey("document_chunks.id", ondelete="SET NULL"), nullable=True,
     )
+    # Which splitter produced the row, see library/embedding_chunking.py.
+    index_version: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=sa_text("1"))
     created_at: Mapped[datetime.datetime | None] = mapped_column(
         DateTime, server_default=sa_text("CURRENT_TIMESTAMP"),
     )
@@ -1780,6 +1789,103 @@ class DocumentReference(Base):
         )
 
 
+class RecipeIngredient(Base):
+    """One product of one ingredient line of a recipe, derived by library/recipe_ingredients.py.
+
+    ``source_hash`` covers all ingredient lines of the recipe: rows built from an older text are ignored.
+    """
+
+    __tablename__ = "recipe_ingredients"
+    __table_args__ = (
+        UniqueConstraint("document_id", "line_no", "item_no", name="uq_recipe_ingredients_line_item"),
+        CheckConstraint("variant IN ('main', 'alternative', 'wege')", name="ck_recipe_ingredients_variant"),
+        Index("idx_recipe_ingredients_name", "name"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    line_no: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    item_no: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    raw_text: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    quantity: Mapped[decimal.Decimal | None] = mapped_column(Numeric(10, 3))
+    quantity_max: Mapped[decimal.Decimal | None] = mapped_column(Numeric(10, 3))
+    unit: Mapped[str | None] = mapped_column(String(20))
+    grams: Mapped[decimal.Decimal | None] = mapped_column(Numeric(10, 1))
+    category: Mapped[str] = mapped_column(String(40), nullable=False)
+    variant: Mapped[str] = mapped_column(String(12), nullable=False, server_default=sa_text("'main'"))
+    optional: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+    needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+    review_reason: Mapped[str | None] = mapped_column(String(200))
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class RecipeRating(Base):
+    """What one household member thinks of a recipe: like / dislike and a comment (library/recipe_routes.py)."""
+
+    __tablename__ = "recipe_ratings"
+    __table_args__ = (UniqueConstraint("document_id", "user_id", name="uq_recipe_ratings_document_user"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    liked: Mapped[bool | None] = mapped_column(Boolean)
+    comment: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class MealPlanEntry(Base):
+    """A meal switched on in the weekly plan (library/meal_plan_routes.py); the recipe may still be empty."""
+
+    __tablename__ = "meal_plan_entries"
+    __table_args__ = (UniqueConstraint("date", "meal", name="uq_meal_plan_entries_date_meal"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    date: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    meal: Mapped[str] = mapped_column(String(30), nullable=False)
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+    portions: Mapped[decimal.Decimal] = mapped_column(Numeric(4, 2), nullable=False, server_default=sa_text("1"))
+    wege: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+
+
+class ShoppingItem(Base):
+    """What the reader did with one product of a week's shopping list: ticked it, or added it by hand (``own``)."""
+
+    __tablename__ = "shopping_items"
+    __table_args__ = (UniqueConstraint("week", "name", name="uq_shopping_items_week_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    week: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    checked: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+    own: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+
+
+class ShoppingDish(Base):
+    """A recipe put on a week's shopping list without being planned for a day."""
+
+    __tablename__ = "shopping_dishes"
+    __table_args__ = (UniqueConstraint("week", "document_id", name="uq_shopping_dishes_week_document"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    week: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    portions: Mapped[decimal.Decimal] = mapped_column(Numeric(4, 2), nullable=False, server_default=sa_text("1"))
+    wege: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=sa_text("false"))
+
+
+class IngredientAlias(Base):
+    """A product name the reader merged into another one."""
+
+    __tablename__ = "ingredient_aliases"
+
+    alias: Mapped[str] = mapped_column(String(200), primary_key=True)
+    canonical: Mapped[str] = mapped_column(String(200), nullable=False)
+
+
 class DocumentImage(Base):
     """Image belonging to a document, from one of two sources.
 
@@ -1822,6 +1928,7 @@ class DocumentImage(Base):
     chapter_position: Mapped[int | None] = mapped_column(SmallInteger)
     alt_text: Mapped[str | None] = mapped_column(Text)
     caption_text: Mapped[str | None] = mapped_column(Text)
+    recipe_match_prompt_version: Mapped[str | None] = mapped_column(String(64))
     # own_or_private_archive | agency | creative_commons | public_domain | stock |
     # illustrative | image_credit | other | image_description — see
     # article_quality.photo_caption_candidates() / PHOTO_SOURCE_PENALTY_WEIGHTS
@@ -1918,6 +2025,8 @@ class DocumentEvent(Base):
     # /lenie-event-fix skill and a new detection neither deletes nor duplicates it.
     review_requested_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
     review_comment: Mapped[str | None] = mapped_column(Text)
+    # What the model proposed and what the reader corrected, when the mark came from the registry form.
+    review_details: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -2298,6 +2407,8 @@ class PlaceProfile(Base):
 
     __tablename__ = "place_profiles"
 
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+
     id: Mapped[int] = mapped_column(primary_key=True)
     canonical_name: Mapped[str] = mapped_column(Text, nullable=False)
     name_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
@@ -2343,6 +2454,8 @@ class DocumentEntity(Base):
     """
 
     __tablename__ = "document_entities"
+
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     __table_args__ = (UniqueConstraint("document_id", "entity_type", "entity_text"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -2646,6 +2759,8 @@ class Person(Base):
 
     __tablename__ = "persons"
 
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+
     id: Mapped[int] = mapped_column(primary_key=True)
     uuid: Mapped[str] = mapped_column(
         String(100), nullable=False, unique=True, server_default=func.gen_random_uuid(),
@@ -2817,6 +2932,7 @@ class DocumentInformationSource(Base):
     attribution: Mapped[str | None] = mapped_column(String(20))
     attribution_counts: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     attribution_method: Mapped[str | None] = mapped_column(String(10))
+    attribution_prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -2846,6 +2962,8 @@ class Organization(Base):
     """
 
     __tablename__ = "organizations"
+
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     uuid: Mapped[str] = mapped_column(
@@ -3116,6 +3234,7 @@ class DocumentSourceRelationship(Base):
     object_name: Mapped[str] = mapped_column(Text, nullable=False)
     evidence_excerpt: Mapped[str] = mapped_column(Text, nullable=False)
     confidence: Mapped[int] = mapped_column(Integer, nullable=False)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="proposed")
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     decided_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
@@ -3442,6 +3561,25 @@ class SearchInterpretationLog(Base):
         )
 
 
+class SearchTrace(Base):
+    """What one search execution did (library/search/trace.py). Rows expire after 30 days."""
+
+    __tablename__ = "search_traces"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    interpretation_log_id: Mapped[int | None] = mapped_column(
+        ForeignKey("search_interpretation_logs.id", ondelete="SET NULL"),
+    )
+    trace: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    expires_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime, nullable=False, server_default=sa_text("NOW() + INTERVAL '30 days'"),
+    )
+
+    __table_args__ = (Index("idx_search_traces_expires", "expires_at"),)
+
+
 class DocumentBrowseEvent(Base):
     """UI-driven executions; independent audit transaction and 90-day retention."""
 
@@ -3594,11 +3732,15 @@ class LlmUsageLog(Base):
     analysis_job_id: Mapped[str | None] = mapped_column(
         String(32), ForeignKey("document_analysis_jobs.id", ondelete="SET NULL"),
     )
+    queue_job_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("jobs.id", name="fk_llm_usage_logs_queue_job", ondelete="SET NULL"),
+    )
     analysis_run_id: Mapped[int | None] = mapped_column(
         ForeignKey("document_analysis_runs.id", ondelete="SET NULL"),
     )
     operation: Mapped[str] = mapped_column(String(50), nullable=False)
     prompt_version: Mapped[str | None] = mapped_column(String(64))
+    prompt_dependencies: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     endpoint: Mapped[str | None] = mapped_column(String(200))
@@ -3645,6 +3787,7 @@ class LlmUsageLog(Base):
         Index("idx_llm_usage_logs_provider_model_called", "provider", "model", "called_at"),
         Index("idx_llm_usage_logs_document_called", "document_id", "called_at"),
         Index("idx_llm_usage_logs_analysis_job", "analysis_job_id"),
+        Index("idx_llm_usage_logs_queue_job", "queue_job_id"),
         Index("idx_llm_usage_logs_analysis_run", "analysis_run_id"),
         Index(
             "idx_llm_usage_logs_interpretation",
@@ -3677,6 +3820,7 @@ class ExternalServiceEvent(Base):
     status_code: Mapped[int | None] = mapped_column(Integer)
     error_code: Mapped[str | None] = mapped_column(String(100))
     latency_ms: Mapped[int | None] = mapped_column(Integer)
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
     occurred_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(),
     )
@@ -3690,6 +3834,8 @@ class ToolCandidate(Base):
     """Bielik-detected tool/technology mention pending human review (Epic 43)."""
 
     __tablename__ = "tool_candidates"
+
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -3715,6 +3861,8 @@ class ToolRecommendation(Base):
     """
 
     __tablename__ = "tool_recommendations"
+
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -3822,6 +3970,8 @@ class ToolRecommendationEvidence(Base):
     """
 
     __tablename__ = "tool_recommendation_evidence"
+
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     tool_recommendation_id: Mapped[int] = mapped_column(
@@ -4092,6 +4242,7 @@ class ContactPhoto(Base):
                                   server_default=sa_text("gen_random_uuid()"))
     subject_kind: Mapped[str] = mapped_column(Text, nullable=False, server_default=sa_text("'unknown'"))
     people_count: Mapped[int | None] = mapped_column(Integer)
+    classification_prompt_version: Mapped[str | None] = mapped_column(String(64))
     classification_revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default=sa_text("0"))
 
     storage_key: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -4316,6 +4467,8 @@ class Address(Base):
     """
 
     __tablename__ = "addresses"
+
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     label: Mapped[str | None] = mapped_column(String(100))
@@ -5120,6 +5273,8 @@ class GeoEvent(Base):
     """
 
     __tablename__ = "geo_events"
+
+    review_prompt_versions: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     __table_args__ = (
         CheckConstraint("status IN ('proposed', 'confirmed', 'rejected')", name="ck_geo_events_status"),
         CheckConstraint("date_precision IN ('day', 'month', 'year', 'unknown')", name="ck_geo_events_precision"),
@@ -5300,7 +5455,7 @@ class GeoEventSource(Base):
     anchor_quote: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     stance: Mapped[str] = mapped_column(String(20), nullable=False, server_default="supports")
-    # Where the passage came from; SET NULL because the timeline extraction deletes and recreates its rows.
+    # Where the passage came from; keep the registry source if the timeline row is explicitly deleted.
     document_event_id: Mapped[int | None] = mapped_column(ForeignKey("document_events.id", ondelete="SET NULL"))
     # Where the quote sits in ``documents.text``: chapter as ``/ner/:id`` numbers it (0 = preamble) and character
     # offset. NULL = not located (see ``library/geo_event_source_anchor.py``).
@@ -5457,12 +5612,15 @@ class Concept(Base):
 
 class ConceptAlias(Base):
     """A name a concept is known by. ``name_key`` is the identity (NFC, spaces, casefold); ``search_key`` folds
-    accents and punctuation for trigram search and carries no identity."""
+    accents and punctuation for trigram search and carries no identity. ``expansion_lang`` marks the row that
+    holds the Polish or English expansion of an abbreviation; the API shows it as its own field, not as an alias."""
 
     __tablename__ = "concept_aliases"
     __table_args__ = (
         UniqueConstraint("concept_id", "name_key", name="uq_concept_aliases"),
+        UniqueConstraint("concept_id", "expansion_lang", name="uq_concept_aliases_expansion"),
         CheckConstraint("name_key <> ''", name="ck_concept_aliases_key"),
+        CheckConstraint("expansion_lang IN ('pl', 'en')", name="ck_concept_aliases_expansion_lang"),
         Index("idx_concept_aliases_name_key", "name_key"),
     )
 
@@ -5471,6 +5629,7 @@ class ConceptAlias(Base):
     alias: Mapped[str] = mapped_column(Text, nullable=False)
     name_key: Mapped[str] = mapped_column(Text, nullable=False)
     search_key: Mapped[str] = mapped_column(Text, nullable=False)
+    expansion_lang: Mapped[str | None] = mapped_column(String(2))
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
     concept: Mapped["Concept"] = relationship(back_populates="aliases")
@@ -5620,6 +5779,8 @@ class EntityRelationEvidence(Base):
     source_url: Mapped[str | None] = mapped_column(Text)
     model: Mapped[str | None] = mapped_column(String(120))
     prompt_version: Mapped[str | None] = mapped_column(String(40))
+    verification_prompt_version: Mapped[str | None] = mapped_column(String(64))
+    verified: Mapped[bool | None] = mapped_column(Boolean)
     content_hash: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -5683,3 +5844,44 @@ class LlmCatalogModel(Base):
     context_length: Mapped[int | None] = mapped_column(Integer)
     acknowledged_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
     __table_args__ = (UniqueConstraint("provider", "model_id", name="uq_llm_catalog_provider_model"),)
+
+
+def _clear_review_prompt_version(row, value, previous, initiator):
+    if value == previous or not row.review_prompt_versions:
+        return
+    field = initiator.key
+    versions = dict(row.review_prompt_versions)
+    if field == "tags":
+        old_tags = previous if isinstance(previous, list) else ()
+        retained = set(value or ()) & set(old_tags)
+        versions = {key: label for key, label in versions.items()
+                    if not key.startswith("tag:") or key[4:] in retained}
+    else:
+        versions.pop(field, None)
+    row.review_prompt_versions = versions or None
+
+
+for _model, _fields in (
+    (DocumentEntity, ("description",)),
+    (Person, ("canonical_name", "description", "long_description")),
+    (Organization, ("description", "organization_type")),
+    (Address, ("street", "building_number", "block_number", "apartment_number", "postal_code",
+               "city", "country", "notes")),
+    (PlaceProfile, ("note",)),
+    (GeoEvent, ("title", "kind", "description", "event_date", "event_date_end", "is_ongoing")),
+    (ToolRecommendation, ("description", "category", "tags")),
+):
+    for _field in _fields:
+        event.listen(getattr(_model, _field), "set", _clear_review_prompt_version, active_history=True)
+
+
+@event.listens_for(Document.text_md, "set", active_history=True)
+def _clear_footnote_marker_decisions(row, value, previous, _initiator):
+    if value != previous and row.footnote_marker_decisions:
+        row.footnote_marker_decisions = None
+
+
+@event.listens_for(DocumentImage.caption_text, "set", active_history=True)
+def _clear_recipe_match_prompt_version(row, value, previous, _initiator):
+    if value != previous and row.recipe_match_prompt_version:
+        row.recipe_match_prompt_version = None

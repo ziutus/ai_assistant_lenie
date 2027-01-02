@@ -1,3 +1,4 @@
+import ElementMenu from "../ElementMenu/elementMenu";
 import React from "react";
 import { AuthorizationContext } from "../../context/authorizationContext";
 import ChapterAnalysisRunner from "../ChapterAnalysisRunner/chapterAnalysisRunner";
@@ -130,14 +131,16 @@ const TonePanel: React.FC<TonePanelProps> = ({ docId, currentChapter, numbering,
           fontSize: "0.78em", padding: "2px 8px", borderRadius: 999, fontWeight: 600,
           ...SENTIMENT_STYLES[tone.sentiment],
         }}>
-          {tone.emotion}
+          <ElementMenu docId={docId} element="Ton rozdziału" name={tone.emotion}
+              details={[["Rozdział", currentChapter], ["Wersja prompta", tone.prompt_version]]}>{tone.emotion}</ElementMenu>
         </span>
         {secondary.map(emotion => (
           <span key={emotion} style={{
             fontSize: "0.78em", padding: "2px 8px", borderRadius: 999,
             ...SENTIMENT_STYLES[tone.sentiment], fontWeight: 400,
           }}>
-            {emotion}
+            <ElementMenu docId={docId} element="Emocja dodatkowa" name={emotion}
+              details={[["Rozdział", currentChapter], ["Wersja prompta", tone.prompt_version]]}>{emotion}</ElementMenu>
           </span>
         ))}
         {registers.map(register => (
@@ -145,7 +148,8 @@ const TonePanel: React.FC<TonePanelProps> = ({ docId, currentChapter, numbering,
             fontSize: "0.78em", padding: "2px 8px", borderRadius: 999,
             background: "transparent", color: "#64748b", border: "1px dashed #cbd5e1",
           }}>
-            ✒ {register}
+            <ElementMenu docId={docId} element="Rejestr wypowiedzi" name={register}
+              details={[["Rozdział", currentChapter], ["Wersja prompta", tone.prompt_version]]}>✒ {register}</ElementMenu>
           </span>
         ))}
         <span
@@ -165,7 +169,10 @@ const TonePanel: React.FC<TonePanelProps> = ({ docId, currentChapter, numbering,
           <span style={{
             padding: "2px 8px", borderRadius: 999, fontWeight: 600, ...SENTIMENT_STYLES[tone.core_tone.sentiment],
           }}>
-            {tone.core_tone.emotion}
+            <ElementMenu docId={docId} element="Ton bez fragmentów odstających" name={tone.core_tone.emotion}
+              details={[["Rozdział", currentChapter], ["Wersja prompta", tone.core_tone.prompt_version]]}>
+              {tone.core_tone.emotion}
+            </ElementMenu>
           </span>
           <span style={{ marginLeft: 6, color: "#94a3b8", letterSpacing: 2 }}>
             {INTENSITY_DOTS[tone.core_tone.intensity] ?? ""}

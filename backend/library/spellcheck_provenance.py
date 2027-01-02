@@ -9,9 +9,9 @@ from library.app_settings import get_setting
 _SIGNING_KEY = "transcript_spellcheck_proposal_signing_key"
 
 
-def _signer(session):
+def _signer(session, salt="transcript-spellcheck-proposal"):
     key = get_setting(session, _SIGNING_KEY)
-    return Signer(key, salt="transcript-spellcheck-proposal") if isinstance(key, str) and key else None
+    return Signer(key, salt=salt) if isinstance(key, str) and key else None
 
 
 def _message(document_id, original, replacement, label) -> bytes:

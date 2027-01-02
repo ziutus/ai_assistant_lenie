@@ -6,7 +6,7 @@ Two sources, told apart by ``source``:
   credits, ``web_search_client.py``).
 * ``estimated`` - the provider has no usable billing API (CloudFerro: the wallet is visible only in the customer
   panel and in a "balance is low" e-mail). The owner types the last known balance and its date; the estimate is that
-  balance minus what ``llm_usage_logs`` priced for the provider since then. Nothing outside Lenie's own LLM and
+  balance minus what the shared cost ledger (else ``llm_usage_logs``) priced for the provider since then. Nothing outside Lenie's own LLM and
   embedding calls is counted, so a wallet that also pays for VMs or storage needs ``fixed_monthly`` (billing units per
   month) to stay honest, and the owner corrects the base after a top-up or a provider e-mail.
 
@@ -25,6 +25,7 @@ from sqlalchemy import func, select
 
 from library import app_settings
 from library.db.models import LlmUsageLog
+from library.llm_usage import ledger
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +113,10 @@ def estimate(config: dict, spent_eur: float, window_eur: float, window_days: int
 
 
 def _usage_rows(session, usage_provider: str, since: datetime.datetime):
+    # The shared ledger also holds calls of test slots and dev machines, which spend the same wallet.
+    shared = ledger.provider_amounts(usage_provider, since)
+    if shared is not None:
+        return shared
     return session.execute(
         select(LlmUsageLog.cost_currency, func.sum(LlmUsageLog.cost_amount))
         .where(LlmUsageLog.provider == usage_provider, LlmUsageLog.called_at >= since)

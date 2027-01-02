@@ -31,6 +31,7 @@ from library.db.models import (  # noqa: E402
     SocialMediaPostDocument,
     EmailDocument,
     ObsidianNoteDocument,
+    RecipeDocument,
 )
 
 
@@ -177,7 +178,7 @@ class TestLanguage:
 
 class TestWebDocumentColumns:
     EXPECTED_COLUMNS = {
-        "id", "summary", "url", "language", "tags", "text",
+        "id", "summary", "url", "language", "tags", "text", "footnote_marker_decisions",
         "paywall", "requires_login", "social_platform", "title", "ingested_at", "document_type",
         "discovery_source_id", "publisher_id", "published_on", "published_on_method", "original_id", "document_length",
         "chapter_list", "chapter_types", "chapter_notes", "analysis_progress_marks", "outline_md", "outline_anchors", "processing_status",
@@ -191,7 +192,7 @@ class TestWebDocumentColumns:
     }
 
     def test_column_count(self):
-        assert len(_column_names(Document)) == 53
+        assert len(_column_names(Document)) == 54
 
     def test_all_column_names(self):
         assert _column_names(Document) == self.EXPECTED_COLUMNS
@@ -308,6 +309,7 @@ class TestSTISubclasses:
         (SocialMediaPostDocument, "social_media_post"),
         (EmailDocument, "email"),
         (ObsidianNoteDocument, "obsidian_note"),
+        (RecipeDocument, "recipe"),
     ])
     def test_polymorphic_identity(self, cls, identity):
         mapper = inspect(cls).mapper
@@ -316,13 +318,13 @@ class TestSTISubclasses:
     def test_subclasses_do_not_define_own_tablename(self):
         for cls in [LinkDocument, YouTubeDocument, MovieDocument,
                     WebpageDocument, TextMessageDocument, TextDocument,
-                    SocialMediaPostDocument, EmailDocument, ObsidianNoteDocument]:
+                    SocialMediaPostDocument, EmailDocument, ObsidianNoteDocument, RecipeDocument]:
             assert "__tablename__" not in cls.__dict__, f"{cls.__name__} should not define __tablename__"
 
-    def test_nine_subclasses_registered(self):
+    def test_ten_subclasses_registered(self):
         mapper = inspect(Document).mapper
-        # 9 subclasses in polymorphic_map (base has no identity)
-        assert len(mapper.polymorphic_map) == 9
+        # 10 subclasses in polymorphic_map (base has no identity)
+        assert len(mapper.polymorphic_map) == 10
 
 
 # ---------------------------------------------------------------------------
@@ -450,7 +452,7 @@ class TestAnalyze:
     def test_text_raw_copied_from_text_when_missing(self):
         doc = _make_doc(
             text="hello world",
-            document_type="webpage",
+            document_type="text",
         )
         assert doc.text_raw is None
         doc.analyze()
@@ -627,11 +629,11 @@ class TestDict:
 class TestDocumentEmbeddingColumns:
     EXPECTED_COLUMNS = {
         "id", "document_id", "language", "text",
-        "text_original", "embedding", "model", "created_at", "chunk_id",
+        "text_original", "embedding", "model", "created_at", "chunk_id", "index_version",
     }
 
     def test_column_count(self):
-        assert len(_column_names(DocumentEmbedding)) == 9
+        assert len(_column_names(DocumentEmbedding)) == 10
 
     def test_all_column_names(self):
         assert _column_names(DocumentEmbedding) == self.EXPECTED_COLUMNS

@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 import requests
 from sqlalchemy import and_, func, select
 
+from library import deploy_slot
 from library.db.models import ChatConversation, ChatMessage, WhatsappSyncChat, WhatsappSyncState
 
 logger = logging.getLogger(__name__)
@@ -667,8 +668,7 @@ def execute_whatsapp_sync(session, job) -> dict:
     from library.storage import storage_from_config
 
     config = load_config()
-    url = config.get("WHATSAPP_BRIDGE_URL")
-    token = config.get("WHATSAPP_BRIDGE_TOKEN")
+    url, token = deploy_slot.whatsapp_bridge(config)
     if not url or not token:
         return {"status": "not_configured"}
     bridge = BridgeClient(url, token)

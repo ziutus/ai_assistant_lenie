@@ -30,21 +30,13 @@ from library.db.engine import get_session  # noqa: E402
 from library.db.models import Organization  # noqa: E402
 from library.organization_type_store import COUNTRY_TYPE, list_types  # noqa: E402
 from library.default_models import DEFAULT_LLM_MODEL  # noqa: E402
+from library import prompt_templates, review_prompt_provenance  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL = DEFAULT_LLM_MODEL
 BATCH = 12
 NONE = "none"
-
-_SYSTEM = (
-    "Klasyfikujesz byty z rejestru organizacji (wyciągnięte automatycznie z polskich tekstów, często z błędami). "
-    "Dla każdego wybierz JEDEN kod typu z podanej listy albo \"none\", gdy: to nie jest organizacja (osoba, "
-    "przedmiot, technologia, pojedyncze pospolite słowo, urywek nazwy), nie wiesz, co to jest, albo żaden typ nie "
-    "pasuje. Nie zgaduj: przy wątpliwości wybierz \"none\" lub confidence \"low\". Pewność \"high\" tylko wtedy, "
-    "gdy znasz tę organizację albo nazwa jednoznacznie wskazuje typ."
-)
-
 
 def _model() -> str:
     return load_config().get("NER_CONTEXT_MODEL") or DEFAULT_MODEL
@@ -91,20 +83,22 @@ def _context(session, organization: Organization, with_titles: bool) -> dict:
     }
 
 
-def classify(batch: list[dict], types: list, model: str) -> dict[int, tuple[str, str]]:
+def classify(
+    batch: list[dict], types: list, model: str, template: prompt_templates.ResolvedTemplate,
+) -> tuple[dict[int, tuple[str, str]], str]:
     from library.ai import ai_ask
 
     catalog = "\n".join(f"- {t.code}: {t.label}" + (f" ({t.description})" if t.description else "") for t in types)
-    prompt = (
-        f"DOSTĘPNE TYPY:\n{catalog}\n- none: nie organizacja / nie wiem / nic nie pasuje\n\n"
-        f"DANE JSON:\n{json.dumps(batch, ensure_ascii=False)}"
+    prompt = prompt_templates.resolve_document_analysis_prompt(
+        "organization_type_backfill", template, catalog=catalog, batch_json=json.dumps(batch, ensure_ascii=False),
     )
     response = ai_ask(
-        prompt, model=model, temperature=0.0, max_token_count=900, system_prompt=_SYSTEM,
-        response_format=_schema([t.code for t in types]), operation="organization_type_backfill",
+        prompt.user, model=model, temperature=0.0, max_token_count=900, system_prompt=prompt.system,
+        response_format=_schema([t.code for t in types]), operation="organization_type_backfill", prompt_version=prompt.label,
     )
     payload = json.loads(response.response_text)
-    return {int(r["id"]): (r["type"], r["confidence"]) for r in payload.get("results", []) if "id" in r}
+    answers = {int(r["id"]): (r["type"], r["confidence"]) for r in payload.get("results", []) if "id" in r}
+    return answers, prompt.label
 
 
 def main():
@@ -128,21 +122,28 @@ def main():
         organizations = query.all()
         logger.info("%d untyped organizations, model %s", len(organizations), model)
 
+        template = prompt_templates.load_active_prompt("organization_type_backfill", "organization_type_backfill")
         rows, applied, kept = [], 0, 0
         for start in range(0, len(organizations), BATCH):
             chunk = organizations[start:start + BATCH]
             batch = [{"id": i, **_context(session, o, with_titles)} for i, o in enumerate(chunk)]
             try:
-                answers = classify(batch, types, model)
+                answers, version = classify(batch, types, model, template)
             except Exception as exc:  # one bad batch must not stop the run; those stay untyped
                 logger.warning("batch at %d failed: %s", start, exc)
-                answers = {}
+                answers, version = {}, None
             for i, organization in enumerate(chunk):
                 code, confidence = answers.get(i, (NONE, "low"))
                 write = code in codes and confidence == "high"
-                rows.append((organization.id, organization.canonical_name, code, confidence, "yes" if write else ""))
+                rows.append((organization.id, organization.canonical_name, code, confidence,
+                             "yes" if write else "", version if i in answers else None))
                 if write and args.apply:
-                    organization.organization_type = code
+                    current = session.get(Organization, organization.id, populate_existing=True, with_for_update=True)
+                    if current is None or current.organization_type is not None:
+                        kept += 1
+                        continue
+                    current.organization_type = code
+                    review_prompt_provenance.remember(current, {"organization_type": version})
                     applied += 1
                 elif not write:
                     kept += 1
@@ -154,7 +155,7 @@ def main():
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("w", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle, delimiter=";")
-            writer.writerow(["id", "name", "type", "confidence", "would_write"])
+            writer.writerow(["id", "name", "type", "confidence", "would_write", "prompt_version"])
             writer.writerows(rows)
         would = sum(1 for r in rows if r[4])
         logger.info("%s: %d to write, %d left untyped; report %s",

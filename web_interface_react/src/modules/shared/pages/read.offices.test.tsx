@@ -43,3 +43,10 @@ describe("office tooltips", () => {
     expect(parts.filter(p => p.kind)).toEqual([{ text: "premier Norwegii", kind: "office", label: "Jan Test", hint: undefined, substitute: undefined }]);
   });
 });
+
+describe("element menu markers", () => {
+  it("marks a highlighted fragment so the reader's click handler can open its menu", () => {
+    show([row]);
+    expect(screen.getByTitle(/Jan Test/).getAttribute("data-element")).toBe("Encja z opisem");
+  });
+});

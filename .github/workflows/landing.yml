@@ -1,0 +1,46 @@
+name: Landing page
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web_landing_page/**"
+      - ".github/workflows/landing.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never interrupt a release halfway; a newer run waits and publishes after it.
+concurrency:
+  group: landing-page
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy
+    # Google Cloud refuses other refs as well; this only makes the reason visible.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Google Cloud login without a stored key
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web_landing_page/package-lock.json
+      # Build before signing in, so dependency install scripts never see the credentials.
+      - run: npm ci && npm run build
+        working-directory: web_landing_page
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: landing-deploy@${{ vars.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+      - name: Deploy to Firebase Hosting
+        working-directory: web_landing_page
+        run: npx -y firebase-tools@16.0.1 deploy --only hosting --project "${{ vars.GCP_PROJECT_ID }}" --non-interactive
+      - name: Check the live site
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 10 --retry-all-errors --output /dev/null https://www.lenie-ai.eu/

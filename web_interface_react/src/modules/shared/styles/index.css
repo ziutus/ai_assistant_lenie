@@ -209,3 +209,67 @@ input[type="file"]:disabled {
     display: none !important;
   }
 }
+
+/* "Drukuj / zapisz PDF" of the shopping list: only the list, without the menu and page chrome. */
+@media print {
+  main:has(.shopping-print) > button,
+  main:has(.shopping-print) aside,
+  main:has(.shopping-print) footer {
+    display: none !important;
+  }
+  main:has(.shopping-print) > div {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}
+
+/* Height of the fixed phone top bar (Layout); anything sticky or scrolled into view stays below it. */
+@media (max-width: 768px) {
+  :root { --top-bar-height: 50px; }
+  html { scroll-padding-top: var(--top-bar-height); }
+}
+
+/* Phones: no page may be wider than the screen. Fields shrink, forms wrap, a wide table scrolls inside itself. */
+@media (max-width: 768px) {
+  main form { flex-wrap: wrap; }
+  main input:not([type="checkbox"]):not([type="radio"]),
+  main select,
+  main textarea {
+    min-width: 0 !important;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  main form > input:not([type="checkbox"]):not([type="radio"]) { flex: 1 1 200px; }
+  main fieldset { min-width: 0; }
+  main label { max-width: 100%; }
+  main label:has(> select) { display: flex; flex-wrap: wrap; gap: 4px; }
+  main li { flex-wrap: wrap; }
+  main li span, main footer span { min-width: 0; overflow-wrap: anywhere; }
+  main table { display: block; max-width: 100%; overflow-x: auto; }
+  main pre { max-width: 100%; overflow-x: auto; }
+  main a:not(.button) { overflow-wrap: anywhere; white-space: normal; }
+}
+
+/* Triggers of the minimal element menu (components/ElementMenu). */
+.element-menu-label,
+.element-menu-more {
+  background: transparent;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.element-menu-more {
+  padding: 0 6px;
+  color: #64748b;
+}
+
+@media (max-width: 768px) {
+  .element-menu-more {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

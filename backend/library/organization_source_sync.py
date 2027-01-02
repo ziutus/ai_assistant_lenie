@@ -28,6 +28,9 @@ from library.db.models import (
     Organization,
 )
 
+from library.entity_review_audit import record_entity_decision
+from library.information_provenance import clear_source_prompt_versions
+
 SOURCE_TYPE_MAX = 30
 DESCRIPTION_MAX = 2000
 _DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -93,6 +96,7 @@ def _merge_sources(session, source: InformationSource, target: InformationSource
             session.delete(link)
         else:
             link.source_id = target.id
+            link.prompt_version = link.attribution_prompt_version = None
 
     known = {target.canonical_name.casefold(), *(alias.alias.casefold() for alias in target.aliases)}
     for alias in list(source.aliases):
@@ -140,6 +144,7 @@ def _sync_source_name(session, organization: Organization, old_name: str, new_na
         session.flush()
         return {"action": "bound", "source_id": duplicate.id}
     if duplicate is None:
+        clear_source_prompt_versions(session, source.id)
         source.canonical_name = new_name  # first: _add_alias skips a name equal to the canonical one
         _add_alias(session, source, old_name)
         session.flush()
@@ -209,7 +214,10 @@ def set_description(organization: Organization | None, source: InformationSource
 def update_source_details(session, source: InformationSource, data: dict) -> InformationSource:
     """Apply ``source_type`` / ``domain`` / ``description`` from a PATCH body; ValueError on bad input."""
     if "source_type" in data:
-        source.source_type = _clean_text(data["source_type"], SOURCE_TYPE_MAX, "source_type")
+        source_type = _clean_text(data["source_type"], SOURCE_TYPE_MAX, "source_type")
+        if source_type != source.source_type:
+            clear_source_prompt_versions(session, source.id)
+            source.source_type = source_type
     if "domain" in data:
         source.domain = normalize_domain(data["domain"]) if data["domain"] is not None else None
     if "description" in data:
@@ -263,15 +271,85 @@ def organization_entity_named(
     return session.scalar(stmt)
 
 
-def merge_organizations(session, source_id: int, target_id: int, *, make_global_alias: bool = True) -> dict:
+def fold_organization_entity(source: DocumentEntity, target: DocumentEntity, *, add_count: bool = True) -> None:
+    """Move the mentions, spellings and quoted evidence of one ``orgName`` row onto another of the same document.
+
+    The caller deletes ``source``. The target's ``source`` flag stays as it was, so a row found by NER
+    is still rebuilt on the next refresh.
+    """
+    from library.entity_service import clear_entity_prompt_provenance
+
+    if add_count:
+        target.mention_count = (target.mention_count or 0) + (source.mention_count or 0)
+    variants = dict.fromkeys(target.variants or [])
+    for value in [source.entity_text, *(source.variants or [])]:
+        if value.casefold() != target.entity_text.casefold():
+            variants.setdefault(value)
+    target.variants = list(variants)
+    # Quoted evidence ("(institution) (country)" rows have nothing else) moves with the mentions.
+    scoped = list(target.scoped_mentions or [])
+    scoped.extend(mention for mention in source.scoped_mentions or [] if mention not in scoped)
+    target.scoped_mentions = scoped or None
+    clear_entity_prompt_provenance(target)
+
+
+def _shared_document_rows(session, source_id: int, target_id: int, skip_document_id: int | None) -> list[tuple]:
+    """``(source row, target link)`` for every document that mentions both organizations."""
+    rows = session.scalars(
+        select(DocumentEntity)
+        .join(DocumentOrganization, DocumentOrganization.document_entity_id == DocumentEntity.id)
+        .where(DocumentOrganization.organization_id == source_id, DocumentEntity.entity_type == "orgName")
+    ).all()
+    shared = []
+    for row in rows:
+        if row.document_id == skip_document_id:
+            continue
+        link = session.scalar(select(DocumentOrganization).where(
+            DocumentOrganization.document_id == row.document_id,
+            DocumentOrganization.organization_id == target_id,
+        ))
+        if link is not None:
+            shared.append((row, link))
+    return shared
+
+
+def _fold_shared_rows(session, shared: list[tuple]) -> list[tuple]:
+    """Fold each source row into the target's row; the registry merge has already dropped its link.
+
+    A document holds one link per organization, so without this the source row would stay behind,
+    unlinked and under the old name. Returns what was folded, for the audit.
+    """
+    folded = []
+    for row, link in shared:
+        target = session.get(DocumentEntity, link.document_entity_id) if link.document_entity_id else None
+        if target is None:
+            link.document_entity_id = row.id  # the source row becomes the target's row
+            continue
+        if target is row:
+            continue
+        texts = [row.entity_text, *(row.variants or [])]
+        before = list(target.variants or [])
+        fold_organization_entity(row, target)
+        session.delete(row)
+        folded.append((row.document_id, texts, target, before))
+    if shared:
+        session.flush()
+    return folded
+
+
+def merge_organizations(
+    session, source_id: int, target_id: int, *, make_global_alias: bool = True, skip_document_id: int | None = None,
+) -> dict:
     """``organization_registry.merge()`` plus what it does not know about: information sources and entity names.
 
     The registry merge re-points document links and aliases but would leave the source bound to
     the deleted organization orphaned (FK ``SET NULL``) and the entity chips under the old name.
     Here the information sources are folded first (both organizations have one: the lemma-named
     one is merged into the target's; only the merged-away one has one: it becomes the target's,
-    renamed), then the registry merge runs, then every document entity of the target carries the
-    target's canonical name. The caller commits.
+    renamed), then the registry merge runs, then the two rows of a document that mentions both are
+    folded into one (audited as ``organization_merged``, replayed after a refresh) and every document
+    entity of the target carries the target's canonical name. ``skip_document_id`` leaves one document
+    to a caller that folds it itself. The caller commits.
     """
     source_org = session.get(Organization, source_id)
     target_org = session.get(Organization, target_id)
@@ -292,8 +370,21 @@ def merge_organizations(session, source_id: int, target_id: int, *, make_global_
         session.flush()
         source_action = _sync_source_name(session, target_org, old_source_name, target_org.canonical_name)["action"]
 
+    shared = _shared_document_rows(session, source_id, target_id, skip_document_id)
     result = organization_registry.merge(session, source_id, target_id, make_global_alias=make_global_alias)
+    folded = _fold_shared_rows(session, shared)
     result.update(_rename_entities(session, target_org, target_org.canonical_name))
+    result["entities_folded"] = len(folded)
+    for document_id, texts, target, variants_before in folded:
+        record_entity_decision(
+            session, document_id=document_id, document_entity_id=target.id, entity_type="orgName",
+            entity_text=target.entity_text, decision="organization_merged",
+            details={
+                "source_entity_text": texts[0], "target_entity_text": target.entity_text,
+                "organization_id": target_id, "global_alias": make_global_alias,
+                "source_variants": texts, "target_variants_before": variants_before,
+            },
+        )
     result["source"] = {"action": source_action}
     return result
 

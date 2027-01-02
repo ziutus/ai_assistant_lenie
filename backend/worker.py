@@ -7,6 +7,7 @@ import os
 import time
 from zoneinfo import ZoneInfo
 from sqlalchemy import text, select
+from library import deploy_slot
 from library.db.engine import get_session
 from library.db.models import Job, ScheduledTask
 from library.feed_monitor_service import run_check
@@ -21,6 +22,10 @@ HEARTBEAT_PATH = "/tmp/lenie-worker-heartbeat"
 
 
 def execute(session, job: Job, *, storage=None, work_dir: str = "/app/work") -> dict:
+    if job.type == "link_embedding":
+        from library.link_embeddings import execute_link_embedding
+
+        return execute_link_embedding(session, job)
     if job.type == "model_catalog_check":
         from library.llm_catalog_monitor import check_catalogs
 
@@ -29,9 +34,13 @@ def execute(session, job: Job, *, storage=None, work_dir: str = "/app/work") -> 
         from library.llm_usage.payloads import delete_expired_llm_payloads
         from library.browse_events import delete_expired_browse_events
         from library.search.audit_repository import delete_expired_interpretations
+        from library.operational_retention import delete_expired_operational_rows
+        from library.search.trace import delete_expired_traces
 
-        return {"browse_events": delete_expired_browse_events(),
+        return {**delete_expired_operational_rows(),
+                "browse_events": delete_expired_browse_events(),
                 "interpretations": delete_expired_interpretations(),
+                "search_traces": delete_expired_traces(),
                 "llm_payloads": delete_expired_llm_payloads()}
     if job.type in {"feed_check", "feed_check_all"}:
         # A manual check imports new items of auto_import feeds right away instead of waiting for feed_daily;
@@ -81,6 +90,10 @@ def execute(session, job: Job, *, storage=None, work_dir: str = "/app/work") -> 
         from library.channel_auto_analysis import execute_channel_auto_analysis
 
         return execute_channel_auto_analysis(session, job)
+    if job.type == "finish_chapter_analysis":
+        from library.finish_chapter_analysis import execute_finish_chapter_analysis
+
+        return execute_finish_chapter_analysis(session, job)
     if job.type == "obsidian_reimport":
         from library.obsidian_reimport_service import execute_obsidian_reimport
 
@@ -104,6 +117,13 @@ def execute(session, job: Job, *, storage=None, work_dir: str = "/app/work") -> 
 
         cfg = load_config()
         return LegacyAwsPullService(session, storage or storage_from_config(cfg), cfg).run(job.parameters)
+    if job.type == "gcp_ingest_pull":
+        from library.config_loader import load_config
+        from library.gcp_ingest_pull_service import GcpIngestPullService
+        from library.storage import storage_from_config
+
+        cfg = load_config()
+        return GcpIngestPullService(session, storage or storage_from_config(cfg), cfg).run(job.parameters)
     raise ValueError("unsupported job")
 
 
@@ -112,6 +132,13 @@ def handle_job_failure(
 ) -> None:
     """Record a failed attempt before scheduling its retry."""
     error = str(exc)[:2000]
+    if job.type == "finish_chapter_analysis":
+        session.rollback()
+        if job.attempt < job.max_attempts:
+            retry(session, job, after_failure=True)
+        else:
+            finish(session, job, "failed", error="Worker could not finish chapter analysis")
+        return
     if job.attempt < job.max_attempts:
         # retry() deliberately accepts only a failed job.  Without this
         # transition a partial bridge error left the job stuck as running.
@@ -131,11 +158,11 @@ def scheduler(session, now: dt.datetime) -> None:
         if task.id in {"feed_daily", "retention_sweep", "model_catalog_check"}:
             local = now.astimezone(ZoneInfo(task.timezone))
             enqueue(session, task.id, idempotency_key=f"{task.id}:{local.date().isoformat()}")
-        elif task.id == "legacy_aws_pull":
-            _schedule_legacy_aws_pull(session, now, task)
+        elif task.id in {"legacy_aws_pull", "gcp_ingest_pull"}:
+            _schedule_cloud_pull(session, now, task)
         elif task.id == "obsidian_reimport":
             _schedule_obsidian_reimport(session, now, task)
-        elif task.id in {"whatsapp_sync", "whatsapp_groups_sync"}:
+        elif task.id in {"whatsapp_sync", "whatsapp_groups_sync", "link_embedding"}:
             # Same once-per-minute idempotency guard as obsidian_reimport above.
             local = now.astimezone(ZoneInfo(task.timezone)).replace(second=0, microsecond=0)
             enqueue(session, task.id, idempotency_key=f"{task.id}:{local.strftime('%Y-%m-%dT%H:%M%z')}")
@@ -151,12 +178,12 @@ def _is_due(task: ScheduledTask, now: dt.datetime) -> bool:
     return (local.hour, local.minute) in times
 
 
-def _schedule_legacy_aws_pull(session, now: dt.datetime, task: ScheduledTask) -> None:
-    """Create at most one bridge job for each configured local schedule minute."""
+def _schedule_cloud_pull(session, now: dt.datetime, task: ScheduledTask) -> None:
+    """Create at most one bridge job per cloud source for each configured local schedule minute."""
     local = now.astimezone(ZoneInfo(task.timezone)).replace(second=0, microsecond=0)
     active = session.scalar(
         select(Job.id).where(
-            Job.type == "legacy_aws_pull",
+            Job.type == task.id,
             Job.status.in_(("queued", "running", "cancel_requested")),
         ).limit(1)
     )
@@ -164,8 +191,8 @@ def _schedule_legacy_aws_pull(session, now: dt.datetime, task: ScheduledTask) ->
         return
     enqueue(
         session,
-        "legacy_aws_pull",
-        idempotency_key=f"legacy_aws_pull:{local.strftime('%Y-%m-%dT%H:%M%z')}",
+        task.id,
+        idempotency_key=f"{task.id}:{local.strftime('%Y-%m-%dT%H:%M%z')}",
     )
 
 
@@ -177,7 +204,7 @@ def _schedule_obsidian_reimport(session, now: dt.datetime, task: ScheduledTask) 
     used to leave _is_due() true and no job "active" for the rest of that
     same minute, so the main loop's zero-sleep-between-jobs claim() re-armed
     it immediately -- firing continuously for ~60s instead of once per
-    schedule tick. Same idempotency_key guard as _schedule_legacy_aws_pull
+    schedule tick. Same idempotency_key guard as _schedule_cloud_pull
     fixes it: at most one job is ever created for a given local minute,
     regardless of how fast it completes.
     """
@@ -215,7 +242,7 @@ def main() -> int:
     parser.add_argument("--healthcheck", action="store_true")
     parser.add_argument(
         "--types",
-        default="feed_check,feed_check_all,feed_auto_import,feed_daily,content_group_suggest,entity_enrichment,channel_auto_analysis,obsidian_reimport,tool_candidate_detect,retention_sweep,model_catalog_check,whatsapp_sync,whatsapp_groups_sync",
+        default="feed_check,feed_check_all,feed_auto_import,feed_daily,content_group_suggest,entity_enrichment,channel_auto_analysis,finish_chapter_analysis,obsidian_reimport,tool_candidate_detect,retention_sweep,model_catalog_check,whatsapp_sync,whatsapp_groups_sync,link_embedding",
         help="comma-separated job types handled by this worker",
     )
     parser.add_argument("--scheduler", action="store_true")
@@ -224,6 +251,7 @@ def main() -> int:
     unsupported = allowed_types - JOB_TYPES
     if not allowed_types or unsupported:
         parser.error(f"invalid worker types: {sorted(unsupported) or 'empty list'}")
+    deploy_slot.check_worker(allowed_types, args.scheduler)
     session = get_session()
     heartbeat_path = os.getenv("WORKER_HEARTBEAT_PATH", HEARTBEAT_PATH)
     if args.healthcheck:
@@ -259,8 +287,10 @@ def main() -> int:
     while True:
         with open(heartbeat_path, "a", encoding="utf-8"):
             os.utime(heartbeat_path, None)
-        if coordinator:
+        # A slot worker is the only one on its database and has no coordinator to requeue its jobs.
+        if coordinator or deploy_slot.slot_id():
             recover_stale(session)
+        if coordinator:
             scheduler(session, dt.datetime.now(dt.timezone.utc))
         decision = admission_gate.evaluate()
         if not decision.allowed:

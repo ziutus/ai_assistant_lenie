@@ -50,6 +50,7 @@ services:
     # --env dev SITE_RULES_PATH=/app/config/site_rules.json, then restart the
     # container. See docs/security/secrets-management.md#adding-new-variables.
     environment:
+      LLM_LEDGER_ENVIRONMENT: prod
       SITE_RULES_PATH: /app/config/site_rules.json
       OBSIDIAN_VAULT_PATH: /app/obsidian-vault
     volumes:
@@ -80,12 +81,13 @@ services:
     mem_reservation: 384m
     cpus: 0.75
     pids_limit: 192
-    command: ["/app/.venv/bin/python", "worker.py", "--scheduler", "--types", "feed_check,feed_check_all,feed_auto_import,feed_daily,content_group_suggest,entity_enrichment,channel_auto_analysis,obsidian_reimport,tool_candidate_detect,retention_sweep,model_catalog_check,whatsapp_sync,whatsapp_groups_sync"]
+    command: ["/app/.venv/bin/python", "worker.py", "--scheduler", "--types", "feed_check,feed_check_all,feed_auto_import,feed_daily,content_group_suggest,entity_enrichment,channel_auto_analysis,finish_chapter_analysis,obsidian_reimport,tool_candidate_detect,retention_sweep,model_catalog_check,whatsapp_sync,whatsapp_groups_sync,link_embedding"]
     env_file:
       - /share/Container/lenie-env/.env
     # See the NOTE on lenie-ai-server above — same SECRETS_BACKEND=vault caveat
     # applies here; OBSIDIAN_VAULT_PATH must also be set in Vault (Story 41.2).
     environment:
+      LLM_LEDGER_ENVIRONMENT: prod
       OBSIDIAN_VAULT_PATH: /app/obsidian-vault
     volumes:
       - lenie-obsidian-vault-data:/app/obsidian-vault:ro
@@ -113,6 +115,7 @@ services:
     env_file:
       - /share/Container/lenie-env/.env
     environment:
+      LLM_LEDGER_ENVIRONMENT: prod
       DOCUMENT_WORK_DIR: /app/work
       WORKER_HEARTBEAT_PATH: /tmp/lenie-document-worker-heartbeat
     volumes:
@@ -136,7 +139,7 @@ services:
     mem_reservation: 128m
     cpus: 0.25
     pids_limit: 128
-    command: ["/app/.venv/bin/python", "worker.py", "--types", "legacy_aws_pull"]
+    command: ["/app/.venv/bin/python", "worker.py", "--types", "legacy_aws_pull,gcp_ingest_pull"]
     env_file:
       - /share/Container/lenie-env/.env
     environment:

@@ -1,3 +1,4 @@
+import { useElementMenu } from "../components/ElementMenu/elementMenu";
 import { DocumentRelations } from "../components/EntityRelations/relationPanels";
 import { listNavigationParams } from "../utils/listNavigationParams";
 import SkillHint from "../components/SkillHint";
@@ -11,7 +12,7 @@ import {
 import type { CountryTag, PipelineLine, PlaceMarker } from "../components/CountryMap/countryMap";
 import ContentGroupsPanel from "../components/ContentGroupsPanel/ContentGroupsPanel";
 import EntitiesPanel, { EntityItem } from "../components/EntitiesPanel/entitiesPanel";
-import { entityDescription, KIND_COLORS, KIND_LABELS, type HighlightKind } from "../utils/entityHighlight";
+import { entityDescription, placeWithCountry, KIND_COLORS, KIND_LABELS, SOFT_COUNTRY_STYLE, type CountryAdjective, type HighlightKind } from "../utils/entityHighlight";
 import ChannelBadge from "../components/ChannelBadge";
 import TimelinePanel, { type EventItem } from "../components/TimelinePanel/timelinePanel";
 import TimePeriodsPanel from "../components/TimePeriodsPanel/timePeriodsPanel";
@@ -123,6 +124,7 @@ interface ChapterScope {
   marked: MarkedEntities;
   markers: PlaceMarker[];
   countries: CountryTag[];
+  countryAdjectives: CountryAdjective[];
 }
 
 // Hand-marked entity types the reader sidebar does not list; they only colour the text.
@@ -539,22 +541,47 @@ interface EntityDescriptions {
   descriptionByTerm: Map<string, string>; // key: term.toLowerCase()
   // Channel glossary: the author's wording shown as the glossary name (key: wording.toLowerCase()).
   glossary?: { terms: string[]; byTerm: Map<string, { canonical: string; hint: string }> };
+  placeTitles?: Map<string, string>;
   // "Show entities in the text": every mention coloured by type, as on /ner/:id (key: term.toLowerCase()).
-  colored?: { terms: string[]; byTerm: Map<string, { kind: HighlightKind; title: string }> };
+  colored?: { terms: string[]; byTerm: Map<string, { kind: HighlightKind; title: string; soft?: boolean }> };
   // "Show dated events in the text": the quote of each proposal, backed with blue (entity marks stay inside it).
   datedEvents?: { quote: string; title: string }[];
+  // Countries with an imported note; hovering a mention offers to preview it (key: term.toLowerCase()).
+  countryNotes?: Map<string, CountryNote>;
 }
+
+export interface CountryNote { id: number; name: string }
+
+/** Every spelling of a country that has a note: its name plus the forms NER found in the text. */
+export function buildCountryNotes(countries: CountryTag[], items: EntityItem[]): Map<string, CountryNote> {
+  const terms = new Map<string, CountryNote>();
+  countries.forEach(country => {
+    if (!country.note_document_id) return;
+    const note = { id: country.note_document_id, name: country.name_pl };
+    const wanted = country.name_pl.toLowerCase();
+    terms.set(wanted, note);
+    items.filter(item => item.is_country && (item.canonical_name ?? item.text).toLowerCase() === wanted)
+      .forEach(item => entityHighlightTerms(item).forEach(term => terms.set(term.toLowerCase(), note)));
+  });
+  return terms;
+}
+
+const countryNoteAttributes = (note: CountryNote | undefined) =>
+  note ? { "data-country-note": note.id, "data-country-name": note.name } : {};
 
 function buildEntityColors(
   groups: [HighlightKind, EntityItem[]][],
+  adjectives: CountryAdjective[] = [],
 ): NonNullable<EntityDescriptions["colored"]> {
   const terms: string[] = [];
-  const byTerm = new Map<string, { kind: HighlightKind; title: string }>();
+  const byTerm = new Map<string, { kind: HighlightKind; title: string; soft?: boolean }>();
   groups.forEach(([groupKind, items]) => items.forEach(item => {
     if (item.place_verification_status === "rejected") return;
     const kind: HighlightKind = item.is_country ? "country" : groupKind;
     const description = entityDescription(item);
-    const title = `${item.canonical_name ?? item.text} (${KIND_LABELS[kind]})${description ? ` — ${description}` : ""}`;
+    const name = item.canonical_name ?? item.text;
+    const shownName = kind === "place" ? placeWithCountry(name, item) : name;
+    const title = `${shownName} (${KIND_LABELS[kind]})${description ? ` — ${description}` : ""}`;
     entityHighlightTerms(item).forEach(term => {
       const key = term.toLowerCase();
       if (byTerm.has(key)) return;
@@ -562,7 +589,25 @@ function buildEntityColors(
       byTerm.set(key, { kind, title });
     });
   }));
+  // Countries named by an adjective, marked weaker; an entity with the same wording wins.
+  adjectives.forEach(item => item.variants.forEach(term => {
+    const key = term.toLowerCase();
+    if (byTerm.has(key)) return;
+    terms.push(term);
+    byTerm.set(key, { kind: "country", title: `${item.name} (${KIND_LABELS.country}) — przymiotnik`, soft: true });
+  }));
   return { terms, byTerm };
+}
+
+/** Tooltips of places for a mention highlighted from the sidebar (key: term.toLowerCase()). */
+export function buildPlaceTitles(places: EntityItem[]): Map<string, string> {
+  const titles = new Map<string, string>();
+  places.forEach(item => {
+    const name = item.canonical_name ?? item.text;
+    const title = placeWithCountry(name, item);
+    if (title !== name) entityHighlightTerms(item).forEach(term => titles.set(term.toLowerCase(), title));
+  });
+  return titles;
 }
 
 export function buildEntityDescriptions(
@@ -633,8 +678,8 @@ function isUppercaseLetter(char: string): boolean {
 
 function entityHighlightTerms(item: EntityItem): string[] {
   if (item.chapter_variants?.length) return item.chapter_variants;
-  if (item.variants?.length) return item.variants;
-  return [item.text];
+  // Stored variants are the OTHER spellings ("Sojuszu"), so the name itself ("NATO") has to be added.
+  return [...new Set([item.text, ...(item.variants ?? [])])];
 }
 
 function normalizeAnchorText(value: string): string {
@@ -659,8 +704,8 @@ function renderParagraphWithNotes(
   described?: EntityDescriptions,
   onWikiLinkClick?: (targetId: number) => void,
 ): { nodes: React.ReactNode[]; paragraphTint: UserNote | null; timelineTint: boolean; timelineFound: boolean } {
-  type Match = { idx: number; len: number; kind: "note" | "entity" | "timeline" | "described" | "glossary" | "colored" | "dated";
-    note?: UserNote; description?: string; canonical?: string; entityKind?: HighlightKind };
+  type Match = { idx: number; len: number; kind: "note" | "entity" | "timeline" | "described" | "glossary" | "colored" | "dated" | "country" | "bold" | "officeHolder";
+    note?: UserNote; description?: string; canonical?: string; entityKind?: HighlightKind; soft?: boolean };
   const noteMatches: Match[] = notes
     .map(n => ({ note: n, idx: text.indexOf(n.anchor_quote), len: n.anchor_quote.length, kind: "note" as const }))
     .filter(m => m.idx >= 0);
@@ -670,7 +715,7 @@ function renderParagraphWithNotes(
   const coloredMatches: Match[] = colored
     ? findEntityMatches(text, colored.terms).flatMap(m => {
         const entry = colored.byTerm.get(text.slice(m.idx, m.idx + m.len).toLowerCase());
-        return entry ? [{ ...m, kind: "colored" as const, entityKind: entry.kind, description: entry.title }] : [];
+        return entry ? [{ ...m, kind: "colored" as const, entityKind: entry.kind, description: entry.title, soft: entry.soft }] : [];
       })
     : [];
   // A coloured mention already carries the description, so the dotted underline is not drawn then.
@@ -686,10 +731,31 @@ function renderParagraphWithNotes(
         return swap ? [{ ...m, kind: "glossary" as const, description: swap.hint, canonical: swap.canonical }] : [];
       })
     : [];
+  const countryNoteAt = (idx: number, len: number) =>
+    described?.countryNotes?.get(text.slice(idx, idx + len).toLowerCase());
+  const countryMatches: Match[] = described?.countryNotes?.size
+    ? findEntityMatches(text, [...described.countryNotes.keys()]).map(m => ({ ...m, kind: "country" as const }))
+    : [];
   const officeMatches: Match[] = (described?.offices ?? []).filter(row => row.status !== "rejected"
     && (row.person_name || row.candidates.length) && (normalizeWs(text).includes(normalizeWs(row.anchor_quote))
       || normalizeWs(row.anchor_quote).includes(normalizeWs(text))))
     .flatMap(row => findEntityMatches(text, [row.phrase]).map(m => ({ ...m, kind: "described" as const, description: officeTitle(row) })));
+  // An office followed by the person's name is one mark ("prezydent Francji Emmanuel Macron"), as on /ner/:id.
+  const holderMatches: Match[] = colored
+    ? (described?.offices ?? []).filter(row => row.status !== "rejected"
+        && (normalizeWs(text).includes(normalizeWs(row.anchor_quote))
+          || normalizeWs(row.anchor_quote).includes(normalizeWs(text))))
+      .flatMap(row => {
+        const holders = new Map<string, string>(colored.terms.flatMap(term => {
+          const entry = colored.byTerm.get(term.toLowerCase());
+          return entry?.kind === "persName"
+            ? [[`${row.phrase} ${term}`.toLowerCase(), `${entry.title} — stanowisko: ${row.phrase}`] as [string, string]] : [];
+        }));
+        return findEntityMatches(text, [...holders.keys()]).map(m => ({ ...m, kind: "officeHolder" as const,
+          description: holders.get(text.slice(m.idx, m.idx + m.len).toLowerCase()) }));
+      })
+    : [];
+  const insideHolder = (m: Match) => holderMatches.some(h => m.idx >= h.idx && m.idx + m.len <= h.idx + h.len);
   const outsideOffices = (m: Match) => !officeMatches.some(o => m.idx < o.idx + o.len && o.idx < m.idx + m.len);
   // Dated-event quotes are the OUTER layer: marks cannot nest, so the quote is drawn as a wrapper whose inside is
   // rendered again (below) and keeps its entity / note marks.
@@ -701,10 +767,21 @@ function renderParagraphWithNotes(
   const timelineMatches: Match[] = timelineAnchor && timelineIndex >= 0
     ? [{ idx: timelineIndex, len: timelineAnchor.length, kind: "timeline" }]
     : [];
+  // A mark inside "**…**" would cut the pair apart and leave raw asterisks, so such a bold passage becomes an
+  // outer layer (like a dated quote). A mark that crosses its edge keeps the passage as it is.
+  const inner = [...timelineMatches, ...datedMatches, ...noteMatches, ...holderMatches, ...officeMatches, ...glossaryMatches,
+    ...entityMatches, ...coloredMatches, ...describedMatches, ...countryMatches];
+  const boldMatches: Match[] = [...text.matchAll(/\*\*(?=\S)[\s\S]+?\*\*/g)]
+    .map(found => ({ idx: found.index!, len: found[0].length, kind: "bold" as const }))
+    .filter(b => inner.some(m => m.idx >= b.idx && m.idx + m.len <= b.idx + b.len)
+      && inner.every(m => m.idx + m.len <= b.idx || m.idx >= b.idx + b.len
+        || (m.idx >= b.idx && m.idx + m.len <= b.idx + b.len)));
   // A key sentence may sit inside an outlier passage; highlights cannot nest, so the outlier is cut around it.
   const matches = splitOutliersAroundKeys(
-    [...timelineMatches, ...datedMatches, ...noteMatches, ...officeMatches, ...glossaryMatches.filter(outsideOffices),
-      ...entityMatches.filter(outsideOffices), ...coloredMatches.filter(outsideOffices), ...describedMatches.filter(outsideOffices)]
+    [...boldMatches, ...timelineMatches, ...datedMatches, ...noteMatches, ...holderMatches,
+      ...officeMatches.filter(m => !insideHolder(m)), ...glossaryMatches.filter(outsideOffices),
+      ...entityMatches.filter(outsideOffices), ...coloredMatches.filter(outsideOffices), ...describedMatches.filter(outsideOffices),
+      ...countryMatches.filter(outsideOffices)]
       .sort((a, b) => a.idx - b.idx || b.len - a.len),
   );
   const paragraphTint = notes.find(n =>
@@ -736,6 +813,7 @@ function renderParagraphWithNotes(
       nodes.push(
         <mark
           key={`note-${m.note.id}-${i}`}
+          data-element="Notatka czytelnika"
           className={tone ? "tone-span-highlight" : undefined}
           title={`${tone?.icon ?? STANCE_ICON[m.note.stance ?? ""] ?? "📝"} ${m.note.note_text}`}
           style={tone
@@ -745,10 +823,20 @@ function renderParagraphWithNotes(
           {renderInline(quoted, refs, onAnchorClick, images, wikiLinks, onWikiLinkClick)}
         </mark>
       );
+    } else if (m.kind === "bold") {
+      nodes.push(
+        <strong key={`bold-${i}`}>
+          {renderParagraphWithNotes(
+            quoted.slice(2, -2), notes, refs, highlightTerms, timelineAnchor, onAnchorClick, images, wikiLinks,
+            described, onWikiLinkClick,
+          ).nodes}
+        </strong>
+      );
     } else if (m.kind === "dated") {
       nodes.push(
         <span
           key={`dated-${i}`}
+          data-element="Wydarzenie z datą"
           className="dated-event-highlight"
           data-dated-event=""
           title={`Wydarzenie z datą: ${m.description}`}
@@ -764,6 +852,7 @@ function renderParagraphWithNotes(
       nodes.push(
         <mark
           key={`timeline-${i}`}
+          data-element="Wydarzenie na osi czasu"
           className="timeline-highlight"
           style={{ background: "#fed7aa", padding: "0 1px" }}
         >
@@ -775,6 +864,7 @@ function renderParagraphWithNotes(
       nodes.push(
         <mark
           key={`gloss-${i}`}
+          data-element="Poprawka ze słownika kanału"
           className="glossary-substitution"
           title={m.description}
           style={{ background: GLOSSARY_COLOR, padding: "0 1px", cursor: "help" }}
@@ -782,21 +872,41 @@ function renderParagraphWithNotes(
           {m.canonical}
         </mark>
       );
+    } else if (m.kind === "officeHolder") {
+      nodes.push(
+        <mark key={`holder-${i}`} data-element="Stanowisko" className="entity-colored" title={m.description}
+          style={{ background: KIND_COLORS.persName, padding: "0 2px", borderRadius: 3, cursor: "help" }}>
+          {renderParagraphWithNotes(quoted, [], refs, undefined, null, onAnchorClick, images, wikiLinks,
+            { terms: [], descriptionByTerm: new Map(), countryNotes: described?.countryNotes }, onWikiLinkClick).nodes}
+        </mark>
+      );
     } else if (m.kind === "colored" && m.entityKind) {
       nodes.push(
         <mark
           key={`col-${i}`}
+          data-element={`Encja (${KIND_LABELS[m.entityKind]})`}
           className="entity-colored"
+          {...countryNoteAttributes(countryNoteAt(m.idx, m.len))}
           title={m.description}
-          style={{ background: KIND_COLORS[m.entityKind], padding: "0 2px", borderRadius: 3, cursor: "help" }}
+          style={{ background: KIND_COLORS[m.entityKind], padding: "0 2px", borderRadius: 3, cursor: "help",
+            ...(m.soft ? SOFT_COUNTRY_STYLE : {}) }}
         >
           {renderInline(quoted, refs, onAnchorClick, images, wikiLinks, onWikiLinkClick)}
         </mark>
+      );
+    } else if (m.kind === "country") {
+      nodes.push(
+        <span key={`country-${i}`} data-element="Państwo" {...countryNoteAttributes(countryNoteAt(m.idx, m.len))}
+          style={{ borderBottom: "1px dotted #0369a1", cursor: "help" }}>
+          {renderInline(quoted, refs, onAnchorClick, images, wikiLinks, onWikiLinkClick)}
+        </span>
       );
     } else if (m.kind === "described") {
       nodes.push(
         <span
           key={`desc-${i}`}
+          data-element="Encja z opisem"
+          {...countryNoteAttributes(countryNoteAt(m.idx, m.len))}
           title={m.description}
           style={{ borderBottom: "1px dotted #64748b", cursor: "help" }}
         >
@@ -807,10 +917,11 @@ function renderParagraphWithNotes(
       nodes.push(
         <mark
           key={`ent-${i}`}
+          data-element="Podświetlona encja"
           className="entity-highlight"
           // Blue means "person" when all entities are shown, so the chosen one turns yellow then.
           style={{ background: colored ? "#fde047" : "#bfdbfe", padding: "0 1px" }}
-          title={colored?.byTerm.get(quoted.toLowerCase())?.title}
+          title={colored?.byTerm.get(quoted.toLowerCase())?.title ?? described?.placeTitles?.get(quoted.toLowerCase())}
         >
           {renderInline(quoted, refs, onAnchorClick, images, wikiLinks, onWikiLinkClick)}
         </mark>
@@ -1301,6 +1412,8 @@ const Read: React.FC = () => {
   // scrolling to it below, modeled on the timelineHighlight effect.
   const [pendingAnchorScroll, setPendingAnchorScroll] = React.useState<string | null>(null);
   const contentRef = React.useRef<HTMLDivElement>(null);
+  // Every highlighted fragment of the text is marked with data-element; one click handler serves them all.
+  const elementMenu = useElementMenu(id);
   const isDesktop = useIsDesktop();
 
   // ── Reading progress ──
@@ -1330,7 +1443,8 @@ const Read: React.FC = () => {
   const [tagQuery, setTagQuery] = React.useState("");
   const [tagResults, setTagResults] = React.useState<UserNote[]>([]);
   const hasReaderSidebar = chapters.length > 1 || Boolean(userId) || readiness !== null;
-  const hasObsidianPanel = obsidianNotesLoading || importedObsidianNotes.length > 0;
+  const hasObsidianPanel = obsidianNotesLoading || importedObsidianNotes.length > 0
+    || obsidianBrowseNote !== null || obsidianBrowseLoading;
 
   React.useEffect(() => { saveReaderSidebarVisible(readerSidebarVisible); }, [readerSidebarVisible]);
   React.useEffect(() => { saveReaderObsidianPanelVisible(obsidianPanelVisible); }, [obsidianPanelVisible]);
@@ -1549,6 +1663,7 @@ const Read: React.FC = () => {
             .filter((it: any) => it.relevance !== "figurative" && it.verified === true && it.place_verification_status !== "needs_review" && it.lat != null && it.lon != null)
             .map((it: any) => ({ name: it.text, lat: it.lat, lon: it.lon, relevance: it.relevance })),
           countries: data.countries ?? [],
+          countryAdjectives: data.country_adjectives ?? [],
         });
       } catch {
         if (requestId === chapterScopeRequestId.current) setChapterScope(null);
@@ -1713,6 +1828,29 @@ const Read: React.FC = () => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiUrl, headers, displayedObsidianNote]);
+
+  // Hover popover over a country mention: a button that opens its note in the right panel.
+  const [countryPopover, setCountryPopover] = React.useState<(CountryNote & { top: number; left: number }) | null>(null);
+  const popoverTimer = React.useRef<number>();
+  const keepCountryPopover = () => window.clearTimeout(popoverTimer.current);
+  const dropCountryPopover = () => {
+    keepCountryPopover();
+    popoverTimer.current = window.setTimeout(() => setCountryPopover(null), 400);
+  };
+  const onCountryHover = (event: React.MouseEvent) => {
+    const mention = (event.target as HTMLElement).closest<HTMLElement>("[data-country-note]");
+    if (!mention) return;
+    keepCountryPopover();
+    const box = mention.getBoundingClientRect();
+    setCountryPopover({ id: Number(mention.dataset.countryNote), name: mention.dataset.countryName ?? "",
+      top: box.bottom + 2, left: box.left });
+  };
+  React.useEffect(() => {
+    if (!countryPopover) return;
+    const hide = () => setCountryPopover(null);
+    window.addEventListener("scroll", hide, true);
+    return () => window.removeEventListener("scroll", hide, true);
+  }, [countryPopover]);
 
   const goBackObsidianBrowse = () => {
     setObsidianBrowseHistory(history => {
@@ -2015,8 +2153,10 @@ const Read: React.FC = () => {
       const described = buildEntityDescriptions(shownPersons, shownOrganizations, shownFacilities,
         showOriginalWording ? null : glossary, documentType,
         readerCompact ? offices.items : offices.items.filter(r => r.reader_chapter_position === position));
+      const titled: EntityDescriptions = { ...described, placeTitles: buildPlaceTitles(allPlaceItems),
+        countryNotes: buildCountryNotes(scoped ? scoped.countries : countries, [...allPlaceItems, ...shownOrganizations]) };
       const withDated: EntityDescriptions = datedEvents && datedEventList.length
-        ? { ...described, datedEvents: datedEventList } : described;
+        ? { ...titled, datedEvents: datedEventList } : titled;
       if (!entityColors) return withDated;
       return {
         ...withDated,
@@ -2025,11 +2165,12 @@ const Read: React.FC = () => {
           ["place", [...allPlaceItems, ...shownFacilities]], ["event", shownMarked.events],
           ["product", shownMarked.products], ["concept", shownMarked.concepts],
           ["ethnicGroup", shownMarked.ethnicGroups],
-        ]),
+        ], scoped?.countryAdjectives),
       };
     },
     [shownPersons, shownOrganizations, shownFacilities, allPlaceItems, shownMarked, entityColors,
-      datedEvents, datedEventList, glossary, showOriginalWording, documentType, offices.items, position, readerCompact],
+      datedEvents, datedEventList, glossary, showOriginalWording, documentType, offices.items, position, readerCompact,
+      scoped, countries],
   );
   const shownPlaceItems = (scoped ? scoped.placeItems : placeItems)
     .filter(item => item.relevance !== "figurative" && item.place_verification_status !== "rejected");
@@ -2271,7 +2412,30 @@ const Read: React.FC = () => {
             minWidth: 0 overrides the flex item default (min-width: auto), which would
             otherwise refuse to shrink below the article's content min-content width and
             starve the right column of the space it's supposed to grow into. */}
-        <div ref={contentRef} style={{ flex: "0 1 760px", minWidth: 0 }}>
+        <div ref={contentRef} style={{ flex: "0 1 760px", minWidth: 0 }}
+          onMouseOver={onCountryHover} onMouseOut={dropCountryPopover}
+          onClick={event => {
+            const target = event.target as HTMLElement;
+            const marked = target.closest<HTMLElement>("[data-element]");
+            if (!marked || target.closest("a, button") || window.getSelection()?.toString()) return;
+            const title = marked.getAttribute("title");
+            elementMenu.open(event, { element: marked.dataset.element!, name: marked.textContent ?? "",
+              details: [["Rozdział", content?.position], ["Opis", title]] }, marked);
+          }}>
+          {elementMenu.node}
+          {countryPopover && (
+            <button type="button" onMouseEnter={keepCountryPopover}
+              onClick={() => {
+                setCountryPopover(null);
+                setObsidianPanelVisible(true);
+                void openObsidianNoteInPanel(countryPopover.id);
+              }}
+              style={{ position: "fixed", top: countryPopover.top, left: countryPopover.left, zIndex: 50,
+                padding: "4px 8px", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 6,
+                boxShadow: "0 2px 8px rgba(0,0,0,0.15)", cursor: "pointer", fontSize: "0.82em" }}>
+              📝 Notatka: {countryPopover.name}
+            </button>
+          )}
           {navButtons}
           <label style={{
             display: "flex", width: "fit-content", alignItems: "center", gap: 6, margin: "0 0 12px",
@@ -2690,6 +2854,15 @@ const Read: React.FC = () => {
                     ))}
                   </select>
                 )}
+                <button type="button" title="Zamknij notatkę" aria-label="Zamknij notatkę"
+                  style={{ marginLeft: "auto", cursor: "pointer" }}
+                  onClick={() => {
+                    // A note opened from the text (no linked notes) just goes away; otherwise hide the panel.
+                    resetObsidianBrowse();
+                    if (importedObsidianNotes.length > 0) setObsidianPanelVisible(false);
+                  }}>
+                  ✕
+                </button>
               </div>
               {obsidianBrowseNote && (
                 <div className={styles.obsidianPreviewMeta}>

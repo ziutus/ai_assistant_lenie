@@ -410,7 +410,10 @@ def test_history_lists_all_periods_of_the_pair_and_axis(session):
 # --- detection ----------------------------------------------------------------
 
 
-TEXT = "Opozycjonista uciekł do USA po wyborach w Brazylii. Rząd Brazylii zaprotestował."
+TEXT = (
+    "2026-03-10 Opozycjonista uciekł do USA po wyborach w Brazylii. "
+    "2026-03-10 Rząd Brazylii zaprotestował."
+)
 
 
 def _fake_llm(monkeypatch, payload):
@@ -431,7 +434,7 @@ def _candidate(**over):
         "title": "Opozycjonista uciekł do USA",
         "description": "Po wyborach przeciwnik prezydenta wyjechał do Stanów.",
         "date": "2026-03-10",
-        "quote": "Opozycjonista uciekł do USA po wyborach",
+        "quote": "2026-03-10 Opozycjonista uciekł do USA po wyborach",
         "participants": [{"country": "brazylia", "role": "actor"}, {"country": "stany-zjednoczone", "role": "target"}],
         "relation": None,
     }
@@ -485,7 +488,7 @@ def test_detect_rejects_bad_date_unknown_country_and_foreign_relation(session, d
     _fake_llm(
         monkeypatch,
         [
-            _candidate(date="wczoraj"),
+            _candidate(title="Niedatowane", date="wczoraj", relation={**foreign, "from": "brazylia"}),
             _candidate(title="Inne", participants=[{"country": "atlantyda", "role": "actor"}]),
             _candidate(title="Trzecie", relation=foreign),
         ],
@@ -494,32 +497,72 @@ def test_detect_rejects_bad_date_unknown_country_and_foreign_relation(session, d
     assert out["rejected"]["bad_date"] == 1
     assert out["rejected"]["bad_participants"] == 1
     assert out["rejected"]["bad_relation"] == 1
-    assert out["events_created"] == 1 and out["assessments_proposed"] == 0
+    assert out["events_created"] == 2 and out["assessments_proposed"] == 0
 
 
 def test_relative_date_falls_back_to_the_article_date_with_a_note(session, doc, monkeypatch):
-    session.get(StubDocument, 1).ingested_at = datetime.datetime(2026, 10, 27, 12, 0)
+    row = session.get(StubDocument, 1)
+    row.ingested_at = datetime.datetime(2026, 10, 27, 12, 0)
+    row.text_md += " Obecnie trwają rozmowy. Od stycznia działa komisja."
     session.commit()
     calls = _fake_llm(
         monkeypatch,
         [
-            _candidate(date="obecnie", date_text="obecnie"),
-            _candidate(title="Inne", date=None, date_text="od stycznia"),
+            _candidate(date="obecnie", date_text="obecnie", quote="Obecnie trwają rozmowy"),
+            _candidate(title="Inne", date=None, date_text="od stycznia", quote="Od stycznia działa komisja"),
             _candidate(title="Trzecie", date="2026-09"),
         ],
     )
     out = detect.detect_for_document(session, 1)
     session.commit()
-    assert out["rejected"]["bad_date"] == 0 and out["events_created"] == 3 and out["dated_from_reference"] == 2
+    assert out["rejected"]["bad_date"] == 0 and out["events_created"] == 3 and out["dated_from_reference"] == 1
     assert "2026-10-27" in calls[0][0]
     events = {e.title: e for e in session.query(GeoEvent).all()}
     relative = events["Opozycjonista uciekł do USA"]
     assert relative.event_date == datetime.date(2026, 10, 27) and relative.date_precision == "month"
     assert "Data w tekście: „obecnie”" in relative.description
-    assert events["Inne"].description.endswith("„od stycznia”; przyjęto datę artykułu.")
-    assert events["Trzecie"].event_date == datetime.date(2026, 9, 1) and "przyjęto" not in (
+    assert events["Inne"].event_date == datetime.date(2026, 1, 1) and events["Inne"].date_precision == "month"
+    assert events["Inne"].description.endswith(
+        "„od stycznia”; przeliczona względem daty dodania dokumentu (brak daty publikacji)."
+    )
+    assert events["Trzecie"].event_date is None and "przyjęto" not in (
         events["Trzecie"].description or ""
     )
+
+
+@pytest.mark.parametrize(
+    "date, date_text, quote_year, expected, precision",
+    [
+        ("2023-00-00", "2023 r.", "", datetime.date(2023, 1, 1), "year"),
+        ("2023-03-00", "marzec 2023 r.", "", datetime.date(2023, 3, 1), "month"),
+        ("2021-04-00", "kwietnia 2021 r.", "", datetime.date(2021, 4, 1), "month"),
+        ("2023-01-01", "2023 r.", "", datetime.date(2023, 1, 1), "year"),
+        ("2023-03-01", "marcu 2023 r.", "", datetime.date(2023, 3, 1), "month"),
+        ("2023-00-00", None, "2023", datetime.date(2023, 1, 1), "year"),
+        # A year the quote does not state, or a period no event can carry: undated, never the document's date.
+        ("2023-00-00", "lata 2021", "", None, "unknown"),
+        (None, "lata dziewięćdziesiąte", "", None, "unknown"),
+    ],
+)
+def test_detect_reads_the_date_of_the_text_not_of_the_document(
+    session, doc, monkeypatch, date, date_text, quote_year, expected, precision
+):
+    """Doc 11365: zero-padded dates put events of 2021-2023 on the day the article was added."""
+    quote = "Opozycjonista uciekł do USA po wyborach"
+    phrase = date_text or (f"{quote_year} r." if quote_year else "")
+    if phrase:
+        quote = f"{phrase}: {quote}"
+        session.get(StubDocument, 1).text_md = f"{TEXT} {quote}."
+    session.get(StubDocument, 1).ingested_at = datetime.datetime(2026, 12, 22, 21, 24)
+    session.commit()
+    relation = {"from": "brazylia", "to": "stany-zjednoczone", "axis": "political", "score": -1}
+    _fake_llm(monkeypatch, [_candidate(date=date, date_text=date_text, quote=quote, relation=relation)])
+    out = detect.detect_for_document(session, 1)
+    session.commit()
+    event = session.get(GeoEvent, out["event_ids"][0])
+    assert (event.event_date, event.date_precision) == (expected, precision)
+    assert out["dated_from_reference"] == 0 and out["rejected"]["bad_date"] == int(expected is None)
+    assert out["assessments_proposed"] == (0 if expected is None else 1)
 
 
 def test_published_on_wins_over_ingestion_date(session, doc):
@@ -535,7 +578,7 @@ def test_detect_merges_same_relation_from_one_article_into_one_proposal(session,
         monkeypatch,
         [
             _candidate(relation=relation),
-            _candidate(title="Drugie", quote="po wyborach w Brazylii", relation=relation),
+            _candidate(title="Drugie", quote="2026-03-10 Rząd Brazylii zaprotestował", relation=relation),
         ],
     )
     out = detect.detect_for_document(session, 1)
@@ -565,6 +608,25 @@ def test_detect_survives_garbage_and_skips_llm_without_countries(session, doc, m
     assert detect.detect_for_document(session, 1)["fragments"] == 0 and calls == []
 
 
+def test_retry_geopolitics_reads_only_the_requested_content_chapter(session, doc, monkeypatch):
+    row = session.get(StubDocument, 1)
+    row.text = "## Inny temat\n\nInny fragment.\n\n## Temat\n\nWybrany fragment.\n\n## Sponsor\n\nKup teraz."
+    row.chapter_types = ["TEMAT", "TEMAT", "REKLAMA"]
+    calls = _fake_llm(monkeypatch, [])
+
+    detect.detect_for_document(session, 1, position=2)
+    assert len(calls) == 1
+    assert "Wybrany fragment." in calls[0][0]
+    assert "Inny fragment." not in calls[0][0]
+    with pytest.raises(svc.GeopoliticsError, match="reklama"):
+        detect.detect_for_document(session, 1, position=3)
+    assert len(calls) == 1
+
+    _fake_llm(monkeypatch, "nieczytelna odpowiedź")
+    with pytest.raises(svc.GeopoliticsError, match="nieczytelną odpowiedź"):
+        detect.detect_for_document(session, 1, position=2)
+
+
 def test_detect_uses_the_default_model_and_reports_cost(session, doc, monkeypatch):
     from decimal import Decimal
 
@@ -582,6 +644,13 @@ def test_detect_uses_the_default_model_and_reports_cost(session, doc, monkeypatc
     assert out["model"] == "default-model"
     assert out["usage"]["llm_cost_amount"] == "0.0042" and out["usage"]["llm_cost_currency"] == "USD"
     assert out["usage"]["llm_tokens"] == 1234 and out["usage"]["llm_calls"] == 1
+
+
+@pytest.mark.parametrize("model, expected_tokens", [("default-model", 3000), ("mistral/mistral-5-flash", 6500)])
+def test_detect_limits_output_tokens_by_model(session, doc, monkeypatch, model, expected_tokens):
+    calls = _fake_llm(monkeypatch, [])
+    detect.detect_for_document(session, 1, model=model)
+    assert calls[0][1]["max_token_count"] == expected_tokens
 
 
 def test_detect_unknown_or_empty_document(session, doc):
@@ -704,3 +773,52 @@ def test_countries_are_found_after_the_channel_glossary_but_the_prompt_keeps_the
     prompt = calls[0][0]
     assert "izrael" in prompt.split("slug z listy:")[1].split("\n")[0]
     assert "państwo z gwiazdką" in prompt  # the model reads the original wording
+
+
+@pytest.mark.parametrize("item,expected", [
+    ({"date": "2026", "date_text": "null", "quote": "Zawarli porozumienie."}, (None, None, False)),
+    ({"date": "2026", "date_text": None, "quote": "W 2026 zawarli porozumienie."}, (datetime.date(2026, 1, 1), "year", False)),
+    ({"date": "2014", "date_text": "null", "quote": "Zajęli Krym."}, (None, None, False)),
+])
+def test_bare_year_must_be_supported_by_the_quote(item, expected):
+    from library.geopolitics_detect import _resolve_date
+
+    date, precision, _note, from_reference = _resolve_date(item, datetime.date(2026, 12, 24))
+    assert (date, precision, from_reference) == expected
+
+
+@pytest.mark.parametrize("date_text, score, expected_date, rejected_key", [
+    ("w listopadzie", 1, datetime.date(2026, 11, 1), "bad_relation"),
+    ("w listopadzie", -2, datetime.date(2026, 11, 1), None),
+    ("w zeszłym miesiącu", -2, datetime.date(2026, 11, 1), None),
+    ("w czerwcu br.", -2, datetime.date(2026, 6, 1), None),
+    ("w grudniu 2025 r.", -2, None, "bad_date"),
+    (None, 1, None, "bad_date"),
+])
+def test_detect_grounds_attack_date_and_relation_in_its_own_quote(
+    session, doc, monkeypatch, date_text, score, expected_date, rejected_key,
+):
+    when = date_text if date_text and date_text != "w grudniu 2025 r." else "w listopadzie"
+    quote = f"{when} Brazylia potwierdziła ofensywne działania cybernetyczne przeciwko USA"
+    row = session.get(StubDocument, 1)
+    row.text_md = f"{quote}. Inny atak nastąpił w grudniu 2025 r."
+    row.published_on = datetime.datetime(2026, 12, 16)
+    session.commit()
+    relation = {"from": "brazylia", "to": "stany-zjednoczone", "axis": "security", "score": score}
+    _fake_llm(monkeypatch, [_candidate(
+        title="Publiczne potwierdzenie działań ofensywnych", quote=quote, date="2025", date_text=date_text or quote,
+        relation=relation,
+    )])
+
+    out = detect.detect_for_document(session, 1)
+    session.commit()
+
+    event = session.query(GeoEvent).one()
+    assert event.event_date == expected_date
+    if rejected_key:
+        assert out["rejected"][rejected_key] == 1
+        assert out["assessments_proposed"] == 0
+    else:
+        assessment = session.query(CountryRelationAssessment).one()
+        assert assessment.valid_from == expected_date
+        assert assessment.score == score

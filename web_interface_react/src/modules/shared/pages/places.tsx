@@ -1,5 +1,6 @@
 import React from "react";
 import axios from "axios";
+import { PLACE_KIND_LABELS } from "../utils/placeKinds";
 import { Link, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
@@ -9,7 +10,7 @@ import { Pagination, PAGE_SIZES } from "../components/Pagination/pagination";
 // backend/library/place_registry.py). The documents mentioning a place are the "articles linked to it".
 
 interface PlaceProfile { id: number; canonical_name: string; wikipedia_url: string | null; aliases: string[]; note: string | null }
-interface PlaceRow { key: string; name: string; documents: number; mentions: number; located: boolean; is_country: boolean; profile: PlaceProfile | null }
+interface PlaceRow { key: string; name: string; kind?: string; documents: number; mentions: number; located: boolean; is_country: boolean; profile: PlaceProfile | null }
 interface PlaceDocument { id: number; title: string | null; document_type: string; mentions: number; forms: string[] }
 interface PlaceDetail { name: string; profile: PlaceProfile | null; documents: PlaceDocument[] }
 
@@ -21,6 +22,9 @@ const Places = () => {
   const q = searchParams.get("q") ?? "";
   const withWikipedia = searchParams.get("with_wikipedia") === "1";
   const selected = searchParams.get("name") ?? "";
+  const kind = searchParams.get("kind") ?? "";
+  const region = searchParams.get("region") ?? "";
+  const detailKind = searchParams.get("detail_kind") ?? "";
   const requestedPageSize = Number(searchParams.get("page_size") ?? DEFAULT_PAGE_SIZE);
   const pageSize = PAGE_SIZES.includes(requestedPageSize) ? requestedPageSize : DEFAULT_PAGE_SIZE;
   const requestedPage = Number(searchParams.get("page") ?? "1");
@@ -53,7 +57,8 @@ const Places = () => {
     setError("");
     axios.get(`${apiUrl}/places`, {
       headers,
-      params: { q, with_wikipedia: withWikipedia ? "1" : "0", limit: pageSize, offset: (page - 1) * pageSize },
+      params: { q, with_wikipedia: withWikipedia ? "1" : "0", limit: pageSize, offset: (page - 1) * pageSize,
+        ...(kind && { kind }), ...(region && { region }) },
     }).then((response) => {
       if (cancelled) return;
       setRows(response.data.places ?? []);
@@ -62,14 +67,14 @@ const Places = () => {
       if (!cancelled) setError(`Nie udało się pobrać miejsc: ${reason.response?.data?.message || reason.message}`);
     }).finally(() => { if (!cancelled) setIsLoading(false); });
     return () => { cancelled = true; };
-  }, [apiUrl, headers, q, withWikipedia, page, pageSize, version]);
+  }, [apiUrl, headers, q, withWikipedia, kind, region, page, pageSize, version]);
 
   React.useEffect(() => setSaveMessage(""), [selected]);
 
   React.useEffect(() => {
     if (!selected) { setDetail(null); return; }
     let cancelled = false;
-    axios.get(`${apiUrl}/places/detail`, { headers, params: { name: selected } })
+    axios.get(`${apiUrl}/places/detail`, { headers, params: { name: selected, ...(detailKind && { kind: detailKind }) } })
       .then((response) => {
         if (cancelled) return;
         const data: PlaceDetail = response.data;
@@ -82,7 +87,7 @@ const Places = () => {
         if (!cancelled) setError(`Nie udało się pobrać miejsca: ${reason.response?.data?.message || reason.message}`);
       });
     return () => { cancelled = true; };
-  }, [apiUrl, headers, selected, version]);
+  }, [apiUrl, headers, selected, detailKind, version]);
 
   const save = async () => {
     if (!detail) return;
@@ -121,6 +126,18 @@ const Places = () => {
             onChange={(event) => update({ with_wikipedia: event.target.checked ? "1" : null, page: null })} />{" "}
           Tylko z Wikipedią
         </label>
+        <label>Typ miejsca{" "}
+          <select value={kind} onChange={(event) => update({ kind: event.target.value, page: null })}>
+            <option value="">Wszystkie typy</option>
+            {Object.entries(PLACE_KIND_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+          </select>
+        </label>
+        <label>Region{" "}
+          <select value={region} onChange={(event) => update({ region: event.target.value, page: null })}>
+            <option value="">Wszystkie regiony</option>
+            <option value="europe">Europa</option>
+          </select>
+        </label>
       </form>
       {error && <p role="alert" style={{ color: "#a33" }}>{error}</p>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap: 18, alignItems: "start" }}>
@@ -130,19 +147,22 @@ const Places = () => {
           {rows.length > 0 && (
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
-                <tr style={{ textAlign: "left" }}><th>Miejsce</th><th>Dokumenty</th><th>Wzmianki</th><th>Wikipedia</th></tr>
+                <tr style={{ textAlign: "left" }}><th>Miejsce</th><th>Typ miejsca</th><th>Dokumenty</th><th>Wzmianki</th><th>Wikipedia</th></tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <tr key={row.key} style={{ background: row.key === selected.toLowerCase() ? "#eef4ff" : undefined }}>
+                  <tr key={`${row.kind ?? ""}:${row.key}`} style={{
+                    background: row.key === selected.toLowerCase() && (!detailKind || detailKind === row.kind) ? "#eef4ff" : undefined,
+                  }}>
                     <td>
-                      <button type="button" onClick={() => update({ name: row.name })}
+                      <button type="button" onClick={() => update({ name: row.name, detail_kind: row.kind ?? null })}
                         style={{ border: 0, background: "transparent", cursor: "pointer", color: "#1d5ca8", font: "inherit", padding: 0 }}>
                         {row.name}
                       </button>
                       {row.is_country && <span title="Państwo" style={{ marginLeft: 4 }}>🌍</span>}
                       {row.located && <span title="Zlokalizowane" style={{ marginLeft: 4, color: "#2e7d43" }}>✓</span>}
                     </td>
+                    <td>{PLACE_KIND_LABELS[row.kind ?? "place"]}</td>
                     <td>{row.documents}</td>
                     <td>{row.mentions}</td>
                     <td>
