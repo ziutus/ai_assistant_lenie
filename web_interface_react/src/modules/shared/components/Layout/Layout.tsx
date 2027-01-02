@@ -55,7 +55,7 @@ const MENU_GROUPS: { name: string; items: MenuItem[] }[] = [
       { to: "/places", label: "Miejsca" },
       { to: "/concepts", label: "Pojęcia i ideologie" },
       { to: "/products", label: "Produkty i systemy" },
-      { to: "/pr-analyses", label: "Analizy działań PR" },
+      { to: "/text-analyses", label: "Analizy PR i perswazji" },
       { to: "/information-sources", label: "Źródła informacji" },
     ],
   },

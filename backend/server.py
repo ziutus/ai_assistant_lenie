@@ -71,6 +71,7 @@ from library.obsidian_vault_routes import bp as obsidian_vault_bp
 from library.llm_model_routes import bp as llm_models_bp
 from library.tone_span_routes import bp as tone_spans_bp
 from library.persuasion_routes import bp as persuasion_bp
+from library.text_analysis_routes import bp as text_analyses_bp
 from library.pr_analysis_routes import bp as pr_analysis_bp
 from library.feed_review_reason_routes import bp as feed_review_reasons_bp
 from library.ner_gazetteer_routes import bp as ner_gazetteer_bp
@@ -200,6 +201,7 @@ app.register_blueprint(llm_models_bp)
 app.register_blueprint(tone_spans_bp)
 app.register_blueprint(pr_analysis_bp)
 app.register_blueprint(persuasion_bp)
+app.register_blueprint(text_analyses_bp)
 app.register_blueprint(feed_review_reasons_bp)
 app.register_blueprint(ner_channel_glossary_bp)
 app.register_blueprint(obsidian_vault_bp)
