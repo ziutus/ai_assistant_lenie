@@ -79,7 +79,7 @@ const GcpCosts = () => {
       </>}
 
       {!!report.history.length && <>
-        <h3>Kolejne miesiące</h3>
+        <h3>Wszystkie miesiące</h3>
         <table style={table} aria-label="Historia miesięcy"><thead><tr><th style={th}>Miesiąc</th><th style={th}>Po ulgach</th></tr></thead><tbody>
           {report.history.map(item => {
             const value = `${item.month.slice(0, 4)}-${item.month.slice(4)}`;
