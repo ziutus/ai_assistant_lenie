@@ -15,6 +15,7 @@ Ten katalog grupuje dokumenty planistyczne według **etapu/środowiska wdrożeni
   - [`multi-user-household.md`](nas/multi-user-household.md) — kilku zaufanych użytkowników, bez planowania wydajności pod skalę.
   - [`vpn-relay-mobile-control-plan.md`](nas/vpn-relay-mobile-control-plan.md) — plan: start/stop relaya VPN w GCP (zdalny dostęp do NAS-a, [ADR-023](../adr/adr-023-gcloud-vpn-relay-nas-access.md)) z telefonu przez API Gateway + aplikację Android.
   - [`nas-incident-runbook.md`](nas/nas-incident-runbook.md) — co sprawdzić po awarii/restarcie NAS-a i przed deployem (kernel oops, RAID, ścieżki danych, Vault); preflight i blokada w `nas-deploy.sh`.
+- [Monitorowanie kosztów Google Cloud](gcloud-cost-monitoring.md) — eksport Cloud Billing do BigQuery, alerty budżetowe, miesięczny raport e-mail i podstawa sekcji kosztów w Lenie.
 
 ## Zaplanowane
 
