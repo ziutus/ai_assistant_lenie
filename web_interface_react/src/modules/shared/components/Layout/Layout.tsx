@@ -112,7 +112,9 @@ const MENU_GROUPS: { name: string; items: MenuItem[] }[] = [
     name: "System",
     items: [
       { to: "/llm-models", label: "Modele LLM" },
+      { to: "/costs", label: "Wydatki łącznie" },
       { to: "/llm-costs", label: "Koszty LLM" },
+      { to: "/cloud-costs/gcp", label: "Koszty Google Cloud" },
       { to: "/prompt-templates", label: "Prompty LLM" },
       { to: "/llm-analysis", label: "Analizy LLM" },
       { to: "/service-status", label: "Status usług" },

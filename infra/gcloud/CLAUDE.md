@@ -9,7 +9,7 @@ This directory previously held an older, unrelated Terraform setup (`cloud-run-s
 ```
 gcloud/
 ├── CLAUDE.md
-├── bootstrap/         # One-time gcloud setup scripts (ingest.sh, ingest-key.sh, images.sh, notify.sh, landing.sh, vpn-api.sh, vpn-api-phone.sh)
+├── bootstrap/         # One-time gcloud setup scripts (ingest.sh, ingest-key.sh, images.sh, notify.sh, billing.sh, landing.sh, vpn-api.sh, vpn-api-phone.sh)
 ├── images/            # Fallback image builds for nas-deploy.sh, Infrastructure Manager
 ├── notify/            # Push notifications (Workflows -> Pushover), Infrastructure Manager
 ├── ingest/            # Cloud ingest buffer, Infrastructure Manager — see ingest/CLAUDE.md
