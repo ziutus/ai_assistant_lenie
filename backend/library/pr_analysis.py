@@ -191,11 +191,12 @@ def is_public(document_type: str, is_private: bool) -> bool:
 
 
 def analyze(document: dict, model: str, ask, lookup=wikidata_lookup, *,
-            template: prompt_templates.ResolvedTemplate | None = None) -> dict:
+            template: prompt_templates.ResolvedTemplate | None = None,
+            max_chars: int | None = MAX_TEXT_CHARS) -> dict:
     if not is_public(document.get("document_type"), document.get("is_private", False)):
         raise ValueError("document is not public")
     full_text = document.get("text_md") or document.get("text") or ""
-    text = full_text[:MAX_TEXT_CHARS]
+    text = full_text[:max_chars]
     if not text.strip():
         raise ValueError("document has no text")
     if template is None:
@@ -208,7 +209,7 @@ def analyze(document: dict, model: str, ask, lookup=wikidata_lookup, *,
     result["reference_date"] = date
     result["reference_date_field"] = date_field
     result["text_sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    result["truncated"] = len(full_text) > MAX_TEXT_CHARS
+    result["truncated"] = len(text) < len(full_text)
     return result
 
 

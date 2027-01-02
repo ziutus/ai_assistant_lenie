@@ -1,6 +1,7 @@
 """On-request PR analysis and review of its stored signals."""
 
 import datetime
+import json
 import logging
 
 from flask import Blueprint, jsonify, request
@@ -11,12 +12,18 @@ from library.db.engine import get_scoped_session
 from library.db.models import Document, DocumentPrAnalysis, DocumentPrSignal, LlmUsageLog
 from library.entity_text import document_ner_text
 from library.llm_usage.context import document_usage_context
+from library.persuasion_analysis import clean_text, text_sha256
+from library.timeline_events import split_timeline_fragments
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("pr_analysis", __name__)
 TASK = prompt_templates.TASK_PR_ANALYSIS
 SETTING_KEY = "pr_analysis_model"
 DEFAULT_MODEL = "openrouter/anthropic/claude-sonnet-5.5"
+PRIVATE_MESSAGE = "Analiza działań PR jest dostępna tylko dla publicznych artykułów, linków i filmów."
+# An analysis made by an agent on its subscription, not through the paid API.
+AGENT_MODEL_PREFIXES = ("claude-code/", "codex/")
+MAX_IMPORTED_ITEMS = 200
 
 
 def _error(message: str, status: int):
@@ -191,15 +198,35 @@ def _store_result(session, doc_id, model, result, usage_log_id, prompt_version):
     return response
 
 
+def _document_for_analysis(doc, text: str) -> dict:
+    return {
+        "document_type": doc.document_type, "is_private": doc.is_private, "title": doc.title,
+        "text": text, "published_on": doc.published_on, "ingested_at": doc.ingested_at,
+    }
+
+
+def _save(session, doc_id, model, result, usage_log_id, prompt_version):
+    try:
+        # Serialize replacements and decisions for this document without holding a lock during a model call.
+        current = session.get(Document, doc_id, with_for_update=True, populate_existing=True)
+        if current is None or not pr_analysis.is_public(current.document_type, current.is_private):
+            session.rollback()
+            return _error(PRIVATE_MESSAGE, 409)
+        return _store_result(session, doc_id, model, result, usage_log_id, prompt_version)
+    except Exception:
+        session.rollback()
+        logger.exception("Saving PR analysis failed for document %s", doc_id)
+        return _error("Nie udało się zapisać analizy działań PR.", 500)
+
+
 @bp.post("/document/<int:doc_id>/pr_analysis")
 def run_analysis(doc_id: int):
     session = get_scoped_session()
     doc = session.get(Document, doc_id)
     if doc is None:
         return _error("Nie znaleziono dokumentu.", 404)
-    private_message = "Analiza działań PR jest dostępna tylko dla publicznych artykułów, linków i filmów."
     if not pr_analysis.is_public(doc.document_type, doc.is_private):
-        return _error(private_message, 409)
+        return _error(PRIVATE_MESSAGE, 409)
 
     body = request.get_json(silent=True)
     if body is None and not request.data:
@@ -219,10 +246,7 @@ def run_analysis(doc_id: int):
     text = document_ner_text(doc)
     if not text[:pr_analysis.MAX_TEXT_CHARS].strip():
         return _error("Dokument nie ma tekstu do analizy.", 409)
-    document = {
-        "document_type": doc.document_type, "is_private": doc.is_private, "title": doc.title,
-        "text": text, "published_on": doc.published_on, "ingested_at": doc.ingested_at,
-    }
+    document = _document_for_analysis(doc, text)
     template = prompt_templates.get_active(session, TASK, prompt_templates.PR_VARIANT)
     session.rollback()  # Release the read transaction before calling external services.
     usage_log_id = None
@@ -242,17 +266,66 @@ def run_analysis(doc_id: int):
         logger.exception("PR analysis failed for document %s", doc_id)
         return _error("Model nie zwrócił wyniku, który można odczytać.", 502)
 
+    return _save(session, doc_id, model, result, usage_log_id, template.label)
+
+
+def _agent_document(session, doc_id: int):
+    """``(document, text, None)`` for a public document with text, or ``(None, None, error response)``."""
+    doc = session.get(Document, doc_id)
+    if doc is None:
+        return None, None, _error("Nie znaleziono dokumentu.", 404)
+    if not pr_analysis.is_public(doc.document_type, doc.is_private):
+        return None, None, _error(PRIVATE_MESSAGE, 409)
+    text = document_ner_text(doc)
+    if not text.strip():
+        return None, None, _error("Dokument nie ma tekstu do analizy.", 409)
+    return doc, text, None
+
+
+@bp.get("/document/<int:doc_id>/pr_analysis/prompt")
+def get_prompts(doc_id: int):
+    """The active prompt over the whole text, in fragments, for an agent that analyses on its subscription."""
+    session = get_scoped_session()
+    doc, text, error = _agent_document(session, doc_id)
+    if error:
+        return error
+    template = prompt_templates.get_active(session, TASK, prompt_templates.PR_VARIANT)
+    prompts = [pr_analysis.render_prompt(template.user, title=doc.title or "", text=fragment)
+               for fragment in split_timeline_fragments(clean_text(text), pr_analysis.MAX_TEXT_CHARS)]
+    return jsonify(prompt_version=template.label, text_sha256=text_sha256(text), prompts=prompts,
+                   schema=pr_analysis.SCHEMA)
+
+
+@bp.post("/document/<int:doc_id>/pr_analysis/import")
+def import_analysis(doc_id: int):
+    """Store what an agent found with the prompts of ``/prompt``; grounded and checked like a model's answer."""
+    session = get_scoped_session()
+    doc, text, error = _agent_document(session, doc_id)
+    if error:
+        return error
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return _error("Podaj dane w formacie obiektu JSON.", 400)
+    model, version = body.get("model"), body.get("prompt_version")
+    if not (isinstance(model, str) and model.startswith(AGENT_MODEL_PREFIXES) and len(model) <= 120):
+        return _error("Pole model musi zaczynać się od claude-code/ albo codex/.", 400)
+    if not prompt_templates.is_prompt_label(prompt_templates.PR_VARIANT, version):
+        return _error("Podaj prompt_version zwrócone przez /pr_analysis/prompt.", 400)
+    answer = {key: body.get(key) for key in ("conflicts", "techniques")}
+    if not all(isinstance(items, list) and len(items) <= MAX_IMPORTED_ITEMS for items in answer.values()):
+        return _error(f"Pola conflicts i techniques muszą być listami do {MAX_IMPORTED_ITEMS} pozycji.", 400)
+    if body.get("text_sha256") != text_sha256(text):
+        return _error("Tekst dokumentu zmienił się od pobrania promptu. Pobierz go i przeanalizuj ponownie.", 409)
+    document = _document_for_analysis(doc, text)
+    template = prompt_templates.ResolvedTemplate(None, version, None, "")
+    session.rollback()  # The death-date check calls Wikidata.
     try:
-        # Serialize replacements and decisions for this document without holding a lock during the paid call.
-        current = session.get(Document, doc_id, with_for_update=True, populate_existing=True)
-        if current is None or not pr_analysis.is_public(current.document_type, current.is_private):
-            session.rollback()
-            return _error(private_message, 409)
-        return _store_result(session, doc_id, model, result, usage_log_id, template.label)
+        result = pr_analysis.analyze(document, model, lambda *_: json.dumps(answer), template=template,
+                                     max_chars=None)
     except Exception:
-        session.rollback()
-        logger.exception("Saving PR analysis failed for document %s", doc_id)
-        return _error("Nie udało się zapisać analizy działań PR.", 500)
+        logger.exception("Reading imported PR analysis failed for document %s", doc_id)
+        return _error("Nie udało się odczytać wyników analizy.", 400)
+    return _save(session, doc_id, model, result, None, version)
 
 
 @bp.patch("/pr_signals/<int:signal_id>")

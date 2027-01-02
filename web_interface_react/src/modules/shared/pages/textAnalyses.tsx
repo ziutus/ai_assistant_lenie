@@ -101,8 +101,9 @@ export default function TextAnalyses() {
     {overview && overview.view === view && overview.analysis === analysis && <>
       <p>Dokumenty: <strong>{overview.total}</strong>
         {view === "done" && <> · Znaleziska oczekujące na ocenę: <strong>{overview.waiting_for_review}</strong></>}</p>
-      {view === "missing" && analysis !== "pr" &&
-        <p>Nadrabianie perswazji na abonamencie: <code>/lenie-persuasion-analysis --missing 10</code></p>}
+      {view === "missing" && <p>Nadrabianie na abonamencie:{" "}
+        {analysis !== "pr" && <code>/lenie-persuasion-analysis --missing 10</code>}{" "}
+        {analysis !== "persuasion" && <code>/lenie-pr-analysis --missing 10</code>}</p>}
       {overview.documents.length ? <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead><tr>{headings.map((label) => <th key={label} scope="col" style={cell}>{label}</th>)}</tr></thead>

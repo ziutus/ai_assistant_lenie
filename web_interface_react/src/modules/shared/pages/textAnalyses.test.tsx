@@ -12,7 +12,7 @@ const document = { document_id: 42, title: "Artykuł testowy", url: "https://exa
 
 beforeEach(() => {
   vi.mocked(axios.get).mockImplementation(async (_url, config) => {
-    const { view, analysis } = config!.params;
+    const { view, analysis } = (config as { params: { view: string; analysis: string } }).params;
     return { data: view === "missing"
       ? { view, analysis, total: 1,
         documents: [{ ...document, characters: 1200, ingested_at: "2027-01-01T10:00:00", has_pr: true, has_persuasion: false }] }
@@ -33,7 +33,7 @@ it("shows both analyses of a document and lists the missing ones", async () => {
   expect(screen.getByText("brak")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Artykuł testowy" }).getAttribute("href")).toBe("/ner/42");
   fireEvent.click(screen.getByRole("button", { name: "Brakuje" }));
-  expect(await screen.findByText(/--missing 10/)).toBeTruthy();
+  expect(await screen.findByText(/persuasion-analysis --missing 10/)).toBeTruthy();
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "persuasion" } });
   await screen.findByText("jest");
   expect(axios.get).toHaveBeenLastCalledWith("/text_analyses",

@@ -57,7 +57,9 @@ Strona `/text-analyses` pokazuje razem analizę działań PR i technik perswazji
   wersja prompta i koszt.
 - „Brakuje”: publiczne dokumenty z co najmniej 500 znakami tekstu, którym brakuje wybranej analizy, od najnowszych.
 
-Filtry sygnałów PR i łączny koszt są na `/pr-analyses` (link ze strony). `/lenie-persuasion-analysis --missing [N]`
+Filtry sygnałów PR i łączny koszt są na `/pr-analyses` (link ze strony). Analizę PR na abonamencie robi
+`/lenie-pr-analysis <id>` albo `--missing [N]`; czyta cały tekst we fragmentach, podczas gdy płatna analiza PR
+w interfejsie czyta pierwsze 30 000 znaków. `/lenie-persuasion-analysis --missing [N]`
 analizuje kolejne dokumenty bez analizy perswazji (domyślnie 10, najwyżej 50) i zapisuje wyniki bez pytania;
 znaleziska czekają na potwierdzenie w `/ner/:id`.
 

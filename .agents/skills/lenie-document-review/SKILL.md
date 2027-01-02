@@ -1,6 +1,6 @@
 ---
 name: 'lenie-document-review'
-description: 'Review one Lenie document for gaps in persons, organizations (e.g. without a country), places, offices, products, events and concepts, then fix them with the specialised skills, after approval'
+description: 'Review one Lenie document for gaps in persons, organizations (e.g. without a country), places, offices, products, events, concepts and missing persuasion or PR analyses, then fix them with the specialised skills, after approval'
 ---
 
 The umbrella review of ONE document: find what is missing or wrong on its entities, agree a plan
@@ -76,6 +76,10 @@ proposed action, the tool, the durability class and your confidence. Mark what y
 which steps search the web, call a paid model or have global effects (aliases, organization merge,
 shared descriptions, channel glossary). The user picks the groups or items.
 
+Rows 10 and 11 run on the subscription (never the paid `POST` of the analysis), always over the whole
+document, also when the review is limited to a chapter. They are listed only for public documents with
+text. Their own approval before saving applies.
+
 Order and tools (later steps depend on the earlier ones):
 
 | # | Gap | Tool |
@@ -89,6 +93,8 @@ Order and tools (later steps depend on the earlier ones):
 | 7 | Product without description | `.agents/skills/lenie-product-enrich/SKILL.md`, one product at a time |
 | 8 | Named events, timeline entries | `.agents/skills/lenie-chapter-world-events/SKILL.md`, chapter by chapter |
 | 9 | Concept not in the registry | `POST /concepts/from_mention` `{"name", "description"}` for terms worth a registry entry |
+| 10 | No persuasion analysis | `.agents/skills/lenie-persuasion-analysis/SKILL.md`, whole document |
+| 11 | No PR analysis | `.agents/skills/lenie-pr-analysis/SKILL.md`, whole document |
 
 A person's name and public context may go to a web search; for a private document
 (`prywatny=True`) or a private person, ask first and never send document text.
