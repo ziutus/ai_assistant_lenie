@@ -2,7 +2,7 @@ import React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AuthorizationContext } from "../context/authorizationContext";
 
-type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "search_query_parse" | "search_answer" | "search_terms_generation"
+type Variant = "feed_item" | "document" | "event_extraction" | "pr_analysis" | "persuasion_analysis" | "search_query_parse" | "search_answer" | "search_terms_generation"
   | "timeline_event_extraction" | "time_period_classification" | "tone_classification" | "tone_span_detection"
   | "combined_chapter_analysis" | "control_question_selection"
   | "chunk_combined_analysis" | "chunk_rewrite" | "chunk_summary" | "chunk_semantic_analysis"
@@ -132,7 +132,8 @@ const VARIANT_LABELS: Record<Variant, string> = {
   source_attribution: "Klasyfikacja sposobu cytowania źródła",
   source_relationship_analysis: "Relacje źródeł w cytacie",
   feed_item: "Kuracja feedów", document: "Dokumenty (Tematy)", event_extraction: "Geopolityka (wydarzenia)",
-  pr_analysis: "Analiza działań PR", search_query_parse: "Interpretacja zapytań",
+  pr_analysis: "Analiza działań PR", persuasion_analysis: "Analiza technik perswazji",
+  search_query_parse: "Interpretacja zapytań",
   search_answer: "Odpowiedź ze źródeł", search_terms_generation: "Frazy wyszukiwania",
   timeline_event_extraction: "Wydarzenia na osi czasu", time_period_classification: "Okresy historyczne",
   tone_classification: "Analiza tonu", tone_span_detection: "Wyróżnione fragmenty",
@@ -222,7 +223,7 @@ const TASK_OF: Record<Variant, string> = {
   source_attribution: "source_attribution",
   source_relationship_analysis: "source_relationship_analysis",
   feed_item: "content_group_suggestion", document: "content_group_suggestion", event_extraction: "geopolitics_events",
-  pr_analysis: "pr_analysis", search_query_parse: "search_query_parse",
+  pr_analysis: "pr_analysis", persuasion_analysis: "persuasion_analysis", search_query_parse: "search_query_parse",
   search_answer: "search_answer", search_terms_generation: "search_terms_generation",
   timeline_event_extraction: "timeline_event_extraction", time_period_classification: "time_period_classification",
   tone_classification: "tone_classification", tone_span_detection: "tone_span_detection",
@@ -294,6 +295,7 @@ const NAMED_GROUPS: readonly (readonly [string, readonly Variant[]])[] = [
   ["Analizy rozdziałów i dokumentów", [
     "combined_chapter_analysis", "timeline_event_extraction", "time_period_classification",
     "tone_classification", "tone_span_detection", "control_question_selection", "pr_analysis",
+    "persuasion_analysis",
   ]],
   ["Tagowanie", ["thematic_tagging", "country_tagging", "place_relevance", "infrastructure_relevance"]],
   ["Encje (NER)", [
@@ -425,6 +427,8 @@ export default function PromptTemplates() {
   const task = TASK_OF[variant];
   const isGeopolitics = variant === "event_extraction";
   const isPrAnalysis = variant === "pr_analysis";
+  const isPersuasion = variant === "persuasion_analysis";
+  const isInstructions = isPrAnalysis || isPersuasion;
   const isSearchQuery = variant === "search_query_parse";
   const isSearchAnswer = variant === "search_answer";
   const isSearchTerms = variant === "search_terms_generation";
@@ -437,9 +441,9 @@ export default function PromptTemplates() {
   const isDocumentAnalysis = DOCUMENT_VARIANTS.includes(variant) || documentSystemPrompt;
   const syntheticPreview = isSearchQuery || isSearchAnswer || isSearchTerms || isChapterAnalysis || isTranscript || isDocumentAnalysis;
   const hasSystemPrompt = isCombinedTranscript || documentSystemPrompt
-    || !(isPrAnalysis || isSearchTerms || isChapterAnalysis || isTranscript || isDocumentAnalysis);
+    || !(isInstructions || isSearchTerms || isChapterAnalysis || isTranscript || isDocumentAnalysis);
   const requiresSystemPrompt = isSearchQuery || isSearchAnswer || isCombinedTranscript || documentSystemPrompt;
-  const documentPreview = isGeopolitics || isPrAnalysis;
+  const documentPreview = isGeopolitics || isInstructions;
   const showComparison = task === "content_group_suggestion";
   const headers = React.useMemo(() => ({ "x-api-key": apiKey || "", "Content-Type": "application/json" }), [apiKey]);
 
@@ -593,7 +597,7 @@ export default function PromptTemplates() {
         <textarea id="pt-system" style={mono} rows={requiresSystemPrompt ? 20 : 3} value={system} onChange={event => setSystem(event.target.value)} />
       </>}
 
-      <label htmlFor="pt-user" style={{ display: "block", marginTop: 8 }}><strong>{isDecision ? "Opisy opcji (JSON)" : variant === "narrative_trial" ? "Instrukcja decyzji" : isPrAnalysis ? "Instrukcje analizy" : "Prompt użytkownika"}</strong></label>
+      <label htmlFor="pt-user" style={{ display: "block", marginTop: 8 }}><strong>{isDecision ? "Opisy opcji (JSON)" : variant === "narrative_trial" ? "Instrukcja decyzji" : isInstructions ? "Instrukcje analizy" : "Prompt użytkownika"}</strong></label>
       <textarea id="pt-user" style={mono} rows={isSearchQuery || isSearchAnswer ? 2 : 20} value={user} readOnly={isSearchQuery}
         onChange={event => setUser(event.target.value)} />
 
@@ -617,6 +621,8 @@ export default function PromptTemplates() {
           ? <p>Aplikacja dołącza schemat JSON i sprawdza zgodność korekty z transkrypcją. Po dwóch odrzuconych odpowiedziach używa osobnych promptów korekty i streszczenia.</p>
           : isTranscript
           ? <p>Podgląd korzysta z przykładowego fragmentu transkrypcji.</p>
+          : isPersuasion
+          ? <p>Tytuł, tekst, kody technik i format odpowiedzi są dołączane automatycznie. Cytaty i zwroty sygnałowe są sprawdzane względem tekstu dokumentu. Z tej samej aktywnej wersji korzysta skill <code>/lenie-persuasion-analysis</code>.</p>
           : isPrAnalysis
           ? <p>Tytuł, tekst, kody technik i format odpowiedzi są dołączane automatycznie. Cytaty są sprawdzane względem tekstu dokumentu.</p>
           : <p>{showComparison && <>Dla modeli bez trybu strukturalnego schemat JSON trafia do <code>schema</code>; dla pozostałych <code>schema</code> jest pusty, a schemat idzie osobno jako <code>response_format</code>. </>}
@@ -658,6 +664,7 @@ export default function PromptTemplates() {
 
     {isGeopolitics && <p style={{ color: "#475569", marginTop: 24 }}>Porównania modeli i wersji dla tego promptu jeszcze nie ma. Zobacz, co dała dana wersja, na liście wydarzeń i propozycji (pole „prompt”), a koszt w <Link to="/llm-costs">kosztach LLM</Link> (operacja <code>geopolitics_event_extraction</code>).</p>}
     {isPrAnalysis && <p><Link to="/pr-analyses">Wyniki analiz działań PR</Link> · <Link to="/llm-costs">Koszty według wersji promptu</Link></p>}
+    {isPersuasion && <p><Link to="/llm-costs">Koszty według wersji promptu</Link></p>}
     {showComparison && <section aria-label="Porównanie" style={{ marginTop: 32 }}>
       <h2>Porównanie modeli i wersji promptu</h2>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>

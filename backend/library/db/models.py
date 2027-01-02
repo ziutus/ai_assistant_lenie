@@ -2213,6 +2213,43 @@ class DocumentPrSignal(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class DocumentPersuasionAnalysis(Base):
+    """One on-request analysis of persuasion techniques in a public document."""
+
+    __tablename__ = "document_persuasion_analyses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    model: Mapped[str] = mapped_column(String(120))
+    prompt_version: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    text_sha256: Mapped[str] = mapped_column(String(64))
+    fragments: Mapped[int] = mapped_column(Integer)
+    rejected_count: Mapped[int] = mapped_column(Integer)
+    usage_log_ids: Mapped[list] = mapped_column(JSONB)
+
+
+class DocumentPersuasionSignal(Base):
+    """A quoted persuasion technique and the reviewer's decision about it."""
+
+    __tablename__ = "document_persuasion_signals"
+    __table_args__ = (
+        CheckConstraint("status IN ('proposed', 'confirmed', 'rejected')",
+                        name="ck_document_persuasion_signals_status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("document_persuasion_analyses.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    code: Mapped[str] = mapped_column(String(40))
+    quote: Mapped[str] = mapped_column(Text)
+    signal_phrase: Mapped[str | None] = mapped_column(String(200))
+    details: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(10), server_default="proposed")
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class ControlQuestion(Base):
     """Control question managed in the database, optionally seeded from Obsidian.
 

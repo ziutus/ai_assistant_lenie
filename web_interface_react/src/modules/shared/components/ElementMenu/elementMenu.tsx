@@ -5,8 +5,10 @@ import { buildDebugData, DEBUG_DATA_LABEL, type DebugData } from "../../utils/de
 
 // The minimum menu of anything shown as a thing of its own and that has no richer menu (AGENTS.md,
 // "Menu rozwijane elementów"): copy the name, search it, copy the debug data.
+export interface ElementAction { label: string; onSelect: () => void; disabled?: boolean }
+
 export function useElementMenu(docId: string | number | undefined) {
-  const [menu, setMenu] = React.useState<{ x: number; y: number; data: DebugData } | null>(null);
+  const [menu, setMenu] = React.useState<{ x: number; y: number; data: DebugData; actions?: ElementAction[] } | null>(null);
   const [debug, setDebug] = React.useState<{ text: string; initialCopy: Promise<boolean> } | null>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -27,11 +29,12 @@ export function useElementMenu(docId: string | number | undefined) {
     const text = buildDebugData(window.location.href, String(docId ?? ""), data);
     setDebug({ text, initialCopy: copyText(text) });
   };
-  const open = (event: React.MouseEvent, data: DebugData, trigger: Element = event.currentTarget) => {
+  const open = (event: React.MouseEvent, data: DebugData, trigger: Element = event.currentTarget,
+    actions?: ElementAction[]) => {
     event.stopPropagation();
     // A keyboard "click" has no pointer position.
     const box = trigger.getBoundingClientRect();
-    setMenu({ x: event.clientX || box.left, y: event.clientY || box.bottom, data });
+    setMenu({ x: event.clientX || box.left, y: event.clientY || box.bottom, data, actions });
   };
 
   const itemStyle: React.CSSProperties = { display: "block", width: "100%", textAlign: "left", padding: "6px 8px",
@@ -45,14 +48,22 @@ export function useElementMenu(docId: string | number | undefined) {
             border: "1px solid #b9c8de", borderRadius: 6, boxShadow: "0 2px 8px #0002", fontSize: 14,
             fontWeight: 400, textDecoration: "none", whiteSpace: "normal",
             left: Math.max(8, Math.min(menu.x, window.innerWidth - 248)),
-            top: Math.max(8, Math.min(menu.y, window.innerHeight - 140)) }}>
-          <button type="button" role="menuitem" style={itemStyle}
-            onClick={() => { void copyText(menu.data.name); setMenu(null); }}>Kopiuj nazwę</button>
-          <a role="menuitem" style={itemStyle} target="_blank" rel="noopener noreferrer"
-            href={`https://www.google.com/search?q=${encodeURIComponent(menu.data.name)}`}
-            onClick={() => setMenu(null)}>Szukaj w Google</a>
-          <button type="button" role="menuitem" style={itemStyle}
-            onClick={() => { showDebug(menu.data); setMenu(null); }}>{DEBUG_DATA_LABEL}</button>
+            top: Math.max(8, Math.min(menu.y, window.innerHeight - 16 - 36 * (menu.actions?.length ?? 3))) }}>
+          {menu.actions ? menu.actions.map((action) => (
+            <button key={action.label} type="button" role="menuitem" disabled={action.disabled}
+              style={{ ...itemStyle, minHeight: 44, opacity: action.disabled ? 0.5 : 1 }}
+              onClick={() => { setMenu(null); action.onSelect(); }}>{action.label}</button>
+          )) : (
+            <>
+              <button type="button" role="menuitem" style={itemStyle}
+                onClick={() => { void copyText(menu.data.name); setMenu(null); }}>Kopiuj nazwę</button>
+              <a role="menuitem" style={itemStyle} target="_blank" rel="noopener noreferrer"
+                href={`https://www.google.com/search?q=${encodeURIComponent(menu.data.name)}`}
+                onClick={() => setMenu(null)}>Szukaj w Google</a>
+              <button type="button" role="menuitem" style={itemStyle}
+                onClick={() => { showDebug(menu.data); setMenu(null); }}>{DEBUG_DATA_LABEL}</button>
+            </>
+          )}
         </div>
       )}
       {debug && <DebugDataDialog {...debug} onClose={() => setDebug(null)} />}

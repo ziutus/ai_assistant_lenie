@@ -536,6 +536,9 @@ Unchanged approvals preserve the validated label.
 - **`transcript_chapter_boundaries.py`** — Pure lossless H2 parsing/rendering, sentence lists, optionally bundled by `describe_sections(with_sentences=True)` (preamble at position 0), boundary moves, sentence-based splits and merges with transcript/order invariants. Routes in `chunk_review_routes.py` atomically maintain `Document.text` and positional `chapter_types`, report merge type conflicts and stale analysis runs, and let transcript analysis approve non-TEMAT chapters without LLM rewriting.
 - **`text_transcript.py`** — Chapter/timestamp parsing, transcript splitting by chapters (for YouTube).
 
+- **`persuasion_analysis.py` / `persuasion_routes.py`** — persuasion techniques in public documents (closed list,
+  verbatim quote, optional signal phrase, whether the text gives an argument). Quotes are checked against the text.
+  Template task `persuasion_analysis`; also answered by an agent through the prompt/import endpoints.
 - **`pr_analysis.py` / `pr_analysis_routes.py`** — on-demand public-document analysis with special-task models,
   grounded quotes, Wikidata death-date checks, and review decisions preserved across reruns. The `pr_analysis`
   prompt template holds the complete request with technique definitions, the JSON example, title and text.

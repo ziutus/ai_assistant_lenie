@@ -77,6 +77,29 @@ def activate_prompt_template(template_id):
     return jsonify({"template": prompt_templates.to_dict(row)})
 
 
+def _preview_persuasion(session, document_id, user_template):
+    """The first fragment's prompt for a public document, or a synthetic sample."""
+    from library import persuasion_analysis
+    from library.entity_text import document_ner_text
+    from library.pr_analysis import is_public
+
+    if document_id is None:
+        variables = prompt_templates._samples(prompt_templates.TASK_PERSUASION)[0]
+    else:
+        if type(document_id) is not int or not 1 <= document_id <= 2**31 - 1:
+            abort(400, "Podaj prawidłowy numer dokumentu.")
+        doc = session.get(Document, document_id)
+        if doc is None:
+            abort(404, "Nie znaleziono dokumentu.")
+        if not is_public(doc.document_type, doc.is_private):
+            abort(409, "Podgląd analizy technik perswazji jest dostępny dla dokumentów publicznych.")
+        variables = {"title": doc.title or "", "text": document_ner_text(doc)}
+    prompts = persuasion_analysis.render_prompts(user_template, **variables)
+    if not prompts:
+        abort(409, "Dokument nie ma tekstu do analizy.")
+    return jsonify(system=None, user=prompts[0], document_id=document_id)
+
+
 @bp.post("/prompt_templates/preview")
 def preview_prompt_template():
     """Render a draft without calling any model or saving anything."""
@@ -130,6 +153,8 @@ def preview_prompt_template():
         rendered = prompt_templates.render_chapter_prompt(draft, **prompt_templates._samples(task)[0])
         return jsonify(system=rendered.system, user=rendered.user)
     session = get_scoped_session()
+    if task == prompt_templates.TASK_PERSUASION:
+        return _preview_persuasion(session, body.get("document_id"), user_template)
     if task == prompt_templates.TASK_PR_ANALYSIS:
         from library import pr_analysis
         from library.entity_text import document_ner_text

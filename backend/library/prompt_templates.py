@@ -34,6 +34,42 @@ PR_TECHNIQUES = {
     "anonymous_attribution": "wersja oparta na niewymienionym z nazwiska źródle",
     "agentless_wording": "sformułowanie bez sprawcy (np. 'podjęto decyzję', 'doszło do')",
 }
+TASK_PERSUASION = "persuasion_analysis"
+PERSUASION_TECHNIQUES = {
+    "authority": "odwołanie do autorytetu: teza ma być przyjęta, bo popiera ją ktoś znany, ekspert lub instytucja",
+    "converted_skeptic": "nawrócony sceptyk: nawet przeciwnik lub dawny krytyk zmienił zdanie",
+    "bandwagon": "powszechna zgoda: 'wszyscy wiedzą', 'nikt poważny nie kwestionuje'",
+    "false_dilemma": "fałszywa alternatywa: tylko dwie możliwości, choć są inne",
+    "fear": "odwołanie do strachu: groźba zamiast uzasadnienia",
+    "ad_hominem": "atak na osobę zamiast na jej tezę",
+    "straw_man": "chochoł: przekręcenie cudzego poglądu, żeby go łatwo obalić",
+}
+_PERSUASION_CONTRACT_MARKER = "{# persuasion-analysis-contract #}"
+_PERSUASION_JSON_EXAMPLE = '''{"findings": [{"code": "authority", "who": "kto używa chwytu", "thesis": "do czego przekonuje",
+  "quote": "...", "signal_phrase": "...", "support": "argument_in_text", "support_quote": "...",
+  "explanation": "jedno zdanie"}]}'''
+PERSUASION_CONTRACT = _PERSUASION_CONTRACT_MARKER + '''
+
+Pola znaleziska:
+- quote: dosłowny, ciągły fragment tekstu.
+- who: kto używa chwytu (nazwisko albo "autor tekstu").
+- thesis: do czego ma przekonać, jedno krótkie zdanie.
+- signal_phrase: krótki zwrot (2-8 słów) z quote, po którym widać chwyt, np. "od dawna przecież wiemy";
+  null, gdy decyduje sens całego zdania, a nie żaden zwrot.
+- support: "argument_in_text", gdy tekst podaje także merytoryczny powód dla tej tezy (support_quote to dosłowny
+  fragment z tym powodem, inny niż quote); "no_argument", gdy takiego powodu nie ma (support_quote = null).
+- explanation: jedno zdanie, dlaczego to ten chwyt.
+
+Kody technik:
+''' + "\n".join(f"- {code}: {label}" for code, label in PERSUASION_TECHNIQUES.items()) + '''
+
+Zwróć wyłącznie JSON:
+''' + _PERSUASION_JSON_EXAMPLE + '''
+
+Tytuł: {{ title }}
+Tekst:
+{{ text }}'''
+
 _PR_CONTRACT_MARKER = "{# pr-analysis-contract #}"
 _PR_JSON_EXAMPLE = '''{"conflicts": [{"act": "czyn, którego dotyczy spór",
   "versions": [{"actor": "kto według tej wersji", "actor_person": null, "told_by": "kto podaje tę wersję",
@@ -196,6 +232,7 @@ VARIANTS = {
     TASK_CONTENT_GROUPS: ("feed_item", "document"),
     TASK_GEOPOLITICS: ("event_extraction",),
     TASK_PR_ANALYSIS: (PR_VARIANT,),
+    TASK_PERSUASION: (TASK_PERSUASION,),
     TASK_SEARCH_QUERY_PARSE: (SEARCH_QUERY_VARIANT,),
     TASK_SEARCH_ANSWER: (TASK_SEARCH_ANSWER,),
     TASK_SEARCH_TERMS: (TASK_SEARCH_TERMS,),
@@ -367,6 +404,10 @@ VARIABLES = {
         "axes": "osie ocen relacji, np. „political (Polityczna); security (Bezpieczeństwo)”",
         "max_events": "maksymalna liczba zdarzeń z jednego fragmentu",
     },
+    TASK_PERSUASION: {
+        "title": "tytuł dokumentu",
+        "text": "fragment tekstu do analizy (do 30 000 znaków; cały tekst jest czytany fragmentami)",
+    },
     TASK_PR_ANALYSIS: {
         "title": "tytuł dokumentu",
         "text": "tekst dokumentu do analizy (do 30 000 znaków)",
@@ -491,6 +532,21 @@ Zasady:
 - Po znalezieniu konfliktu sprawdź każdą odpowiedź strony, której dotyczy zarzut, pod kątem no_denial i reframing.
 - actor_person: imię i nazwisko (z numerem władcy, np. "Harald V"), jeśli sprawcą jest konkretna osoba, inaczej null.
 - speaker_interest: czyich interesów broni podający wersję (np. rzecznik oskarżonej), albo null."""
+
+_PERSUASION = """Znajdź w tekście chwyty perswazyjne, czyli miejsca, w których autor, rozmówca lub cytowana osoba
+próbuje przekonać czytelnika do jakiejś tezy jedną z technik z listy.
+
+Zasady:
+- Używaj wyłącznie tekstu. Nie dopowiadaj faktów z własnej wiedzy i nie oceniaj, czy teza jest prawdziwa.
+- Zwykła informacja, relacja o czyimś poglądzie bez próby przekonania oraz przytoczenie źródła informacji
+  o fakcie to NIE są chwyty. Pusta lista jest poprawną odpowiedzią.
+- NIE jest chwytem: wskazanie możliwych skutków wraz z ich przyczyną (to argument, nie "fear"); analogia lub
+  porównanie (to nie "straw_man"); opis, kto popiera, a kto krytykuje jakieś działanie (to nie "bandwagon");
+  sama prognoza; wniosek z tego, co strona sama o sobie powiedziała (to nie "ad_hominem").
+- "fear" tylko, gdy groźba zastępuje uzasadnienie. "straw_man" tylko, gdy komuś przypisano pogląd prostszy lub
+  skrajniejszy, niż wynika z tekstu, i ten pogląd się obala. "ad_hominem" tylko, gdy cechy lub motywy osoby mają
+  podważyć jej tezę.
+- Zwróć najwyżej 10 najwyraźniejszych znalezisk."""
 
 _SEARCH_QUERY_SYSTEM = """Jesteś modułem interpretacji zapytań w polskim systemie wyszukiwania
 dokumentów (artykuły, książki, transkrypcje wideo). Twoim zadaniem jest zamienić jedno zdanie
@@ -2106,6 +2162,7 @@ Słownik kanału (poprawne nazwy i terminy mówcy, odmieniane po polsku; użyj t
     },
     (TASK_GEOPOLITICS, "event_extraction"): {"system": None, "user": _GEOPOLITICS_EVENTS},
     (TASK_PR_ANALYSIS, PR_VARIANT): {"system": None, "user": _PR_ANALYSIS + PR_CONTRACT},
+    (TASK_PERSUASION, TASK_PERSUASION): {"system": None, "user": _PERSUASION + PERSUASION_CONTRACT},
     (TASK_SEARCH_QUERY_PARSE, SEARCH_QUERY_VARIANT): {"system": _SEARCH_QUERY_SYSTEM, "user": _SEARCH_QUERY_USER},
     (TASK_SEARCH_ANSWER, TASK_SEARCH_ANSWER): {"system": _SEARCH_ANSWER_SYSTEM, "user": "{{ material }}"},
     (TASK_SEARCH_TERMS, TASK_SEARCH_TERMS): {"system": None, "user": _SEARCH_TERMS_USER},
@@ -2513,7 +2570,7 @@ def _samples(task: str) -> list[dict]:
             "W marcu Polska i Niemcy podpisały umowę.",
             ["Kto podpisał umowę?", "Kiedy podpisano umowę?"],
         )]
-    if task == TASK_PR_ANALYSIS:
+    if task in CONTRACTS:
         return [
             {"title": title, "text": "Rzecznik przedstawił drugą wersję wydarzeń."}
             for title in ("Przykładowy artykuł", "")
@@ -2668,6 +2725,19 @@ def render_document_analysis_prompts(task: str, template: ResolvedTemplate, batc
     )
 
 
+# Tasks whose editable text is followed by a fixed answer contract: (marker, contract, JSON example to keep, name).
+CONTRACTS = {
+    TASK_PR_ANALYSIS: (_PR_CONTRACT_MARKER, PR_CONTRACT, _PR_JSON_EXAMPLE, "Analiza działań PR"),
+    TASK_PERSUASION: (_PERSUASION_CONTRACT_MARKER, PERSUASION_CONTRACT, _PERSUASION_JSON_EXAMPLE,
+                      "Analiza technik perswazji"),
+}
+
+
+def contract_template(task: str, user_template: str) -> str:
+    marker, contract, _, _ = CONTRACTS[task]
+    return user_template if marker in user_template else user_template + contract
+
+
 def pr_full_template(user_template: str) -> str:
     """Keep earlier instruction-only versions reproducible with their original contract."""
     return user_template if _PR_CONTRACT_MARKER in user_template else user_template + PR_CONTRACT
@@ -2717,11 +2787,11 @@ def validate(task: str, variant: str, system_template: str | None, user_template
     for name, text in (("system_template", system_template), ("user_template", user_template)):
         if text is not None and len(text) > MAX_TEMPLATE_CHARS:
             raise TemplateInvalid(f"{name} is longer than {MAX_TEMPLATE_CHARS} characters")
-    if task == TASK_PR_ANALYSIS:
+    if task in CONTRACTS:
         if system_template is not None:
-            raise TemplateInvalid("Analiza działań PR ma tylko edytowalne instrukcje użytkownika.")
+            raise TemplateInvalid(f"{CONTRACTS[task][3]} ma tylko edytowalne instrukcje użytkownika.")
         try:
-            full_request = pr_full_template(user_template)
+            full_request = contract_template(task, user_template)
             variables = meta.find_undeclared_variables(_env.parse(full_request))
             unknown = variables - VARIABLES[task].keys()
             if not {"title", "text"} <= variables:
@@ -2733,9 +2803,9 @@ def validate(task: str, variant: str, system_template: str | None, user_template
     for sample in _samples(task):
         for name, text in (("system_template", system_template), ("user_template", user_template)):
             try:
-                if task == TASK_PR_ANALYSIS and text is not None:
-                    result = render(pr_full_template(text), **sample)
-                    if _PR_JSON_EXAMPLE not in result:
+                if task in CONTRACTS and text is not None:
+                    result = render(contract_template(task, text), **sample)
+                    if CONTRACTS[task][2] not in result:
                         raise TemplateInvalid("Zachowaj kontrakt JSON.")
                 else:
                     render(text, **sample)
@@ -2793,8 +2863,8 @@ def create_version(session, task: str, variant: str, system_template: str | None
                    note: str | None = None, user_id: int | None = None, activate: bool = True) -> PromptTemplate:
     """Insert the next version of ``(task, variant)``; with ``activate`` it becomes the one in use. Commits."""
     validate(task, variant, system_template, user_template)
-    if task == TASK_PR_ANALYSIS:
-        user_template = pr_full_template(user_template)
+    if task in CONTRACTS:
+        user_template = contract_template(task, user_template)
     latest = session.scalar(select(func.max(PromptTemplate.version)).where(
         PromptTemplate.task == task, PromptTemplate.variant == variant))
     row = PromptTemplate(task=task, variant=variant, version=(latest or 0) + 1, system_template=system_template,
@@ -2831,8 +2901,8 @@ def to_dict(row: PromptTemplate) -> dict:
     return {
         "id": row.id, "task": row.task, "variant": row.variant, "version": row.version,
         "label": label_for(row.variant, row.version), "system_template": row.system_template,
-        "user_template": pr_full_template(row.user_template)
-        if row.task == TASK_PR_ANALYSIS else row.user_template, "note": row.note, "is_active": row.is_active,
+        "user_template": contract_template(row.task, row.user_template)
+        if row.task in CONTRACTS else row.user_template, "note": row.note, "is_active": row.is_active,
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "created_by_user_id": row.created_by_user_id,
     }

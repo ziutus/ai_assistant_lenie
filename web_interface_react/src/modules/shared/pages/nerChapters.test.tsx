@@ -90,6 +90,8 @@ function mockApi(overrides: Record<string, unknown> = {}) {
     if (url.endsWith("/analysis_progress")) return { data: { stages: [] } };
     if (url.endsWith("/pr_analysis")) return { data: { latest_analysis: null, signals: [] } };
     if (url.endsWith("/pr_analysis/model")) return { data: { models: [], default_model: null, saved: false } };
+    if (url.endsWith("/persuasion_analysis")) return { data: { latest_analysis: null, signals: [] } };
+    if (url.endsWith("/persuasion_analysis/model")) return { data: { models: [], default_model: null, saved: false } };
     if (url.endsWith("/ner_channel_glossary/applications")) return { data: { author: null, entries: [], applications: [] } };
     if (url.endsWith("/offices")) return { data: { items: [] } };
     throw new Error("unexpected " + url);
@@ -1512,4 +1514,44 @@ it("marks a country adjective weaker than a country and lists it in the countrie
   const mark = chapter.querySelector("mark") as HTMLElement;
   expect(mark.getAttribute("title")).toBe("Szwecja (Państwa) — przymiotnik");
   expect(mark.style.borderBottom).toContain("dotted");
+});
+
+it("runs the persuasion analysis on request and offers a menu for each finding", async () => {
+  const model = "openrouter/anthropic/claude-sonnet-5.5";
+  const signal = { id: 7, analysis_id: 2, code: "converted_skeptic", quote: "Zdanie z cytatem.", signal_phrase: "zmieniając swoje stanowisko",
+    status: "proposed", details: { who: "autor tekstu", thesis: "Teza.", explanation: "Wyjaśnienie.",
+      support: "argument_in_text", support_quote: "Argument z tekstu." } };
+  mockApi({ "/document/42/persuasion_analysis": { latest_analysis: null, signals: [], input: {
+    words: 9000, characters: 60000, fragments: 2, estimated_input_tokens: 22000, max_output_tokens: 8000,
+  } }, "/persuasion_analysis/model": {
+    default_model: model, models: [{ id: model, label: "Claude Sonnet 5.5", currency: "USD",
+      input_price_per_million: "3", output_price_per_million: "15" }],
+  } });
+  vi.mocked(axios.post).mockResolvedValue({ data: {
+    latest_analysis: { id: 2, model, prompt_version: "persuasion_analysis-v1", created_at: "2027-01-02T11:00:00Z",
+      fragments: 2, rejected_count: 0, cost: { amount: "0.02", currency: "USD", status: "known" } },
+    signals: [signal],
+  } });
+  vi.mocked(axios.patch).mockResolvedValue({ data: { signal: { ...signal, status: "confirmed" } } });
+  await open();
+  const header = within(screen.getByRole("group", { name: "Akcje dla całego dokumentu" }));
+  const button = header.getByRole("button", { name: "💰 Techniki perswazji" });
+  expect(button.getAttribute("title")).toContain("Nie jest uruchamiany przez „Uruchom wszystkie analizy”");
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  const run = screen.getByRole("button", { name: "Uruchom płatną analizę perswazji" });
+  await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.getByText(/we fragmentach: 2/)).toBeTruthy();
+  expect(screen.getByText(/Szacowany koszt/).textContent).toContain("najwyżej ok. 0.1860 USD");
+  expect(axios.post).not.toHaveBeenCalled();
+  fireEvent.click(run);
+  const result = within(await screen.findByRole("region", { name: "Wyniki analizy technik perswazji" }));
+  expect(result.getByText("zmieniając swoje stanowisko")).toBeTruthy();
+  fireEvent.click(result.getByRole("button", { name: /Nawrócony sceptyk/ }));
+  const menu = within(screen.getByRole("menu"));
+  expect(menu.getAllByRole("menuitem").map((item) => item.textContent))
+    .toEqual(["Pokaż w tekście", "Potwierdź", "Odrzuć", "Dane do debug"]);
+  fireEvent.click(menu.getByRole("menuitem", { name: "Potwierdź" }));
+  await waitFor(() => expect(result.getByText(/· Potwierdzony/)).toBeTruthy());
+  expect(axios.patch).toHaveBeenCalledWith("/persuasion_signals/7", { status: "confirmed" }, { headers: { "x-api-key": "test-key" } });
 });
